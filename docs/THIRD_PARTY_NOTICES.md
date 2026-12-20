@@ -16,6 +16,15 @@ sources remain in third_party/veusz, including sources for the four helper
 modules. The installed subset is specific to the local Python and Qt ABI.
 No official Veusz application or endorsement is implied.
 
+SciPlot 3.3.1 also coalesces contiguous equal-colour runs in single-row
+Veusz images without resampling their physical edges.
+
+## Viridis
+
+The 256 sRGB samples in policy/visual_identity.py are derived from the CC0
+Viridis colour data by Nathaniel J. Smith and Stéfan van der Walt, as
+distributed with Matplotlib. The runtime does not depend on Matplotlib.
+
 ## Private Apple Silicon build
 
 The RC5 build regenerates the four native Veusz extensions from the checked-in

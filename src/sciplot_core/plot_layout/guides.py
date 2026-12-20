@@ -90,7 +90,7 @@ def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]], *,
             x, y = rectangle[:2]
         else:
             x0, y0, plot_width, plot_height = panels[view_id]["plot_mm"]
-            if guide["location"] not in {"top-left", "top-right", "bottom-left", "bottom-right"}:
+            if guide["location"] not in {"top-left", "top-right", "top-center", "bottom-left", "bottom-right"}:
                 fail("figure_layout_guide_location", "View legends need a view-corner location.", "/guides", "guide_scope")
             needed_width, needed_height = width + 2.0, height + 2.0
             if guide["visible"] and (needed_width > plot_width or needed_height > plot_height):
@@ -101,6 +101,8 @@ def resolve_guides(layout: dict[str, Any], guides: list[dict[str, Any]], *,
                      "/guides", "legend_space", guide_id=guide["id"], entry_count=len(guide.get("entries", [])),
                      required_size_mm=[needed_width, needed_height], available_size_mm=[plot_width, plot_height])
             x = x0 + inset if guide["location"].endswith("left") else x0 + plot_width - width - inset
+            if guide["location"] == "top-center":
+                x = x0 + (plot_width - width) / 2
             y = y0 + inset if guide["location"].startswith("top") else y0 + plot_height - height - inset
             rectangle = [x, y, width, height]
         guide["rect_mm"] = list(rectangle)

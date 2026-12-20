@@ -340,15 +340,15 @@ def test_physical_bar_and_condition_trends(tmp_path):
                     == error["style"]["line_color"]
                     == color
                 )
-        assert (
-            layers[0]["marks"][0]["style"]["marker"]
-            != layers[1]["marks"][0]["style"]["marker"]
-        )
+        markers = [s["marks"][0]["style"]["marker"] for s in layers[:4]]
+        assert (markers[0] == markers[1]) == bool(dx)
+        if dx:
+            assert markers[0] != markers[2]
         assert len([n for n in calls(fig) if "keyline" in n["path"]]) == 2
         if dx:
             for l0 in layers[4:8]:
                 assert l0["z_order"] < layers[-1]["z_order"] < 0
-                assert l0["marks"][0]["style"]["marker_opacity"] < 0.5
+                assert l0["marks"][0]["style"]["marker_opacity"] == 1
 
 
 def test_segment_boundaries_and_shared_range(tmp_path):

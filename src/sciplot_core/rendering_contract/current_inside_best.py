@@ -101,8 +101,8 @@ def _segment_samples(a: Point, b: Point) -> list[Point]:
 
 
 def score_inside_best(samples: list[tuple[float, float]], footprint: dict[str, float | int],
-                      *, edge_padding_mm: float, clearance_mm: float) -> dict[str, Any]:
-    """Preserve exact legacy corner scoring without importing its footprint owner."""
+                      *, edge_padding_mm: float, clearance_mm: float, wide=False) -> dict[str, Any]:
+    """Prefer familiar anchors once physical clearances are met."""
     graph_width_mm = float(footprint["graph_width_mm"])
     graph_height_mm = float(footprint["graph_height_mm"])
     width = float(footprint["box_width_mm"]) / graph_width_mm
@@ -136,6 +136,18 @@ def score_inside_best(samples: list[tuple[float, float]], footprint: dict[str, f
         ),
     }
     order = ("upper_right", "lower_right", "upper_left", "lower_left")
+    if wide:
+        # Compare the upper envelope rather than the number of samples on each side.
+        envelope = [-1.] * 10
+        for x, y in samples:
+            i = min(9, max(0, int(x * 10)))
+            envelope[i] = max(envelope[i], y)
+        pairs = [(a,b) for a,b in zip(envelope[:5], reversed(envelope[5:]), strict=True)
+                 if min(a,b) >= 0]
+        if (len(pairs) >= 3 and max(abs(a-b) for a,b in pairs) < 0.12
+                and min(pairs[0]) > max(pairs[-1]) + height):
+            candidates["upper_center"] = ((1-width)/2, (1+width)/2, *candidates["upper_right"][2:])
+            order = ("upper_center", *order)
     metrics: dict[str, dict[str, Any]] = {}
     for name, rectangle in candidates.items():
         left, right, bottom, top = rectangle
@@ -186,7 +198,7 @@ def score_inside_best(samples: list[tuple[float, float]], footprint: dict[str, f
             int(not safe),
             float(item["proximity_load"]),
             float(item["clearance_deficit_mm"]),
-            -(float(minimum) if minimum is not None else float("inf")),
+            0 if safe else -float(minimum),
             order.index(name),
         )
 
@@ -220,6 +232,8 @@ def anchor_fraction(placement: dict[str, Any]) -> list[float]:
     horizontal = min(edge / graph_width, max(0.0, 1.0 - width / graph_width))
     vertical = min(edge / graph_height, max(0.0, 1.0 - height / graph_height))
     position = str(placement["position"])
+    if position == "upper_center":
+        return [(1.0-width/graph_width)/2, max(0.0, 1.0-vertical-height/graph_height)]
     return [horizontal if position.endswith("left") else max(0.0, 1.0 - horizontal - width / graph_width),
             vertical if position.startswith("lower") else max(0.0, 1.0 - vertical - height / graph_height)]
 

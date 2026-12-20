@@ -591,7 +591,10 @@ def test_linked_custom_statistics_and_sample_map(tmp_path):
         key = src["sample_id"]
         assert src["statistics"][key]["unit"] == "W"
         assert [m["type"] for m in layer["marks"]] == ["bar", "errorbar"]
-        assert layer["marks"][0]["style"]["fill_color"] == samples[key]["color"]
+        # Single-condition surfaces use the publication tint. The paper
+        # identity remains the original sample colour for other channels.
+        assert layer["marks"][0]["style"]["fill_color"] == {"A": "#7ca4c9", "B": "#dd9b70"}[key]
+        assert doc["paper"]["samples"][key]["color"] == samples[key]["color"]
     grid, guide = compile_plot(heat)["views"][0]["layers"]
     assert grid["marks"][0]["type"] == "scalar_grid"
     assert guide["role"] == "guide"

@@ -33,6 +33,23 @@ def _(text, disambiguation=None, context='Image'):
     """Translate text."""
     return qt.QCoreApplication.translate(context, text, disambiguation)
 
+def paintProfileRuns(painter, image, xs, ys):
+    """Coalesce adjacent, identical pixels at their original physical edges."""
+    n = image.width()
+    colors = [image.pixelColor(i, 0) for i in range(n)]
+    def rect(i, j):
+        return qt.QRectF(xs[i], ys[0], xs[j]-xs[i], ys[-1]-ys[0]).normalized()
+    # An opaque undercoat prevents the PDF viewer blending boundaries with
+    # white. Never bridge a transparent gap or change the data coordinates.
+    if all(c.alpha() == 255 for c in colors):
+        painter.fillRect(rect(0, n), colors[0])
+    start = 0
+    for end in range(1, n+1):
+        if end == n or colors[end] != colors[start]:
+            painter.fillRect(rect(start, end), colors[start])
+            start = end
+
+
 def cropLinearImageToBox(image, pltx, plty, posn):
     """Given a plotting range pltx[0]->pltx[1], plty[0]->plty[1] and
     plotting bounds posn, return an image which is cropped to posn.
@@ -303,6 +320,9 @@ class Image(plotters.GenericPlotter):
 
         if drawmode == 'default' or drawmode == 'rectangles':
             # simply draw everything as boxes
+            if image.height() == 1 and drawmode == 'rectangles':
+                paintProfileRuns(painter, image, xedgep, yedgep)
+                return
             qtloops.plotNonlinearImageAsBoxes(
                 painter, image,
                 xedgep, yedgep)
@@ -425,7 +445,11 @@ class Image(plotters.GenericPlotter):
         if drawmode == 'rectangles' or (drawmode =='default' and (
                 image.width()<30 or image.height()<30)):
             # draw low res images as rectangles
-            qtloops.plotImageAsRects(painter, imgposn, image)
+            if image.height() == 1 and drawmode == 'rectangles':
+                xs = N.linspace(imgposn.left(), imgposn.right(), image.width()+1)
+                paintProfileRuns(painter, image, xs, (imgposn.top(), imgposn.bottom()))
+            else:
+                qtloops.plotImageAsRects(painter, imgposn, image)
 
         else:
             # upscale if requested

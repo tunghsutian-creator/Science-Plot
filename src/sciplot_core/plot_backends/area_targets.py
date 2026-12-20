@@ -64,9 +64,10 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
     if kind in {"bar", "errorbar"}:
         selected = _row_nodes(ir, view, layer, mark, data, i, valid, nodes)
         if kind == "bar":
-            settings = selected[-1]["settings"]
-            xs, ys = settings["xPos"], settings["yPos"]
-            return selected, [(fx(xs[0]), fy(ys[0]), fx(xs[2]), fy(ys[2]))]
+            # The stroke is inside the requested bounds, so probe its full
+            # visible extent rather than just the inset fill polygon.
+            half = mark["width_data"] / 2
+            return selected, [(fx(x-half), fy(mark["baseline"]), fx(x+half), fy(data["y"][i]))]
         pieces = []
         for node in selected:
             s = node["settings"]
@@ -124,7 +125,7 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
 
     if nodes != mark_nodes(ir, view, layer, mark):
         raise ValueError("Unmatched native box or whiskers.")
-    box = nodes[0]
+    (box,) = (node for node in nodes if node["type"] == "boxplot")
     s = box["settings"]
     if x != s["posn"][0]:
         return None

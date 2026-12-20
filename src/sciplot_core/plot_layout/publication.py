@@ -69,8 +69,14 @@ def structural_publication_qa(layout: dict[str, Any], *,
         if not _contains(allowed, [position[0], position[1], 0.0, 0.0], 1e-7):
             hard.append(_issue("annotation_outside_view" if frame != "figure" else "annotation_outside_canvas", annotation["id"]))
     area = sum(panel["plot_mm"][2] * panel["plot_mm"][3] for panel in panels)
-    if canvas[2] * canvas[3] > 0 and area / (canvas[2] * canvas[3]) < 0.30:
-        soft.append(_issue("excessive_whitespace", "figure:main", plot_area_fraction=area / (canvas[2] * canvas[3])))
+    # A separate legend column occupies real page area. Measure the plot
+    # against the space left to it, never double-count overlapping rectangles.
+    available = canvas[2] * canvas[3]
+    if guide := layout.get("figure_guide_bounds_mm"):
+        if _contains(canvas, guide, 1e-7) and not any(_overlap(p["plot_mm"], guide, 1e-7) for p in panels):
+            available -= guide[2] * guide[3]
+    if available > 0 and area / available < 0.30:
+        soft.append(_issue("excessive_whitespace", "figure:main", plot_area_fraction=area / available))
     return _report(hard, soft, ["positive_panel_dimensions", "panel_canvas_bounds", "panel_overlap",
                               "plot_area_overlap", "annotation_anchor_bounds", "aligned_plot_areas", "whitespace"], native=False)
 

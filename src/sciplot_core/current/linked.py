@@ -11,7 +11,7 @@ from sciplot_core.rendering_contract.quantities import (
 )
 from .panel import data_layers
 from .series import style_parts
-from sciplot_core.rendering_contract.registry import contract_value, unified
+from sciplot_core.rendering_contract.registry import contract_value, unified, contract_binding
 from sciplot_core.rendering_contract.projection import tint, specimen_style
 from .contracts import quantity, rule_for
 from .prepare import only_keys, FIGURE, COLUMNS
@@ -26,7 +26,7 @@ def profiles(config):
     for key, style in styles.items():
         only_keys(
             style,
-            {"color", "marker", "label", "conditions", "role", "group", "material"},
+            {"color", "marker", "label", "conditions", "role", "group", "material", "appearance"},
         )
         if (
             not key.strip()
@@ -48,8 +48,13 @@ def profiles(config):
             not k.strip() or k != k.strip() or "||" in k for k in conditions
         ):
             raise ValueError("Map each condition name to a colour.")
-        for color in [style["color"], *conditions.values()]:
-            if not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+        appearance = style.get("appearance", {})
+        only_keys(appearance, {"bar_fill", "box_fill", "box_border", "box_point", "radar_color", "radar_marker"})
+        if appearance.get("radar_marker", style["marker"]) not in POINT_MARKERS:
+            raise ValueError("Use a supported radar marker.")
+        colors = [v for k,v in appearance.items() if k != "radar_marker"]
+        for color in [style["color"], *conditions.values(), *colors]:
+            if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
                 raise ValueError("Supply #RRGGBB sample colours.")
     labels = [s.get("label", k) for k, s in styles.items()]
     if any(not isinstance(v, str) or not v.strip() for v in labels) or len(
@@ -727,6 +732,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
     used = {}
     publication = fig["spec"].get("publication_spacing")
     modern = unified(fig["spec"].get("rendering_contract"))
+    current = fig["spec"].get("rendering_contract") == contract_binding()
     channels = {}
     shared_condition = (
         len(
@@ -794,7 +800,11 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             from .radar import check
 
             check(fig, src, layer, style, write)
+        appearance = style.get("appearance", {})
         marker = style["marker"]
+        if "axes" in binding and binding["role"] == "sample":
+            color = appearance.get("radar_color", color)
+            marker = appearance.get("radar_marker", marker)
         owner = (sid, condition)
         mode = binding.get("legend_mode")
         if publication and (
@@ -814,7 +824,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 color = palette[(index + 1) % len(palette)]
             else:
                 color = palette[index]
-            marker = POINT_MARKERS[index]
+            if not (current and binding.get("show_values")):
+                marker = POINT_MARKERS[index]
         if mode == "layered" and write and "condition_key" in layer:
             layer["sample_key"] = style.get("label", sid)
         palette_entry = {}
@@ -926,6 +937,17 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         if palette_entry.get("edge"):
             point.update(marker_color=palette_entry["edge"], marker_fill_color=color)
         bar = dict(fill_color=color)
+        box = dict(fill_color=color)
+        if current and binding.get("form") == "bar" and shared_condition and "component" not in binding:
+            bar["fill_color"] = appearance.get("bar_fill", tint(color, contract_value("bar.single_tint")))
+        if current and binding.get("form") == "box":
+            box.update(
+                fill_color=appearance.get("box_fill", tint(color, contract_value("box.fill_tint"))),
+                border_color=appearance.get("box_border", tint(color, contract_value("box.edge_tint"))),
+                fill_opacity=1.0,
+            )
+            point.update(marker_color=appearance.get("box_point",color),
+                         marker_opacity=contract_value("box.point_opacity"))
         if (
             modern
             and binding.get("stacked")
@@ -942,7 +964,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 "line": dict(line_color=color),
                 "point": point,
                 "bar": bar,
-                "boxplot": dict(fill_color=color),
+                "boxplot": box,
                 "errorbar": dict(line_color=color)
                 if publication and binding.get("form") == "point"
                 else {},
