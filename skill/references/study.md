@@ -1,6 +1,6 @@
-# SciPlot 3.1 论文工作台
+# SciPlot 3.2 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.1 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.2 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -93,7 +93,15 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
 | `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
 
-## 3.1 关联分图
+## 3.2 出版排版
+
+- 分组柱、堆叠柱的条件图例自动使用所有样品的色带。用 `condition_labels` 把原始条件值映射到简明的图例文本。双条件 × 多样品的线图可加 `"legend_mode":"layered"`，用条件色带和样品色线分两层显示。
+- `performance_comparison` 支持 `legend_mode` 为 `overview` 或 `detail`。概览按样品的 `group` 合并。详细模式按配方合并本工作，保留每种文献材料的独立符号。文献样品需声明 `"role":"reference"`。
+- 跨配方趋势用 `"marks":"point","connect":true`。同一条件的线、点与误差棒共用颜色。加 `show_values:true` 展示底层单试样，`point_labels:true` 为每个配方标一次名称。绝对上下界用 `"marks":"point","bounds":["Low","High"]`，不能混入标准差列。
+- records 曲线可用 `"segment_column":"Region"` 指定区段列。中间连续的 model 测点用实线，两端 extension 以虚线接到模型边界。用 `corner_label` 标注样品。组图需要同一高度时，在各面板指定相同的 `y_limits` 数组，须包含全部测量与不确定度。
+- vGP 默认为点线图。每条曲线至多 25 个实测点时默认全部保留，完全重合的点可共用一个符号。更密的曲线按物理弧长错相选点，显式 marker_every 仍优先。柱状图从零起，箱线图按实测范围自动留白。
+
+## 关联分图
 
 在 `paper.samples` 声明实验配方与对照。默认 `role="sample"`，文献对照使用独立 ID、`role="reference"`、`group`、短 `label`、全文献材料名 `material`、颜色和符号。不同材料请分开登记。`performance_comparison` 与雷达图共用分组图例。
 

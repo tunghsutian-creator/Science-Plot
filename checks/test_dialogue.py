@@ -127,7 +127,7 @@ def test_round_trip(source, tmp_path):
         dict(op="try", ref=ref, out=first, watch={"s1": [1, 1.01]}, variants=options),
     )
     assert r["options"]["invalid"]["error"]
-    assert r["options"]["A"]["points"] == {"s1": ["drawn", "thinned"]}
+    assert r["options"]["A"]["points"] == {"s1": ["drawn", "drawn"]}
     r = handle(
         source,
         dict(

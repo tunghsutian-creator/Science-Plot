@@ -104,7 +104,9 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     if not resolved:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
-    fields.update(condition_key=TEXT,key_group=TEXT, point_label=TEXT, closed=BOOL,
+    fields.update(condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
+                  sample_key=TEXT, overview_key=TEXT, corner_label=TEXT, connected=BOOL,
+                  model_span={"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}},
                   spokes={"type":"array","minItems":3,"maxItems":8,
                           "items":closed({"name":TEXT,"unit":TEXT,"outer":NUMBER})})
     return closed(fields, required)
@@ -193,6 +195,7 @@ def figure_spec_schema() -> dict[str, Any]:
         "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
         "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
+    fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
-    return closed(fields, [key for key in fields if key not in {"composition_policy", "axis_layout_policy"}])
+    return closed(fields, [key for key in fields if key not in {"composition_policy", "axis_layout_policy", "publication_spacing"}])

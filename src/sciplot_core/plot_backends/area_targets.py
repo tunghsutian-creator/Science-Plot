@@ -118,7 +118,9 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         (tile,) = (n for n in nodes if n["settings"].get("data") == name)
         return [tile], [(fx(left), fy(low), fx(right), fy(high))]
 
-    (box,) = nodes
+    if nodes != mark_nodes(ir, view, layer, mark):
+        raise ValueError("Unmatched native box or whiskers.")
+    box = nodes[0]
     s = box["settings"]
     if x != s["posn"][0]:
         return None
@@ -130,7 +132,8 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
     )
     return nodes, [
         (cx - half, q1, cx + half, q3),
-        (cx, lo, cx, hi),
+        (cx, lo, cx, q1), (cx, q3, cx, hi),
+        (cx-half, fy(s["median"][0]), cx+half, fy(s["median"][0])),
         *((cx - half / 2, v, cx + half / 2, v) for v in (lo, hi)),
     ]
 

@@ -35,9 +35,9 @@ def test_adaptive_sharing_and_opt_in(tmp_path, renderer):
     qa = renderer.paint(ir, tmp_path, False, watch={KEY: [1, 2, 3]})["publication_qa"]
     rows = qa.pop("watched")[KEY]
     assert set(qa.pop("regions")[KEY]) == {"line", "point"}
-    assert list(qa.pop("observed_counts").values()) == [3]
+    assert list(qa.pop("observed_counts").values()) == [4]
     assert set(rows) == {"1", "2", "3"}
-    assert rows["1"] == {"status": "thinned"}
+    assert rows["1"]["status"] == "drawn"
     assert rows["2"]["status"] == "drawn"
     assert rows["3"] == dict(rows["2"], status="shared", via=[KEY, 2])
     plain = tmp_path / "plain"

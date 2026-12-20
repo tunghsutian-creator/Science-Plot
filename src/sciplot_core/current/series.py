@@ -11,7 +11,11 @@ def slots(records, links, columns, cats, kind):
     if any("component" in s for s in links):
         parts = [s.get("component") for s in links]
         if None in parts or any(
-            [s.get("component") for s, r in zip(links, records, strict=True) if r["sample_id"] == sid]
+            [
+                s.get("component")
+                for s, r in zip(links, records, strict=True)
+                if r["sample_id"] == sid
+            ]
             != list(dict.fromkeys(parts))
             for sid in samples
         ):
@@ -26,8 +30,14 @@ def slots(records, links, columns, cats, kind):
         j = keys.index(link.get("component", link["condition"]))
         stack = "component" in link and "bounds" not in link
         if stack and ("y_low" in col or kind != "bar"):
-            raise ValueError("Stack components require single bars, or explicit absolute bounds.")
-        step = 0.76 / len(keys)
+            raise ValueError(
+                "Stack components require single bars, or explicit absolute bounds."
+            )
+        step = min(0.76 / len(keys), 0.08 * len(samples))
+        if kind == "point":
+            step = (
+                0.10 if link.get("show_values") else 0 if link.get("connect") else 0.055
+            )
         link.update(slot=i, part=j, parts=len(keys), stacked=stack)
         col["x"]["values"] = [i if stack else i + step * (j - (len(keys) - 1) / 2)]
     return samples
@@ -45,7 +55,8 @@ def drawing(fig, *, fitting=False):
     spec, data = fig["spec"], render_data(fig)
     sources = fig["sources"]
     if not any(
-        any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect")) for s in sources
+        any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect"))
+        for s in sources
     ):
         return spec, data
     spec, data = deepcopy(spec), dict(data)
@@ -55,13 +66,20 @@ def drawing(fig, *, fitting=False):
     def auxiliary(layer, kind, x, y, **style):
         key = f"aux:{len(layers)}"
         cols = {
-            k: dict(label=k, unit=data[layer["dataset_id"]]["columns"][k]["unit"], values=v)
+            k: dict(
+                label=k, unit=data[layer["dataset_id"]]["columns"][k]["unit"], values=v
+            )
             for k, v in (("x", x), ("y", y))
         }
         data[key] = dict(
-            id=key, columns=cols, provenance=deepcopy(data[layer["dataset_id"]]["provenance"])
+            id=key,
+            columns=cols,
+            provenance=deepcopy(data[layer["dataset_id"]]["provenance"]),
         )
-        base = {k: layer[k] for k in ("mapping_semantics", "x_scale", "y_scale", "style", "label")}
+        base = {
+            k: layer[k]
+            for k in ("mapping_semantics", "x_scale", "y_scale", "style", "label")
+        }
         layers.append(
             dict(
                 base,
@@ -69,7 +87,7 @@ def drawing(fig, *, fitting=False):
                 dataset_id=key,
                 mappings=dict(x="x", y="y"),
                 role="guide",
-                z_order=len(layers) if kind == "point" else -len(layers),
+                z_order=-len(layers) if kind == "point" else -1,
                 legend=dict(visible=False, label=""),
                 marks=[dict(id=key + ":mark", type=kind, style=style)],
             )
@@ -94,24 +112,29 @@ def drawing(fig, *, fitting=False):
         if link.get("connect"):
             if len(x) != 1 or link.get("stacked"):
                 raise ValueError("Connect requires one point per sample and condition.")
-            paths.setdefault(link["condition"], []).append((x[0], y[0]))
+            color = layer["marks"][0]["style"]["marker_color"]
+            if not spec.get("publication_spacing"):
+                color = "#777777"
+            paths.setdefault((link["condition"], color), []).append((x[0], y[0]))
         if link.get("show_values"):
             if "statistics" not in src:
-                raise ValueError("Specimen points require mean, sd and individual value records.")
+                raise ValueError(
+                    "Specimen points require mean, sd and individual value records."
+                )
             v = src["statistics"][src["sample_id"]]["values"]
-            xx = jitter([x[0]] * len(v), 0.54 / link.get("parts", 1))
+            xx = jitter([x[0]] * len(v), 0.32 / link.get("parts", 1), v)
             auxiliary(
                 layer,
                 "point",
                 xx,
                 v,
                 marker="circle",
-                marker_color="#444444",
-                marker_fill_color="#ffffff",
-                marker_size_pt=1.85,
-                marker_line_width_pt=0.4,
+                marker_color=layer["marks"][0]["style"].get("marker_color", "#555555"),
+                marker_opacity=0.30,
+                marker_size_pt=1.65,
+                marker_line_width_pt=0.18,
             )
-    for i, points in enumerate(paths.values()):
+    for (_, color), points in paths.items():
         if len(points) > 1:
             x, y = zip(*points, strict=True)
             auxiliary(
@@ -119,8 +142,8 @@ def drawing(fig, *, fitting=False):
                 "line",
                 list(x),
                 list(y),
-                line_color="#777777",
-                line_width_pt=0.65,
-                line_style="dashed" if i % 2 == 0 else "solid",
+                line_color=color,
+                line_width_pt=0.9,
+                line_style="solid",
             )
     return spec, data

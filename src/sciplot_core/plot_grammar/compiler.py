@@ -203,7 +203,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     first = views[0]["layers"][0]
     if "spokes" in first:
         wide = layout_input["width_mm"]>=120
-        radius, cx = (15, 29) if wide else (11, 21)
+        radius, cx = (22.4, 36) if wide else (12.5, 20)
         if "key_group" not in first:
             radius, cx = 16, layout_input["width_mm"] / 2
         panel_margins = dict(left=cx-radius,right=layout_input["width_mm"]-cx-radius,

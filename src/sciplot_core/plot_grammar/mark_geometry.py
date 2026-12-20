@@ -91,7 +91,8 @@ def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any])
     data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
     if width := next((m["width_data"] for m in layer["marks"] if m["type"]=="boxplot"),None):
         from .boxplots import jitter
-        data["x"] = jitter(data["x"],width)
+        values = [v for ds in datasets.values() for v in ds["columns"].get("y", {}).get("values", ()) if v is not None]
+        data["x"] = jitter(data["x"], width, data["y"], span=max(values)-min(values) if values else None)
     return data
 
 
@@ -123,7 +124,8 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
         rectangle = ((center-half, box.q1), (center+half, box.q1),
                      (center+half, box.q3), (center-half, box.q3))
         result.extend(polygon_appearance(rectangle, mark))
-        paths = [((center, box.whisker_low), (center, box.whisker_high)),
+        paths = [((center, box.whisker_low), (center, box.q1)),
+                 ((center, box.q3), (center, box.whisker_high)),
                  ((center-half, box.median), (center+half, box.median))]
         paths.extend(((center-half/2, y), (center+half/2, y)) for y in (box.whisker_low, box.whisker_high))
         result.extend(Geometry("path", path, mark.get("id")) for path in paths)

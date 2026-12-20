@@ -220,6 +220,18 @@ def select(table, rule, sid, link, cache):
         from .radar import select_radar
 
         return select_radar(table, sid, link, rows)
+    if field := link.get("segment_column"):
+        col = _field(names, field, required=True)
+        parts = [str(table.rows[n][col]).strip().lower() for n in rows]
+        if set(parts) - {"model", "extension"} or parts.count("model") < 2:
+            raise ValueError(
+                "Use model and extension with at least two model observations."
+            )
+        start = parts.index("model")
+        stop = start + parts.count("model")
+        if "extension" in parts[start:stop]:
+            raise ValueError("Supply a contiguous model segment.")
+        link["model_span"] = [start, stop]
     details = {}
     start, end = rows[0], rows[-1] + 1
     columns = {"y": _channel(table, rule, link, "y")}

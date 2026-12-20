@@ -1,5 +1,7 @@
 """Display externally supplied statistics. No statistical estimator runs here."""
+
 from dataclasses import dataclass
+
 
 @dataclass(frozen=True)
 class BoxSummary:
@@ -18,13 +20,32 @@ def box_summary(mark):
     return box
 
 
-def jitter(xs, width):
-    """Center each set of specimens in source order, with 15% clearance per side."""
-    from collections import Counter
-    counts, seen = Counter(xs), Counter()
-    result = []
-    for x in xs:
-        n = counts[x]
-        result.append(x + .7 * width * (seen[x] - (n - 1) / 2) / max(1, n - 1))
-        seen[x] += 1
+def jitter(xs, width, ys=None, *, span=None):
+    """Pack nearby heights in separate lanes without changing row order."""
+    from collections import defaultdict, deque
+    from heapq import heapify, heappush, heappop
+
+    groups = defaultdict(list)
+    for i, x in enumerate(xs):
+        groups[x].append(i)
+    result = list(xs)
+    if ys is None:
+        ys = [0] * len(xs)
+    reach = (span or max(ys, default=0) - min(ys, default=0)) * 0.045 or 1
+    for x, indices in groups.items():
+        ordered = sorted(indices, key=ys.__getitem__)
+        left, count = 0, 3
+        for j, i in enumerate(ordered):
+            while ys[i] - ys[ordered[left]] >= reach:
+                left += 1
+            count = max(count, j - left + 1)
+        free = [(abs(lane - (count - 1) / 2), 0, lane) for lane in range(count)]
+        heapify(free)
+        busy = deque()
+        for i in ordered:
+            while busy and ys[i] - busy[0][0] >= reach:
+                heappush(free, busy.popleft()[1])
+            distance, uses, lane = heappop(free)
+            result[i] = x + width * 0.78 * (lane / (count - 1) - 0.5)
+            busy.append((ys[i], (distance, uses + 1, lane)))
     return result
