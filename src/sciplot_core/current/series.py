@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from sciplot_core.rendering_contract import contract_value, contract_binding
+from sciplot_core.rendering_contract.registry import capabilities, contract_value, render_value
 from sciplot_core.rendering_contract.projection import specimen_style, tint
 from .panel import data_layers, render_data
 
@@ -44,9 +44,9 @@ def slots(records, links, columns, cats, kind):
     return samples
 
 
-def style_parts(link, color, unified):
+def style_parts(link, color, contract, publication_marks):
     if link.get("stacked") or "component" in link:
-        strength = contract_value("bar.stack_tint") if unified else 0.5
+        strength = contract_value("bar.stack_tint", contract) if publication_marks else 0.5
         return tint(
             color, strength * link.get("part", 0) / max(1, link.get("parts", 1) - 1)
         )
@@ -126,13 +126,14 @@ def drawing(fig, *, fitting=False):
             v = src["statistics"][src["sample_id"]]["values"]
             xx = [x[0]] * len(v)
             point = layer["marks"][0]["style"]
-            style = specimen_style()
+            contract = spec.get("rendering_contract")
+            style = specimen_style(contract)
             color = point.get("marker_color", "#555555")
-            if spec.get("rendering_contract") == contract_binding() and link.get("connect"):
+            if capabilities(contract).specimen_shapes and link.get("connect"):
                 style.update(marker=point["marker"], marker_opacity=1.0,
-                             marker_color=tint(color, contract_value("specimen.tint")))
+                             marker_color=tint(color, contract_value("specimen.tint", contract)))
             else:
-                style.update(marker_color=color, marker_opacity=contract_value("specimen.opacity"))
+                style.update(marker_color=color, marker_opacity=render_value("specimen.opacity", contract))
             auxiliary(
                 layer,
                 "point",

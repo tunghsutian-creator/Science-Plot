@@ -54,7 +54,7 @@ def jitter(xs, width, ys=None, *, span=None):
 def specimen_positions(ir, layer, values):
     """Pack sampled heights in final millimetres. Only display x may move."""
     from math import hypot
-    from sciplot_core.rendering_contract import contract_value
+    from sciplot_core.rendering_contract.registry import render_value
     from .mark_geometry import fraction
     from sciplot_core.plot_layout.decorations import PT_MM
 
@@ -85,9 +85,9 @@ def specimen_positions(ir, layer, values):
             continue
         if x in boxes:
             half = boxes[x]["width_data"] * slot / 2
-            limit = min(contract_value("box.lane_fraction") * half, half - diameter / 2)
+            limit = min(render_value("box.lane_fraction", ir.get("rendering_contract")) * half, half - diameter / 2)
         else:
-            limit = contract_value("specimen.offset_fraction") * slot
+            limit = render_value("specimen.offset_fraction", ir.get("rendering_contract")) * slot
         # Use a mirrored set of slots. At each height take the lane furthest
         # from nearby ink, keeping the original row identity and measured y.
         # Bound the search cost for large groups by reusing balanced lanes.

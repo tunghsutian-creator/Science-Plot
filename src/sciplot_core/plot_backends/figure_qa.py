@@ -18,7 +18,6 @@ from sciplot_core.plot_grammar.mark_geometry import (
     Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
 )
 from sciplot_core.plot_layout.decorations import PT_MM
-from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from sciplot_core.style_values import physical_size_points
 
 
@@ -161,7 +160,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
         points.extend({"view_id": view_id, "x_mm": x, "y_mm": y} for x, y in actual)
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
-    current = ir.get("rendering_contract", {}).get("contract_id") == CURRENT_HOUSE_CONTRACT_ID
+    bound = ir.get("rendering_contract") is not None
     has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
     for view in ir["views"] if has_targets else ():
         panel = panels[view["id"]]
@@ -169,7 +168,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            marks = [mark for mark in layer["marks"] if mark["type"] in _NATIVE_MARKS] if current else []
+            marks = [mark for mark in layer["marks"] if mark["type"] in _NATIVE_MARKS] if bound else []
             if marks:
                 for mark in marks:
                     kind = mark["type"]

@@ -81,12 +81,12 @@ def style_provenance(kind: str, series_index: int = 0, *,
 resolved_style_provenance = style_provenance
 
 
-def specimen_style():
+def specimen_style(binding):
     """MarkerSize is the radius inside the centered edge."""
-    from .registry import contract_value
-    stroke = contract_value("specimen.stroke_pt")
+    from .registry import render_value
+    stroke = render_value("specimen.stroke_pt", binding)
     return dict(marker="circle", marker_line_width_pt=stroke,
-                marker_size_pt=(contract_value("specimen.diameter_pt")-stroke)/2)
+                marker_size_pt=(render_value("specimen.diameter_pt", binding)-stroke)/2)
 
 
 def tint(color, amount):
@@ -94,12 +94,12 @@ def tint(color, amount):
 
 
 
-def scatter_style(count):
+def scatter_style(count, binding):
     """Dense, unconnected measurements retain all rows and proportional strokes."""
     from .registry import contract_value
-    radius = contract_value("marker.size_pt")
-    budget = contract_value("scatter.span_pt") / count
+    radius = contract_value("marker.size_pt", binding)
+    budget = contract_value("scatter.span_pt", binding) / count
     if budget >= radius:
         return {}
-    size = max(contract_value("scatter.minimum_pt"), budget)
-    return dict(marker_size_pt=size, marker_line_width_pt=contract_value("marker.line_width_pt") * size / radius)
+    size = max(contract_value("scatter.minimum_pt", binding), budget)
+    return dict(marker_size_pt=size, marker_line_width_pt=contract_value("marker.line_width_pt", binding) * size / radius)

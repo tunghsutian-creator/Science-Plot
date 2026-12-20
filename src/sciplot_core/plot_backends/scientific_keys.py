@@ -1,6 +1,6 @@
 """Lower compact series keys, point captions and polar grids to measured native nodes."""
 
-from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.registry import render_value
 from .key_layout import Ink, advance
 from math import sin, cos, tau, ceil
 from textwrap import wrap
@@ -66,7 +66,7 @@ def radar_grid(ir, view):
                     **line_settings(
                         dict(
                             line_color="#c7cbd0",
-                            line_width_pt=contract_value("radar.grid_width_pt"),
+                            line_width_pt=render_value("radar.grid_width_pt", ir.get("rendering_contract")),
                         )
                     ),
                 ),
@@ -76,7 +76,7 @@ def radar_grid(ir, view):
         polygon(
             [(x * i / 4, y * i / 4) for x, y in rays(len(first["spokes"]))],
             "#b1b6be",
-            contract_value("radar.grid_width_pt"),
+            render_value("radar.grid_width_pt", ir.get("rendering_contract")),
         )
     return nodes
 
@@ -198,8 +198,8 @@ def decorations(ir, view, panel, page):
         dx = 7 if kind != "point" else 5.6 if keys else 2.8
         swatch_height = 1.8
         if formulas:
-            dx, swatch_height = contract_value("legend.formula_swatch_mm")
-            row = max(row, contract_value("legend.formula_pitch_mm"))
+            dx, swatch_height = render_value("legend.formula_swatch_mm", ir.get("rendering_contract"))
+            row = max(row, render_value("legend.formula_pitch_mm", ir.get("rendering_contract")))
         def formula_width(labels):
             # Include gaps only between entries, never after the last glyph.
             return sum(advance(k, legend) + 5 for k in labels) - 1

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
-from sciplot_core.rendering_contract.registry import unified, contract_binding
+from sciplot_core.rendering_contract.registry import capabilities
 
 from .display import resolve_display_curves
 from .domain_values import nonnegative_minimum, numeric_axis, previous_auto_ticks
@@ -45,6 +45,7 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], *,
                    replay_ticks: bool = False) -> dict[str, Any]:
+    caps = capabilities(spec.get("rendering_contract"))
     ticks_by_scale = {}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
@@ -88,7 +89,7 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
-                unified=unified(spec.get("rendering_contract")),
+                unified=caps.publication_bounds,
                 profile=profile if spec.get("publication_spacing") else None, rows=rows,
                 height=max(1, spec["layout"]["height_mm"] - 16.5),
                 transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
@@ -96,7 +97,7 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
         if (dimension == "x" and len(ticks) >= 5 and scale["transform"] == "linear"
-                and spec.get("rendering_contract") == contract_binding()
+                and caps.compact_facet_ticks
                 and any(layer.get("facet") == "horizontal" for layer in layers)):
             # Keep the zero anchor on narrow facets. A fixed tick list still wins.
             ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0)::2]
