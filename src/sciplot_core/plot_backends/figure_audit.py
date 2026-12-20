@@ -71,7 +71,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                             for key, value in expected["settings"].items()
                         ):
                             raise ValueError(f"Managed scalar grid {mark['id']} changed its image or bound colorbar settings.")
-                    marks.append({"id": mark["id"], "type": "scalar_grid", "native_primitive_count": len(nodes) - 1,
+                    marks.append({"id": mark["id"], "type": "scalar_grid", "native_primitive_count": sum(n["type"]=="image" for n in nodes),
                                   "geometry_hash": content_hash(nodes), "geometry_checked": True,
                                   "color_range": grids[mark["id"]]["color_range"]})
                     continue

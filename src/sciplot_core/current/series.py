@@ -2,8 +2,9 @@
 
 from copy import deepcopy
 
+from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.projection import specimen_style, tint
 from .panel import data_layers, render_data
-from sciplot_core.plot_grammar.boxplots import jitter
 
 
 def slots(records, links, columns, cats, kind):
@@ -43,11 +44,12 @@ def slots(records, links, columns, cats, kind):
     return samples
 
 
-def style_parts(link, color):
-    if "component" in link:
-        tint = 0.5 * link.get("part", 0) / max(1, link.get("parts", 1) - 1)
-        rgb = [int(color[i : i + 2], 16) for i in (1, 3, 5)]
-        color = "#" + "".join(f"{round(v + (255 - v) * tint):02x}" for v in rgb)
+def style_parts(link, color, unified):
+    if link.get("stacked") or "component" in link:
+        strength = contract_value("bar.stack_tint") if unified else 0.5
+        return tint(
+            color, strength * link.get("part", 0) / max(1, link.get("parts", 1) - 1)
+        )
     return color
 
 
@@ -122,18 +124,17 @@ def drawing(fig, *, fitting=False):
                     "Specimen points require mean, sd and individual value records."
                 )
             v = src["statistics"][src["sample_id"]]["values"]
-            xx = jitter([x[0]] * len(v), 0.32 / link.get("parts", 1), v)
+            xx = [x[0]] * len(v)
             auxiliary(
                 layer,
                 "point",
                 xx,
                 v,
-                marker="circle",
+                **specimen_style(),
                 marker_color=layer["marks"][0]["style"].get("marker_color", "#555555"),
-                marker_opacity=0.30,
-                marker_size_pt=1.65,
-                marker_line_width_pt=0.18,
+                marker_opacity=contract_value("specimen.opacity"),
             )
+            layers[-1]["specimens"] = True
     for (_, color), points in paths.items():
         if len(points) > 1:
             x, y = zip(*points, strict=True)
@@ -143,7 +144,6 @@ def drawing(fig, *, fitting=False):
                 list(x),
                 list(y),
                 line_color=color,
-                line_width_pt=0.9,
                 line_style="solid",
             )
     return spec, data

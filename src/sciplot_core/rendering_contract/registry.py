@@ -20,7 +20,7 @@ def content_hash(value: dict[str, Any]) -> str:
 
 
 _PINNED_CONTENT_HASHES = {
-    CURRENT_HOUSE_CONTRACT_ID: "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47",
+    CURRENT_HOUSE_CONTRACT_ID: "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30",
     COMPOSITION_CONTRACT_ID: "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283",
 }
 
@@ -53,6 +53,27 @@ def writer_binding() -> dict[str, str]:
     return contract_binding(CURRENT_HOUSE_CONTRACT_ID)
 
 
+_V32_HASH = "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47"
+
+
+def unified(binding):
+    return binding == contract_binding()
+
+
+@lru_cache(maxsize=1)
+def _v32_snapshot():
+    previous = load_contract()
+    properties = previous["properties"]
+    for key in ('errorbar.line_width_pt', 'bar.stack_outline_pt', 'scatter.span_pt', 'scatter.minimum_pt', 'legend.compact_key_length_mm', 'bar.stack_tint', 'specimen.diameter_pt', 'specimen.stroke_pt', 'specimen.opacity', 'box.max_width_mm', 'reference.tint', 'reference.edge', 'radar.grid_width_pt'):
+        del properties[key]
+    for key, value in {'line.width_pt': 1.2, 'bar.border_width_pt': 0.7, 'legend.edge_padding_mm': 1.0, 'legend.curve_clearance_mm': 2.0, 'panel_label.font_size_pt': 7.0}.items():
+        properties[key]["value"] = value
+    if content_hash(previous) != _V32_HASH:
+        raise ValueError("Invalid 3.2 snapshot.")
+    previous["content_hash"] = _V32_HASH
+    return previous
+
+
 _PRE_BAND_HASH = "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
 
 
@@ -63,7 +84,7 @@ def is_pre_band_binding(binding) -> bool:
 @lru_cache(maxsize=1)
 def _pre_band_snapshot():
     """Reconstruct the previous immutable v2 binding for existing projects."""
-    previous = load_contract()
+    previous = deepcopy(_v32_snapshot())
     previous["properties"]["band.border_width_pt"]["value"] = 1.2
     previous["properties"]["band.fill_opacity"]["value"] = 1.0
     previous["properties"]["export.veusz_pdf_dpi"]["value"] = 72
@@ -76,6 +97,8 @@ def _pre_band_snapshot():
 def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
     from jsonschema import Draft202012Validator
     Draft202012Validator(binding_schema()).validate(binding)
+    if binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V32_HASH}:
+        return deepcopy(_v32_snapshot())
     if is_pre_band_binding(binding):
         return deepcopy(_pre_band_snapshot())
     if binding != contract_binding(binding["contract_id"]):

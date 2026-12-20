@@ -116,6 +116,10 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         left, right = _cell(xs, x)
         name = grid_dataset_name(key)
         (tile,) = (n for n in nodes if n["settings"].get("data") == name)
+        if layer.get("facet"):
+            from .scalar_grid import facet_bounds
+            a,b=facet_bounds(row,len(ys))
+            return [tile],[(a+(b-a)*fx(left),0.,a+(b-a)*fx(right),1.)]
         return [tile], [(fx(left), fy(low), fx(right), fy(high))]
 
     if nodes != mark_nodes(ir, view, layer, mark):

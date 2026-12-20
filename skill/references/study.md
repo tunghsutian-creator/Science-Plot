@@ -1,6 +1,6 @@
-# SciPlot 3.2 论文工作台
+# SciPlot 3.3 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.2 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.3 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -93,13 +93,19 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
 | `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
 
-## 3.2 出版排版
+## 3.3 出版排版
+
+- 主线和样线默认 1 pt，标记按 4.8 pt 外径圆等面积换算，单试样圆点约 3.5 pt。坐标轴与误差线 0.8 pt，轴标题及刻度 7 pt，图例、角标和雷达文字 6 pt。绘图参数 `marker_size_pt` 仍表示描边中心线以内的半径。普通柱无外框，堆叠柱的浅色顶层使用同色系细边。
+- 图例与轴、数据的墨迹净距下限分别为 1.8、1.5 mm。出现 `legend_clearance` 时复核文字和误差帽位置，可在建图时精简条件名、调整图例列数、加大画幅或预留纵轴空间。末刻度可以低于上限。
+- 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。
+- 性能比较图可用 `"group_order":["This work","Comparison"]` 排序。概览时可传 `"group_styles":{"This work":{"color":"#3568C0","marker":"circle"}}` 指定大类符号。对照默认使用淡实填、深色描边。
+- 多样品 records 剖面图可在 `slope_map` 或关联的 `heatmap` 面板指定 `"facet":"horizontal","panel_size":"180x55"`，保留实际采样间隔，各分面共享横坐标范围和色标。
 
 - 分组柱、堆叠柱的条件图例自动使用所有样品的色带。用 `condition_labels` 把原始条件值映射到简明的图例文本。双条件 × 多样品的线图可加 `"legend_mode":"layered"`，用条件色带和样品色线分两层显示。
 - `performance_comparison` 支持 `legend_mode` 为 `overview` 或 `detail`。概览按样品的 `group` 合并。详细模式按配方合并本工作，保留每种文献材料的独立符号。文献样品需声明 `"role":"reference"`。
 - 跨配方趋势用 `"marks":"point","connect":true`。同一条件的线、点与误差棒共用颜色。加 `show_values:true` 展示底层单试样，`point_labels:true` 为每个配方标一次名称。绝对上下界用 `"marks":"point","bounds":["Low","High"]`，不能混入标准差列。
 - records 曲线可用 `"segment_column":"Region"` 指定区段列。中间连续的 model 测点用实线，两端 extension 以虚线接到模型边界。用 `corner_label` 标注样品。组图需要同一高度时，在各面板指定相同的 `y_limits` 数组，须包含全部测量与不确定度。
-- vGP 默认为点线图。每条曲线至多 25 个实测点时默认全部保留，完全重合的点可共用一个符号。更密的曲线按物理弧长错相选点，显式 marker_every 仍优先。柱状图从零起，箱线图按实测范围自动留白。
+- vGP 默认为点线图。每条曲线至多 25 个实测点时默认全部保留，完全重合的点可共用一个符号。更密的曲线按实际弧长和横向覆盖分段，轮流分配标记，显式 marker_every 仍优先。柱状图从零起，箱线图按实测范围自动留白。
 
 ## 关联分图
 

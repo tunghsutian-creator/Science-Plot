@@ -635,14 +635,14 @@ class Axis(widget.Widget):
         if len(s.MajorTicks.manualTicks) > 0:
             ticks = []
             for i in s.MajorTicks.manualTicks:
-                if i >= self.plottedrange[0] and i <= self.plottedrange[1]:
+                if (self.plottedrange[0]-abs(i)*1.e-12 <= i <= self.plottedrange[1]+abs(i)*1.e-12):
                     ticks.append(i)
             self.majortickscalc = N.array(ticks)
 
         if len(s.MinorTicks.manualTicks) > 0:
             ticks = []
             for i in s.MinorTicks.manualTicks:
-                if i >= self.plottedrange[0] and i <= self.plottedrange[1]:
+                if (self.plottedrange[0]-abs(i)*1.e-12 <= i <= self.plottedrange[1]+abs(i)*1.e-12):
                     ticks.append(i)
             self.minortickscalc = N.array(ticks)
 

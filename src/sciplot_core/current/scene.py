@@ -62,6 +62,7 @@ def observed_layout(ir, qa):
         page_mm=[layout["width_mm"], layout["height_mm"]],
         plot_mm=panel["plot_mm"],
         text_mm=labels,
+        legend_clearance=qa.get("legend_clearance",{}),
         locations={
             g["id"]: g["location"]
             for g in ir["guides"]

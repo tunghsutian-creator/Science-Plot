@@ -257,15 +257,19 @@ def validate_labels(fig):
     for axis in view["axes"]:
         _check_axis(fig["rule_id"], scales[axis["scale_id"]], axis)
 
+    if fig["rule_id"] == "performance_radar":
+        from .radar import extent
+        from sciplot_core.rendering_contract.registry import unified
+        bound=extent(fig["sources"][0]["link"]["axes"],f'{fig["fixed_width_mm"]:g}x55') if unified(spec["rendering_contract"]) else 1
     if fig["rule_id"] == "performance_radar" and (
         fig.get("reference_lines")
         or any(
-            sc["domain"] != [-1, 1]
+            sc["domain"] != [-bound,bound]
             or sc["transform"] != "linear"
             or sc["direction"] != "ascending"
             or any(
                 sc["domain_rule"][k] != dict(mode="fixed", value=v)
-                for k, v in (("minimum", -1), ("maximum", 1))
+                for k, v in (("minimum", -bound), ("maximum", bound))
             )
             for sc in spec["scales"]
         )

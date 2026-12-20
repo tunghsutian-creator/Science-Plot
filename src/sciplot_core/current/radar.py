@@ -13,10 +13,15 @@ def project(axes, values, role):
     seen, vertices, spokes = set(), [], []
     for i, (a, v) in enumerate(zip(axes, values, strict=True)):
         if set(a) != {"name", "unit", "scale_min", "scale_max", "direction"}:
-            raise ValueError("Each radar axis requires name, unit, scale_min, scale_max and direction.")
+            raise ValueError(
+                "Each radar axis requires name, unit, scale_min, scale_max and direction."
+            )
         name, unit, direction = a["name"], a["unit"], a["direction"]
         lo, hi = a["scale_min"], a["scale_max"]
-        if not all(isinstance(s, str) and s.strip() == s and s for s in (name, unit)) or name in seen:
+        if (
+            not all(isinstance(s, str) and s.strip() == s and s for s in (name, unit))
+            or name in seen
+        ):
             raise ValueError("Use distinct named performance axes with explicit units.")
         if (
             not all(type(x) in (int, float) and isfinite(x) for x in (lo, hi))
@@ -48,9 +53,9 @@ def select_radar(table, sid, link, rows):
     values, indices = [], []
     for a in link["axes"]:
         cols = [i for i, h in enumerate(table.headers) if header(h)[0] == a["name"]]
-        if len(cols) != 1 or canonical_unit(header(table.headers[cols[0]])[1]) != canonical_unit(
-            a["unit"]
-        ):
+        if len(cols) != 1 or canonical_unit(
+            header(table.headers[cols[0]])[1]
+        ) != canonical_unit(a["unit"]):
             raise ValueError(f"Missing or inconsistent radar column/unit: {a['name']}.")
         col = cols[0]
         v = table.rows[n][col]
@@ -65,7 +70,9 @@ def select_radar(table, sid, link, rows):
         end=n + 1,
         details=dict(radar_values=values, axis_columns=indices),
     )
-    return dict(source=replace(table, rows=raw, selection=trace), x=0, y=1, unit_row=None)
+    return dict(
+        source=replace(table, rows=raw, selection=trace), x=0, y=1, unit_row=None
+    )
 
 
 def check(fig, src, layer, style, write):
@@ -75,10 +82,35 @@ def check(fig, src, layer, style, write):
     if (
         link["axes"] != fig["sources"][0]["link"]["axes"]
         or link["role"] != style.get("role", "sample")
-        or vertices != [list(p) for p in zip(cols["x"]["values"], cols["y"]["values"], strict=True)]
+        or vertices
+        != [list(p) for p in zip(cols["x"]["values"], cols["y"]["values"], strict=True)]
     ):
         raise ValueError("Radar vertices must exactly match the physical source.")
     if write:
         layer.update(spokes=spokes, closed=link["role"] == "sample")
     if layer.get("spokes") != spokes or layer["closed"] != (link["role"] == "sample"):
         raise ValueError("Inconsistent radar axis or polygon.")
+
+
+def extent(axes, panel_size):
+    """Budget the vertical label stack, units and outer tick before the grid."""
+    from textwrap import wrap
+    from math import ceil
+    from sciplot_core.rendering_contract import contract_value
+    from sciplot_core.plot_layout.decorations import PT_MM
+
+    em = contract_value("legend.font_size_pt") * PT_MM
+    half = 25 if panel_size == "120x55" else 17
+
+    def reserve(i):
+        return (len(wrap(axes[i]["name"], 18)) + 2) * 1.2 * em + 1.1
+
+    bottom = ceil(len(axes) / 2)
+    radius = min(
+        half - 1,
+        27.5 - reserve(0),
+        (27.5 - reserve(bottom)) / abs(cos(tau * bottom / len(axes))),
+    )
+    if radius <= 0:
+        raise ValueError("Shorten the radar axis labels.")
+    return half / radius

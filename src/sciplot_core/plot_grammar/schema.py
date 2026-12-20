@@ -104,7 +104,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     if not resolved:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
-    fields.update(condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
+    fields.update(specimens=BOOL,key_rank={"type":"integer"}, condition_title=TEXT, facet={"const":"horizontal"}, condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
                   sample_key=TEXT, overview_key=TEXT, corner_label=TEXT, connected=BOOL,
                   model_span={"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}},
                   spokes={"type":"array","minItems":3,"maxItems":8,

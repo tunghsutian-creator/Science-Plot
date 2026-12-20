@@ -7,7 +7,7 @@ ordering are resolved upstream; no policy or template is loaded here.
 from importlib import import_module
 from typing import Any
 
-from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, scale_name
+from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, marker_settings, scale_name
 from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI, _text, native_name, number_unit
 from sciplot_core.plot_layout.decorations import guide_metrics
 from .scientific_labels import axis_text_settings, native_label
@@ -161,27 +161,21 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
         if mark["type"] == "line":
             settings.update(line_settings(style, "PlotLine"))
         elif mark["type"] == "point" and style["marker_opacity"] != 0:
-            settings.update({
-                "marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
-                "MarkerLine/hide": False, "MarkerFill/hide": False,
-                "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
-                "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
-                "MarkerLine/transparency": round((1 - style["marker_opacity"]) * 100),
-                "MarkerFill/transparency": round((1 - style["marker_opacity"]) * 100),
-                "thinfactor": style["marker_thin_factor"],
-            })
+            settings.update(marker_settings(style))
     return {"type": "xy", "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",
             "settings": settings}
 
 
-def fit_scored_keys(interface: Any, guides: list[dict[str, Any]], nodes: list[dict[str, Any]]) -> None:
-    """Resolve only overflowing automatic anchors using Veusz's own measured key."""
-    locations = {guide["id"]: guide["location"] for guide in guides if "position_fraction" in guide}
+def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> None:
+    """Fit the measured key including the pen ends in the actual native frame."""
+    from .key_layout import Ink, native_cells
+    guides=ir["guides"]
+    locations = {guide["id"]: guide["location"] for guide in guides}
     document = interface.document
     dpi = NATIVE_MEASUREMENT_DPI
     for node in nodes:
         location = locations.get(node.get("semantic_id", ""))
-        if location is None or node["type"] != "key" or node["settings"]["horzPosn"] != "manual":
+        if location is None or node["type"] != "key":
             continue
         key = document.resolveWidgetPath(None, node["path"])
         helper = import_module("veusz.document").PaintHelper(
@@ -191,10 +185,24 @@ def fit_scored_keys(interface: Any, guides: list[dict[str, Any]], nodes: list[di
         frame = tuple(mm * dpi / 25.4 for mm in (x, y, x + width, y + height))
         key.draw(frame, helper)
         box, = helper.getControlGraph(key)
-        left, top = box.posn
-        box_width, box_height = box.dims
-        vertical, horizontal = location.split("-")
-        if left < frame[0] or left + box_width > frame[2]:
-            interface.Set(node["path"] + "/horzPosn", horizontal)
-        if top < frame[1] or top + box_height > frame[3]:
-            interface.Set(node["path"] + "/vertPosn", vertical)
+        view = next(v for v in ir["views"] if v["id"] == node["view_id"])
+        guide = next(g for g in guides if g["id"]==node["semantic_id"])
+        # The native key's control rectangle omits projecting pen end caps.
+        inset = pen_inset(guide)
+        kw, kh = (n*25.4/dpi + 2*inset for n in box.dims)
+        avoid=[]
+        if label:=view["layers"][0].get("corner_label"):
+            from .key_layout import advance
+            lw=advance(label,guide["style"],True)
+            avoid.append([x+width-2-lw,y+1.7,lw,2.6])
+        left, top, _, _ = Ink(ir,view,node["allowed_bounds_mm"]).place(
+            kw,kh,location,avoid=avoid,cells=native_cells(box,dpi,inset),fixed="position_fraction" not in guide)
+        for k,v in dict(horzPosn="manual",vertPosn="manual",
+                        horzManual=(left+inset-x)/width,vertManual=(y+height-top-kh+inset)/height).items():
+            interface.Set(node["path"]+"/"+k,v)
+
+
+def pen_inset(guide):
+    from sciplot_core.plot_layout.decorations import PT_MM
+    return max((m["style"].get("line_width_pt",0) for entry in guide["entries"]
+               for m in entry["marks"]), default=0)*PT_MM/2

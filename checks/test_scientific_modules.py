@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+import pymupdf
 import pytest
 from openpyxl import load_workbook
 
@@ -67,11 +68,20 @@ def test_radar_evidence(tmp_path, size):
         assert w * h >= 120 * 55 * 0.30
     sample, ref = ir["views"][0]["layers"]
     assert sample["closed"] and not ref["closed"]
-    assert ref["marks"][0]["style"]["marker_fill_color"] == "#ffffff"
+    assert ref["marks"][0]["style"]["marker_fill_color"] == "#c0a192"
     assert sum(n["type"] == "polygon" for n in plan) == 5
     assert fig["spec"]["layout"]["width_mm"] == SIZES[size]
     output = tmp_path / "out"
     rec = manuscript.run(file, output_dir=output)
+    with pymupdf.open(output / "figures" / "Fig1a.pdf") as doc:
+        spans = [
+            span
+            for block in doc[0].get_text("dict", flags=0)["blocks"]
+            for line in block["lines"]
+            for span in line["spans"]
+        ]
+        assert spans and all(abs(s["size"] - 6) < 0.05 for s in spans)
+        assert all(doc[0].rect.contains(s["bbox"]) for s in spans)
     wb = load_workbook(output / "source-data.xlsx")
     assert list(wb.active.values)[-1][:4] == ("Foam type B", 2, None, None)
     wb.active.cell(wb.active.max_row, 2, 9)
@@ -132,6 +142,13 @@ def test_components_bounds_and_replicates(tmp_path):
     assert ir["datasets"]["source:1"]["columns"]["y"]["values"] == [7]
     assert fs[0]["datasets"]["source:1"]["columns"]["y"]["values"] == [4]
     assert key_text(calls(fs[0])) == ["U", "V"]
+    bars = figure.compile_plot(fs[0])["views"][0]["layers"]
+    assert [layer["marks"][0]["style"]["border_width_pt"] for layer in bars] == [
+        0,
+        0.65,
+        0,
+        0.65,
+    ]
     layers = fs[1]["spec"]["views"][0]["layers"]
     assert all(
         [m["type"] for m in l0["marks"]] == ["point", "errorbar"] for l0 in layers
@@ -237,7 +254,10 @@ def test_fit_and_baseline_keep_short_labels(tmp_path):
     )
     layers = fig["spec"]["views"][0]["layers"]
     assert [l0["label"] for l0 in layers] == ["Measured", "Fit", "Baseline"]
-    assert all(s["marks"][0]["style"]["line_style"] == "dashed" for s in layers[1:])
+    assert [s["marks"][0]["style"]["line_style"] for s in layers[1:]] == [
+        "dashed",
+        "dotted",
+    ]
 
 
 def calls(fig):
@@ -292,8 +312,8 @@ def test_physical_bar_and_condition_trends(tmp_path):
     )
     ir = figure.compile_plot(bar)
     ys = ir["scales"][1]["domain"]
-    assert ys[0] == 0 and 0.21 <= 1 - 15 / ys[1] <= 0.29
-    assert ir["views"][0]["axes"][1]["ticks"][-1] == ys[1]
+    assert ys[0] == 0 and 0.21 <= 1 - 15 / ys[1] <= 0.30
+    assert ir["views"][0]["axes"][1]["ticks"][-1] == 20 < ys[1]
     assert all(
         lay["marks"][0]["width_data"] == pytest.approx(0.13)
         for lay in ir["views"][0]["layers"]
@@ -392,11 +412,12 @@ def test_layered_lines_and_comparison_keys(tmp_path):
                 legend_mode="layered",
                 conditions=["dry", "wet"],
                 condition_labels={"wet": "Water"},
+                condition_title="Treatment",
             )
         ],
         styles,
     )
-    assert key_text(calls(curve)) == ["dry", "Water", "A", "B"]
+    assert key_text(calls(curve)) == ["Treatment", "dry", "Water", "A", "B"]
     tmp_path = tmp_path / "comparison"
     tmp_path.mkdir()
     styles["B"].update(role="reference", group="Published")
@@ -412,18 +433,28 @@ def test_layered_lines_and_comparison_keys(tmp_path):
         tmp_path,
         {"q": measures},
         [
-            dict(base, name="Summary", legend_mode="overview", panel_size="60x55"),
+            dict(
+                base,
+                name="Summary",
+                legend_mode="overview",
+                panel_size="60x55",
+                group_order=["Published", "This work"],
+                group_styles={"This work": {"marker": "circle", "color": "#0248bc"}},
+            ),
             dict(base, name="Details", legend_mode="detail", panel_size="120x55"),
         ],
         styles,
     )
-    assert key_text(calls(overview)) == ["This work", "Published"]
+    assert key_text(calls(overview)) == ["Published", "This work"]
+    for layer in figure.compile_plot(overview)["views"][0]["layers"][:2]:
+        point = layer["marks"][0]["style"]
+        assert point["marker"] == "circle" and point["marker_color"] == "#0248bc"
     assert key_text(calls(detail)) == ["This work", "A", "Published", "B dry", "B wet"]
     assert (
         detail["spec"]["views"][0]["layers"][2]["marks"][0]["style"][
             "marker_fill_color"
         ]
-        == "#ffffff"
+        == "#e2cfc2"
     )
 
 

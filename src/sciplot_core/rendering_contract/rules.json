@@ -136,9 +136,8 @@
     "bound_heatmap": "heatmap",
     "rheology_vgp": "van_gurp_palmen"
   },
-  "scatter": {"span_pt": 98, "normal_pt": 2.0, "minimum_pt": 0.4},
   "condition_colors": ["#222222", "#3167bf", "#c94a54", "#158c80", "#815aaf", "#a4722e"],
-  "bar_style": {"error_color":"#222222", "panel_fraction": 0.065, "max_slot_fraction": 0.40, "border_width_pt": 0.0},
+  "bar_style": {"error_color":"#222222", "panel_fraction": 0.065, "max_slot_fraction": 0.40},
   "axis_titles": {
     "temperature": ["T"], "omega": ["Angular frequency"], "frequency": ["f"],
     "time": ["t"], "stress": ["σ"], "strain": ["ε"],
@@ -184,7 +183,7 @@
     "rheology_creep": {"x":"time","y":"shear_strain"},
     "rheology_stress_relaxation": {"x":"time","y":"norm","x_scale":"log","variable_scale":["x"]},
     "rheology_tts": {"x":"reduced_frequency","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
-    "van_gurp_palmen": {"x":"modulus","y":"phase","marks":"point_line","compact_markers":true},
+    "van_gurp_palmen": {"x":"modulus","y":"phase","marks":"point_line"},
     "uvvis_spectrum": {"x":"wavelength","y":"absorbance"},
     "ftir_spectrum": {"stack":true,"x":"wavenumber","y":"transmittance","y_options":["transmittance","absorbance"],"hide_y_ticks":true},
     "xrd_pattern": {"x":"diffraction_angle","y":"intensity","hide_y_ticks":true},

@@ -795,7 +795,8 @@ class PointPlotter(GenericPlotter):
             else:
                 painter.setPen( qt.QPen( qt.Qt.PenStyle.NoPen ) )
 
-            utils.plotMarker(painter, x+width/2, yp, s.marker, markersize)
+            utils.plotMarkers(painter, (x+width/2,), (yp,), s.marker, markersize,
+                              equalarea=s.MarkerFill.newMarkerSizes)
 
         painter.restore()
 

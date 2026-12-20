@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.rendering_contract.registry import unified
 
 from .display import resolve_display_curves
 from .domain_values import nonnegative_minimum, numeric_axis, previous_auto_ticks
@@ -70,7 +71,9 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
             profile = None
         if dimension == "y":
             rows = len({s["condition_key"] for s in layers if "condition_key" in s and "sample_key" not in s})
-            if "bar" in marks:
+            if any("overview_key" in s for s in layers):
+                profile="overview"
+            elif "bar" in marks:
                 profile = "bar"
             elif "boxplot" in marks:
                 profile = "box"
@@ -85,6 +88,7 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
+                unified=unified(spec.get("rendering_contract")),
                 profile=profile if spec.get("publication_spacing") else None, rows=rows,
                 height=max(1, spec["layout"]["height_mm"] - 16.5),
                 transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,

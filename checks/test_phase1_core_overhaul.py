@@ -660,7 +660,7 @@ def test_xrd_padding_dsc_orientation_and_auto_interval_threshold(tmp_path):
 
 def test_previous_ticks_require_an_exact_sealed_projection(tmp_path):
     source = table(tmp_path, "old", "Strain,Tensile stress\n0,1\n.1,2\n.3,5\n")
-    fig = build(dict(rule_id="tensile_curve", source=source, x_padding=[0.05, 0.05]), project.new(), {})
+    fig = build(dict(rule_id="tensile_curve", source=source, x_padding=[0.05, 0.05], y_padding=[0.05, 0.05]), project.new(), {})
     spec = fig["spec"]
     axis = spec["views"][0]["axes"][0]
     assert axis["ticks"][-1] == 0.3
