@@ -32,9 +32,9 @@ def bind_dependencies(doc, added, origin=None):
             if not code:
                 continue
             sid, condition = src["sample_id"], link["condition"]
-            if sid not in src.get("statistics", {}):
+            if sid not in src.get("statistics", src.get("box_review", {})):
                 raise ValueError(
-                    "review_with requires a mean and sample SD table with individual values."
+                    "review_with requires individual values with a summary or box."
                 )
             required = rule_for(f["rule_id"])[1].get("review_from")
             candidates = [
@@ -54,7 +54,7 @@ def bind_dependencies(doc, added, origin=None):
                     f"{f['name']}: expected one linked {code} {required or 'measurement'} trace for {sid} / {condition}."
                 )
             ref = candidates[0]
-            stats = src["statistics"][sid]
+            stats = src.get("statistics", src.get("box_review"))[sid]
             if origin:
                 # Repeating a drawing never certifies a different experiment.
                 prior = origin["reviews"][f["recipe_origin"]["plot_id"], sid, condition]
@@ -84,15 +84,20 @@ def pending(doc):
     issues = []
     for f in doc["figures"]:
         for src in f["sources"]:
-            for category, r in src.get("statistics", {}).items():
+            for category, r in src.get("statistics", src.get("box_review", {})).items():
                 i = src["categories"].index(category)
                 sid = src["category_ids"][category]
                 try:
-                    validate_statistics(r)
+                    cols = f["datasets"][src["dataset_id"]]["columns"]
+                    if "box_review" in src:
+                        aligned = r["values"] == cols["y"]["values"]
+                    else:
+                        validate_statistics(r)
+                        aligned = matches(cols, i, r)
                     link = src.get("link", {})
                     valid = (
                         sid == r["sample_id"]
-                        and matches(f["datasets"][src["dataset_id"]]["columns"], i, r)
+                        and aligned
                         and (not link or link["condition"] == r["condition"])
                         and (
                             fingerprint(doc, r["review_with"], sid, r["condition"])

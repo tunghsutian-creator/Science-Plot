@@ -103,7 +103,11 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         "legend": closed({"visible": BOOL, "label": TEXT}), "z_order": {"type": "integer"}, "visible": BOOL}
     if not resolved:
         fields["style"] = scope_schema(layer=True)
-    return closed(fields, [key for key in fields if key != "visible"])
+    required = [key for key in fields if key != "visible"]
+    fields.update(condition_key=TEXT,key_group=TEXT, point_label=TEXT, closed=BOOL,
+                  spokes={"type":"array","minItems":3,"maxItems":8,
+                          "items":closed({"name":TEXT,"unit":TEXT,"outer":NUMBER})})
+    return closed(fields, required)
 
 
 def guide_schema(*, resolved: bool = False) -> dict[str, Any]:

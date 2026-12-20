@@ -186,7 +186,7 @@ def handle(path, request, *, renderer=None):
         with study.locked():
             return dict(proposals=proposals.listing(study))
     if op == "accept":
-        return proposals.accept(study, request["proposal_id"])
+        return proposals.accept(study, request["proposal_id"], renderer)
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))
     if op == "deliver":

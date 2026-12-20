@@ -205,7 +205,7 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
     assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {
         "Figure 1"
     }
-    assert out["publication"]["checked_numbers"] == 14
+    assert out["publication"]["checked_numbers"] == 20
     public = load_workbook(target / "source-data.xlsx")
     assert public.sheetnames == ["Figure 1"]
     assert [
@@ -213,7 +213,14 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
         for r in public.active.values
         if r[0] in ("A dry", "B dry") and isinstance(r[1], (int, float))
     ] == [("A dry", 8, 1), ("B dry", 12, 1)]
-    assert all("individual" not in str(row) for row in public.active.values)
+    assert [row[2] for row in public.active.values if row[1] == "value"] == [
+        7,
+        8,
+        9,
+        11,
+        12,
+        13,
+    ]
     public.close()
     book = load_workbook(target / "internal/trace.xlsx")
     assert book.sheetnames == ["Contents", "Trace", "Fig1b", "Fig1a"]
@@ -512,7 +519,8 @@ def test_workbook_input_pin_and_full_category_labels(tmp_path):
     )
     result = service.create(req)
     labels = [f"{s} {c}" for s in styles for c in ("30%", "60%")]
-    assert result["axes"][0]["tick_labels"] == labels
+    assert result["axes"][0]["tick_labels"] == list(styles)
+    assert [s["label"] for s in result["series"]] == labels
     assert result["axes"][0]["style"]["minor_ticks_visible"] is False
     page["C7"] = 0.79
     book.save(source)
@@ -526,7 +534,7 @@ def test_workbook_input_pin_and_full_category_labels(tmp_path):
 
     with pymupdf.open(final["pdf"]) as document:
         text = "".join(document[0].get_text().split())
-        assert all(label.replace(" ", "") in text for label in labels)
+        assert all(label in text for label in [*styles, "30%", "60%"])
 
 
 def test_same_measurements_drive_the_map_and_a_named_subset(tmp_path):

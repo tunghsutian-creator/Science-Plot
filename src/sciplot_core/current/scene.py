@@ -122,6 +122,12 @@ class Panel:
             },
             guides=list(self.guides),
         )
+        if self.fig["rule_id"] == "performance_radar":
+            sources = self.fig["sources"]
+            overview.update(
+                performance_axes=sources[0]["link"]["axes"],
+                physical_values={s["sample"]: s["radar_values"] for s in sources},
+            )
         return overview
 
     def resolve(self, fields):

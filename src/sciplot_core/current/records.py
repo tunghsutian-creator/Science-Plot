@@ -26,13 +26,19 @@ def _index(table):
     names = table.headers
     sample = _field(names, "Sample", required=True)
     condition = _field(names, "Condition")
-    _field(names, "Statistic")
+    component = _field(names, "Component")
+    if component is not None:
+        if condition is not None:
+            raise ValueError("Use Component separately from Condition.")
+        condition = component
     rows = defaultdict(list)
     for n, row in enumerate(table.rows[1:], 1):
         sid = row[sample]
         group = row[condition] if condition is not None else None
         if not isinstance(sid, str) or not sid.strip() or sid.strip() != sid:
             raise ValueError(f"{table.name} row {n + 1}: a Sample ID is required.")
+        if component is not None and not group:
+            raise ValueError(f"{table.name} row {n + 1}: missing Component.")
         if group not in (None, "") and (
             not isinstance(group, str) or group != group.strip()
         ):
@@ -101,6 +107,10 @@ def _summary(table, rows, col, sid, link, kind):
                 f"{sid}: box order, range or supplied mean differs from the measurements."
             )
         detail["boxes"] = {sid: stats}
+        if link.get("review_panel"):
+            detail["box_review"] = {
+                sid: dict(sample_id=sid, condition=condition, values=values)
+            }
         return observations, detail, {}
     if set(stats) != {"mean", "sd"}:
         raise ValueError(
@@ -182,8 +192,8 @@ def select(table, rule, sid, link, cache):
         cache[key] = _index(table)
     ident = ("selected", link["table"])
     if ident not in cache:
-        cache[ident] = (key, set())
-    data_key, selected = cache[ident]
+        cache[ident] = (key, set(), table)
+    data_key, selected, _ = cache[ident]
     if data_key != key:
         raise ValueError(
             "All panels consuming one named table require the same input snapshot."
@@ -192,7 +202,11 @@ def select(table, rule, sid, link, cache):
         view = _matrix(table, rule, link, cache[key])
         selected.update(view["source"].selection["rows"])
         return view
-    condition = link["condition"]
+    condition = link.get("component", link["condition"])
+    if ("component" in link) != (_field(table.headers, "Component") is not None):
+        raise ValueError(
+            f"{table.name}: match components to an explicit Component column."
+        )
     rows = cache[key].get((sid, condition), [])
     if "row_mask" in link:
         rows = _masked_rows(table, key, link["row_mask"], rows, cache)
@@ -202,6 +216,10 @@ def select(table, rule, sid, link, cache):
         )
     selected.update(rows)
     names = table.headers
+    if "axes" in link:
+        from .radar import select_radar
+
+        return select_radar(table, sid, link, rows)
     details = {}
     start, end = rows[0], rows[-1] + 1
     columns = {"y": _channel(table, rule, link, "y")}
@@ -216,6 +234,20 @@ def select(table, rule, sid, link, cache):
             raise ValueError(
                 f"{sid}: supply one value or an explicit Statistic column."
             )
+        if "bounds" in link:
+            if bounds or len(rows) != 1:
+                raise ValueError(
+                    "Absolute bounds require a single measurement without SD."
+                )
+            for k, name in zip(("low", "high"), link["bounds"], strict=True):
+                matches = [i for i, h in enumerate(names) if header(h)[0] == name]
+                if len(matches) != 1 or canonical_unit(
+                    header(names[matches[0]])[1]
+                ) != canonical_unit(header(names[col])[1]):
+                    raise ValueError(f"Check interval column and unit: {name}.")
+                columns["y_" + k] = matches[0]
+                bounds[k] = number(table.rows[rows[0]][matches[0]], rows[0], matches[0])
+            details["interval"] = "absolute bounds"
         details["category_ids"] = {sid: sid}
         raw = [
             ["Sample", names[col], *bounds],
@@ -224,7 +256,8 @@ def select(table, rule, sid, link, cache):
         opts.update(x=0, y=1)
         if bounds:
             opts.update(low=2, high=3)
-            columns.update(y_low=col, y_high=col)
+            columns.setdefault("y_low", col)
+            columns.setdefault("y_high", col)
     else:
         bounds = {}
         if link.get("statistic") == "mean":
@@ -259,7 +292,7 @@ def coverage(cache, profiles):
     for key, item in cache.items():
         if key[0] != "selected":
             continue
-        source, used = item
+        source, used, key_table = item
         for (sid, condition), rows in cache[source].items():
             unused = sum(n not in used for n in rows)
             if not unused:
@@ -267,6 +300,7 @@ def coverage(cache, profiles):
             if (
                 sid not in profiles
                 or condition is not None
+                and _field(key_table.headers, "Component") is None
                 and condition not in profiles[sid].get("conditions", {})
             ):
                 raise ValueError(

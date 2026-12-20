@@ -1,6 +1,6 @@
-# SciPlot 3.0 论文工作台
+# SciPlot 3.1 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 3.1 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -92,3 +92,19 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 | `sciplot_study_propose` | 提交候选，等待用户审核 |
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
 | `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
+
+## 3.1 关联分图
+
+在 `paper.samples` 声明实验配方与对照。默认 `role="sample"`，文献对照使用独立 ID、`role="reference"`、`group`、短 `label`、全文献材料名 `material`、颜色和符号。不同材料请分开登记。`performance_comparison` 与雷达图共用分组图例。
+
+- 雷达使用 `layout="records"`，一行一个 Sample，其余列按量名和单位命名。必须提供 3 至 8 个有序轴，外侧为较优端。每个配方必须完整，对照可留空，越界值会被拒绝。用 inspect 的 `performance_axes` 和 `physical_values` 核对原值。
+- 分类表按 Sample 聚合横轴。用 Condition 列与 `conditions` 选择各条件，用 Component 列与 `components` 指定由下至上的组分顺序。例 `{"name":"Fig2a","rule_id":"crystal_mass_fraction","table":"fractions","components":["A","B"]}`。绝对区间额外指定 `"bounds":["Low","High"]`，上下界与主值的表头单位相同。补图可用 `"evidence_for":"Fig2a"` 将区间附在同规则正文图的数据块后。
+- 在一配方一条件一个点的面板上，用 `"connect":true` 按条件跨配方连线。点图可选 `"point_labels":true`。分类汇总用 Statistic 列给出 value、mean 和样本 sd。选 marks 为 point 或 bar，配 `"show_values":true` 显示单试样。分类统计和箱线图可用 review_with 绑定上游代表曲线。
+- 对数轴仅用于全正值。流变图可显式传 x_scale 或 y_scale。每组的 series_role 可用 masked 或 flagged 画孤立灰点，fit 画虚线，baseline 画灰色虚线。分组必须明确指定相应的测量子集。
+- 采纳后检查 `renewed` 与 `renewal_conflicts`。无关的 adjust 在分图、表、样品、图组与锁定状态均未变化时保留原 ID，重绘后仍需人工采纳。冲突项请重新读 brief。
+
+以下雷达示例要求 performance 表包含 Sample、Density (g cm⁻³)、Strength (MPa)、Strain (%)，并在表配置中列出样品 ID。
+
+```json
+{"name":"Fig3b","table":"performance","rule_id":"performance_radar","panel_size":"120x55","axes":[{"name":"Density","unit":"g cm⁻³","direction":"lower_is_better","scale_min":0.5,"scale_max":1.5},{"name":"Strength","unit":"MPa","direction":"higher_is_better","scale_min":0,"scale_max":100},{"name":"Strain","unit":"%","direction":"higher_is_better","scale_min":0,"scale_max":50}]}
+```

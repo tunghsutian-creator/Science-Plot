@@ -75,16 +75,13 @@ def command(root, operation, **body):
 
 
 def cli(root, operation, **body):
-    return json.loads(
-        subprocess.check_output(command(root, operation, **body), timeout=45)
-    )
+    return json.loads(subprocess.check_output(command(root, operation, **body), timeout=45))
 
 
 def seed(root):
     op(root, "init", title="Tensile series")
     assert all(
-        (root / name).is_dir()
-        for name in ("raw", "scripts", "prepared", "figures", "delivery")
+        (root / name).is_dir() for name in ("raw", "scripts", "prepared", "figures", "delivery")
     )
     assert len((root / "AGENTS.md").read_text().splitlines()) < 40
     (root / "raw/tensile.csv").write_text("id,extension,value\nA,1,4\nB,1,5\n")
@@ -197,9 +194,7 @@ def test_drift_impact_and_statistics(paper):
     assert (issue["code"], issue["name"]) == ("statistics_pending", "Fig1c")
     with pytest.raises(ValueError):
         op(paper, "deliver")
-    checked = op(
-        paper, "propose", kind="revise", refresh=[dict(table="stats", review=True)]
-    )
+    checked = op(paper, "propose", kind="revise", refresh=[dict(table="stats", review=True)])
     op(paper, "accept", proposal_id=checked["proposal_id"])
     assert not op(paper, "brief")["drift"]
 
@@ -226,9 +221,7 @@ def test_locked_panels_block_refresh_and_edit(paper):
 def test_concurrent_proposals_generation_conflict(paper):
     before = fingerprint(paper)
     alt = dict(kind="adjust", edits={"Fig1b": {"panel.size": "60x110"}})
-    with subprocess.Popen(
-        command(paper, "propose", **ADJUST), stdout=subprocess.PIPE
-    ) as proc:
+    with subprocess.Popen(command(paper, "propose", **ADJUST), stdout=subprocess.PIPE) as proc:
         second = cli(paper, "propose", **alt)
         first = json.loads(proc.communicate(timeout=45)[0])
         assert proc.returncode == 0
@@ -266,9 +259,7 @@ def test_new_process_handoff_and_exact_resize(paper):
     proposal = cli(paper, "propose", base_generation=view["generation"], **ADJUST)
     info = proposal["panels"]["Fig1b"]
     assert info["change_kinds"] == ["presentation"]
-    assert {"panel.reference_lines", "panel.size"} <= {
-        v["field"] for v in info["changes"]
-    }
+    assert {"panel.reference_lines", "panel.size"} <= {v["field"] for v in info["changes"]}
     cli(paper, "accept", proposal_id=proposal["proposal_id"])
     slot = cli(paper, "status")["grid"][0]["panels"][1]
     assert slot["span"] == 2 and slot["panel_size"] == "120x55"
@@ -278,10 +269,7 @@ def test_new_process_handoff_and_exact_resize(paper):
             [120, 55], abs=0.001
         )
     assert (
-        project.read(paper / "Paper.sciplot")[0]["figures"][1]["reference_lines"][0][
-            "value"
-        ]
-        == 1.5
+        project.read(paper / "Paper.sciplot")[0]["figures"][1]["reference_lines"][0]["value"] == 1.5
     )
 
 
@@ -313,8 +301,7 @@ def test_mcp_stdio_tools(paper):
         ),
     ]
     items = [
-        dict(jsonrpc="2.0", id=i, method=m, params=params)
-        for i, (m, params) in enumerate(calls)
+        dict(jsonrpc="2.0", id=i, method=m, params=params) for i, (m, params) in enumerate(calls)
     ]
     items.insert(1, dict(jsonrpc="2.0", method="notifications/initialized"))
     raw = b"".join((json.dumps(r) + "\n").encode() for r in items)
@@ -327,11 +314,9 @@ def test_mcp_stdio_tools(paper):
     assert ping == {} and len(listing["tools"]) == 6
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
-    view, pending, impact, rules, info = [
-        json.loads(v["content"][0]["text"]) for v in results
-    ]
+    view, pending, impact, rules, info = [json.loads(v["content"][0]["text"]) for v in results]
     assert view["figure_count"] == 3 and pending["status"] == "pending"
-    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 46
+    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 47
     assert info["watch"]["s1"] == [[1, 1, 4]]
 
 
@@ -358,9 +343,7 @@ def test_loopback_sse_and_external_proposal(paper):
         def png(path):
             with request(path) as res:
                 data = res.read()
-                assert res.headers["Content-Type"] == "image/png" and data.startswith(
-                    b"\x89PNG"
-                )
+                assert res.headers["Content-Type"] == "image/png" and data.startswith(b"\x89PNG")
                 return struct.unpack(">II", data[16:24])
 
         try:
@@ -373,9 +356,7 @@ def test_loopback_sse_and_external_proposal(paper):
             assert op(paper, "brief")["context"]["panel_notes"]["Fig1b"] == "More width"
             with request("events") as events:
                 assert events.headers["Content-Type"] == "text/event-stream"
-                assert (
-                    events.readline() == b"data: ready\n" and events.readline() == b"\n"
-                )
+                assert events.readline() == b"data: ready\n" and events.readline() == b"\n"
                 obj = cli(paper, "propose", **ADJUST)
                 assert events.readline() == b"data: change\n"
             key = obj["proposal_id"]
@@ -387,9 +368,7 @@ def test_loopback_sse_and_external_proposal(paper):
             assert png("preview/Fig1b.png") == (1200, 550)
             with request("pdf/Fig1b.pdf") as res:
                 assert res.read() == (paper / "figures/Fig1b.pdf").read_bytes()
-            assert api("lock", dict(panel="Fig1b", locked=True))["locked_panels"] == [
-                "Fig1b"
-            ]
+            assert api("lock", dict(panel="Fig1b", locked=True))["locked_panels"] == ["Fig1b"]
         finally:
             server.shutdown()
             thread.join()
@@ -420,9 +399,7 @@ def test_delivery_verify_and_source_budget(paper):
     )
     assert verified["ok"] and verified["verified"] == 3
     study = ROOT / "src/sciplot_core/study"
-    files = [
-        p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts
-    ]
+    files = [p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
     assert all(p.suffix in {".py", ".js", ".css", ".html"} for p in files)
     assert sum(len(p.read_text().splitlines()) for p in files) <= 2500
     for folder in ("src", "development", "skill", "checks"):
@@ -432,6 +409,30 @@ def test_delivery_verify_and_source_budget(paper):
                 and path.is_file()
             ):
                 content = path.read_text().lower()
-                assert (
-                    "pa" + "6" not in content and "weight " + "reduction" not in content
-                ), path
+                assert "pa" + "6" not in content and "weight " + "reduction" not in content, path
+
+
+def test_renew_adjustment_after_disjoint_accept(paper):
+    a = op(paper, "propose", **ADJUST)
+    b = op(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
+    key = b["proposal_id"]
+    result = op(paper, "accept", proposal_id=a["proposal_id"])
+    assert result["renewed"] == [key]
+    fresh = next(p for p in op(paper, "proposals")["proposals"] if p["proposal_id"] == key)
+    assert fresh["status"] == "pending" and fresh["base_generation"] == result["generation"]
+    assert (
+        fresh["generation"] != b["generation"]
+        and fresh["panels"]["Fig1a"]["receipt"]["publication_qa"] == "passed"
+    )
+    op(paper, "accept", proposal_id=key)
+    assert not op(paper, "brief")["pending_proposals"]
+    assert all(s["span"] == 2 for s in op(paper, "brief")["grid"][0]["panels"][:2])
+
+
+def test_renewal_does_not_cross_a_new_lock(paper):
+    a = op(paper, "propose", **ADJUST)
+    b = op(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
+    op(paper, "context", lock="Fig1a")
+    assert not op(paper, "accept", proposal_id=a["proposal_id"])["renewed"]
+    with pytest.raises(project.Conflict):
+        op(paper, "accept", proposal_id=b["proposal_id"])

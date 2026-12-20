@@ -82,6 +82,8 @@ def panel_entries(fig):
                     binding["review_with"] = record["review_with"]
             elif "boxes" in src:
                 binding.update(replicates=count, statistic="external box")
+                if "box_review" in src:
+                    binding["review_with"] = src["box_review"][key]["review_with"]
             yield binding
 
 

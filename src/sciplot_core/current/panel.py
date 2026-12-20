@@ -11,6 +11,8 @@ PANEL_SIZES = {f"{w:g}x{h:g}": (w, h) for h in (55.0, 110.0) for w in WIDTHS}
 def set_size(fig, size):
     if not isinstance(size, str) or size not in PANEL_SIZES:
         raise ValueError(f"Choose panel.size from {list(PANEL_SIZES)}.")
+    if fig["rule_id"] == "performance_radar" and size not in ("60x55", "120x55"):
+        raise ValueError("Radar supports 60x55 and 120x55.")
     width, height = PANEL_SIZES[size]
     fig.update(min_width=width, fixed_width_mm=width, height_mm=height)
 

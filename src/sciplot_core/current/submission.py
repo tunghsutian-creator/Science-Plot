@@ -47,6 +47,11 @@ def block(fig, region=None):
     view = fig["spec"]["views"][0]
     sources = fig["sources"]
     src = sources[0]
+    if "radar_values" in src:
+        yield ["Material", *[f"{a['name']} ({a['unit']})" for a in src["link"]["axes"]]]
+        for s in sources:
+            yield [s["link"]["material"], *s["radar_values"]]
+        return
     labels = [axis["label"] for axis in view["axes"]]
     profiles = src.get("link", {}).get("row_samples")
     if profiles:

@@ -124,8 +124,8 @@ def brief(fig, request, doc):
         cols, indices = ds["columns"], prov["column_indices"]
         link = source.get("link", {})
         b = dict(file=source["file"])
-        if source.get("series_role") == "fit":
-            b["series_role"] = "fit"
+        if "series_role" in source:
+            b["series_role"] = source["series_role"]
         if table["sheet"] is not None:
             b["sheet"] = table["sheet"]
         if link:

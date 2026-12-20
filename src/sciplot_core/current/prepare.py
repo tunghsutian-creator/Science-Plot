@@ -340,12 +340,14 @@ def measurements(request, name, rule, cache):
             sample = opts.get("label") or labels.pop()
         role = opts.get("series_role", "data")
         if (
-            role not in ("data", "fit")
-            or role == "fit"
+            role not in ("data", "fit", "baseline", "flagged", "masked")
+            or role != "data"
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
-            raise ValueError("Use series_role=data, or fit for a prepared XY line.")
-        if role == "fit" and not sample.endswith(" (fit)"):
+            raise ValueError(
+                "Use data or a prepared XY fit, baseline, masked or flagged series."
+            )
+        if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
             sample += " (fit)"
         if not sample.strip() or any(item["sample"] == sample for item in records):
             raise ValueError("Provide a distinct nonempty label for every series.")
@@ -358,10 +360,13 @@ def measurements(request, name, rule, cache):
             unit_row=ur,
             categorical=rule["x"] == "category",
             single_point=bool(
-                table.selection
-                and role != "fit"
-                and rule.get("marks") == "point"
-                and request.get("marks", "point") == "point"
+                role in ("masked", "flagged")
+                or (
+                    table.selection
+                    and role not in ("fit", "baseline")
+                    and rule.get("marks") == "point"
+                    and request.get("marks", "point") == "point"
+                )
             ),
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
@@ -408,7 +413,7 @@ def measurements(request, name, rule, cache):
                 "transforms": [],
             },
         }
-        if role == "fit":
+        if role != "data":
             details["series_role"] = role
         if "sample_id" in opts:
             identifier = opts["sample_id"]

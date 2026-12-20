@@ -24,6 +24,7 @@ from .panel import (
 )
 from sciplot_core.rendering_contract.quantities import catalog
 from .contracts import rule_for, validate_labels, axis_policy
+from .series import slots as sample_slots, drawing
 from .prepare import archive_script, measurements
 
 
@@ -41,6 +42,10 @@ def axis_pair(role, coord, columns, policy, categories, grid):
     if grid:
         limits = grid_extent(grid, columns[0], role, profiles=policy["y"] == "category")
     scale_type = coord["scale"]
+    if scale_type == "log" and any(v <= 0 for v in values if v is not None):
+        raise ValueError(
+            f"A log {role} axis requires strictly positive measurements and bounds."
+        )
     domain, ticks = numeric_axis(values, dimension=role, transform=scale_type)
     zero = policy.get("zero_" + role, False)
     bounds = {
@@ -161,6 +166,8 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
         ]
     else:
         display = dict(options)
+        if kind == "point":
+            display.pop("line_only", None)
         if kind == "point_line" and "marker_every" not in options:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
@@ -234,13 +241,19 @@ def fit(fig, *, auto_columns=False):
             )
         }
     )
+    prepared, data = drawing(fig, fitting=True)
     fitted, attempts, warnings = fit_figure_width(
-        spec, render_data(fig), widths, auto_columns=auto_columns
+        prepared, data, widths, auto_columns=auto_columns
     )
     if fitted is None:
         raise ValueError(
             f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
         )
+    fitted["views"][0]["layers"] = [
+        item
+        for item in fitted["views"][0]["layers"]
+        if not item["id"].startswith("aux:")
+    ]
     fig["spec"] = fitted
     return warnings
 
@@ -333,8 +346,7 @@ def compile_plot(fig):
     validate_labels(fig)
     tok = token(fig)
     return compile_figure(
-        fig["spec"],
-        render_data(fig),
+        *drawing(fig),
         scientific_hash=tok["scientific_hash"],
         presentation_hash=tok["presentation_hash"],
     )
@@ -345,6 +357,10 @@ def build(req, doc, cache, *, link=None):
     for key in ("stack", "legend", "line_only"):
         if key in req and type(req[key]) is not bool:
             raise ValueError(f"{key} must be a boolean.")
+    if name == "performance_radar":
+        if not link or req.get("panel_size", "120x55") not in ("60x55", "120x55"):
+            raise ValueError("Use linked performance axes and a 60x55 or 120x55 panel.")
+        req = {"panel_size": "120x55", **req}
     if rule.get("z") and not link:
         raise ValueError(
             "Use a named records table for sample profiles, with explicit sample IDs and colour quantity."
@@ -407,6 +423,8 @@ def build(req, doc, cache, *, link=None):
             raise ValueError("DSC endotherm must be up or down.")
         coords["y"]["label"] += "   Endo " + ("↑" if req["endotherm"] == "up" else "↓")
     columns = [dataset["columns"] for dataset in data.values()]
+    if link and cats:
+        cats = sample_slots(records, link, columns, cats, kind)
     grid = (
         grid_values(columns[0], profiles=rule["y"] == "category")
         if kind == "grid"
@@ -420,6 +438,15 @@ def build(req, doc, cache, *, link=None):
             axis_policy(scale, field, req[field])
         if role == "y" and "phase_range_deg" in req:
             axis_policy(scale, "phase_range_deg", req["phase_range_deg"])
+        if name == "performance_radar":
+            scale.update(
+                domain=[-1.0, 1.0],
+                domain_rule={
+                    k: dict(mode="fixed", value=v)
+                    for k, v in zip(("minimum", "maximum"), (-1.0, 1.0), strict=True)
+                },
+            )
+            axis.update(visible=False, label_visible=False)
         scales.append(scale)
         axes.append(axis)
     if kind == "box" and not link:
@@ -446,7 +473,12 @@ def build(req, doc, cache, *, link=None):
                     {**req, "boxes": record["boxes"]}
                     if link and kind == "box"
                     else req,
-                    "line" if record.get("series_role") == "fit" else kind,
+                    {
+                        "baseline": "line",
+                        "fit": "line",
+                        "masked": "point",
+                        "flagged": "point",
+                    }.get(record.get("series_role"), kind),
                     cols,
                     grid,
                     slots=len(cats),
@@ -457,6 +489,16 @@ def build(req, doc, cache, *, link=None):
                 "legend": {"visible": not bool(grid), "label": "" if grid else label},
             }
         )
+        role = record.get("series_role")
+        if role in ("masked", "flagged", "baseline", "fit"):
+            mark = layers[-1]["marks"][0]
+            if role in ("masked", "flagged"):
+                layers[-1]["legend"]["visible"] = False
+                mark["style"].update(marker_color="#949494", marker_thin_factor=1)
+            else:
+                mark["style"]["line_style"] = "dashed"
+                if role == "baseline":
+                    mark["style"]["line_color"] = "#888888"
     stacked = req.get("stack", rule.get("stack", False) and len(layers) > 1)
     if stacked and (kind != "line" or len(layers) < 2):
         raise ValueError("A stack needs multiple lines.")
@@ -470,6 +512,21 @@ def build(req, doc, cache, *, link=None):
             )
         ]
     )
+    if link and "parts" in link[0]:
+        chosen = {}
+        for layer, obj in zip(layers, link, strict=True):
+            label = obj.get("component", obj["condition"])
+            layer["legend"]["visible"] = label not in chosen
+            chosen.setdefault(label, layer["id"])
+            if kind == "bar" and not obj["stacked"]:
+                layer["marks"][0]["width_data"] = 0.71 / obj["parts"]
+        if req["legend"]:
+            for layer in layers:
+                if layer["legend"]["visible"]:
+                    layer["condition_key"] = next(
+                        k for k, v in chosen.items() if v == layer["id"]
+                    )
+            guides[0]["visible"] = False
     spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides)
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"
     if link is None:

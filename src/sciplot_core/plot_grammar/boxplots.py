@@ -16,3 +16,15 @@ def box_summary(mark):
     if not box.whisker_low <= box.q1 <= box.median <= box.q3 <= box.whisker_high:
         raise ValueError("Box whiskers and quartiles must be supplied in order.")
     return box
+
+
+def jitter(xs, width):
+    """Center each set of specimens in source order, with 15% clearance per side."""
+    from collections import Counter
+    counts, seen = Counter(xs), Counter()
+    result = []
+    for x in xs:
+        n = counts[x]
+        result.append(x + .7 * width * (seen[x] - (n - 1) / 2) / max(1, n - 1))
+        seen[x] += 1
+    return result

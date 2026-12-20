@@ -20,6 +20,9 @@ function icon(key, color) {
     stroke="currentColor" stroke-width="${color ? 0 : 1.9}" fill="${color ? html(color) : 'none'}">
     <path d="${paths[key]}"/></svg>`
 }
+const narrow = matchMedia('(max-width: 649px)')
+narrow.addEventListener('change', () => { if (state) render() })
+const sampleIds = reference => Object.keys(state.samples).filter(id => (state.samples[id].role==='reference')===reference)
 let state, timer, busy = false, sequence = 0
 let tab = 'figures', mode = 'both', reviewId
 const drafts = new Map()
@@ -70,10 +73,10 @@ function selectTab(next) {
 function render() {
   const field = document.activeElement
   const cursor = field instanceof HTMLInputElement && [field.id,field.selectionStart,field.selectionEnd]
-  const {title,figure_count,samples,drift,reviews} = state
+  const {title,figure_count,drift,reviews} = state
   document.title = title + ' · SciPlot'
   $('#title').textContent = title
-  $('#summary').innerHTML = `<span>${figure_count} 张分图</span><span>${Object.keys(samples).length} 个样品</span>
+  $('#summary').innerHTML = `<span>${figure_count} 张分图</span><span>${sampleIds(false).length} 个实验配方</span><span>${sampleIds(true).length} 个文献对照</span>
     ${drift.length ? `<strong class="warning">${drift.length} 项变更待复核</strong>` : ''}`
   $('#banner').hidden = !reviews.length || tab === 'reviews'
   if (reviews.length) $('#banner').innerHTML = `<span><b>${reviews.length} 个待审方案</b> · ${html(reviews[0].title)}</span>${icon('next')}`
@@ -96,7 +99,7 @@ function swatches(ids, counts = false) {
       return icon(s.marker === 'cross' ? 'times' : s.marker || 'line',color) + html(label)
     }).join(' ')
     return `<button data-sample="${html(id)}" aria-pressed="${id === state.context.selected_sample}">
-      ${colors} ${html(id)}
+      ${colors} ${html(s.label || id)}
       ${counts ? `<small>${s.count} 张</small>` : ''}</button>`
   }).join('')}</div>`
 }
@@ -114,7 +117,7 @@ function tile(p) {
 }
 function figures() {
   const sample = state.context.selected_sample
-  const filter = sample ? `<section class="row between"><strong>高亮样品 · ${html(sample)}</strong>
+  const filter = sample ? `<section class="row between"><strong>${state.samples[sample]?.role==='reference'?'文献对照':'实验配方'} · ${html(state.samples[sample]?.label || sample)}</strong>
     <button data-sample="${html(sample)}">清除高亮 ${icon('cross')}</button></section>` : ''
   return filter + state.grid.map(g => `<section>
     <div class="row between"><h2>${html(g.title)}</h2><small>${g.panels.length} 张 · 180 mm</small></div>
@@ -174,7 +177,7 @@ function review() {
   const groupList = grid => grid.map(g => `<p>${html(g.title)} · ${html(g.panels.join(' / ') || '空')}</p>`).join('')
   const grid = () => `<section class="card"><h3>当前图组</h3>${groupList(p.before_grid)}
     <hr><h3>新图组</h3>${groupList(p.grid)}</section>`
-  const toggle = `<div class="segment">${Object.entries({before:'当前版',after:'新方案',both:'并排对比'}).map(([k,v]) =>
+  const toggle = `<div class="segment">${Object.entries({before:'当前版',after:'新方案',both:narrow.matches?'上下对比':'并排对比'}).map(([k,v]) =>
     `<button data-mode="${k}" aria-pressed="${mode===k}">${v}</button>`).join('')}</div>`
   const stale = state.generation !== p.base_generation
   return `<section class="review">
@@ -215,7 +218,8 @@ function lineage() {
     '<span class="warning">待核验</span>'}</li>`
   const delivered = state.delivery.verified
   return `<section class="card"><h2>样品色板</h2>
-    ${swatches(Object.keys(state.samples),true)}${Object.keys(state.samples).length ? '' : '<small>暂无样品</small>'}</section>
+    <h3>实验配方</h3>${swatches(sampleIds(false),true)}
+    <h3>文献对照</h3>${swatches(sampleIds(true),true)}${Object.keys(state.samples).length ? '' : '<small>暂无样品</small>'}</section>
     <div class="columns"><section class="card">
       <div class="row between"><h2>五层血缘 · ${html(focus ? selected() : '全稿')}</h2>
         ${focus ? '<button data-action="all">查看全稿</button>' : ''}</div>
@@ -284,7 +288,7 @@ document.addEventListener('change',e => {
 })
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
-  if (!button || !state || busy) return
+  if (!button || !state || (busy && !button.dataset.mode)) return
   const {action,tab:target,mode:next,panel:name,sample} = button.dataset
   if (target || action==='review') {
     selectTab(target || 'reviews')
