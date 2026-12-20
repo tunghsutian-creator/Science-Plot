@@ -169,7 +169,7 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
             if (position != (annotation["anchor_mm"], annotation["position_mm"])
                     or any(annotation["style"][key] != value for key, value in peak_text_alignment(annotation["offset_mm"]).items())):
                 _invalid("Resolved observed peak geometry must derive from its exact point and physical offset.", "/annotations")
-    expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"])
+    expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"], result.get("rendering_contract"))
                        if compiled_scalar_grids is None else compiled_scalar_grids)
     supplied_scalar = result.get("scalar_grids", {})
     # On replay compare canonical bytes: Python treats -0.0 and +0.0 as equal

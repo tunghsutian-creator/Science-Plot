@@ -1,6 +1,6 @@
 {
   "authority": "current_rendering_policy",
-  "content_hash": "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30",
+  "content_hash": "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e",
   "contract_id": "sciplot-house-style-v2",
   "kind": "sciplot_rendering_style_contract",
   "properties": {
@@ -265,6 +265,13 @@
       "status": "specified",
       "value": 0
     },
+    "bar.single_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "bar.single_tint",
+      "status": "specified",
+      "value": 0.35
+    },
     "bar.stack_outline_pt": {
       "notes": "",
       "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
@@ -286,12 +293,47 @@
       "status": "specified",
       "value": 0.32
     },
+    "box.edge_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.edge_tint",
+      "status": "specified",
+      "value": 0.32
+    },
+    "box.fill_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.fill_tint",
+      "status": "specified",
+      "value": 0.67
+    },
+    "box.lane_fraction": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.lane_fraction",
+      "status": "specified",
+      "value": 0.72
+    },
     "box.max_width_mm": {
       "notes": "",
       "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
       "source_symbol": "box.max_width_mm",
       "status": "specified",
       "value": 6.5
+    },
+    "box.median_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.median_width_pt",
+      "status": "specified",
+      "value": 1.0
+    },
+    "box.point_opacity": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.point_opacity",
+      "status": "specified",
+      "value": 0.8
     },
     "canvas.background": {
       "notes": "",
@@ -572,6 +614,23 @@
       "status": "specified",
       "value": 6.0
     },
+    "legend.formula_pitch_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.formula_pitch_mm",
+      "status": "specified",
+      "value": 3.65
+    },
+    "legend.formula_swatch_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.formula_swatch_mm",
+      "status": "specified",
+      "value": [
+        5.0,
+        1.35
+      ]
+    },
     "legend.frame_visible": {
       "notes": "",
       "source_file": "src/sciplot_core/policy/plot_contract.json",
@@ -684,6 +743,13 @@
       "status": "specified",
       "value": 1
     },
+    "mean.diameter_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "mean.diameter_pt",
+      "status": "specified",
+      "value": 3.0
+    },
     "palette.colors": {
       "notes": "",
       "source_file": "src/sciplot_core/policy/plot_contract.json",
@@ -789,6 +855,13 @@
       "status": "specified",
       "value": 3.5
     },
+    "specimen.offset_fraction": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.offset_fraction",
+      "status": "specified",
+      "value": 0.14
+    },
     "specimen.opacity": {
       "notes": "",
       "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
@@ -802,6 +875,13 @@
       "source_symbol": "specimen.stroke_pt",
       "status": "specified",
       "value": 0.25
+    },
+    "specimen.tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.tint",
+      "status": "specified",
+      "value": 0.69
     },
     "text.align_h": {
       "notes": "Old house rule unspecified; pin native label default.",

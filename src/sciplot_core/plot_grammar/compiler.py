@@ -18,6 +18,26 @@ from .peak_annotations import peak_positions, peak_text_alignment
 from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
 
 
+def _linear_channel(c):
+    c /= 255
+    return c/12.92 if c <= 0.04045 else ((c+0.055)/1.055)**2.4
+
+
+def _curve_depth(layers):
+    """Only redistribute implicit measurement slots. Legend and data order stay intact."""
+    peers = []
+    for i, layer in enumerate(layers):
+        if layer.get("role") != "measurement" or layer["z_order"] != i:
+            continue
+        line = next((m["style"] for m in layer["marks"] if m["type"] == "line"), None)
+        if line and line.get("line_style", "solid") == "solid":
+            rgb = bytes.fromhex(line["line_color"][1:])
+            light = sum(w * _linear_channel(c) for w,c in zip((0.2126,0.7152,0.0722),rgb[:3],strict=True))
+            peers.append((-light, i))
+    for (_, z), (_, index) in zip(peers, sorted(peers), strict=True):
+        layers[index]["z_order"] = z
+
+
 def _fraction(value: float, scale: dict[str, Any]) -> float:
     low, high = scale["domain"]
     if scale["transform"] == "log":
@@ -205,6 +225,8 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
             for mark in resolved["marks"]:
                 mark["style"] = resolver.resolve(mark["id"], mark["type"], view_scopes + [layer["style"]], mark["style"], index=series_index)
             result["layers"].append(resolved)
+        if spec.get("publication_spacing"):
+            _curve_depth(result["layers"])
         views.append(result)
     guides = _guides(spec, views, scopes, resolver)
     # Composite symbols share the real guide and its resolved styles. Their
@@ -215,6 +237,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     guides = [guide for guide in guides if guide not in composite]
     layout_input, panel_margins = resolved_layout_input(spec)
     first = views[0]["layers"][0]
+    side_key = None
     if "spokes" in first:
         resolver.resolve("radar:outline", "line", scopes, {})
         wide = layout_input["width_mm"]>=120
@@ -224,8 +247,14 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
         panel_margins = dict(left=cx-radius,right=layout_input["width_mm"]-cx-radius,
                              top=27.5-radius,bottom=27.5-radius)
     elif "key_group" in first:
-        panel_margins = {**panel_margins, "right": 48 if layout_input["width_mm"]>=120 else 21}
-    scalar_grids = resolve_scalar_grids(views, datasets)
+        column = contract_value("canvas.width_mm", resolver.binding)
+        reserve = layout_input["width_mm"] - column
+        if reserve >= column and any(g["visible"] for g in composite):
+            panel_margins["right"] += reserve
+            side_key = [column, 0., reserve, layout_input["height_mm"]]
+        else:
+            panel_margins["right"] = 21
+    scalar_grids = resolve_scalar_grids(views, datasets, resolver.binding)
     if scalar_grids:
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
         if first.get("facet"):
@@ -234,6 +263,8 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
             panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))
+    if side_key:
+        layout["figure_guide_bounds_mm"] = side_key
     for view,panel in zip(views,layout["panels"],strict=True):
         for layer in view["layers"]:
             for mark in layer["marks"]:

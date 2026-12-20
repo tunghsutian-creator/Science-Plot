@@ -547,6 +547,11 @@ def build(req, doc, cache, *, link=None):
                     )
                 if obj.get("connect"):
                     layer["connected"] = True
+            if obj.get("show_values") and obj.get("connect") and "marker_size_pt" not in req:
+                point = layer["marks"][0]["style"]
+                stroke = contract_value("specimen.stroke_pt")
+                point.update(marker_size_pt=(contract_value("mean.diameter_pt") - stroke) / 2,
+                             marker_line_width_pt=stroke)
             if obj.get("mean_marker") is False:
                 layer["marks"][0]["style"]["marker_opacity"] = 0
         for option in ("condition_title", "facet"):

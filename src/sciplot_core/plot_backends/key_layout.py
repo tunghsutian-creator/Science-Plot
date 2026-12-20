@@ -64,7 +64,7 @@ class Ink:
                 radius = (
                     physical_marker_radius_mm(mark)
                     if kind == "point"
-                    else style.get("line_width_pt", style.get("border_width_pt", 0))
+                    else 0 if kind == "bar" else style.get("line_width_pt", style.get("border_width_pt", 0))
                     * PT_MM
                     / 2
                 )
@@ -122,16 +122,18 @@ class Ink:
         return axis, data
 
     def place(self, width, height, preferred, *, avoid=(), fixed=False, cells=()):
-        left, t, w, h = self.frame
+        origin, t, w, h = self.frame
         pad = self.edge + self.axis + 0.18
-        left, top = left + pad, t + pad
-        right, bottom = left + w - pad - width, t + h - pad - height
+        left, top = origin + pad, t + pad
+        right, bottom = origin + w - pad - width, t + h - pad - height
         corners = {
-            "top-left": (left, top),
             "top-right": (right, top),
+            "top-left": (left, top),
             "bottom-left": (left, bottom),
             "bottom-right": (right, bottom),
         }
+        if preferred == "top-center":
+            corners[preferred] = ((left + right) / 2, top)
         candidates = [corners[preferred]]
         if not fixed:
             candidates.extend(corners.values())

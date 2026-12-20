@@ -84,7 +84,7 @@ def resolve_house_legends(spec: dict[str, Any], guides: list[dict[str, Any]], da
             placement, anchor = _placement(curves, options, resolver, paths=paths, native_frame=native_frame)
             if anchor is not None:
                 guide["position_fraction"] = anchor
-            guide["location"] = {"upper_right": "top-right", "upper_left": "top-left",
+            guide["location"] = {"upper_right": "top-right", "upper_left": "top-left", "upper_center": "top-center",
                                  "lower_right": "bottom-right", "lower_left": "bottom-left"}[placement["position"]]
 
 
@@ -153,7 +153,8 @@ def _placement(curves: list[tuple[str, list[Point]]], options: dict[str, Any],
             footprint.update(columns=columns, rows=(len(guide["entries"]) + columns - 1) // columns,
                              box_width_mm=body_width, box_height_mm=body_height, graph_width_mm=width,
                              graph_height_mm=height, font_height_mm=inset)
-        placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance)
+        placement = score_inside_best(samples, footprint, edge_padding_mm=padding, clearance_mm=clearance,
+                                      wide=float(options["size"].split("x")[0]) >= 120)
         anchor = anchor_fraction(placement)
         overlap = placement["candidates"][placement["position"]]["overlap_samples"]
         if overlap and native_frame is not None:

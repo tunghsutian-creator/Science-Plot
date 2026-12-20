@@ -147,7 +147,7 @@
   "box_style": {
     "fill_opacity": 0.28,
     "fill_color": "#4477aa",
-    "border_width_pt": 0.5,
+    "border_width_pt": 0.7,
     "line_width_pt": 0.55,
     "border_color": "#111111"
   },

@@ -6,7 +6,8 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract.quantities import normalize_label
-from sciplot_core.policy import DEFAULT_SCALAR_FIELD_COLORMAP_ID, DEFAULT_SCALAR_FIELD_COLORS
+from sciplot_core.policy.visual_identity import DEFAULT_SCALAR_FIELD_COLORMAP_ID, DEFAULT_SCALAR_FIELD_COLORS, LEGACY_COLORS
+from sciplot_core.rendering_contract import contract_binding
 
 
 COLORBAR_RIGHT_MARGIN_MM = 15.0
@@ -56,7 +57,7 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
              "/views/layers/marks/color_range", "scalar_grid_color_range")
 
 
-def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[str, Any]], binding=None) -> dict[str, Any]:
     result = {}
     for view in views:
         for layer in view["layers"]:
@@ -73,12 +74,13 @@ def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[s
                 except ValueError as exc:
                     fail("figure_scalar_grid_data", str(exc), "/views/layers/marks/grid", "bound_scalar_grid")
                 z = columns[layer["mappings"]["z"]]
+                legacy = binding and binding != contract_binding()
                 result[mark["id"]] = {key: grid[key] for key in ("x_values", "y_values", "z_values", "grid_shape")}
                 if profiles:
                     result[mark["id"]]["profile_rows"] = True
                 result[mark["id"]].update(z_label=normalize_label(z["label"] or "Z", unit=z["unit"]), z_unit=z["unit"],
-                                          color_range=mark["color_range"], colormap_name=DEFAULT_SCALAR_FIELD_COLORMAP_ID,
-                                          colormap_colors=list(DEFAULT_SCALAR_FIELD_COLORS))
+                                          color_range=mark["color_range"], colormap_name="sciplot_cividis" if legacy else DEFAULT_SCALAR_FIELD_COLORMAP_ID,
+                                          colormap_colors=list(LEGACY_COLORS if legacy else DEFAULT_SCALAR_FIELD_COLORS))
     return result
 
 

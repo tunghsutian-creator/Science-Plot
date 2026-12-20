@@ -20,7 +20,7 @@ def content_hash(value: dict[str, Any]) -> str:
 
 
 _PINNED_CONTENT_HASHES = {
-    CURRENT_HOUSE_CONTRACT_ID: "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30",
+    CURRENT_HOUSE_CONTRACT_ID: "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e",
     COMPOSITION_CONTRACT_ID: "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283",
 }
 
@@ -56,13 +56,27 @@ def writer_binding() -> dict[str, str]:
 _V32_HASH = "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47"
 
 
+_V330_HASH = "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30"
+
+
 def unified(binding):
-    return binding == contract_binding()
+    return binding == contract_binding() or binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V330_HASH}
+
+
+@lru_cache(maxsize=1)
+def _v330_snapshot():
+    previous = load_contract()
+    for key in ('bar.single_tint', 'box.fill_tint', 'box.edge_tint', 'box.point_opacity', 'box.median_width_pt', 'box.lane_fraction', 'specimen.offset_fraction', 'specimen.tint', 'mean.diameter_pt', 'legend.formula_pitch_mm', 'legend.formula_swatch_mm'):
+        del previous["properties"][key]
+    if content_hash(previous) != _V330_HASH:
+        raise ValueError("Invalid 3.3.0 snapshot.")
+    previous["content_hash"] = _V330_HASH
+    return previous
 
 
 @lru_cache(maxsize=1)
 def _v32_snapshot():
-    previous = load_contract()
+    previous = deepcopy(_v330_snapshot())
     properties = previous["properties"]
     for key in ('errorbar.line_width_pt', 'bar.stack_outline_pt', 'scatter.span_pt', 'scatter.minimum_pt', 'legend.compact_key_length_mm', 'bar.stack_tint', 'specimen.diameter_pt', 'specimen.stroke_pt', 'specimen.opacity', 'box.max_width_mm', 'reference.tint', 'reference.edge', 'radar.grid_width_pt'):
         del properties[key]
@@ -97,6 +111,8 @@ def _pre_band_snapshot():
 def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
     from jsonschema import Draft202012Validator
     Draft202012Validator(binding_schema()).validate(binding)
+    if binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V330_HASH}:
+        return deepcopy(_v330_snapshot())
     if binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V32_HASH}:
         return deepcopy(_v32_snapshot())
     if is_pre_band_binding(binding):

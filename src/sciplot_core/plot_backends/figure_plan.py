@@ -183,7 +183,9 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         decorations(ir,view,panel,page_foreground)
         # Veusz draws children in reverse order, so highest canonical z comes first.
         for layer in sorted(view["layers"], key=lambda item: (item["z_order"], item["id"]), reverse=True):
-            for mark in reversed(layer["marks"]):
+            marks = layer["marks"]
+            # Box observations sit over the fill, unlike background replicates.
+            for mark in marks if any(m["type"] == "boxplot" for m in marks) else reversed(marks):
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
         if "spokes" in view["layers"][0]:
             from .scientific_keys import radar_grid

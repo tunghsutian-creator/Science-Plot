@@ -93,13 +93,13 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
 | `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
 
-## 3.3 出版排版
+## 3.3.1 出版排版
 
-- 主线和样线默认 1 pt，标记按 4.8 pt 外径圆等面积换算，单试样圆点约 3.5 pt。坐标轴与误差线 0.8 pt，轴标题及刻度 7 pt，图例、角标和雷达文字 6 pt。绘图参数 `marker_size_pt` 仍表示描边中心线以内的半径。普通柱无外框，堆叠柱的浅色顶层使用同色系细边。
-- 图例与轴、数据的墨迹净距下限分别为 1.8、1.5 mm。出现 `legend_clearance` 时复核文字和误差帽位置，可在建图时精简条件名、调整图例列数、加大画幅或预留纵轴空间。末刻度可以低于上限。
-- 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。
+- 主线和样线默认 1 pt，标记按 4.8 pt 外径圆等面积换算，单试样圆点约 3.5 pt。坐标轴与误差线 0.8 pt，轴标题及刻度 7 pt，图例、角标和雷达文字 6 pt。绘图参数 `marker_size_pt` 仍表示描边中心线以内的半径。普通柱无外框，堆叠柱的浅色顶层使用向内描绘的同色系细边。箱体内的试样点只在水平方向避让，中位线加深。
+- 图例与轴、数据的墨迹净距下限分别为 1.8、1.5 mm。出现 `legend_clearance` 时复核文字和误差帽位置，可在建图时精简条件名、调整图例列数、加大画幅或预留纵轴空间。末刻度可以低于上限。对称宽图上方留空时可自动居中。重合的同级曲线优先把深色画在上面，保留图例顺序。
+- 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 时，颜色表示条件，符号表示样品。默认均值点约 3 pt，底层试样点横向偏移不超过 0.14 个分类槽。使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。
 - 性能比较图可用 `"group_order":["This work","Comparison"]` 排序。概览时可传 `"group_styles":{"This work":{"color":"#3568C0","marker":"circle"}}` 指定大类符号。对照默认使用淡实填、深色描边。
-- 多样品 records 剖面图可在 `slope_map` 或关联的 `heatmap` 面板指定 `"facet":"horizontal","panel_size":"180x55"`，保留实际采样间隔，各分面共享横坐标范围和色标。
+- 多样品 records 剖面图可在 `slope_map` 或关联的 `heatmap` 面板指定 `"facet":"horizontal","panel_size":"180x55"`，保留实际采样间隔，各分面共享横坐标范围和 viridis 色标。相邻同色色块合并绘制，保留原始测点。
 
 - 分组柱、堆叠柱的条件图例自动使用所有样品的色带。用 `condition_labels` 把原始条件值映射到简明的图例文本。双条件 × 多样品的线图可加 `"legend_mode":"layered"`，用条件色带和样品色线分两层显示。
 - `performance_comparison` 支持 `legend_mode` 为 `overview` 或 `detail`。概览按样品的 `group` 合并。详细模式按配方合并本工作，保留每种文献材料的独立符号。文献样品需声明 `"role":"reference"`。

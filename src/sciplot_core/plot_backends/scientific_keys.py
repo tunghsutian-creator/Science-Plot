@@ -136,7 +136,10 @@ def decorations(ir, view, panel, page):
 
     def symbol(layer, x, y):
         style = layer["marks"][0]["style"]
-        if style.get("marker_opacity", 1):
+        # A condition shared across differently shaped samples has a line key.
+        peers = keys.get(layer.get("condition_key"), ())
+        show_shape = not layer.get("connected") or len({p["marks"][0]["style"]["marker"] for p in peers}) <= 1
+        if show_shape and style.get("marker_opacity", 1):
             page.extend(
                 _legend_point(layer["id"], style, [x - 1.5, y - 1.5, 3, 3], layout)
             )
@@ -160,7 +163,7 @@ def decorations(ir, view, panel, page):
                     xPos=[(x + dx / 2) / width],
                     yPos=[1 - y / height],
                     width=[dx / width],
-                    height=[1.8 / height],
+                    height=[swatch_height / height],
                     **{"Fill/color": color, "Fill/hide": False, "Border/hide": True},
                 ),
             )
@@ -193,6 +196,13 @@ def decorations(ir, view, panel, page):
             keys = dict(reversed(keys.items()))
         entries = keys or overview
         dx = 7 if kind != "point" else 5.6 if keys else 2.8
+        swatch_height = 1.8
+        if formulas:
+            dx, swatch_height = contract_value("legend.formula_swatch_mm")
+            row = max(row, contract_value("legend.formula_pitch_mm"))
+        def formula_width(labels):
+            # Include gaps only between entries, never after the last glyph.
+            return sum(advance(k, legend) + 5 for k in labels) - 1
         widths = [dx + 1 + advance(k, legend) for k in entries]
         title = layers[0].get("condition_title", "")
         capacity = w - 4.5
@@ -200,15 +210,13 @@ def decorations(ir, view, panel, page):
         per = len(formulas) or 1
         while (
             per > 1
-            and sum(
-                sorted((advance(k, legend) + 5.1 for k in formulas), reverse=True)[:per]
-            )
+            and formula_width(sorted(formulas, key=lambda k: advance(k, legend), reverse=True)[:per])
             > capacity
         ):
             per -= 1
         fw = max(
             (
-                sum(advance(k, legend) + 5.1 for k in list(formulas)[j : j + per])
+                formula_width(list(formulas)[j : j + per])
                 for j in range(0, len(formulas), per)
             ),
             default=0,
@@ -248,14 +256,15 @@ def decorations(ir, view, panel, page):
             y = cy + (i // per) * row
             stroke(x + 0.2, y, 3.3, style["line_color"], style["line_width_pt"])
             text(name, x + 4, y)
-            x += 5.1 + advance(name, legend)
+            x += 5 + advance(name, legend)
         page[first_node].update(key_box_mm=reserved, key_view=view["id"])
     if groups:
         columns = 2 if wide and max(map(len, groups.values())) > 1 else 1
         # Keep each heading with its data, and balance each category independently.
         n = sum(1 + ceil(len(g) / columns) for g in groups.values())
         dy = min(3.9, (height - 3) / n)
-        available = width - (px + w) - 4.2
+        reserve = layout.get("figure_guide_bounds_mm")
+        available = reserve[2] - 3 if reserve else width - (px + w) - 4.2
         column = max(
             available / columns,
             max(advance(k, legend) + 4 for g in groups.values() for k in g),

@@ -114,7 +114,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
     fields: dict[str, Any] = {"id": IDENTIFIER, "type": {"const": "legend"}, "scope": {"enum": ["figure", "view"]},
-        "view_id": IDENTIFIER, "visible": BOOL, "location": {"enum": ["top-right", "top-left", "bottom-right", "bottom-left", "top", "bottom", "left", "right", "inside-best"]},
+        "view_id": IDENTIFIER, "visible": BOOL, "location": {"enum": ["top-right", "top-left", "top-center", "bottom-right", "bottom-left", "top", "bottom", "left", "right", "inside-best"]},
         "columns": {"type": "integer", "minimum": 1, "maximum": 32}, "style": style_schema("legend", resolved=resolved)}
     required = [key for key in fields if key != "view_id"]
     if not resolved:

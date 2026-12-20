@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract import contract_value, contract_binding
 from sciplot_core.rendering_contract.projection import specimen_style, tint
 from .panel import data_layers, render_data
 
@@ -125,14 +125,20 @@ def drawing(fig, *, fitting=False):
                 )
             v = src["statistics"][src["sample_id"]]["values"]
             xx = [x[0]] * len(v)
+            point = layer["marks"][0]["style"]
+            style = specimen_style()
+            color = point.get("marker_color", "#555555")
+            if spec.get("rendering_contract") == contract_binding() and link.get("connect"):
+                style.update(marker=point["marker"], marker_opacity=1.0,
+                             marker_color=tint(color, contract_value("specimen.tint")))
+            else:
+                style.update(marker_color=color, marker_opacity=contract_value("specimen.opacity"))
             auxiliary(
                 layer,
                 "point",
                 xx,
                 v,
-                **specimen_style(),
-                marker_color=layer["marks"][0]["style"].get("marker_color", "#555555"),
-                marker_opacity=contract_value("specimen.opacity"),
+                **style,
             )
             layers[-1]["specimens"] = True
     for (_, color), points in paths.items():

@@ -234,7 +234,7 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
         local = guide["scope"] == "view"
         _check(("view_id" in guide) == local and (not local or guide["view_id"] in views),
             "figure_guide_scope", "View guides require exactly one existing view; figure guides have no view owner.", "/guides")
-        locations = {"top-right", "top-left", "bottom-right", "bottom-left", *({"inside-best"} if "rendering_contract" in spec else set())} if local else {"top", "bottom", "left", "right"}
+        locations = {"top-right", "top-left", "top-center", "bottom-right", "bottom-left", *({"inside-best"} if "rendering_contract" in spec else set())} if local else {"top", "bottom", "left", "right"}
         _check(guide["location"] in locations, "figure_guide_location", "Legend location must belong to its declared scope.", "/guides")
         eligible = {name for name, (view_id, layer) in layers.items() if layer["legend"]["visible"] and (not local or view_id == guide["view_id"])}
         selected = set(guide["layer_ids"]) if guide["layer_ids"] else eligible

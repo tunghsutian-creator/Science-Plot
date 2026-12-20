@@ -51,6 +51,12 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
                "settings": {**image, "data": name}}
               for i, (name, _, _) in enumerate(native_tiles(mark["id"], grid))]
     if view["layers"][0].get("facet"):
+        from sciplot_core.plot_grammar.domain_values import linear_ticks
+        ticks = linear_ticks([lo, hi])
+        if len(ticks) >= 2:
+            # Retain endpoints, replacing any unreadably close tick near them.
+            gap = (hi-lo)*3/bar_height
+            colorbar["MajorTicks/manualTicks"] = [lo, *(t for t in ticks if lo+gap < t < hi-gap), hi]
         colorbar.update(horzManual=-(COLORBAR_WIDTH_MM+COLORBAR_GAP_MM)/width, otherPosition=0.)
         bar["allowed_bounds_mm"]=[cell_left,cell_top,left-cell_left,cell_height]
         axes=[]

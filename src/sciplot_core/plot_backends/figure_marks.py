@@ -1,6 +1,7 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
 from typing import Any
+from sciplot_core.rendering_contract import contract_value
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
 from sciplot_core.style_values import marker_transparency, normalize_line_style
@@ -29,6 +30,21 @@ def scale_name(scale_id: str) -> str:
 
 def mark_path(view_id: str, layer_id: str, mark_id: str) -> str:
     return f"{graph_path(view_id)}/{native_name('mark', layer_id + '/' + mark_id)}"
+
+
+def _inset_bar(points, mark, scales, frame):
+    """Inset the stroke centre in physical space. The stack seam stays put."""
+    half = mark["style"]["border_width_pt"] * 25.4 / 144
+    def inset(a, b, scale, mm, both=True):
+        distance = mm * abs(fraction(a, scale) - fraction(b, scale))
+        t = min(0.5 if both else 1, half / distance) if distance else 0
+        def along(u, v):
+            return u * (v/u)**t if scale["transform"] == "log" else u + (v-u)*t
+        return along(a,b), along(b,a) if both else b
+    (left, base), _, (right, tip), _ = points
+    left, right = inset(left, right, scales[0], frame[2])
+    tip, base = inset(tip, base, scales[1], frame[3], mark["style"].get("baseline_border_visible", True))
+    return ((left,base), (right,base), (right,tip), (left,tip))
 
 
 def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
@@ -70,12 +86,16 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     result: list[dict[str, Any]] = []
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
+            points = item.points
+            if kind == "bar" and mark["style"]["border_width_pt"] > 0:
+                frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+                points = _inset_bar(points, mark, (x_scale, y_scale), frame)
             if kind == "bar" and mark["style"].get("baseline_border_visible") is False and mark["style"]["border_width_pt"] > 0:
                 # Separate three-sided outlines preserve the absence of a baseline
                 # stroke. Put them before the fill for native reverse paint order.
-                for (x1, y1), (x2, y2) in polygon_borders(item.points, mark):
+                for (x1, y1), (x2, y2) in polygon_borders(points, mark):
                     result.append({"xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
-            result.append({"xPos": [x for x, _ in item.points], "yPos": [y for _, y in item.points]})
+            result.append({"xPos": [x for x, _ in points], "yPos": [y for _, y in points]})
         elif kind == "errorbar":
             (x, low), (_, high) = item.points
             result.append({"xPos": [x], "yPos": [low], "xPos2": [x], "yPos2": [high]})
@@ -168,6 +188,8 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
             node_type = "line"
             settings = {"positioning": "axes", "mode": "point-to-point", "clip": True,
                         "xAxis": base["xAxis"], "yAxis": base["yAxis"], **line_settings(style), **geometry}
+            if index == 3:  # median, after the two stems
+                settings["Line/width"] = number_unit(contract_value("box.median_width_pt"), "pt")
         if kind == "bar" and style.get("baseline_border_visible") is False:
             if "xPos2" in geometry:
                 node_type = "line"
@@ -180,4 +202,5 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         nodes.append({"type": node_type, "path": path if index == 0 else f"{path}_{index}",
                       "settings": settings, "semantic_id": mark["id"], "view_id": view["id"],
                       "role": "annotation" if kind == "text" else "mark"})
-    return nodes
+    # Veusz paints the last child first. Keep the opaque box behind its median.
+    return nodes[1:] + nodes[:1] if kind == "boxplot" else nodes

@@ -51,45 +51,69 @@ def jitter(xs, width, ys=None, *, span=None):
     return result
 
 
-
 def specimen_positions(ir, layer, values):
     """Pack sampled heights in final millimetres. Only display x may move."""
     from math import hypot
+    from sciplot_core.rendering_contract import contract_value
     from .mark_geometry import fraction
     from sciplot_core.plot_layout.decorations import PT_MM
 
-    panel=next(p for v in ir["views"] if layer in v["layers"]
-               for p in ir["layout"]["panels"] if p["view_id"]==v["id"])
-    _,_,w,h=panel["plot_mm"]
-    sx,sy=[next(s for s in ir["scales"] if s["id"]==layer[d+"_scale"]) for d in "xy"]
-    slot=w/(sx["domain"][1]-sx["domain"][0])
-    style=next(m["style"] for m in layer["marks"] if m["type"]=="point")
-    diameter=(2*style["marker_size_pt"]+style["marker_line_width_pt"])*PT_MM
-    boxes={m["position"]:m for m in layer["marks"] if m["type"]=="boxplot"}
-    xs=ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]]["values"]
-    result=list(xs)
-    placed=[]
-    for i in sorted(range(len(xs)),key=lambda i:(values[i],i)):
-        x=xs[i]
-        y=h*fraction(values[i],sy)
-        box=boxes.get(x)
-        near=False
-        half=0
-        if box:
-            half=box["width_data"]*slot/2
-            near=any(abs(h*fraction(box["summary"][key],sy)-y)<diameter*.7
-                     for key in ("q1","median","q3"))
-        limit=max(0,(slot-diameter)*.48-abs(x-round(x))*slot)
-        side=1 if x>round(x) else -1
-        options=[side*s*j*limit/32 for j in range(33) for s in ((1,-1) if box else (1,))]
-        def penalty(delta, x=x,y=y,half=half,near=near,box=box):
-            d=abs(delta)
-            ink=abs(d-half) if box else d
-            if near:
-                ink=d-half
-            gap=min((hypot(x*slot+delta-u,y-v) for u,v in placed if abs(v-y)<diameter*1.1),default=diameter*2)
-            return max(0,diameter*1.08-gap)*4+max(0,.65*diameter-ink), d
-        offset=min(options,key=penalty)
-        placed.append((x*slot+offset,y))
-        result[i]=x+offset/slot
+    panel = next(
+        p
+        for v in ir["views"]
+        if layer in v["layers"]
+        for p in ir["layout"]["panels"]
+        if p["view_id"] == v["id"]
+    )
+    _, _, w, h = panel["plot_mm"]
+    sx, sy = [
+        next(s for s in ir["scales"] if s["id"] == layer[d + "_scale"]) for d in "xy"
+    ]
+    slot = w / (sx["domain"][1] - sx["domain"][0])
+    style = next(m["style"] for m in layer["marks"] if m["type"] == "point")
+    diameter = (2 * style["marker_size_pt"] + style["marker_line_width_pt"]) * PT_MM
+    boxes = {m["position"]: m for m in layer["marks"] if m["type"] == "boxplot"}
+    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]][
+        "values"
+    ]
+    result = list(xs)
+    for x in dict.fromkeys(xs):
+        indices = sorted(
+            (i for i, v in enumerate(xs) if v == x), key=values.__getitem__
+        )
+        if len(indices) == 1:
+            continue
+        if x in boxes:
+            half = boxes[x]["width_data"] * slot / 2
+            limit = min(contract_value("box.lane_fraction") * half, half - diameter / 2)
+        else:
+            limit = contract_value("specimen.offset_fraction") * slot
+        # Use a mirrored set of slots. At each height take the lane furthest
+        # from nearby ink, keeping the original row identity and measured y.
+        # Bound the search cost for large groups by reusing balanced lanes.
+        n = min(30, len(indices) - 1)
+        lanes = []
+        placed = []
+        for j, i in enumerate(indices):
+            if not lanes:
+                count = min(n + 1, len(indices) - j)
+                lanes = (
+                    [
+                        max(0, limit) * (2 * k / max(1, count - 1) - 1)
+                        for k in range(count)
+                    ]
+                    if count > 1
+                    else [0.0]
+                )
+            y = h * fraction(values[i], sy)
+            placed = [(d, v) for d, v in placed if y - v < diameter]
+
+            def score(d, y=y, placed=placed):
+                gap = min((hypot(d - u, y - v) for u, v in placed), default=diameter)
+                return min(diameter, gap), -abs(d), -d
+
+            offset = max(lanes, key=score)
+            lanes.remove(offset)
+            placed.append((offset, y))
+            result[i] = x + offset / slot
     return result

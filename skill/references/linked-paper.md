@@ -108,3 +108,14 @@ sciplot manuscript --request Paper.sciplot --output-dir First --json
 ```json
 {"project_file":"Next.sciplot","repeat":{"file":"Paper.sciplot","expected_generation":"GEN","tables":{"test":"next-trace.csv","stats":"next-stats.csv"}}}
 ```
+
+## 按图形用途指定样品配色
+
+样品的 `color` 和 `marker` 保持为通用身份。可以在 `paper.samples` 的每个样品中增加可选的 `appearance`。以下示例让单条件柱、箱体和雷达分别取色。多条件柱、堆叠分量和曲线仍使用原有颜色。雷达图例和多边形共用解析后的颜色与符号。
+
+```json
+{"color":"#334455","marker":"circle","appearance":{
+  "bar_fill":"#8094AB","box_fill":"#B7CCDF","box_border":"#6F879F",
+  "box_point":"#304664","radar_color":"#B34848","radar_marker":"square"
+}}
+```
