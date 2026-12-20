@@ -374,20 +374,14 @@ def handle(source, req, *, renderer=None):
         if "ref" in req:
             if not isinstance(req["ref"], str):
                 raise ValueError("Supply a panel reference.")
-            return Scene(
-                source, ref=req["ref"], panel=req.get("panel"), allow_panel=True
-            ).overview()
+            return Scene(source, ref=req["ref"], panel=req.get("panel")).overview()
         if "panel" not in req:
             from .linked import preflight
 
-            doc = open_source(source, allow_panel=True)[1]
+            doc = open_source(source)[1]
             preflight(doc)
-            if "study_page" in doc:
-                from .study_page import overview
-
-                return dict(panels=index(doc["figures"]), page=overview(doc))
             return dict(panels=index(doc["figures"]))
-        return Scene(source, panel=req["panel"], allow_panel=True).overview()
+        return Scene(source, panel=req["panel"]).overview()
     if op in ("try", "get", "adjust"):
         extra = {
             "try": {"out", "variants"},
@@ -400,11 +394,7 @@ def handle(source, req, *, renderer=None):
         )
         if not isinstance(req["ref"], str):
             raise ValueError("Supply a panel reference.")
-        scene = Scene(source, ref=req["ref"], allow_panel=op != "try")
-        if op == "adjust" and "study_panel" in scene.fig:
-            from .study_panel import adjust
-
-            return adjust(scene, req)
+        scene = Scene(source, ref=req["ref"])
         if op == "adjust":
             return _adjust(scene, req, renderer)
         if op == "try":

@@ -108,7 +108,7 @@ class Session:
             path, req["proof"], req["dir"] = self.proofs[req["proof"]]
         editing = req["op"] in {"commit", "adjust"}
         if editing:
-            before = open_source(path, allow_panel=True)
+            before = open_source(path)
         reply = handle(path, req, renderer=self.renderer)
         if "plan" in reply:
             reply["plan"] = self._register(

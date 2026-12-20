@@ -7,11 +7,11 @@ description: Use the local SciPlot CLI to draw and revise scientific figures, qu
 
 请使用本技能旁的 `scripts/sciplot`。先用 `doctor --json` 核对版本、加载路径和 ready 状态。外部 AI 负责理解数据、选择具体图种和编写可复跑的处理脚本。SciPlot 不调用模型。
 
-已有课题目录时先看 AGENTS.md。用户刚放入文件时先查 inbox，核实 hint，按来源登记。用 board 查课题待办与期刊，实际完成后再勾选。续做用 resume，新任务按主题读 handoff。产出前 begin，只写返回的工作目录。答复前 finish 自动归档，带进展、下一步和决策变更。确认与撤销须有研究者明确依据，未决事项保留 open。建索引、查试样、按图追溯、归档本次成果见[课题交接](references/study.md)。一般绘图无需建索引。
+一篇论文一个[课题工作台](references/study.md)。已有课题先读 AGENTS.md，再用 `sciplot study . --request '{"op":"brief"}' --json` 接手，核对选中分图、批注、驳回意见、置顶决策、样品和定稿锁。先查 impact，再登记或刷新上游文件。原件、脚本和标准表分别放在 raw/、scripts/、prepared/。
 
-一篇论文一个课题。整理图表先用 paper 按编号查提纲和分图排布，重画已有图先查 trace 核对分图来源、覆盖和单位，按需用 plot_data 找登记表。更换资料前用 impact 查影响，整图共用的资料需单独核对。已保存的调整会同步到打开的画布。在 [Codex 画布](references/study.md#codex-画布) 用 sciplot_propose_redraw 重绘单个分图，先查 trace 看 kind。curve 可切换曲线与标记，scatter 只画散点，分组统计用实测点或均值和样本 SD。用 sciplot_propose_layout 预览排布，整行列等距只传 gapPercent，居中缩放只传 scalePercent，其他调整先用 sciplot_context 查选区，用户自行采纳。手动留言用 discuss 查询并回复，仅提议选中分图的位置，等待用户采纳。直接受托移动分图用 compact 读取和 moves 局部更新。拼图查看和调整用 [canvas](references/study.md#拼图画布)。只用对应组别的当前有效表，查不到再核对来源。新增或更换绘图表，按[绘图数据](references/study.md#绘图数据)登记。
+工作台中所有改动通过 propose 提交，等用户在侧边栏对比采纳。不得自行解锁或直接改写 Paper.sciplot。用 `sciplot study . --serve` 打开网页，或用 `sciplot mcp .` 接入标准 stdio 客户端。整稿使用 study 的 deliver 并核对回执。
 
-新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
+独立绘图时，新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
 
 每张图展示一个响应量。用 panel_size 锁定 60x55、120x55、180x55、60x110、120x110 或 180x110，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](references/ordinary-create.md)。
 

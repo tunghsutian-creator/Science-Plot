@@ -1,0 +1,407 @@
+"""Private candidates and a short, generation-checked publication transaction."""
+
+from copy import deepcopy
+from pathlib import Path
+import os
+import re
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from sciplot_core.current import (
+    changes,
+    external_stats,
+    figure,
+    linked,
+    project,
+    publication,
+    service,
+)
+from sciplot_core.current.panel import panel_size
+from sciplot_core.current.scene import Panel
+from . import lineage, previews
+from .state import install, now, read
+
+
+def proposal_dir(study, key):
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
+        raise ValueError("Invalid proposal ID.")
+    if study.meta.is_symlink() or study.proposals.is_symlink():
+        raise ValueError("Linked proposal root.")
+    folder = study.proposals / key
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Unknown proposal.")
+    return folder
+
+
+def load(study, key):
+    record = read(proposal_dir(study, key) / "proposal.json")
+    if record["proposal_id"] != key:
+        raise ValueError("Proposal identity mismatch.")
+    if (
+        record["status"] == "pending"
+        and project.digest({k: v for k, v in record.items() if k != "proposal_id"})[:32] != key
+    ):
+        raise ValueError("The reviewed proposal changed.")
+    return record
+
+
+def listing(study, *, pending=False):
+    rows = [
+        load(study, d.name)
+        for d in study.proposals.iterdir()
+        if re.fullmatch("[0-9a-f]{32}", d.name)
+    ]
+    return sorted(
+        [r for r in rows if not pending or r["status"] == "pending"],
+        key=lambda r: r["created_at"],
+        reverse=True,
+    )
+
+
+def inputs(study, data, paths):
+    """Resolve only declared study paths, never infer a source from a working directory."""
+    if isinstance(data, list):
+        for item in data:
+            inputs(study, item, paths)
+    elif isinstance(data, dict):
+        for key, value in data.items():
+            if key in ("source", "script") and isinstance(value, str):
+                full = study.path(value, "prepared" if key == "source" else "scripts")
+                data[key] = str(full)
+                if key == "source":
+                    paths["prepared/" + full.name] = str(full.relative_to(study.root))
+            elif key not in ("samples", "profiles", "edits", "units"):
+                inputs(study, value, paths)
+
+
+def draw(study, doc, gen, req, grid, paths):
+    kind = req["kind"]
+    body = deepcopy(
+        req.get(
+            "request",
+            {
+                k: v
+                for k, v in req.items()
+                if k
+                not in {"op", "title", "agent", "note", "grid_target", "kind", "base_generation"}
+            },
+        )
+    )
+    existing = previews.panels(doc)
+    if kind == "create":
+        config = body.get("paper", {})
+        for key, table in config.get("tables", {}).items():
+            if isinstance(table, str):
+                config["tables"][key] = {"source": table}
+        if "paper" in doc and config.get("samples"):
+            styles = doc["paper"]["samples"]
+            for key, style in config["samples"].items():
+                if styles.setdefault(key, style) != style:
+                    raise ValueError("Use revise to change a shared sample profile.")
+            config["samples"] = styles
+        if body.get("script"):
+            body["script"] = str(study.path(body["script"], "scripts"))
+        inputs(study, body["figures"], paths)
+        for key, table in config.get("tables", {}).items():
+            inputs(study, table, paths)
+            paths[key] = str(Path(table["source"]).relative_to(study.root))
+        added, _, _ = service.assemble(doc, body, body["figures"])
+        target = req.get("grid_target", grid[0]["id"])
+        group = next((g for g in grid if g["id"] == target), None)
+        if not group or not added:
+            raise ValueError("Select a grid group and supply figures.")
+        group["panels"].extend(f["name"] for f in added)
+    elif kind == "adjust":
+        steps = [
+            dict(op="intent", **Panel(existing[name]).intent([edits]))
+            for name, edits in body["edits"].items()
+        ]
+        changes.prepare("revise", dict(steps=steps), doc, gen)
+    elif kind == "revise":
+        steps = body.get("steps", [body])
+        for step in steps:
+            if "panel" in step:
+                step["plot_id"] = existing[step.pop("panel")]["plot_id"]
+            if "op" not in step:
+                step["op"] = (
+                    "bind" if "profiles" in step else "intent" if "prepared" in step else "revise"
+                )
+            for row in step.get("refresh", []):
+                if "source" not in row:
+                    row["source"] = paths[row["table"]]
+            inputs(study, step, paths)
+            for row in step.get("refresh", []):
+                paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
+        changes.prepare("revise", dict(steps=steps), doc, gen)
+    elif kind == "grid":
+        grid[:] = body["grid"]
+    else:
+        raise ValueError("Choose create, adjust, revise or grid.")
+    validate_grid(grid, doc)
+
+
+def validate_grid(grid, doc):
+    if not grid or any(
+        set(g) != {"id", "title", "panels"}
+        or not isinstance(g["panels"], list)
+        or not all(isinstance(g[k], str) and g[k].strip() for k in ("id", "title"))
+        for g in grid
+    ):
+        raise ValueError("Each group needs id, title and panels.")
+    names = [p for g in grid for p in g["panels"]]
+    if len({g["id"] for g in grid}) != len(grid) or sorted(names) != sorted(previews.panels(doc)):
+        raise ValueError("Use distinct groups and place each project panel exactly once.")
+
+
+def check_locks(state, names, grid):
+    def slots(groups):
+        return {n: (g["id"], i) for g in groups for i, n in enumerate(g["panels"])}
+
+    old, new = slots(state["grid"]), slots(grid)
+    blocked = [n for n in state["locked_panels"] if n in names or old.get(n) != new.get(n)]
+    if blocked:
+        err = ValueError("Locked panels: " + ", ".join(blocked))
+        err.reason_code = "panel_locked"
+        raise err
+
+
+def properties(fig):
+    """Small semantic diff. Do not copy measured arrays into UI messages."""
+    view = fig["spec"]["views"][0]
+    result = {
+        "panel.size": panel_size(fig),
+        "panel.reference_lines": fig.get("reference_lines", []),
+    }
+    for axis, scale in zip(view["axes"], fig["spec"]["scales"], strict=True):
+        prefix = scale["dimension"] + "."
+        result[prefix + "label"] = axis["label"]
+        result[prefix + "range"] = scale["domain"]
+        result[prefix + "ticks"] = axis["ticks"]
+        result[prefix + "padding"] = scale["domain_rule"].get("padding")
+    for guide in fig["spec"]["guides"]:
+        for k in ("visible", "columns", "location", "order", "labels"):
+            result[guide["type"] + "." + k] = guide.get(k)
+    for i, layer in enumerate(Panel(fig).layers.values(), 1):
+        result[f"s{i}.label"] = layer["label"]
+        result[f"s{i}.n"] = len(fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"])
+        for m in layer["marks"]:
+            for k, v in m["style"].items():
+                result[f"s{i}.{m['type']}.{k}"] = v
+    return result
+
+
+def difference(before, after):
+    left, right = properties(before) if before else {}, properties(after)
+    return [
+        dict(field=k, before=left.get(k), after=right.get(k))
+        for k in sorted(left.keys() | right.keys())
+        if left.get(k) != right.get(k)
+    ]
+
+
+def compare(base, doc):
+    old = previews.panels(base)
+    return {
+        name: kinds
+        for name, f in previews.panels(doc).items()
+        if (
+            kinds := figure.change_kinds(
+                figure.token(old[name]) if name in old else None, figure.token(f)
+            )
+        )
+    }
+
+
+def check_base(study, state, obj):
+    if (
+        study.document()[1] != obj["base_generation"]
+        or project.digest(state["grid"]) != obj["base_grid_hash"]
+        or project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
+    ):
+        raise project.Conflict(
+            "Paper or dependencies changed. Propose again from the latest generation."
+        )
+    check_locks(state, set(obj["panels"]).union(obj["review_panels"]), obj["grid"])
+    for path, digest in obj["inputs"].items():
+        if lineage.disk_hash(study, path) != digest:
+            raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
+
+
+def propose(study, req, renderer=None):
+    state, _, base, gen = study.snapshot()
+    if req.get("base_generation", gen) != gen:
+        raise project.Conflict("Reopen the current paper.")
+    doc, grid = deepcopy(base), deepcopy(state["grid"])
+    paths = {k: v["path"] for k, v in state["tables"].items()}
+    if req["kind"] == "adjust":
+        check_locks(state, req.get("request", req)["edits"], grid)
+    draw(study, doc, gen, req, grid, paths)
+    affected = compare(base, doc)
+    pending = external_stats.pending(doc)
+    before = external_stats.pending(base)
+    reviews = sorted({row["name"] for row in pending if row not in before})
+    check_locks(state, set(affected).union(reviews), grid)
+    if doc == base and grid == state["grid"]:
+        raise ValueError("No change to review.")
+    tables = lineage.tables(doc, paths)
+    inputs_used = {v["path"]: v["sha256"] for k, v in tables.items() if v != state["tables"].get(k)}
+    record = dict(
+        status="pending",
+        kind=req["kind"],
+        title=req.get("title", req["kind"]),
+        agent=req.get("agent", "AI"),
+        note=req.get("note", ""),
+        created_at=now(),
+        nonce=uuid4().hex,
+        base_generation=gen,
+        base_grid_hash=project.digest(state["grid"]),
+        grid=grid,
+        registration_hash=project.digest([state["raw_files"], state["scripts"]]),
+        panels={},
+        review_panels=reviews,
+        tables=tables,
+        inputs=inputs_used,
+        warnings=[
+            dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
+        ],
+    )
+    if req["kind"] == "grid":
+        record["before_grid"] = state["grid"]
+    with TemporaryDirectory(dir=study.meta) as tmp, publication.worker(renderer) as worker:
+        folder = Path(tmp) / "review"
+        for child in ("figures", "before", "after"):
+            (folder / child).mkdir(parents=True)
+        if doc["figures"]:
+            raw, record["generation"] = project.pack(doc)
+            project.unpack(raw)
+            (folder / "candidate.sciplot").write_bytes(raw)
+        else:
+            record["generation"] = None
+        old, new = previews.panels(base), previews.panels(doc)
+        for name, kinds in affected.items():
+            prev, f = old.get(name), new[name]
+            slug = previews.pdf_path(study, doc, f).stem
+            before, after = f"before/{slug}.png", f"after/{slug}.png"
+            if prev:
+                _, image, _ = previews.render(
+                    study, base, prev, worker, state.get("renders", {}).get(name)
+                )
+                (folder / before).write_bytes(image)
+                before_hash = previews.sha(image)
+            pdf, image, receipt = previews.render(study, doc, f, worker)
+            (folder / after).write_bytes(image)
+            (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
+            record["warnings"].extend(receipt["warnings"])
+            record["panels"][name] = dict(
+                change_kinds=kinds,
+                before_size=panel_size(prev) if prev else None,
+                after_size=panel_size(f),
+                changes=difference(prev, f),
+                before_png=before if prev else None,
+                before_sha256=before_hash if prev else None,
+                after_png=after,
+                receipt=receipt,
+                warnings=receipt["warnings"],
+            )
+        key = record["proposal_id"] = project.digest(record)[:32]
+        (folder / "proposal.json").write_bytes(project.encode(record))
+        with study.locked():
+            check_base(study, read(study.state), record)
+            os.replace(folder, study.proposals / key)
+    return record
+
+
+def artifact(study, obj, name, side):
+    if side not in ("before", "after", "figures"):
+        raise ValueError("Unknown proposal view.")
+    info = obj["panels"][name]
+    receipt = info["receipt"]
+    if side == "figures":
+        path = "figures/" + Path(info["after_png"]).stem + ".pdf"
+        digest = receipt["pdf_sha256"]
+    else:
+        path = info[side + "_png"]
+        digest = info["before_sha256"] if side == "before" else receipt["png_sha256"]
+    if not path or Path(path).parent != Path(side):
+        raise ValueError("No such preview.")
+    raw = study.path(f".sciplot/proposals/{obj['proposal_id']}/{path}", ".sciplot").read_bytes()
+    if previews.sha(raw) != digest:
+        raise ValueError("Reviewed files changed.")
+    return raw
+
+
+def decide(study, key, *, accept, reason=""):
+    with study.locked():
+        folder = proposal_dir(study, key)
+        obj = load(study, key)
+        if obj["status"] != "pending":
+            raise project.Conflict("Already reviewed.")
+        ctx = read(study.context)
+        files = {}
+        if ctx["selected_proposal"] == key:
+            ctx["selected_proposal"] = None
+            files[study.context] = ctx
+        candidate = folder / "candidate.sciplot"
+        if accept:
+            state = read(study.state)
+            check_base(study, state, obj)
+            base, _ = study.document()
+            doc = base
+            if obj["generation"]:
+                raw = study.path(candidate, ".sciplot").read_bytes()
+                doc, gen = project.unpack(raw)
+                if gen != obj["generation"]:
+                    raise ValueError("Candidate generation mismatch.")
+                linked.preflight(doc)
+                if gen != obj["base_generation"]:
+                    files[study.file] = raw
+            validate_grid(obj["grid"], doc)
+            if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
+                raise ValueError("Changed panels do not match the review.")
+            figures = previews.panels(doc)
+            for name, info in obj["panels"].items():
+                f = figures[name]
+                evidence = info["receipt"]
+                if (
+                    evidence["ir_hash"] != figure.compile_plot(f)["ir_hash"]
+                    or evidence["publication_qa"] != "passed"
+                    or evidence["scientific_audit"] != "passed"
+                ):
+                    raise ValueError("Unaudited panel.")
+                files[previews.pdf_path(study, doc, f)] = artifact(study, obj, name, "figures")
+                files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
+                    study, obj, name, "after"
+                )
+                state.setdefault("renders", {})[name] = evidence
+            state.update(grid=obj["grid"], tables=obj["tables"])
+            for group in state["grid"]:
+                if (
+                    ctx["selected_panel"] in group["panels"]
+                    and group["id"] != ctx["selected_group"]
+                ):
+                    ctx["selected_group"] = group["id"]
+                    files[study.context] = ctx
+            files[study.state] = state
+        elif reason:
+            ctx["last_feedback"] = obj["reason"] = reason
+            files[study.context] = ctx
+        if study.context in files:
+            ctx["updated_at"] = now()
+        if candidate.exists():
+            files[candidate] = None
+        obj.update(status="accepted" if accept else "rejected", reviewed_at=now())
+        files[folder / "proposal.json"] = obj
+        install(study.meta, files)
+    return dict(
+        proposal_id=key,
+        status=obj["status"],
+        generation=obj["generation"] if accept else obj["base_generation"],
+    )
+
+
+def accept(study, key):
+    return decide(study, key, accept=True)
+
+
+def reject(study, key, reason=""):
+    return decide(study, key, accept=False, reason=reason)

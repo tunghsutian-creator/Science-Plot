@@ -137,14 +137,6 @@ def panel_files(stem, tiff, *, manuscript=False, with_data=True, csv=True):
     return files
 
 
-def study_delivery(stage, generation, *, tiff=False, with_data=False):
-    """Capture the actual rendered bytes while the output is still private."""
-    names = panel_files("figure", tiff, with_data=with_data, csv=False).values()
-    return dict(
-        project_generation=generation, files={n: file_sha256(stage / n) for n in names}
-    )
-
-
 def source_files(panel, evidence, files):
     if "json" in files:
         yield files["json"], project.encode(panel_data(panel, evidence))

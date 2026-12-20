@@ -174,7 +174,7 @@ def _highlight(action, rows):
     return sample + "    /    " + field, f"{short(old)}   →   {short(new)}"
 
 
-def panel_image(root, code, width, height):
+def panel_image(root, code, width, height, *, exact=False):
     """Rasterise exactly the staged single-page PDF. Both workbook and proof use it."""
     doc = QPdfDocument(None)
     try:
@@ -187,7 +187,10 @@ def panel_image(root, code, width, height):
         dim = doc.pagePointSize(0)
         ratio = min(width / dim.width(), height / dim.height())
         image = doc.render(
-            0, QSize(int(dim.width() * ratio), int(dim.height() * ratio))
+            0,
+            QSize(width, height)
+            if exact
+            else QSize(int(dim.width() * ratio), int(dim.height() * ratio)),
         )
         if image.isNull():
             raise ValueError(f"Cannot render preview for {code}.")

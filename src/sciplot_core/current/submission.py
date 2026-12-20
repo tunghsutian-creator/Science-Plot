@@ -355,69 +355,8 @@ def _shows_summary(fig):
     )
 
 
-def study_block(fig):
-    """Visible observations and legends only, in saved order and original units."""
-    from statistics import stdev
-    from sciplot_core.study import appearance
-    from . import study_panel
-
-    data = study_panel.data_for(fig)
-    y = data["heading"]
-    groups = data["groups"]
-    if "kind" in data:
-        # A factored scatter legend identifies individual sample/level pairs.
-        # Literature point labels and unused worksheet labels stay private.
-        if (
-            data["kind"] == "scatter"
-            and data["sample_indices"]
-            and fig["study_panel"]["edits"].get("legend.visible", True)
-            and (grid := appearance.scatter(groups))
-        ):
-            samples, levels, pairs = grid
-            points = iter(pairs)
-            mixed = any(g["name"] == "This work" for g in groups)
-            rows = [["Group", "Sample", "Weight reduction", data["xheading"], y]]
-            for g in groups:
-                for x, value in zip(g["x"], g["values"], strict=True):
-                    sample = level = None
-                    if not mixed or g["name"] == "This work":
-                        i, j = next(points)
-                        sample, level = samples[i], levels[j]
-                    rows.append([g["name"], sample, level, x, value])
-            return 1, y, rows
-        return 2, y, list(block(fig))
-
-    # Paired conditions reuse the same integer x slot. The saved cell map,
-    # not the tick index, defines which observations belong to each group.
-    summary = _shows_summary(fig)
-    rows = [["Group", y]]
-    if summary:
-        means = fig["datasets"]["source:0"]["columns"]["y"]["values"]
-        rows[0].extend(["Mean · " + y, "Sample SD · " + y])
-    for i, group in enumerate(groups):
-        values = group["values"]
-        for j, value in enumerate(values):
-            row = [group["name"], value]
-            if summary:
-                row.extend([means[i], stdev(values)] if j == 0 else [None, None])
-            rows.append(row)
-    return 1, y, rows
-
-
 def sheet_rows(code, fig):
     yield [code, fig["name"]]
-    if "study_panel" in fig:
-        if fig["rule_id"] == "study_scatter":
-            from . import study_xy
-
-            data = study_xy.data_for(fig)
-            yield ["Group", "Point label", data["xheading"], data["heading"]]
-            for g in data["groups"]:
-                for row in zip(g["labels"], g["x"], g["values"], strict=True):
-                    yield [g["name"], *row]
-        else:
-            yield from study_block(fig)[2]
-        return
     src = fig["sources"][0]
     if (
         src.get("link", {}).get("row_samples")
@@ -472,42 +411,10 @@ def sheet_rows(code, fig):
                 yield [category, *[stats[k] for k in fields]]
 
 
-def _study_trace(fig):
-    from . import study_panel
-
-    data = study_panel.data_for(fig)
-    xy = "kind" in data
-    scale = fig["spec"]["scales"][1]
-    for i, group in enumerate(data["groups"]):
-        cells = group["locator"] if xy else ", ".join(group["specimens"])
-        count = len(group["values"])
-        # A source cell or a display group is not a confirmed specimen ID.
-        yield dict(
-            sample_id=None,
-            condition=None,
-            quantity=scale["quantity"],
-            unit=scale["unit"],
-            points=count,
-            statistic="mean ± sample SD" if not xy and _shows_summary(fig) else None,
-            replicates=None if xy else count,
-            file=group["path"],
-            sheet=cells.split("!", 1)[0],
-            sha256=group["sha256"],
-            dataset_id=f"source:{i}" if xy else "source:1",
-            group=group["name"],
-            cells=cells,
-        )
-
-
-def _has_study(panels):
-    return any("study_panel" in p.figure for p in panels.values())
-
-
 def trace_rows(panels):
     from .samples import panel_entries
 
     codes = {panel.figure["plot_id"]: code for code, panel in panels.items()}
-    native = _has_study(panels)
     yield [
         "Panel",
         "Sample ID",
@@ -526,11 +433,9 @@ def trace_rows(panels):
         "Latest checked table",
         "Latest checked SHA-256",
         "Row mask",
-        *(["Group", "Source cells"] if native else []),
     ]
     for code, panel in panels.items():
-        entries = _study_trace if "study_panel" in panel.figure else panel_entries
-        for row in entries(panel.figure):
+        for row in panel_entries(panel.figure):
             upstream = row.get("review_with", {}).get("plot_id")
             name = row.get("link", {}).get("table")
             snapshot = panel.tables.get(name, {})
@@ -552,7 +457,6 @@ def trace_rows(panels):
                 snapshot.get("file"),
                 snapshot.get("sha256"),
                 row.get("link", {}).get("row_mask"),
-                *([row.get("group"), row.get("cells")] if native else []),
             ]
 
 
@@ -578,8 +482,6 @@ def book_rows(panels):
 
 
 def _measured_rows(fig):
-    if "study_panel" in fig and fig["rule_id"] == "study_mean_sd":
-        return len(fig["datasets"]["source:1"]["columns"]["y"]["values"])
     return sum(len(d["columns"]["x"]["values"]) for d in fig["datasets"].values())
 
 
@@ -590,7 +492,7 @@ def write_book(path, panels):
     from openpyxl.utils import get_column_letter
 
     book = Workbook(write_only=True)
-    trace_width = 19 if _has_study(panels) else 17
+    trace_width = 17
     for title, rows in book_rows(panels):
         sheet = book.create_sheet(title)
         directory = title in ("Contents", "Trace")

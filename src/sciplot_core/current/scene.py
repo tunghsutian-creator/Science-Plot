@@ -122,17 +122,6 @@ class Panel:
             },
             guides=list(self.guides),
         )
-        if "study_panel" in self.fig:
-            from .figure import token
-
-            source = self.fig["sources"][0]
-            overview.update(
-                scientific_hash=token(self.fig)["scientific_hash"],
-                source=source["file"],
-                corroborated=[
-                    row["path"] for row in self.fig["study_panel"]["corroborated"]
-                ],
-            )
         return overview
 
     def resolve(self, fields):
@@ -201,12 +190,7 @@ class Panel:
             elif prop in STYLES:
                 if not styled:
                     styled = {
-                        v["id"]: v
-                        for v in (
-                            self.fig["spec"]
-                            if "study_panel" in self.fig
-                            else compile_plot(self.fig)
-                        )["views"][0]["layers"]
+                        v["id"]: v for v in compile_plot(self.fig)["views"][0]["layers"]
                     }
                 kind, attr = STYLES[prop]
                 mark = next(
@@ -302,23 +286,6 @@ class Panel:
                 for column, values in self.columns(self.layers[alias]).items()
                 if column not in {"x", "y"}
             }
-            if "study_panel" in self.fig and "locator" in self.fig["sources"][0]:
-                from .study_xy import channels
-
-                source = self.fig["sources"][int(alias[1:]) - 1]
-                extra.update(channels(source, rows))
-            elif "study_panel" in self.fig:
-                source = self.fig["sources"][1]
-                names = source["categories"]
-                if self.layers[alias]["dataset_id"] == source["dataset_id"]:
-                    cells = [
-                        (name, cell)
-                        for name, group in zip(names, source["cells"], strict=True)
-                        for cell in group
-                    ]
-                    extra["cell"] = [cells[i][1] for i in rows]
-                    names = [name for name, _ in cells]
-                extra["group"] = [names[i] for i in rows]
             if extra:
                 result[alias] = extra
         return {"channels": result} if result else {}
@@ -327,8 +294,8 @@ class Panel:
 class Scene(Panel):
     """Aliases are meaningful for exactly one pinned source, generation and panel."""
 
-    def __init__(self, source, *, panel=None, ref=None, allow_panel=False):
-        path, self.doc, self.gen, release = open_source(source, allow_panel=allow_panel)
+    def __init__(self, source, *, panel=None, ref=None):
+        path, self.doc, self.gen, release = open_source(source)
         self.path = path
         preflight(self.doc)
         self.guards = source_guards(path, self.gen, release)
@@ -345,17 +312,3 @@ class Scene(Panel):
                 raise ValueError("Select a unique name or plot_id.")
         (fig,) = matches
         super().__init__(fig, reference(path, self.gen, fig))
-
-    def overview(self):
-        info = super().overview()
-        if "study_page" in self.doc:
-            from .study_page import other_panels_hash
-
-            page = self.doc["study_page"]
-            label = self.fig["study_panel"]["label"]
-            info.update(
-                tile=next(t for t in page["tiles"] if t["label"] == label),
-                split_y=label in page["split_y"],
-                other_panels_hash=other_panels_hash(self.doc, self.fig),
-            )
-        return info

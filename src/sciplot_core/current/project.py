@@ -105,7 +105,7 @@ def unpack(blob):
     project = decode_json(raw)
     if (
         not isinstance(project, dict)
-        or set(project) - {"paper", "preferences", "study_page"}
+        or set(project) - {"paper", "preferences"}
         != {"project_id", "figures", "scripts"}
         or not isinstance(project["figures"], list)
         or not project["figures"]
@@ -134,7 +134,6 @@ def unpack(blob):
             - {
                 "style_origin",
                 "recipe_origin",
-                "study_panel",
                 "height_mm",
                 "fixed_width_mm",
                 "reference_lines",
@@ -163,18 +162,6 @@ def unpack(blob):
         raise ValueError("Preprocessing script references or content are invalid.")
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate figure identity.")
-    if "study_page" in project:
-        from .study_page import validate
-
-        validate(project)
-    elif any(
-        "study_panel" in f
-        or f["rule_id"] in ("study_mean_sd", "study_curve", "study_scatter")
-        for f in project["figures"]
-    ):
-        from .study_panel import validate
-
-        validate(project)
     return project, checksum.hex()
 
 

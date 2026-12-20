@@ -165,7 +165,7 @@ def test_display_symbols_are_contextual_and_case_sensitive():
         "σ/σ₀",
         "dW/dlog M",
         "A/B",
-        "PA6/PA66",
+        "PC/ABS",
         "Signal/Control",
         "Control’s sample",
     ],
