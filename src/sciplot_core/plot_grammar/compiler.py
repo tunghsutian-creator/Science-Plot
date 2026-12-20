@@ -72,7 +72,7 @@ def _guides(spec: dict[str, Any], views: list[dict[str, Any]], scopes: list[dict
         local_scopes = scopes + ([view_lookup[scope]["style"]] if scope is not None else [])
         result["style"] = resolver.resolve(guide["id"], "legend", local_scopes, guide["style"])
         result["entries"] = [{"layer_id": name, "label": guide["labels"].get(name, layers[name][1]["legend"]["label"]),
-                              "marks": deepcopy(layers[name][1]["marks"])} for name in order]
+                              "marks": layers[name][1]["marks"]} for name in order]
         if result["visible"] and not result["entries"]:
             if any(not layer.get("visible", True) for _view, layer in layers.values()):
                 result["visible"] = False
@@ -144,7 +144,15 @@ def fit_figure_width(
                     break
             else:
                 placement = result.get("style_provenance", {}).get("rendering:inside_best_binding", {})
-                if columns is not None and placement.get("overlap_samples"):
+                # A tall single column consumes the corner along the full
+                # diagonal of a sweep. Try wrapping it before widening the page.
+                wrap = False
+                if columns == 1 and placement:
+                    from sciplot_core.plot_layout.decorations import guide_metrics
+                    key = result["guides"][0]
+                    height = result["layout"]["panels"][0]["plot_mm"][3]
+                    wrap = guide_metrics(key)[1] > .30 * height
+                if columns is not None and (wrap or placement.get("overlap_samples")):
                     if fallback is None:
                         fallback = candidate
                         fallback_warnings = result["layout_qa"]["soft"]
@@ -199,13 +207,20 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
             result["layers"].append(resolved)
         views.append(result)
     guides = _guides(spec, views, scopes, resolver)
+    # Composite symbols share the real guide and its resolved styles. Their
+    # row shapes are laid out with the other native ink at the final size.
+    composite = [guide for guide in guides if any(
+        layer.keys() & {"condition_key","overview_key","key_group"}
+        for view in views if view["id"] == guide.get("view_id") for layer in view["layers"])]
+    guides = [guide for guide in guides if guide not in composite]
     layout_input, panel_margins = resolved_layout_input(spec)
     first = views[0]["layers"][0]
     if "spokes" in first:
+        resolver.resolve("radar:outline", "line", scopes, {})
         wide = layout_input["width_mm"]>=120
-        radius, cx = (22.4, 36) if wide else (12.5, 20)
+        radius, cx = (25, 33) if wide else (17, 19)
         if "key_group" not in first:
-            radius, cx = 16, layout_input["width_mm"] / 2
+            cx = layout_input["width_mm"] / 2
         panel_margins = dict(left=cx-radius,right=layout_input["width_mm"]-cx-radius,
                              top=27.5-radius,bottom=27.5-radius)
     elif "key_group" in first:
@@ -213,9 +228,20 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
     scalar_grids = resolve_scalar_grids(views, datasets)
     if scalar_grids:
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
-        panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
+        if first.get("facet"):
+            panel_margins = dict(left=17, right=3, top=3, bottom=11)
+        else:
+            panel_margins = {**panel_margins, "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM}
     layout = solve_layout({**spec["composition"], **layout_input}, spec["views"], flat_axes, guides,
                           panel_margins_mm=panel_margins, secondary_axis_policy=spec.get("axis_layout_policy"))
+    for view,panel in zip(views,layout["panels"],strict=True):
+        for layer in view["layers"]:
+            for mark in layer["marks"]:
+                if mark["type"]=="boxplot":
+                    lo,hi=scales[layer["x_scale"]]["domain"]
+                    stroke=mark["style"]["border_width_pt"]*25.4/72
+                    cap=(contract_value("box.max_width_mm")-stroke)*(hi-lo)/panel["plot_mm"][2]
+                    mark["width_data"]=min(mark["width_data"],cap)
     if resolver.binding is not None:
         resolve_house_legends(spec, guides, datasets, layout, resolver, geometry, views)
     axes = {axis["id"]: axis for axis in resolve_axis_text(layout, flat_axes, spec["scales"])}
@@ -235,6 +261,11 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
                 for entry in guide["entries"]:
                     entry.pop("symbol_mm")
                     entry.pop("label_mm")
+    for guide in composite:
+        guide["text_layout"]="legend-metric-flow"
+        if guide["location"]=="inside-best":
+            guide["location"]="top-left"
+        guides.append(guide)
     if resolver.binding is None:
         # Historical unbound stacks may use z-order rather than source order.
         # Preserve their rendered stack without replaying unaffected curves.

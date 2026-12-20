@@ -54,7 +54,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     from .native_primitives import _text
     expected_labels = {a["id"]: Counter(_text(t) for t in a["tick_labels"])
                        for view in ir["views"] for a in view["axes"]
-                       if a["decorations_visible"] and a.get("tick_notation") == "labels"}
+                       if not view["layers"][0].get("facet") and a["decorations_visible"] and a.get("tick_notation") == "labels"}
     utils: Any = import_module("veusz.utils")
     original = utils.Renderer
     live_renderers: list[Any] = []
@@ -192,6 +192,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     geometry, patterned = _native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
     result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
                                    **({"data_geometry": geometry} if geometry else {}))
+    from .key_layout import audit_keys
+    audit_keys(ir,nodes,loaded,helper,dpi,result,observations)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:

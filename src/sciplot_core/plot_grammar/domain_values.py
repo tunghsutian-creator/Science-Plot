@@ -38,7 +38,7 @@ def linear_ticks(domain: list[float]) -> list[float]:
     return ticks
 
 
-def publication_bounds(low, high, profile, rows, height, minimum):
+def publication_bounds(low, high, profile, rows, height, minimum, unified):
     """Reserve a fraction of the final plotting height, including any in-frame key."""
     span = (high - low) or abs(high) or 1.0
     margin = {"box": 0.12, "phase": 0.16, "category": 0.12, "bar": 0.12}.get(
@@ -46,10 +46,22 @@ def publication_bounds(low, high, profile, rows, height, minimum):
     )
     bottom = 0 if minimum is not None else margin
     top = max(margin, min(0.55, (1.55 + rows * 3.55) / height)) if rows else margin
+    if unified:
+        if profile == "overview":
+            bottom, top = 0.065, 0.34
+        elif profile == "curve":
+            bottom = 0 if minimum is not None else 0.10
+            top = 0.10
+        if rows:
+            # Two margins, the axis stroke and the complete legend row boxes.
+            top = max(top, min(0.55, (4.15 + 3.08 * rows) / height))
     if minimum is not None and high > minimum:
         span = high - minimum
     room = span / (1 - bottom - top)
     a, b = low - bottom * room, high + top * room
+    if unified and profile == "bar" and minimum == 0 and high > 0:
+        quantum = _linear_step(0, b) / 4
+        return [0, float(f"{math.ceil(b / quantum - 1e-9) * quantum:.12g}")], None
     if profile == "bar" and minimum == 0 and high > 0:
         # Choose both the step and the upper bound so the last tick lands on the frame.
         unit = 10 ** math.floor(math.log10(b / 5))
@@ -107,6 +119,7 @@ def numeric_axis(
     profile=None,
     rows=0,
     height=40,
+    unified=True,
 ) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
@@ -118,7 +131,7 @@ def numeric_axis(
         span = (high - low) or abs(high) or 1.0
         if profile and padding is None and maximum is None:
             automatic, aligned = publication_bounds(
-                low, high, profile, rows, height, minimum
+                low, high, profile, rows, height, minimum, unified
             )
         else:
             left, right = padding or (0.05, 0.05)
@@ -131,7 +144,9 @@ def numeric_axis(
         if profile == "category" and padding is None:
             # A connected categorical series has few points and often a top key.
             padding = (0.16, 0.20 if rows else 0.16)
-        automatic = log_domain(values, dimension, padding, compact=bool(profile))
+        automatic = log_domain(
+            values, dimension, padding, compact=bool(profile), unified=unified
+        )
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
     domain = [
@@ -149,8 +164,33 @@ def numeric_axis(
         )
     if transform == "linear":
         ticks = aligned or linear_ticks(domain)
+        if unified and profile == "phase" and 30 <= domain[1] - domain[0] <= 115:
+            ticks = list(
+                range(
+                    math.ceil(domain[0] / 15) * 15,
+                    math.floor(domain[1] / 15) * 15 + 1,
+                    15,
+                )
+            )
     else:
         ticks = _log_ticks(domain, domain, dimension)
+        if (
+            unified
+            and dimension == "y"
+            and len(ticks) == 2
+            and 1.25 <= math.log10(domain[1] / domain[0]) <= 2.55
+        ):
+            ticks = sorted(
+                set(ticks)
+                | {
+                    5 * 10.0**i
+                    for i in range(
+                        math.floor(math.log10(domain[0])),
+                        math.ceil(math.log10(domain[1])),
+                    )
+                    if domain[0] <= 5 * 10.0**i <= domain[1]
+                }
+            )
     return domain, ticks
 
 

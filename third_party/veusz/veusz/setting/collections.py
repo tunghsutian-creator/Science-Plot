@@ -396,7 +396,8 @@ class Text(Settings):
         if self.bold:
             weight = qt.QFont.Weight.Bold
 
-        f = qt.QFont(self.font, int(size), weight, self.italic)
+        f = qt.QFont(self.font, -1, weight, self.italic)
+        f.setPointSizeF(size)
         if self.underline:
             f.setUnderline(True)
         style = self.style

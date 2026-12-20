@@ -429,6 +429,7 @@ class Key(widget.Widget):
         exclude = { x.strip() for x in s.exclude.split(',') }
 
         entries = []
+        widths = {}
         for c in widgets:
             if c.name in exclude or c.settings.hide:
                 continue
@@ -445,6 +446,7 @@ class Key(widget.Widget):
                         painter, font, 0, 0,
                         c.getKeyText(i),
                         doc=self.document).getDimensions()
+                    widths[c, i] = w
                     maxwidth = max(maxwidth, w)
                     lines = max(1, math.ceil(h/height))
 
@@ -456,9 +458,10 @@ class Key(widget.Widget):
 
         # width of key part of key
         symbolwidth = s.get('keyLength').convert(painter)
+        gap = height * 0.43
         keyswidth = (
-            (maxwidth + height + symbolwidth)*numcols +
-            height*(numcols-1)
+            (maxwidth + gap + symbolwidth)*numcols +
+            gap*(numcols-1)
         )
         # total width of box
         totalwidth = max(keyswidth, titlewidth)
@@ -519,10 +522,15 @@ class Key(widget.Widget):
 
         swap = s.symbolswap
 
+        cells = []
         # plot dataset entries
         for (plotter, num, xp, yp, lines) in layout:
-            xpos = x + xp*(maxwidth+2*height+symbolwidth)
+            xpos = x + xp*(maxwidth+2*gap+symbolwidth)
             ypos = y + yp*height
+
+            cells.append((xpos-boxposn[0], ypos-boxposn[1],
+                          symbolwidth + gap + widths.get((plotter, num), 0),
+                          height*lines))
 
             # plot key symbol
             painter.save()
@@ -534,7 +542,7 @@ class Key(widget.Widget):
 
             sx = xpos
             if swap:
-                sx += maxwidth + height
+                sx += maxwidth + gap
             plotter.drawKeySymbol(
                 num, painter, sx, ypos+keyoffset,
                 symbolwidth, height)
@@ -547,7 +555,7 @@ class Key(widget.Widget):
                     lx = xpos + maxwidth
                     alignx = 1
                 else:
-                    lx = xpos + height + symbolwidth
+                    lx = xpos + gap + symbolwidth
                     alignx = -1
 
                 utils.Renderer(
@@ -557,9 +565,8 @@ class Key(widget.Widget):
                     alignx, 1,
                     doc=self.document).render()
 
-        phelper.setControlGraph(
-            self,
-            [ControlKey(self, phelper, parentposn, boxposn, boxdims, height)]
-        )
+        control = ControlKey(self, phelper, parentposn, boxposn, boxdims, height)
+        control.cells = cells if s.Border.hide and not s.title and not swap else []
+        phelper.setControlGraph(self, [control])
 
 document.thefactory.register(Key)

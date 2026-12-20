@@ -32,6 +32,12 @@ def resolve(doc, req, key, coords):
     """Merge before authoring. Never replay fitted geometry or a sampling stride."""
     kind = key["marks"]
     allowed = supported(kind)
+    if (
+        kind == "point"
+        and req.get("line_width_pt") is not None
+        and (key["rule_id"] == "performance_radar" or req.get("series"))
+    ):
+        allowed.add("line_width_pt")
     requested = AXIS_FIELDS.intersection(req)
     if not requested <= allowed:
         raise ValueError(

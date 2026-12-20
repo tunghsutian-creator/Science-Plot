@@ -4,7 +4,19 @@ from typing import Any
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
 from sciplot_core.style_values import marker_transparency, normalize_line_style
-from sciplot_core.plot_grammar.mark_geometry import data_coordinates, error_caps, fraction as fraction, mark_data_geometry, polygon_borders
+from sciplot_core.plot_grammar.mark_geometry import coordinates as coordinates, error_caps, fraction as fraction, mark_data_geometry, polygon_borders
+
+
+def marker_settings(style):
+    """One equal-area glyph for measured points and both kinds of key."""
+    transparency = marker_transparency(style.get("marker_opacity", 1))
+    return {"marker": style["marker"], "MarkerFill/newMarkerSizes": True,
+            "markerSize": number_unit(style["marker_size_pt"], "pt"),
+            "MarkerLine/hide": False, "MarkerFill/hide": False,
+            "MarkerLine/color": style["marker_color"],
+            "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
+            "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
+            "MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency}
 
 
 def graph_path(view_id: str) -> str:
@@ -17,11 +29,6 @@ def scale_name(scale_id: str) -> str:
 
 def mark_path(view_id: str, layer_id: str, mark_id: str) -> str:
     return f"{graph_path(view_id)}/{native_name('mark', layer_id + '/' + mark_id)}"
-
-
-def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
-    return data_coordinates(ir["datasets"], layer)
-
 
 
 def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
@@ -37,7 +44,7 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
                 for i, j, style in parts if j - i >= 2]
     if kind == "line" and mark["id"] in ir.get("display_curves", {}):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
-    if kind == "point" and any(m["type"]=="boxplot" for m in layer["marks"]):
+    if kind == "point" and (layer.get("specimens") or any(m["type"]=="boxplot" for m in layer["marks"])):
         return [{"xData": coordinates(ir,layer)["x"],
                  "yData": dataset_name(layer["dataset_id"],layer["mappings"]["y"])}]
     if kind in {"line", "point"}:
@@ -131,16 +138,8 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         if kind == "line":
             base.update(line_settings(style, "PlotLine"))
         else:
-            base.update({"marker": style["marker"], "markerSize": number_unit(style["marker_size_pt"], "pt"),
-                         "MarkerLine/hide": False, "MarkerFill/hide": False,
-                         "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
-                         "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt")})
-            if style.get("marker_density") == "physical":
-                base.update({"MarkerFill/newMarkerSizes": True, "thinfactor": 1})
-            if "marker_opacity" in style:
-                transparency = marker_transparency(style["marker_opacity"])
-                base.update({"MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency,
-                    "thinfactor": 1 if style.get("marker_density") == "physical" else style["marker_thin_factor"]})
+            base.update(marker_settings(style))
+            base["thinfactor"] = 1 if style.get("marker_density") == "physical" else style.get("marker_thin_factor",1)
     elif kind == "boxplot":
         base.update({"Fill/color": style["fill_color"], "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
                      "Fill/hide": False, "Border/color": style["border_color"],

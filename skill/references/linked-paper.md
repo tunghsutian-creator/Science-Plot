@@ -68,7 +68,7 @@ sciplot manuscript --request Paper.sciplot --output-dir First --json
 - 表内 `samples`、`conditions` 决定默认顺序。单图可指定子集或覆盖顺序。非笛卡尔组合可用 `"groups":[{"table":"test","samples":["A"],"condition":"dry"},{"table":"test","samples":["B"],"condition":"wet"}]`。有多个候选量的图种必须明确 `x` 或 `y`，如 `rheology_frequency_sweep` 用 `"x":"omega","y":"g1"`。
 - 每样品单值可直接画柱或分类点。汇总柱另给 `Statistic` 的 `value`、`mean`、`sd` 行，误差线表示均值 ± 1 个样本标准差。箱线图用 `value` 及外部 `whisker_low`、`q1`、`median`、`q3`、`whisker_high`、`mean`。软件检查顺序、范围和均值，分位数算法由外部负责。
 - 同一份粒径数据可以同时画 `cell_diameter` 和带 `"statistic":"mean"` 的 `cell_diameter_vs_modulus`。后者从相应均值行的 `G′ at 1 rad s⁻¹ (Pa)` 读横坐标。点图与柱图共用相同的测量依据。`cell_density` 是对数分类点图。
-- `slope_map` 用具名行表，列为 `Sample,Thickness position (mm),S (decades/mm)`。选择同一条件下至少两个样品，每个样品至少两个不同位置。各行在原采样位置按相邻中点划色块，端点外延半格，保留非等距峰顶。空值、重复位置或需表达的间断应先处理。普通规则网格仍用 `heatmap`。
+- `slope_map` 用具名行表，列为 `Sample,Thickness position (mm),S (decades/mm)`。选择同一条件下至少两个样品，每个样品至少两个不同位置。各行在原采样位置按相邻中点划色块，端点外延半格，保留非等距峰顶。空值、重复位置或需表达的间断应先处理。需要各样品横排时指定 `"facet":"horizontal"`。普通规则网格仍用 `heatmap`。
 - 同一批点同时用于全图与局部图时，外部脚本可在 records 表里加一列 `Mask:detail`，每行明确填 1 或 0。完整图使用整表。局部 XY 图在面板上写 `"row_mask":"detail"`，只用标为 1 的实测行。可以是一张完整热图与一条局部剖面，也可以是正文与 SI 两个视图。换表时逐行重新选择，重复套图只继承列名。遮掉的行仍可由其他图使用。`unselected_records` 会报告本次所有选图都没使用的行数。坐标留白和轴范围独立处理。不要用这种方式筛掉重复测量。
 - 长度不同的并排曲线也可声明 `"sweep":"sweep.csv"`。这种 `paired` 表前三行依次是物理量、单位和样品 ID，接着是测量行。多条件用 `A || dry` 标明每列的身份。关联通道按量和身份查找，换列序无需重选列。只允许各列组末尾整体留空。
 - 流变、扭矩和溶胀的时间单位可用 s、min、h、d。同一规则内同一量保持一致。默认流变用 s、溶胀用 h，两者可共存。paper.units 中 `{"time":"s"}` 全局锁定时间，`{"swelling_curve.time":"h"}` 只约束溶胀。请在外部换算数据。

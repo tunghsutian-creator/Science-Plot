@@ -13,6 +13,22 @@ def set_size(fig, size):
         raise ValueError(f"Choose panel.size from {list(PANEL_SIZES)}.")
     if fig["rule_id"] == "performance_radar" and size not in ("60x55", "120x55"):
         raise ValueError("Radar supports 60x55 and 120x55.")
+    if fig["rule_id"] == "performance_radar":
+        from .radar import extent
+        from sciplot_core.rendering_contract.registry import unified
+
+        if unified(fig["spec"]["rendering_contract"]):
+            bound = extent(fig["sources"][0]["link"]["axes"], size)
+            for scale in fig["spec"]["scales"]:
+                scale.update(
+                    domain=[-bound, bound],
+                    domain_rule={
+                        k: dict(mode="fixed", value=v)
+                        for k, v in zip(
+                            ("minimum", "maximum"), (-bound, bound), strict=True
+                        )
+                    },
+                )
     width, height = PANEL_SIZES[size]
     fig.update(min_width=width, fixed_width_mm=width, height_mm=height)
 

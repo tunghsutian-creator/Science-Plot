@@ -50,7 +50,46 @@ def scalar_nodes(ir: dict[str, Any], view: dict[str, Any],
     images = [{"type": "image", "path": path if not i else f"{path}_{i}",
                "settings": {**image, "data": name}}
               for i, (name, _, _) in enumerate(native_tiles(mark["id"], grid))]
+    if view["layers"][0].get("facet"):
+        colorbar.update(horzManual=-(COLORBAR_WIDTH_MM+COLORBAR_GAP_MM)/width, otherPosition=0.)
+        bar["allowed_bounds_mm"]=[cell_left,cell_top,left-cell_left,cell_height]
+        axes=[]
+        for i,(image_node,y) in enumerate(zip(images,grid["y_values"],strict=True)):
+            a,b = facet_bounds(i,len(images))
+            xname,yname=f"fx{i}",f"fy{i}"
+            image_node["settings"].update(xAxis=xname,yAxis=yname)
+            for key,settings in ((xname,dict(direction="horizontal",min=ir["scales"][0]["domain"][0],
+                    max=ir["scales"][0]["domain"][1],lowerPosition=a,upperPosition=b)),
+                    (yname,dict(direction="vertical",min=y-.5,max=y+.5))):
+                axes.append(dict(type="axis",path=path.rsplit("/",1)[0]+"/"+key,
+                                 settings=dict(settings,hide=True,autoMirror=False)))
+        return [bar,*axes,*images]
     return [bar, *images]
+
+
+def facet_bounds(i,n):
+    gap=.09/(n-1)
+    start=i*(.91/n+gap)
+    return start,start+.91/n
+
+
+def facet_guides(ir,view,panel,graph,page):
+    """Independent x axes for row-local native tiles, one shared scale."""
+    from .figure_plan import page_label
+    from .house_guides import axis_node
+    x,y,w,_=panel["plot_mm"]
+    labels=view["axes"][1]["tick_labels"]
+    for i,label in enumerate(labels):
+        a,b=facet_bounds(i,len(labels))
+        axis=view["axes"][0]
+        node=axis_node(axis,ir["scales"][0],view,ir["layout"],panel)
+        node["path"]+=f"_{i}"
+        node["semantic_id"]+=f":{i}"
+        node["settings"].update(lowerPosition=a,upperPosition=b)
+        graph.append(node)
+        style=dict(view["panel_label_style"],align_h="left",align_v="center",color="#ffffff")
+        page.append(page_label(f"profile:{i}",label,[x+a*w+2,y+2.7],style,ir["layout"],
+                        role="panel_label",view_id=view["id"],allowed=[x+a*w,y,(b-a)*w,panel["plot_mm"][3]]))
 
 
 def native_grid_values(grid: dict[str, Any]) -> list[list[float]]:

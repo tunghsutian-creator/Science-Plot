@@ -30,6 +30,8 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
     if not records:
         return
     view, layer, mark = records[0]
+    if layer.get("facet") and layer["mapping_semantics"]["y"]!="category":
+        fail("figure_scalar_scope","Facets require measured sample profiles.","/views","scalar_grid_scope")
     if ("rendering_contract" not in figure or len(records) != 1 or len(figure["views"]) != 1
             or any(other is not layer and (other["role"] != "guide" or
                    any(m["type"] != "rule" for m in other["marks"])) for other in view["layers"])

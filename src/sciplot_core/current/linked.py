@@ -11,6 +11,8 @@ from sciplot_core.rendering_contract.quantities import (
 )
 from .panel import data_layers
 from .series import style_parts
+from sciplot_core.rendering_contract.registry import contract_value, unified
+from sciplot_core.rendering_contract.projection import tint, specimen_style
 from .contracts import quantity, rule_for
 from .prepare import only_keys, FIGURE, COLUMNS
 from .tables import snapshot, normal
@@ -238,6 +240,11 @@ CUSTOM_FIELDS = {
     "y_scale",
 }
 KEY_FIELDS = (
+    "group_styles",
+    "group_order",
+    "condition_title",
+    "mean_marker",
+    "facet",
     "legend_mode",
     "condition_labels",
     "corner_label",
@@ -417,6 +424,49 @@ def expand(req, tables, styles, cache):
         )
     base = dict(x=x, y=y)
     mode = req.get("legend_mode")
+    if "facet" in req and not (
+        is_grid
+        and req["facet"] == "horizontal"
+        and (rule["y"] == "category" or name == "heatmap")
+    ):
+        raise ValueError("Horizontal facets require sample profiles.")
+    if "mean_marker" in req and not (
+        req.get("connect")
+        and req.get("show_values")
+        and type(req["mean_marker"]) is bool
+    ):
+        raise ValueError("mean_marker requires connected means with specimen values.")
+    if "condition_title" in req and not (
+        mode == "layered"
+        and isinstance(req["condition_title"], str)
+        and req["condition_title"].strip()
+    ):
+        raise ValueError("Supply a shared heading for layered conditions.")
+    if "group_order" in req:
+        order = req["group_order"]
+        if not (
+            (mode in ("overview", "detail") or name == "performance_radar")
+            and isinstance(order, list)
+            and all(isinstance(k, str) and k.strip() for k in order)
+            and len(set(order)) == len(order)
+        ):
+            raise ValueError("Specify distinct group names in legend order.")
+    if "group_styles" in req:
+        if mode != "overview" or not isinstance(req["group_styles"], dict):
+            raise ValueError("Declare group_styles on overview keys.")
+        for group, obj in req["group_styles"].items():
+            only_keys(obj, {"color", "marker", "edge"})
+            if (
+                not group.strip()
+                or obj.get("marker") not in POINT_MARKERS
+                or not all(
+                    re.fullmatch("#[a-fA-F0-9]{6}", obj.get(k, ""))
+                    for k in ("color",) + (("edge",) if "edge" in obj else ())
+                )
+            ):
+                raise ValueError(
+                    "Provide a marker and hex color for each overview group."
+                )
     if "legend_mode" in req and not (
         mode in ("detail", "overview")
         and name == "performance_comparison"
@@ -659,7 +709,7 @@ def expand(req, tables, styles, cache):
             raise ValueError("Grouped comparison keys require point marks.")
         for link in links:
             link["grouped_legend"] = args.get("legend", True)
-        args["legend"] = False
+        args.setdefault("legend", True)
     return {**args, "series": series}, links
 
 
@@ -676,6 +726,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
     view = fig["spec"]["views"][0]
     used = {}
     publication = fig["spec"].get("publication_spacing")
+    modern = unified(fig["spec"].get("rendering_contract"))
     channels = {}
     shared_condition = (
         len(
@@ -734,7 +785,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         color = style["color"] if condition is None else style["conditions"][condition]
         binding = src["link"]
         role = src.get("series_role", "data")
-        color = style_parts(binding, color)
+        base_color = color
+        color = style_parts(binding, color, modern)
         if role in ("masked", "flagged", "baseline"):
             color = "#888888" if role == "baseline" else "#949494"
         write = link is not None or restyle
@@ -765,6 +817,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             marker = POINT_MARKERS[index]
         if mode == "layered" and write and "condition_key" in layer:
             layer["sample_key"] = style.get("label", sid)
+        palette_entry = {}
         if binding.get("grouped_legend"):
             group = style.get(
                 "group",
@@ -773,13 +826,34 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             field = "overview_key" if mode == "overview" else "key_group"
             if mode == "overview":
                 owner = group
-                color, marker = channels.setdefault(group, (style["color"], marker))
+                palette_entry = binding.get("group_styles", {}).get(group, {})
+                if modern:
+                    peers = (
+                        s["sample_id"]
+                        for s in fig["sources"]
+                        if styles[s["sample_id"]].get(
+                            "group",
+                            "References"
+                            if styles[s["sample_id"]].get("role") == "reference"
+                            else "This work",
+                        )
+                        == group
+                    )
+                    exemplar = styles[min(peers)]
+                    color, marker = (
+                        palette_entry.get("color", exemplar["color"]),
+                        palette_entry.get("marker", exemplar["marker"]),
+                    )
+                else:
+                    color, marker = channels.setdefault(group, (style["color"], marker))
             elif mode == "detail" and style.get("role") != "reference":
                 owner, color = sid, style["color"]
                 if write:
                     layer["sample_key"] = style.get("label", sid)
             if write:
                 layer[field] = group
+                order = binding.get("group_order", [])
+                layer["key_rank"] = order.index(group) if group in order else len(order)
             if layer.get(field) != group:
                 raise ValueError("Inconsistent legend group.")
         if binding.get("point_labels"):
@@ -827,14 +901,47 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             used[identity] = owner
         point = dict(marker_color=color, marker=marker)
         if publication and style.get("role") == "reference" and "material" in binding:
-            point.update(marker_fill_color="#ffffff", marker_line_width_pt=0.8)
+            if modern:
+                point.update(
+                    marker_fill_color=color
+                    if palette_entry
+                    else tint(color, contract_value("reference.tint")),
+                    marker_color=palette_entry.get(
+                        "edge", contract_value("reference.edge")
+                    ),
+                )
+            else:
+                point.update(marker_fill_color="#ffffff", marker_line_width_pt=0.8)
         if publication and binding.get("form") == "box":
-            point.update(marker_size_pt=2.0, marker_line_width_pt=0.35)
+            if modern:
+                point.update(specimen_style())
+            elif not write:
+                point.update(
+                    {
+                        k: v
+                        for k, v in layer["marks"][0]["style"].items()
+                        if k in ("marker_size_pt", "marker_line_width_pt")
+                    }
+                )
+        if palette_entry.get("edge"):
+            point.update(marker_color=palette_entry["edge"], marker_fill_color=color)
+        bar = dict(fill_color=color)
+        if (
+            modern
+            and binding.get("stacked")
+            and binding["part"] == binding["parts"] - 1
+            and binding["part"]
+        ):
+            bar.update(
+                border_color=base_color,
+                border_width_pt=contract_value("bar.stack_outline_pt"),
+                baseline_border_visible=False,
+            )
         for mark in layer["marks"]:
             expected = {
                 "line": dict(line_color=color),
                 "point": point,
-                "bar": dict(fill_color=color),
+                "bar": bar,
                 "boxplot": dict(fill_color=color),
                 "errorbar": dict(line_color=color)
                 if publication and binding.get("form") == "point"

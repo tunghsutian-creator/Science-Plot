@@ -11,7 +11,7 @@ from .frame_export import LOG_NEAR_DECADE_RATIO
 LOG_PADDING = {"x": (0.05, 0.08), "y": (0.06, 0.12)}
 
 
-def log_domain(values: list[float], dimension: str, padding: list[float] | None = None, *, compact=True) -> list[float]:
+def log_domain(values: list[float], dimension: str, padding: list[float] | None = None, *, compact=True, unified=True) -> list[float]:
     left, right = padding or LOG_PADDING[dimension]
     low, high = math.log10(min(values)), math.log10(max(values))
     span = high - low
@@ -20,7 +20,7 @@ def log_domain(values: list[float], dimension: str, padding: list[float] | None 
 
     compact = compact and dimension == "y"
     if compact and padding is None and span:
-        delta = min(0.18, span * 0.08)
+        delta = span * .085 if unified else min(0.18, span * 0.08)
         lo, hi = low - delta, high + delta
 
     # Explicit fractions are exact in log space; house rounding is automatic only.

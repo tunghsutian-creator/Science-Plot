@@ -1,5 +1,7 @@
 """Lower compact series keys, point captions and polar grids to measured native nodes."""
 
+from sciplot_core.rendering_contract import contract_value
+from .key_layout import Ink, advance
 from math import sin, cos, tau, ceil
 from textwrap import wrap
 
@@ -46,7 +48,7 @@ def radar_grid(ir, view):
             polygon(
                 list(zip(data["x"], data["y"], strict=True)),
                 layer["marks"][0]["style"]["marker_color"],
-                0.9,
+                ir["style_provenance"]["radar:outline"]["line_width_pt"]["value"],
                 True,
             )
     for x, y in rays(len(first["spokes"])):
@@ -61,7 +63,12 @@ def radar_grid(ir, view):
                     yPos=[0.0],
                     xPos2=[x],
                     yPos2=[y],
-                    **line_settings(dict(line_color="#c7cbd0", line_width_pt=0.35)),
+                    **line_settings(
+                        dict(
+                            line_color="#c7cbd0",
+                            line_width_pt=contract_value("radar.grid_width_pt"),
+                        )
+                    ),
                 ),
             )
         )
@@ -69,7 +76,7 @@ def radar_grid(ir, view):
         polygon(
             [(x * i / 4, y * i / 4) for x, y in rays(len(first["spokes"]))],
             "#b1b6be",
-            0.35,
+            contract_value("radar.grid_width_pt"),
         )
     return nodes
 
@@ -83,7 +90,13 @@ def decorations(ir, view, panel, page):
     layers = [s for s in view["layers"] if s.get("visible", True)]
     wide = width >= 120
 
-    def text(label, x, y, align="left", size=5.5, role="legend", bold=False):
+    guide = next((g for g in ir["guides"] if g.get("view_id") == view["id"]), None)
+    legend = guide["style"] if guide else view["panel_label_style"]
+    size = legend["font_size_pt"]
+    visible = guide and guide["visible"]
+    row = size * 25.4 / 72 * 1.32
+
+    def text(label, x, y, align="left", role="legend", bold=False):
         style = dict(
             view["panel_label_style"],
             font_size_pt=size,
@@ -104,7 +117,7 @@ def decorations(ir, view, panel, page):
             )
         )
 
-    def stroke(x, y, length, color, weight=0.9):
+    def stroke(x, y, length, color, weight):
         page.append(
             dict(
                 type="line",
@@ -123,9 +136,19 @@ def decorations(ir, view, panel, page):
 
     def symbol(layer, x, y):
         style = layer["marks"][0]["style"]
-        page.extend(_legend_point(layer["id"], style, [x - 1.5, y - 1.5, 3, 3], layout))
+        if style.get("marker_opacity", 1):
+            page.extend(
+                _legend_point(layer["id"], style, [x - 1.5, y - 1.5, 3, 3], layout)
+            )
         if layer.get("connected"):
-            stroke(x - 2.6, y, 5.2, style["marker_color"])
+            line = next(
+                m["style"]
+                for series in layers
+                for m in series["marks"]
+                if m["type"] == "line"
+                and m["style"]["line_color"] == style["marker_color"]
+            )
+            stroke(x - 2.6, y, 5.2, style["marker_color"], line["line_width_pt"])
 
     def swatch(x, y, dx, color):
         page.append(
@@ -145,48 +168,19 @@ def decorations(ir, view, panel, page):
 
     scales = {s["id"]: s for s in ir["scales"]}
 
-    def choose_corner(kw, kh):
-        samples = []
-        for layer in layers:
-            cols = coordinates(ir, layer)
-            for a, b in zip(cols["x"], cols["y"], strict=True):
-                if a is not None and b is not None:
-                    samples.append(
-                        (
-                            px + w * fraction(a, scales[layer["x_scale"]]),
-                            py + h * (1 - fraction(b, scales[layer["y_scale"]])),
-                        )
-                    )
-
-        def cost(loc):
-            x, y = loc
-            return sum(
-                x - 1.5 < u < x + kw + 1.5 and y - 1.5 < v < y + kh + 1.5
-                for u, v in samples
-            )
-
-        return min(
-            (
-                (x, y)
-                for y in (py + 1.2, py + h - kh - 1.2)
-                for x in (px + w - kw - 1.5, px + 1.5)
-            ),
-            key=cost,
-        )
-
     keys, groups, overview, formulas = {}, {}, {}, {}
-    for layer in layers:
+    for layer in sorted(layers, key=lambda s: s.get("key_rank", 0)) if visible else ():
         if "condition_key" in layer:
             keys.setdefault(layer["condition_key"], []).append(layer)
             if "sample_key" in layer:
-                formulas[layer["sample_key"]] = layer["marks"][0]["style"]["line_color"]
+                formulas[layer["sample_key"]] = layer["marks"][0]["style"]
         if "overview_key" in layer:
             overview.setdefault(layer["overview_key"], layer)
         if "key_group" in layer:
             group = groups.setdefault(layer["key_group"], {})
             group.setdefault(layer.get("sample_key", layer["label"]), layer)
     if label := layers[0].get("corner_label"):
-        text(label, px + w - 2, py + 3, "right", 6.5, bold=True)
+        text(label, px + w - 2, py + 3, "right", role="panel_label", bold=True)
     reserved = None
     if keys or overview:
         leading = (
@@ -194,95 +188,131 @@ def decorations(ir, view, panel, page):
         )
         kind = leading["marks"][0]["type"]
         if kind == "bar" and any(
-            s["marks"][0].get("baseline", 0) > 0 for row in keys.values() for s in row
+            s["marks"][0].get("baseline", 0) > 0 for r in keys.values() for s in r
         ):
             keys = dict(reversed(keys.items()))
         entries = keys or overview
-        dx = 8 if kind != "point" else 6 if keys else 3
-        kw = min(w - 3, dx + 2 + max(map(len, entries)) * 0.92)
-        kh = 3.55 * (len(entries) + ceil(len(formulas) / 2))
-        x0, y0 = choose_corner(kw, kh)
-        if kind == "bar":
-            x0, y0 = (px + w - kw - 1.7 if kw < w / 2 else px + 1.7), py + 1.2
-        reserved = x0, y0, kw, kh
+        dx = 7 if kind != "point" else 5.6 if keys else 2.8
+        widths = [dx + 1 + advance(k, legend) for k in entries]
+        title = layers[0].get("condition_title", "")
+        capacity = w - 4.5
+        pair = bool(formulas and len(entries) == 2 and sum(widths) + 2 <= capacity)
+        per = len(formulas) or 1
+        while (
+            per > 1
+            and sum(
+                sorted((advance(k, legend) + 5.1 for k in formulas), reverse=True)[:per]
+            )
+            > capacity
+        ):
+            per -= 1
+        fw = max(
+            (
+                sum(advance(k, legend) + 5.1 for k in list(formulas)[j : j + per])
+                for j in range(0, len(formulas), per)
+            ),
+            default=0,
+        )
+        kw = max(sum(widths) + 2 if pair else max(widths), fw, advance(title, legend))
+        kh = row * (
+            (1 if pair else len(entries)) + ceil(len(formulas) / per) + bool(title)
+        )
+        preferred = "bottom-right" if formulas else "top-left"
+        reserved = Ink(ir, view, panel["plot_mm"]).place(kw, kh, preferred)
+        x0, y0, _, _ = reserved
+        first_node = len(page)
+        cy = y0 + row / 2
+        if title:
+            text(title, x0, cy)
+            cy += row
         for i, name in enumerate(entries):
-            cy = y0 + (i + 0.5) * 3.55
+            x = x0 + (kw - widths[i] if pair and i else 0)
             if kind == "point":
-                symbol(keys[name][0] if keys else overview[name], x0 + dx / 2, cy)
+                symbol(keys[name][0] if keys else overview[name], x + dx / 2, cy)
             else:
-                size = dx / len(keys[name])
+                span = dx / len(keys[name])
                 for j, item in enumerate(keys[name]):
                     style = item["marks"][0]["style"]
                     swatch(
-                        x0 + j * size,
+                        x + j * span,
                         cy,
-                        size,
+                        span,
                         style.get("fill_color") or style["line_color"],
                     )
-            text(name, x0 + dx + 1, cy, size=5.3)
-        for i, (name, color) in enumerate(formulas.items()):
-            cx = x0 + i % 2 * kw / 2
-            cy = y0 + (len(entries) + i // 2 + 0.5) * 3.55
-            stroke(cx, cy, 4.5, color, 1.2)
-            text(name, cx + 5.5, cy, size=5.3)
+            text(name, x + dx + 1, cy)
+            if not pair or i:
+                cy += row
+        for i, (name, style) in enumerate(formulas.items()):
+            if not i % per:
+                x = x0
+            y = cy + (i // per) * row
+            stroke(x + 0.2, y, 3.3, style["line_color"], style["line_width_pt"])
+            text(name, x + 4, y)
+            x += 5.1 + advance(name, legend)
+        page[first_node].update(key_box_mm=reserved, key_view=view["id"])
     if groups:
-        rows = [entry for g in groups for entry in [(g, None), *groups[g].items()]]
-        columns = 2 if wide and len(rows) > 14 else 1
-        half = ceil(len(rows) / columns)
-        split = (
-            min(
-                [
-                    i
-                    for i, (_, layer) in enumerate(rows)
-                    if not layer and i and max(i, len(rows) - i) <= 14
-                ],
-                key=lambda i: abs(i - half),
-                default=half,
-            )
-            if columns == 2
-            else half
+        columns = 2 if wide and max(map(len, groups.values())) > 1 else 1
+        # Keep each heading with its data, and balance each category independently.
+        n = sum(1 + ceil(len(g) / columns) for g in groups.values())
+        dy = min(3.9, (height - 3) / n)
+        available = width - (px + w) - 4.2
+        column = max(
+            available / columns,
+            max(advance(k, legend) + 4 for g in groups.values() for k in g),
         )
-        n = max(split, len(rows) - split)
-        dy = min(4.5, (height - 3) / n)
-        for i, (name, layer) in enumerate(rows):
-            x = width - (46 if wide else 19) + (i >= split) * 23
-            y = height / 2 + dy * ((i - split if i >= split else i) - (n - 1) / 2)
-            if layer:
-                symbol(layer, x + 1.6, y)
-            text(
-                name,
-                x + (4 if layer else 0),
-                y,
-                bold=not layer,
-                size=5.3 if wide else 4.6,
-            )
+        x = width - 1.5 - column * columns
+        y = (height - dy * (n - 1)) / 2
+        for name, items in groups.items():
+            text(name, x, y, bold=True)
+            y += dy
+            for i, (label, layer) in enumerate(items.items()):
+                a, b = x + (i % columns) * column, y + (i // columns) * dy
+                symbol(layer, a + 1.45, b)
+                text(label, a + 3.4, b)
+            y += dy * ceil(len(items) / columns)
+        page[-1].update(
+            key_box_mm=[x, y - dy * n - dy / 2, column * columns, dy * n],
+            key_view=view["id"],
+            outside=True,
+        )
     if spokes := view["layers"][0].get("spokes"):
+        cx, cy = px + w / 2, py + h / 2
+        radius = w / 2 / scales[layers[0]["x_scale"]]["domain"][1]
         for (x, y), axis in zip(rays(len(spokes)), spokes, strict=True):
-            cx, cy = px + w / 2, py + h / 2
+            a, b = cx + x * radius, cy - y * radius
+            lines = [*wrap(axis["name"], 18), f"({axis['unit']})"]
+            unit = row * 0.9
+            align = "left" if x > 0.2 else "right" if x < -0.2 else "center"
             text(
                 f"{axis['outer']:g}",
-                cx + x * (w / 2 + 2) + (7.5 if wide and abs(x) < 0.01 else 0),
-                cy - y * (h / 2 + 2),
-                "center",
-                4.8,
+                a + x * 1.85,
+                b - y * 2.15,
+                align,
                 role="tick_label",
             )
-            lines = [*wrap(axis["name"], 18), f"({axis['unit']})"]
-            size = 5.1 if wide else 4.5
+            lw = max(advance(line, legend) for line in lines)
+            u = max(
+                1 + lw / 2,
+                min(
+                    cx + x * (radius + 6),
+                    width - column * columns - lw / 2 - 3
+                    if groups
+                    else width - lw / 2 - 1,
+                ),
+            )
+            sign = 1 if y >= 0 else -1
+            mid = b - sign * (3.7 + len(lines) * unit / 2)
+            if abs(x) > 0.8:
+                mid = b - sign * (2.1 + len(lines) * unit / 2)
+            mid = max(
+                1 + unit * len(lines) / 2, min(mid, height - 1 - unit * len(lines) / 2)
+            )
             for j, line in enumerate(lines):
-                side = abs(x) > 0.8
-                u = cx + x * (w / 2 + (6 if wide else 2.5))
-                v = cy - y * (h / 2 + 7.5)
-                if side:
-                    v = cy - y * h / 2 - (6.5 if y >= 0 else -6.5)
-                margin = 1.2 + (len(lines) - 1) * size * 0.205
-                v = max(margin, min(v, height - margin))
                 text(
                     line,
                     u,
-                    v + (j - (len(lines) - 1) / 2) * size * 0.41,
+                    mid + (j - (len(lines) - 1) / 2) * unit,
                     "center",
-                    size,
                     role="axis_label",
                 )
     if any("point_label" in s for s in layers):
@@ -342,7 +372,7 @@ def decorations(ir, view, panel, page):
                             for a, b in segments
                         )
                     ):
-                        text(label, u, v, "center", 5, role="annotation")
+                        text(label, u, v, "center", role="annotation")
                         occupied.append((u, v))
                         break
                 else:

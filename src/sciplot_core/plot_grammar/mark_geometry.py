@@ -96,6 +96,15 @@ def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any])
     return data
 
 
+def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
+    data=data_coordinates(ir["datasets"],layer)
+    if layer.get("specimens") or any(m["type"]=="boxplot" for m in layer["marks"]):
+        from sciplot_core.plot_grammar.boxplots import specimen_positions
+        data["x"]=specimen_positions(ir,layer,data["y"])
+    return data
+
+
+
 def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
                        display: dict[str, Any] | None = None) -> list[Geometry]:
     """The one data-primitive writer for viewport projection and native adapters.

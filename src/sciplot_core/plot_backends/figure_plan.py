@@ -7,7 +7,7 @@ from sciplot_core.plot_document import DocumentError
 from sciplot_core.plot_grammar.peak_annotations import MARKER_DIAMETER_MM
 from sciplot_core.plot_backends.native_primitives import native_name, number_unit
 from sciplot_core.plot_backends.house_guides import axis_node, axis_label_nodes, legend_nodes
-from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark_nodes, text_settings, line_settings
+from sciplot_core.plot_backends.figure_marks import graph_path, scale_name, mark_nodes, text_settings, line_settings, marker_settings
 
 
 def grammar_capabilities() -> dict[str, Any]:
@@ -164,12 +164,17 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             graph_nodes.append({"type": "axis", "path": f"{graph_path(view['id'])}/{scale_name(identity)}", "settings": {
                 "direction": "horizontal" if scale["dimension"] == "x" else "vertical", "min": low, "max": high,
                 "log": scale["transform"] == "log", "hide": True, "autoMirror": False}})
-        for axis in view["axes"]:
+        if view["layers"][0].get("facet"):
+            from .scalar_grid import facet_guides
+            facet_guides(ir,view,panel,graph_nodes,page_foreground)
+        for axis in (() if view["layers"][0].get("facet") else view["axes"]):
             for node in _axis_nodes(axis, scales[axis["scale_id"]], view, layout, panel):
                 (graph_nodes if node["type"] == "axis" else page_foreground).append(node)
             graph_nodes.extend(axis_label_nodes(axis, scales[axis["scale_id"]], view, scales))
         for guide in ir["guides"]:
             if guide.get("view_id") == view["id"] and guide.get("text_layout") == "legend-metric-flow":
+                if any(series.keys() & {"condition_key","overview_key","key_group"} for series in view["layers"]):
+                    continue
                 guide_nodes = legend_nodes(guide, ir)
                 if guide_nodes is None:
                     raise DocumentError("unsupported_capability", "Resolved legend flow has unsupported symbol channels.")
@@ -244,10 +249,5 @@ def _legend_point(identity: str, style: dict[str, Any], rectangle: list[float], 
             "direction": "horizontal" if axis == "x" else "vertical", "min": 0.0, "max": 1.0, "autoMirror": False}})
     nodes.append({"type": "xy", "path": path + "/symbol", "settings": {"xData": [0.5], "yData": [0.5],
         "xAxis": "x", "yAxis": "y", "key": "", "PlotLine/hide": True, "ErrorBarLine/hide": True,
-        "FillAbove/hide": True, "FillBelow/hide": True, "marker": style["marker"],
-        "markerSize": number_unit(style["marker_size_pt"], "pt"), "MarkerLine/hide": False,
-        "MarkerFill/hide": False, "MarkerLine/color": style["marker_color"], "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
-        "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
-        **({"MarkerFill/transparency": round((1-style["marker_opacity"])*100),
-            "MarkerLine/transparency": round((1-style["marker_opacity"])*100)} if "marker_opacity" in style else {})}})
+        "FillAbove/hide": True, "FillBelow/hide": True, **marker_settings(style)}})
     return nodes

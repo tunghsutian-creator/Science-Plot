@@ -136,7 +136,11 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
             }
         ]
     if kind == "box":
-        items = [{"id": identifier + ":points", "type": "point", "style": {}}]
+        from sciplot_core.rendering_contract.projection import specimen_style
+
+        items = [
+            {"id": identifier + ":points", "type": "point", "style": specimen_style()}
+        ]
         for i, label in enumerate(options["boxes"], position):
             items.append(
                 {
@@ -156,7 +160,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
             {
                 "id": identifier + ":bar",
                 "type": "bar",
-                "style": {"border_width_pt": bar["border_width_pt"]},
+                "style": {"border_width_pt": contract_value("bar.border_width_pt")},
                 "baseline": 0.0,
                 "width_data": min(
                     bar["max_slot_fraction"],
@@ -171,25 +175,16 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
         if kind == "point_line" and "marker_every" not in options:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
-        if (
-            kind == "point_line"
-            and len(columns["x"]["values"]) > 25
-            and "marker_every" not in options
-        ):
-            items[1]["style"].update(marker_size_pt=1.5, marker_line_width_pt=0.45)
         if "marker_size_pt" in options and len(items) > 1:
             items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
             # Unlike paired marks, point-only measurements cannot be thinned.
             # Use a smaller footprint on dense traces and retain every observation.
             items = items[1:]
-            size = catalog()["scatter"]
-            budget = size["span_pt"] / len(columns["x"]["values"])
-            if budget < size["normal_pt"]:
-                diameter = max(size["minimum_pt"], budget)
-                items[0]["style"].update(
-                    marker_size_pt=diameter, marker_line_width_pt=diameter * 0.2
-                )
+            if "marker_size_pt" not in options:
+                from sciplot_core.rendering_contract.projection import scatter_style
+
+                items[0]["style"].update(scatter_style(len(columns["x"]["values"])))
     if "y_low" in columns:
         interval = options.get("interval_style", "auto")
         if kind in ("line", "point_line") and (
@@ -434,10 +429,12 @@ def build(req, doc, cache, *, link=None):
     if cats:
         rule = dict(rule, zero_y=kind == "bar")
     grid = (
-        grid_values(columns[0], profiles=rule["y"] == "category")
+        grid_values(columns[0], profiles=rule["y"] == "category" or bool(link))
         if kind == "grid"
         else {}
     )
+    if grid and link:
+        rule = dict(rule, y="category")
     scales, axes, layers = [], [], []
     for role, coord in coords.items():
         scale, axis = axis_pair(role, coord, columns, rule, cats, grid)
@@ -454,13 +451,6 @@ def build(req, doc, cache, *, link=None):
         if role == "y" and "phase_range_deg" in req:
             axis_policy(scale, "phase_range_deg", req["phase_range_deg"])
         if name == "performance_radar":
-            scale.update(
-                domain=[-1.0, 1.0],
-                domain_rule={
-                    k: dict(mode="fixed", value=v)
-                    for k, v in zip(("minimum", "maximum"), (-1.0, 1.0), strict=True)
-                },
-            )
             axis.update(visible=False, label_visible=False)
         scales.append(scale)
         axes.append(axis)
@@ -504,16 +494,6 @@ def build(req, doc, cache, *, link=None):
                 "legend": {"visible": not bool(grid), "label": "" if grid else label},
             }
         )
-        if (
-            kind == "point_line"
-            and rule.get("compact_markers")
-            and "marker_size_pt" not in req
-        ):
-            for item in layers[-1]["marks"]:
-                if item["type"] == "point":
-                    item["style"].update(marker_size_pt=1.55, marker_line_width_pt=0.4)
-                if item["type"] == "line":
-                    item["style"].update(line_width_pt=0.72)
         role = record.get("series_role")
         if role in ("masked", "flagged", "baseline", "fit"):
             mark = layers[-1]["marks"][0]
@@ -523,7 +503,7 @@ def build(req, doc, cache, *, link=None):
             else:
                 mark["style"]["line_style"] = "dashed"
                 if role == "baseline":
-                    mark["style"]["line_color"] = "#888888"
+                    mark["style"].update(line_color="#888888", line_style="dotted")
     stacked = req.get("stack", rule.get("stack", False) and len(layers) > 1)
     if stacked and (kind != "line" or len(layers) < 2):
         raise ValueError("A stack needs multiple lines.")
@@ -540,6 +520,10 @@ def build(req, doc, cache, *, link=None):
     if link:
         if "corner_label" in link[0]:
             layers[0]["corner_label"] = link[0]["corner_label"]
+            if guides and guides[0]["columns"] > 1:
+                guides[0]["style"]["key_length_mm"] = contract_value(
+                    "legend.compact_key_length_mm"
+                )
         composite = (
             "parts" in link[0]
             or link[0].get("connect")
@@ -563,9 +547,18 @@ def build(req, doc, cache, *, link=None):
                     )
                 if obj.get("connect"):
                     layer["connected"] = True
-        if composite and any("condition_key" in layer for layer in layers):
-            guides[0]["visible"] = False
+            if obj.get("mean_marker") is False:
+                layer["marks"][0]["style"]["marker_opacity"] = 0
+        for option in ("condition_title", "facet"):
+            if option in link[0]:
+                layers[0][option] = link[0][option]
     spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides)
+    if kind == "point" and "line_width_pt" in req:
+        if name != "performance_radar" and not (link and link[0].get("connect")):
+            raise ValueError(
+                "A line width requires a connected trend or a radar outline."
+            )
+        spec["theme"]["figure"]["line"] = {"line_width_pt": req["line_width_pt"]}
     spec["publication_spacing"] = True
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"
     if link is None:
@@ -596,8 +589,6 @@ def build(req, doc, cache, *, link=None):
         "min_width": next(w for w in WIDTHS if w >= floor),
         "height_mm": 55.0,
     }
-    if "panel_size" in req:
-        set_size(fig, req["panel_size"])
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
     if origin:
@@ -606,6 +597,8 @@ def build(req, doc, cache, *, link=None):
         from .linked import style_panel
 
         style_panel(fig, doc["paper"]["samples"], link)
+    if "panel_size" in req:
+        set_size(fig, req["panel_size"])
     try:
         fit(fig, auto_columns="legend_columns" not in req)
     except ValueError as exc:

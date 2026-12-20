@@ -1,6 +1,6 @@
 {
   "authority": "current_rendering_policy",
-  "content_hash": "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47",
+  "content_hash": "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30",
   "contract_id": "sciplot-house-style-v2",
   "kind": "sciplot_rendering_style_contract",
   "properties": {
@@ -241,7 +241,7 @@
       "source_file": "src/sciplot_core/policy/categorical.py",
       "source_symbol": "CATEGORICAL_KEYLINE_WIDTH_PT",
       "status": "specified",
-      "value": 0.7
+      "value": 0.0
     },
     "bar.fill_colors": {
       "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
@@ -265,12 +265,33 @@
       "status": "specified",
       "value": 0
     },
+    "bar.stack_outline_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "bar.stack_outline_pt",
+      "status": "specified",
+      "value": 0.65
+    },
+    "bar.stack_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "bar.stack_tint",
+      "status": "specified",
+      "value": 0.43
+    },
     "bar.width_fraction": {
       "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
       "source_file": "src/sciplot_core/policy/categorical.py",
       "source_symbol": "CATEGORICAL_BAR_WIDTH_FRACTION",
       "status": "specified",
       "value": 0.32
+    },
+    "box.max_width_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.max_width_mm",
+      "status": "specified",
+      "value": 6.5
     },
     "canvas.background": {
       "notes": "",
@@ -358,6 +379,13 @@
       "source_symbol": "",
       "status": "unspecified",
       "value": "unspecified"
+    },
+    "errorbar.line_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "errorbar.line_width_pt",
+      "status": "specified",
+      "value": 0.8
     },
     "export.color_space": {
       "notes": "",
@@ -516,19 +544,26 @@
       "status": "adapter_baseline",
       "value": "#000000"
     },
+    "legend.compact_key_length_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.compact_key_length_mm",
+      "status": "specified",
+      "value": 2.8
+    },
     "legend.curve_clearance_mm": {
       "notes": "",
       "source_file": "src/sciplot_core/policy/frame_export.py",
       "source_symbol": "DEFAULT_LEGEND_CURVE_CLEARANCE_MM",
       "status": "specified",
-      "value": 2.0
+      "value": 1.5
     },
     "legend.edge_padding_mm": {
       "notes": "",
       "source_file": "src/sciplot_core/policy/frame_export.py",
       "source_symbol": "DEFAULT_LEGEND_EDGE_PADDING_MM",
       "status": "specified",
-      "value": 1.0
+      "value": 1.8
     },
     "legend.font_size_pt": {
       "notes": "",
@@ -607,7 +642,7 @@
       "source_file": "src/sciplot_core/policy/frame_export.py",
       "source_symbol": "UNIFIED_LINE_WIDTH_PT",
       "status": "specified",
-      "value": 1.2
+      "value": 1.0
     },
     "marker.line_width_pt": {
       "notes": "",
@@ -676,7 +711,7 @@
       "source_file": "src/sciplot_core/policy/frame_export.py",
       "source_symbol": "UNIFIED_PANEL_LABEL_SIZE_PT",
       "status": "specified",
-      "value": 7.0
+      "value": 6.0
     },
     "panel_label.weight": {
       "notes": "",
@@ -684,6 +719,41 @@
       "source_symbol": "/styles/nature/typography/panel_label_weight",
       "status": "specified",
       "value": "bold"
+    },
+    "radar.grid_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "radar.grid_width_pt",
+      "status": "specified",
+      "value": 0.5
+    },
+    "reference.edge": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "reference.edge",
+      "status": "specified",
+      "value": "#484e58"
+    },
+    "reference.tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "reference.tint",
+      "status": "specified",
+      "value": 0.54
+    },
+    "scatter.minimum_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "scatter.minimum_pt",
+      "status": "specified",
+      "value": 0.4
+    },
+    "scatter.span_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "scatter.span_pt",
+      "status": "specified",
+      "value": 98.0
     },
     "special_layouts": {
       "notes": "",
@@ -711,6 +781,27 @@
           "width_mm": 60.0
         }
       }
+    },
+    "specimen.diameter_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.diameter_pt",
+      "status": "specified",
+      "value": 3.5
+    },
+    "specimen.opacity": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.opacity",
+      "status": "specified",
+      "value": 0.34
+    },
+    "specimen.stroke_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.stroke_pt",
+      "status": "specified",
+      "value": 0.25
     },
     "text.align_h": {
       "notes": "Old house rule unspecified; pin native label default.",

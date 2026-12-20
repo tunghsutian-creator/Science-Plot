@@ -28,7 +28,7 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
             except Exception as exc:
                 raise ValueError(f"Unsupported managed native setting {path}/{setting}: {value!r}") from exc
 
-    if "rendering:inside_best_binding" in ir.get("style_provenance", {}):
+    if any(n["type"]=="key" for n in nodes):
         from .house_guides import fit_scored_keys
 
-        fit_scored_keys(interface, ir["guides"], nodes)
+        fit_scored_keys(interface, ir, nodes)

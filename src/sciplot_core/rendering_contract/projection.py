@@ -18,7 +18,7 @@ STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "text": {"align_h": "text.align_h", "align_v": "text.align_v"},
     "annotation": {"align_h": "text.align_h", "align_v": "text.align_v"},
     "rule": {"line_width_pt": "line.width_pt"},
-    "errorbar": {"line_width_pt": "line.width_pt", "cap_width_pt": "errorbar.adapter_cap_width_pt"},
+    "errorbar": {"line_width_pt": "errorbar.line_width_pt", "cap_width_pt": "errorbar.adapter_cap_width_pt"},
     "bar": {"border_width_pt": "bar.border_width_pt"},
     "boxplot": {"line_width_pt": "line.width_pt", "line_color": "foreground.color"},
     "scalar_grid": {},
@@ -41,6 +41,8 @@ def style_provenance(kind: str, series_index: int = 0, *,
     contract = require_binding(binding) if binding is not None else load_contract()
     properties = contract["properties"]
     keys = {**(_FONT if kind in {"axis", "legend", "text", "annotation"} else {}), **STYLE_PROPERTIES[kind]}
+    if kind == "errorbar" and "errorbar.line_width_pt" not in properties:
+        keys["line_width_pt"] = "line.width_pt"
     result = {key: {**properties[path], "contract_property": path, "contract_id": contract["contract_id"],
                     "content_hash": contract["content_hash"]} for key, path in keys.items()}
 
@@ -77,3 +79,27 @@ def style_provenance(kind: str, series_index: int = 0, *,
 
 
 resolved_style_provenance = style_provenance
+
+
+def specimen_style():
+    """MarkerSize is the radius inside the centered edge."""
+    from .registry import contract_value
+    stroke = contract_value("specimen.stroke_pt")
+    return dict(marker="circle", marker_line_width_pt=stroke,
+                marker_size_pt=(contract_value("specimen.diameter_pt")-stroke)/2)
+
+
+def tint(color, amount):
+    return "#" + "".join(f"{round(v+(255-v)*amount):02x}" for v in bytes.fromhex(color[1:]))
+
+
+
+def scatter_style(count):
+    """Dense, unconnected measurements retain all rows and proportional strokes."""
+    from .registry import contract_value
+    radius = contract_value("marker.size_pt")
+    budget = contract_value("scatter.span_pt") / count
+    if budget >= radius:
+        return {}
+    size = max(contract_value("scatter.minimum_pt"), budget)
+    return dict(marker_size_pt=size, marker_line_width_pt=contract_value("marker.line_width_pt") * size / radius)
