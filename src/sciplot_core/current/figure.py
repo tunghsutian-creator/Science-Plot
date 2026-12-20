@@ -12,6 +12,7 @@ from sciplot_core.plot_grammar.authoring import (
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
+from sciplot_core.rendering_contract.registry import writer_binding
 
 from . import project, preferences
 from .panel import (
@@ -122,7 +123,7 @@ def grid_values(cols, *, profiles=False):
     return {"x_values": gx, "y_values": gy}
 
 
-def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
+def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):
     if grid:
         zs = columns["z"]["values"]
         return [
@@ -139,7 +140,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
         from sciplot_core.rendering_contract.projection import specimen_style
 
         items = [
-            {"id": identifier + ":points", "type": "point", "style": specimen_style()}
+            {"id": identifier + ":points", "type": "point", "style": specimen_style(contract)}
         ]
         for i, label in enumerate(options["boxes"], position):
             items.append(
@@ -160,7 +161,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
             {
                 "id": identifier + ":bar",
                 "type": "bar",
-                "style": {"border_width_pt": contract_value("bar.border_width_pt")},
+                "style": {"border_width_pt": contract_value("bar.border_width_pt", contract)},
                 "baseline": 0.0,
                 "width_data": min(
                     bar["max_slot_fraction"],
@@ -184,7 +185,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
             if "marker_size_pt" not in options:
                 from sciplot_core.rendering_contract.projection import scatter_style
 
-                items[0]["style"].update(scatter_style(len(columns["x"]["values"])))
+                items[0]["style"].update(scatter_style(len(columns["x"]["values"]), contract))
     if "y_low" in columns:
         interval = options.get("interval_style", "auto")
         if kind in ("line", "point_line") and (
@@ -354,6 +355,7 @@ def compile_plot(fig):
 
 
 def build(req, doc, cache, *, link=None):
+    contract = writer_binding()
     name, rule = rule_for(req.get("rule_id"))
     for key in ("stack", "legend", "line_only"):
         if key in req and type(req[key]) is not bool:
@@ -486,6 +488,7 @@ def build(req, doc, cache, *, link=None):
                     }.get(record.get("series_role"), kind),
                     cols,
                     grid,
+                    contract=contract,
                     slots=len(cats),
                     position=i + 1,
                 ),
@@ -522,7 +525,7 @@ def build(req, doc, cache, *, link=None):
             layers[0]["corner_label"] = link[0]["corner_label"]
             if guides and guides[0]["columns"] > 1:
                 guides[0]["style"]["key_length_mm"] = contract_value(
-                    "legend.compact_key_length_mm"
+                    "legend.compact_key_length_mm", contract
                 )
         composite = (
             "parts" in link[0]
@@ -549,15 +552,15 @@ def build(req, doc, cache, *, link=None):
                     layer["connected"] = True
             if obj.get("show_values") and obj.get("connect") and "marker_size_pt" not in req:
                 point = layer["marks"][0]["style"]
-                stroke = contract_value("specimen.stroke_pt")
-                point.update(marker_size_pt=(contract_value("mean.diameter_pt") - stroke) / 2,
+                stroke = contract_value("specimen.stroke_pt", contract)
+                point.update(marker_size_pt=(contract_value("mean.diameter_pt", contract) - stroke) / 2,
                              marker_line_width_pt=stroke)
             if obj.get("mean_marker") is False:
                 layer["marks"][0]["style"]["marker_opacity"] = 0
         for option in ("condition_title", "facet"):
             if option in link[0]:
                 layers[0][option] = link[0][option]
-    spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides)
+    spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides, binding=contract)
     if kind == "point" and "line_width_pt" in req:
         if name != "performance_radar" and not (link and link[0].get("connect")):
             raise ValueError(

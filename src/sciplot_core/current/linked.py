@@ -11,7 +11,7 @@ from sciplot_core.rendering_contract.quantities import (
 )
 from .panel import data_layers
 from .series import style_parts
-from sciplot_core.rendering_contract.registry import contract_value, unified, contract_binding
+from sciplot_core.rendering_contract.registry import capabilities, contract_value
 from sciplot_core.rendering_contract.projection import tint, specimen_style
 from .contracts import quantity, rule_for
 from .prepare import only_keys, FIGURE, COLUMNS
@@ -731,8 +731,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
     view = fig["spec"]["views"][0]
     used = {}
     publication = fig["spec"].get("publication_spacing")
-    modern = unified(fig["spec"].get("rendering_contract"))
-    current = fig["spec"].get("rendering_contract") == contract_binding()
+    contract = fig["spec"].get("rendering_contract")
+    caps = capabilities(contract)
     channels = {}
     shared_condition = (
         len(
@@ -792,7 +792,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         binding = src["link"]
         role = src.get("series_role", "data")
         base_color = color
-        color = style_parts(binding, color, modern)
+        color = style_parts(binding, color, contract, caps.publication_marks)
         if role in ("masked", "flagged", "baseline"):
             color = "#888888" if role == "baseline" else "#949494"
         write = link is not None or restyle
@@ -824,7 +824,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 color = palette[(index + 1) % len(palette)]
             else:
                 color = palette[index]
-            if not (current and binding.get("show_values")):
+            if not (caps.specimen_shapes and binding.get("show_values")):
                 marker = POINT_MARKERS[index]
         if mode == "layered" and write and "condition_key" in layer:
             layer["sample_key"] = style.get("label", sid)
@@ -838,7 +838,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             if mode == "overview":
                 owner = group
                 palette_entry = binding.get("group_styles", {}).get(group, {})
-                if modern:
+                if caps.publication_marks:
                     peers = (
                         s["sample_id"]
                         for s in fig["sources"]
@@ -912,20 +912,20 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             used[identity] = owner
         point = dict(marker_color=color, marker=marker)
         if publication and style.get("role") == "reference" and "material" in binding:
-            if modern:
+            if caps.publication_marks:
                 point.update(
                     marker_fill_color=color
                     if palette_entry
-                    else tint(color, contract_value("reference.tint")),
+                    else tint(color, contract_value("reference.tint", contract)),
                     marker_color=palette_entry.get(
-                        "edge", contract_value("reference.edge")
+                        "edge", contract_value("reference.edge", contract)
                     ),
                 )
             else:
                 point.update(marker_fill_color="#ffffff", marker_line_width_pt=0.8)
         if publication and binding.get("form") == "box":
-            if modern:
-                point.update(specimen_style())
+            if caps.publication_marks:
+                point.update(specimen_style(contract))
             elif not write:
                 point.update(
                     {
@@ -938,25 +938,25 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             point.update(marker_color=palette_entry["edge"], marker_fill_color=color)
         bar = dict(fill_color=color)
         box = dict(fill_color=color)
-        if current and binding.get("form") == "bar" and shared_condition and "component" not in binding:
-            bar["fill_color"] = appearance.get("bar_fill", tint(color, contract_value("bar.single_tint")))
-        if current and binding.get("form") == "box":
+        if caps.sample_fills and binding.get("form") == "bar" and shared_condition and "component" not in binding:
+            bar["fill_color"] = appearance.get("bar_fill", tint(color, contract_value("bar.single_tint", contract)))
+        if caps.sample_fills and binding.get("form") == "box":
             box.update(
-                fill_color=appearance.get("box_fill", tint(color, contract_value("box.fill_tint"))),
-                border_color=appearance.get("box_border", tint(color, contract_value("box.edge_tint"))),
+                fill_color=appearance.get("box_fill", tint(color, contract_value("box.fill_tint", contract))),
+                border_color=appearance.get("box_border", tint(color, contract_value("box.edge_tint", contract))),
                 fill_opacity=1.0,
             )
             point.update(marker_color=appearance.get("box_point",color),
-                         marker_opacity=contract_value("box.point_opacity"))
+                         marker_opacity=contract_value("box.point_opacity", contract))
         if (
-            modern
+            caps.publication_marks
             and binding.get("stacked")
             and binding["part"] == binding["parts"] - 1
             and binding["part"]
         ):
             bar.update(
                 border_color=base_color,
-                border_width_pt=contract_value("bar.stack_outline_pt"),
+                border_width_pt=contract_value("bar.stack_outline_pt", contract),
                 baseline_border_visible=False,
             )
         for mark in layer["marks"]:

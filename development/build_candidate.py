@@ -48,6 +48,11 @@ def build():
                 "sciplot_core/rendering_contract/styles/sciplot-house-style-v2.json",
                 "sciplot_core/cli/__main__.py",
             }
+            # Older documents resolve their own snapshots inside the installed wheel.
+            required.update(
+                path.relative_to(scratch / "src").as_posix()
+                for path in (scratch / "src/sciplot_core/rendering_contract/styles").glob("*.json")
+            )
             if not required <= members or any(
                 set(name.split("/"))
                 & {

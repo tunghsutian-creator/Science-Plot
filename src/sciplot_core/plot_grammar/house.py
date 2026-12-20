@@ -3,9 +3,8 @@ from copy import deepcopy
 import math
 from typing import Any
 
-from sciplot_core.rendering_contract import contract_value, require_binding, resolved_style_defaults, resolved_style_provenance, load_contract
+from sciplot_core.rendering_contract import contract_value, require_binding, resolved_style_defaults, resolved_style_provenance
 from sciplot_core.plot_document.errors import fail
-from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
 from .styles import resolve_style
 
 
@@ -13,14 +12,11 @@ class StyleResolver:
     def __init__(self, spec: dict[str, Any]) -> None:
         self.binding = spec.get("rendering_contract")
         self.trace: dict[str, Any] = {}
-        self.current = False
+        self.snapshot = None
         if self.binding is not None:
-            snapshot = require_binding(self.binding)
-            self.current = snapshot["contract_id"] == CURRENT_HOUSE_CONTRACT_ID
-            if not self.current:
-                raise ValueError("Select a current rendering style.")
+            self.snapshot = require_binding(self.binding)
             self.trace["rendering:algorithm_binding"] = {
-                "algorithm_id": snapshot["properties"]["axis.log_minor_algorithm"]["value"],
+                "algorithm_id": self.snapshot["properties"]["axis.log_minor_algorithm"]["value"],
                 "rendering_contract": self.binding, "source": "current house minor-tick contract"}
 
     def resolve(self, identity: str, kind: str, scopes: list[dict[str, Any]], override: dict[str, Any],
@@ -95,7 +91,7 @@ def axis_flow(axis: dict[str, Any], scale: dict[str, Any], resolver: StyleResolv
     trace = resolver.trace[axis["id"]]["minor_tick_count"]
     if scale["transform"] == "log" and trace["source"] == "RenderingStyleContract":
         axis["style"]["minor_tick_count"] = int(contract_value("axis.log_minor_tick_count", resolver.binding))
-        trace.update(load_contract(resolver.binding["contract_id"])["properties"]["axis.log_minor_tick_count"], contract_property="axis.log_minor_tick_count")
+        trace.update(resolver.snapshot["properties"]["axis.log_minor_tick_count"], contract_property="axis.log_minor_tick_count")
     resolver.trace[axis["id"] + ":tick_policy"] = {
         "tick_notation": axis["tick_notation"], "minor_ticks": axis["minor_ticks"],
         "source": resolver.trace[axis["id"]].get("tick_notation", {}).get("source", "scale notation policy"),

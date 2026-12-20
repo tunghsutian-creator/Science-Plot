@@ -15,10 +15,11 @@ def set_size(fig, size):
         raise ValueError("Radar supports 60x55 and 120x55.")
     if fig["rule_id"] == "performance_radar":
         from .radar import extent
-        from sciplot_core.rendering_contract.registry import unified
+        from sciplot_core.rendering_contract.registry import capabilities
 
-        if unified(fig["spec"]["rendering_contract"]):
-            bound = extent(fig["sources"][0]["link"]["axes"], size)
+        contract = fig["spec"]["rendering_contract"]
+        if capabilities(contract).radar_label_budget:
+            bound = extent(fig["sources"][0]["link"]["axes"], size, contract)
             for scale in fig["spec"]["scales"]:
                 scale.update(
                     domain=[-bound, bound],

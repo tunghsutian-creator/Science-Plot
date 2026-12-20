@@ -5,7 +5,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract import contract_value, require_binding
-from sciplot_core.rendering_contract.registry import is_pre_band_binding
+from sciplot_core.rendering_contract.registry import capabilities, render_value
 from sciplot_core.plot_layout import resolve_axis_text, resolve_guides, solve_layout, structural_publication_qa
 
 from .house_legends import resolve_house_legends
@@ -115,7 +115,7 @@ def compile_figure(spec: Any, datasets: dict[str, dict[str, Any]], *, scientific
     # Older snapshots can contain different automatic ticks. Require a
     # complete, exact projection under one algorithm, including the domains.
     if _apply_domains(deepcopy(spec), geometry) != spec and not (
-        is_pre_band_binding(spec.get("rendering_contract"))
+        capabilities(spec.get("rendering_contract")).replay_ticks
         and _apply_domains(deepcopy(spec), geometry, replay_ticks=True) == spec
     ):
         fail("figure_stale_domain_projection", "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
@@ -271,7 +271,7 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
                 if mark["type"]=="boxplot":
                     lo,hi=scales[layer["x_scale"]]["domain"]
                     stroke=mark["style"]["border_width_pt"]*25.4/72
-                    cap=(contract_value("box.max_width_mm")-stroke)*(hi-lo)/panel["plot_mm"][2]
+                    cap=(render_value("box.max_width_mm", resolver.binding)-stroke)*(hi-lo)/panel["plot_mm"][2]
                     mark["width_data"]=min(mark["width_data"],cap)
     if resolver.binding is not None:
         resolve_house_legends(spec, guides, datasets, layout, resolver, geometry, views)

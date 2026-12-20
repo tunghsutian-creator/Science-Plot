@@ -92,14 +92,14 @@ def check(fig, src, layer, style, write):
         raise ValueError("Inconsistent radar axis or polygon.")
 
 
-def extent(axes, panel_size):
+def extent(axes, panel_size, contract):
     """Budget the vertical label stack, units and outer tick before the grid."""
     from textwrap import wrap
     from math import ceil
     from sciplot_core.rendering_contract import contract_value
     from sciplot_core.plot_layout.decorations import PT_MM
 
-    em = contract_value("legend.font_size_pt") * PT_MM
+    em = contract_value("legend.font_size_pt", contract) * PT_MM
     half = 25 if panel_size == "120x55" else 17
 
     def reserve(i):

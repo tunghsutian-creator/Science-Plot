@@ -10,7 +10,7 @@ from sciplot_core.plot_layout import resolved_layout_schema, structural_publicat
 from sciplot_core.plot_transforms.datasets import dataset_schema
 
 from sciplot_core.rendering_contract import require_binding, resolved_style_defaults
-from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+from sciplot_core.rendering_contract.registry import HOUSE_CONTRACT_IDS
 
 from .schema import PAIR, TEXT, rendering_binding_schema, annotation_schema, axis_schema, guide_schema, layer_schema, scale_schema, scalar_centres_schema
 from .styles import COLOR, NUMBER, style_schema
@@ -38,7 +38,7 @@ def ir_schema_v2() -> dict[str, Any]:
         "views": {"type": "array", "minItems": 1, "items": view}, "layout": resolved_layout_schema(),
         "guides": {"type": "array", "items": guide_schema(resolved=True)},
         "annotations": {"type": "array", "items": annotation_schema(resolved=True)}, "layout_qa": qa, "ir_hash": DIGEST,
-        "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
+        "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
         "style_provenance": {"type": "object"}}
     fields["display_curves"] = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": {"type": "object"}}

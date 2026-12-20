@@ -11,7 +11,7 @@ from sciplot_core.plot_grammar.mark_geometry import (
     visible_mark,
 )
 from sciplot_core.plot_layout.decorations import PT_MM, text_width_mm
-from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.registry import render_value
 from .figure_marks import coordinates
 
 
@@ -37,8 +37,8 @@ class Ink:
         self.frame = frame
         x, y, w, h = frame
         self.axis = max(a["style"]["line_width_pt"] for a in view["axes"]) * PT_MM / 2
-        self.edge = contract_value("legend.edge_padding_mm")
-        self.gap = contract_value("legend.curve_clearance_mm")
+        self.edge = render_value("legend.edge_padding_mm", ir.get("rendering_contract"))
+        self.gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
         scales = {s["id"]: s for s in ir["scales"]}
         obstacles = []
         selection = None

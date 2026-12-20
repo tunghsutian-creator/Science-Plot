@@ -4,7 +4,7 @@ from typing import Any
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
 
 from sciplot_core.rendering_contract import binding_schema
-from sciplot_core.rendering_contract.registry import CURRENT_HOUSE_CONTRACT_ID
+from sciplot_core.rendering_contract.registry import HOUSE_CONTRACT_IDS
 from sciplot_core.plot_layout.decorations import DECORATED_AXIS_POLICIES
 from sciplot_core.plot_layout.schema import grid_schema
 from .domain_values import CURRENT_VIEW_VERSIONS
@@ -193,7 +193,7 @@ def figure_spec_schema() -> dict[str, Any]:
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},
         "composition": composition_schema(), "layout": figure_layout_schema(), "theme": theme,
         "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
-        "rendering_contract": rendering_binding_schema(CURRENT_HOUSE_CONTRACT_ID),
+        "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}

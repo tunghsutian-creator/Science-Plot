@@ -1,7 +1,7 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
 from typing import Any
-from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.registry import render_value
 
 from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
 from sciplot_core.style_values import marker_transparency, normalize_line_style
@@ -189,7 +189,7 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
             settings = {"positioning": "axes", "mode": "point-to-point", "clip": True,
                         "xAxis": base["xAxis"], "yAxis": base["yAxis"], **line_settings(style), **geometry}
             if index == 3:  # median, after the two stems
-                settings["Line/width"] = number_unit(contract_value("box.median_width_pt"), "pt")
+                settings["Line/width"] = number_unit(render_value("box.median_width_pt", ir.get("rendering_contract")), "pt")
         if kind == "bar" and style.get("baseline_border_visible") is False:
             if "xPos2" in geometry:
                 node_type = "line"

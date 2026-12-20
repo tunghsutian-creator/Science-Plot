@@ -1,17 +1,19 @@
-"""Load immutable rendering resources without importing legacy renderer owners."""
+"""Immutable style resources. Only new documents consult the writer selection."""
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-import hashlib
 from .schema import binding_schema, rendering_contract_schema
 
-CURRENT_HOUSE_CONTRACT_ID = "sciplot-house-style-v2"
+HOUSE_ID = "sciplot-house-style-v2"
 COMPOSITION_CONTRACT_ID = "sciplot-figure-composition-v1"
+
 
 def content_hash(value: dict[str, Any]) -> str:
     payload = {key: item for key, item in value.items() if key != "content_hash"}
@@ -19,112 +21,120 @@ def content_hash(value: dict[str, Any]) -> str:
                                      ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
 
-_PINNED_CONTENT_HASHES = {
-    CURRENT_HOUSE_CONTRACT_ID: "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e",
-    COMPOSITION_CONTRACT_ID: "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283",
+@dataclass(frozen=True)
+class Capabilities:
+    replay_ticks: bool = False
+    geometry_defaults: str | None = None
+    publication_bounds: bool = False
+    radar_label_budget: bool = False
+    publication_marks: bool = False
+    sample_fills: bool = False
+    specimen_shapes: bool = False
+    compact_facet_ticks: bool = False
+    field_palette: str = "sciplot_cividis"
+
+
+_PRE_BAND = "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
+_V32 = "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47"
+_V330 = "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30"
+_V331 = "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e"
+_COMPOSITION = "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283"
+
+_ARCHIVE = Capabilities(geometry_defaults=_V331)
+_PUBLICATION = replace(_ARCHIVE, publication_bounds=True, radar_label_budget=True, publication_marks=True)
+_UNBOUND = Capabilities(field_palette="viridis")
+
+# The original v2 filename is permanently pinned to 3.3.1. Add a new file and
+# entry for each new binding. Never rebuild archived styles from the writer.
+_RESOURCES = {
+    (HOUSE_ID, _PRE_BAND): ("house-pre-band.json", replace(_ARCHIVE, replay_ticks=True)),
+    (HOUSE_ID, _V32): ("house-3.2.0.json", _ARCHIVE),
+    (HOUSE_ID, _V330): ("house-3.3.0.json", _PUBLICATION),
+    (HOUSE_ID, _V331): ("sciplot-house-style-v2.json",
+                        replace(_PUBLICATION, geometry_defaults=None, sample_fills=True, specimen_shapes=True,
+                                compact_facet_ticks=True, field_palette="viridis")),
+    (COMPOSITION_CONTRACT_ID, _COMPOSITION): ("sciplot-figure-composition-v1.json", None),
 }
+HOUSE_CONTRACT_IDS = tuple(dict.fromkeys(cid for (cid, _), (_, caps) in _RESOURCES.items() if caps))
+_WRITERS = {HOUSE_ID: _V331, COMPOSITION_CONTRACT_ID: _COMPOSITION}
 
 
-@lru_cache(maxsize=4)
-def _snapshot(contract_id: str) -> dict[str, Any]:
+@lru_cache(maxsize=None)
+def _snapshot(contract_id: str, digest: str):
     from jsonschema import Draft202012Validator
-    if contract_id not in _PINNED_CONTENT_HASHES:
-        raise ValueError(f"Unsupported rendering contract: {contract_id}")
-    payload = json.loads(files(__package__).joinpath("styles", contract_id + ".json").read_text())
+    resource = _RESOURCES.get((contract_id, digest))
+    if resource is None:
+        raise ValueError("Rendering contract content changed: the document requires its pinned version.")
+    filename, caps = resource
+    payload = json.loads(files(__package__).joinpath("styles", filename).read_text())
     Draft202012Validator(rendering_contract_schema()).validate(payload)
-    if (payload["contract_id"] != contract_id or payload["content_hash"] != content_hash(payload)
-            or payload["content_hash"] != _PINNED_CONTENT_HASHES[contract_id]):
+    if payload["contract_id"] != contract_id or payload["content_hash"] != digest or content_hash(payload) != digest:
         raise ValueError("Rendering contract snapshot identity mismatch.")
-    return payload
+    return payload, caps
 
 
-def load_contract(contract_id: str = CURRENT_HOUSE_CONTRACT_ID) -> dict[str, Any]:
-    """Return an independent snapshot; callers cannot mutate the registry cache."""
-    return deepcopy(_snapshot(contract_id))
+def _writer(contract_id):
+    if contract_id not in _WRITERS:
+        raise ValueError(f"Unsupported rendering contract: {contract_id}")
+    return _snapshot(contract_id, _WRITERS[contract_id])[0]
 
 
-def contract_binding(contract_id: str = CURRENT_HOUSE_CONTRACT_ID) -> dict[str, str]:
-    contract = _snapshot(contract_id)
-    return {"contract_id": contract_id, "content_hash": str(contract["content_hash"])}
+def load_contract(contract_id: str = HOUSE_ID) -> dict[str, Any]:
+    return deepcopy(_writer(contract_id))
+
+
+def contract_binding(contract_id: str = HOUSE_ID) -> dict[str, str]:
+    return {"contract_id": contract_id, "content_hash": _writer(contract_id)["content_hash"]}
 
 
 def writer_binding() -> dict[str, str]:
-    """Bind a new figure to the current house style."""
-    return contract_binding(CURRENT_HOUSE_CONTRACT_ID)
+    return contract_binding()
 
 
-_V32_HASH = "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47"
-
-
-_V330_HASH = "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30"
-
-
-def unified(binding):
-    return binding == contract_binding() or binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V330_HASH}
-
-
-@lru_cache(maxsize=1)
-def _v330_snapshot():
-    previous = load_contract()
-    for key in ('bar.single_tint', 'box.fill_tint', 'box.edge_tint', 'box.point_opacity', 'box.median_width_pt', 'box.lane_fraction', 'specimen.offset_fraction', 'specimen.tint', 'mean.diameter_pt', 'legend.formula_pitch_mm', 'legend.formula_swatch_mm'):
-        del previous["properties"][key]
-    if content_hash(previous) != _V330_HASH:
-        raise ValueError("Invalid 3.3.0 snapshot.")
-    previous["content_hash"] = _V330_HASH
-    return previous
-
-
-@lru_cache(maxsize=1)
-def _v32_snapshot():
-    previous = deepcopy(_v330_snapshot())
-    properties = previous["properties"]
-    for key in ('errorbar.line_width_pt', 'bar.stack_outline_pt', 'scatter.span_pt', 'scatter.minimum_pt', 'legend.compact_key_length_mm', 'bar.stack_tint', 'specimen.diameter_pt', 'specimen.stroke_pt', 'specimen.opacity', 'box.max_width_mm', 'reference.tint', 'reference.edge', 'radar.grid_width_pt'):
-        del properties[key]
-    for key, value in {'line.width_pt': 1.2, 'bar.border_width_pt': 0.7, 'legend.edge_padding_mm': 1.0, 'legend.curve_clearance_mm': 2.0, 'panel_label.font_size_pt': 7.0}.items():
-        properties[key]["value"] = value
-    if content_hash(previous) != _V32_HASH:
-        raise ValueError("Invalid 3.2 snapshot.")
-    previous["content_hash"] = _V32_HASH
-    return previous
-
-
-_PRE_BAND_HASH = "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
-
-
-def is_pre_band_binding(binding) -> bool:
-    return binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _PRE_BAND_HASH}
-
-
-@lru_cache(maxsize=1)
-def _pre_band_snapshot():
-    """Reconstruct the previous immutable v2 binding for existing projects."""
-    previous = deepcopy(_v32_snapshot())
-    previous["properties"]["band.border_width_pt"]["value"] = 1.2
-    previous["properties"]["band.fill_opacity"]["value"] = 1.0
-    previous["properties"]["export.veusz_pdf_dpi"]["value"] = 72
-    if content_hash(previous) != _PRE_BAND_HASH:
-        raise ValueError("Previous rendering contract snapshot identity mismatch.")
-    previous["content_hash"] = _PRE_BAND_HASH
-    return previous
+def _bound(binding):
+    from jsonschema import Draft202012Validator
+    Draft202012Validator(binding_schema()).validate(binding)
+    return _snapshot(binding["contract_id"], binding["content_hash"])
 
 
 def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
-    from jsonschema import Draft202012Validator
-    Draft202012Validator(binding_schema()).validate(binding)
-    if binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V330_HASH}:
-        return deepcopy(_v330_snapshot())
-    if binding == {"contract_id": CURRENT_HOUSE_CONTRACT_ID, "content_hash": _V32_HASH}:
-        return deepcopy(_v32_snapshot())
-    if is_pre_band_binding(binding):
-        return deepcopy(_pre_band_snapshot())
-    if binding != contract_binding(binding["contract_id"]):
-        raise ValueError("Rendering contract content changed: the document requires its pinned version.")
-    return load_contract(binding["contract_id"])
+    return deepcopy(_bound(binding)[0])
 
 
-def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:
-    contract = require_binding(binding) if binding is not None else load_contract()
+def capabilities(binding) -> Capabilities:
+    if binding is None:
+        return _UNBOUND
+    _, caps = _bound(binding)
+    if caps is None:
+        raise ValueError("A figure needs a house style, not a composition policy.")
+    return caps
+
+
+def _value(contract, key):
     entry = contract["properties"][key]
     if entry["status"] == "unspecified":
         raise ValueError(f"Rendering contract does not specify {key}; provide an explicit override.")
     return deepcopy(entry["value"])
+
+
+def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:
+    return _value(_bound(binding)[0] if binding is not None else _writer(HOUSE_ID), key)
+
+
+# The 3.3.1 renderer supplied these geometry defaults for older documents
+# that predate the properties. Do not import future writer defaults on replay.
+_EXTRA_GEOMETRY = {
+    "box.max_width_mm", "box.lane_fraction", "box.median_width_pt",
+    "specimen.stroke_pt", "specimen.diameter_pt", "specimen.offset_fraction", "specimen.opacity",
+    "legend.formula_swatch_mm", "legend.formula_pitch_mm", "radar.grid_width_pt",
+}
+
+
+def render_value(key: str, binding) -> Any:
+    if binding is None:
+        return _value(_snapshot(HOUSE_ID, _V331)[0], key)
+    contract, caps = _bound(binding)
+    if (caps and caps.geometry_defaults and key in _EXTRA_GEOMETRY
+            and key not in contract["properties"]):
+        contract = _snapshot(HOUSE_ID, caps.geometry_defaults)[0]
+    return _value(contract, key)
