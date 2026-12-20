@@ -257,6 +257,20 @@ def validate_labels(fig):
     for axis in view["axes"]:
         _check_axis(fig["rule_id"], scales[axis["scale_id"]], axis)
 
+    if fig["rule_id"] == "performance_radar" and (
+        fig.get("reference_lines")
+        or any(
+            sc["domain"] != [-1, 1]
+            or sc["transform"] != "linear"
+            or sc["direction"] != "ascending"
+            or any(
+                sc["domain_rule"][k] != dict(mode="fixed", value=v)
+                for k, v in (("minimum", -1), ("maximum", 1))
+            )
+            for sc in spec["scales"]
+        )
+    ):
+        raise ValueError("Radar geometry is fixed by its declared performance axes.")
     owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
     seen = set()
     for layer, source in zip(data_layers(view), fig["sources"], strict=True):

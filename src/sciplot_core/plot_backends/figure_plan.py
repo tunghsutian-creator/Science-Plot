@@ -174,10 +174,15 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 if guide_nodes is None:
                     raise DocumentError("unsupported_capability", "Resolved legend flow has unsupported symbol channels.")
                 graph_nodes.extend(guide_nodes)
+        from .scientific_keys import decorations
+        decorations(ir,view,panel,page_foreground)
         # Veusz draws children in reverse order, so highest canonical z comes first.
         for layer in sorted(view["layers"], key=lambda item: (item["z_order"], item["id"]), reverse=True):
             for mark in reversed(layer["marks"]):
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
+        if "spokes" in view["layers"][0]:
+            from .scientific_keys import radar_grid
+            graph_nodes.extend(radar_grid(ir,view))
     # Top-level labels precede graphs because native page children also draw reversed.
     nodes.extend(page_foreground)
     nodes.extend(graph_nodes)

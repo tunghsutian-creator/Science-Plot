@@ -149,10 +149,11 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             raise ValueError("Keep the bound sample identity.")
         position = a["x"]["values"][0]
         b["x"]["values"] = [position] * len(b["y"]["values"])
-        if "statistics" in old:
-            prior = old["statistics"][sample_id]
+        if "statistics" in old or "box_review" in old:
+            field = "statistics" if "statistics" in old else "box_review"
+            prior = old[field][sample_id]
             if "review_with" in prior:
-                src["statistics"][sample_id].update(
+                src[field][sample_id].update(
                     review_with=prior["review_with"], checked_hash=None
                 )
     elif cats:
@@ -177,7 +178,13 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             return None
         raise ValueError("No measurement changed for this target.")
     if "link" in old and (cats or "mean_evidence" in old):
-        for key in ("statistics", "boxes", "statistic_rows", "mean_evidence"):
+        for key in (
+            "statistics",
+            "box_review",
+            "boxes",
+            "statistic_rows",
+            "mean_evidence",
+        ):
             if key in src:
                 old[key] = src[key]
     if "boxes" in src and "link" in old or "z" in b:
@@ -202,6 +209,8 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
                     scale["domain"] = [lo, hi]
                     scale["domain_rule"]["minimum"]["value"] = lo
                     scale["domain_rule"]["maximum"]["value"] = hi
+    if "radar_values" in old:
+        old.update(radar_values=src["radar_values"], axis_columns=src["axis_columns"])
     new["id"] = origin["source_id"] = sid
     fig["datasets"][sid] = new
     old["file"] = src["file"]
@@ -393,7 +402,7 @@ def refresh(edit, request):
     for fig, hit in reviews:
         pid, sid, data_id = hit["plot_id"], hit["sample_id"], hit["dataset_id"]
         src = next(s for s in fig["sources"] if s["dataset_id"] == data_id)
-        record = src["statistics"][sid]
+        record = src.get("statistics", src.get("box_review"))[sid]
         checked = fingerprint(doc, record["review_with"], sid, record["condition"])
         if checked == record.get("checked_hash"):
             continue

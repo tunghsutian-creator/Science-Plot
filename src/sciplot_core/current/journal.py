@@ -102,6 +102,18 @@ def _block(fig):
     axes = view["axes"]
     x, y = [a["label"] for a in axes]
     cols = [fig["datasets"][s["dataset_id"]]["columns"] for s in sources]
+    if "radar_values" in first:
+        return 1, "Performance", list(submission.block(fig))
+    if fig["rule_id"] == "performance_comparison" and "material" in first.get(
+        "link", {}
+    ):
+        rows = [["Sample", "Material", x, y]]
+        for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
+            rows.extend(
+                [layer["label"], s["link"]["material"], a, b]
+                for a, b in zip(c["x"]["values"], c["y"]["values"], strict=True)
+            )
+        return 1, y, rows
     if "row_samples" in first.get("link", {}):
         rows = list(submission.block(fig))
         labels = axes[1]["tick_labels"]
@@ -135,6 +147,7 @@ def _block(fig):
         elif bounds:
             title.extend(["Lower · " + y, "Upper · " + y])
         rows = [title]
+        specimens = []
         for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
             for n, slot in enumerate(c["x"]["values"]):
                 # A single condition can be omitted on an axis, but matters in a data table.
@@ -143,9 +156,15 @@ def _block(fig):
                 if summary:
                     category = s["categories"][0 if "link" in s else int(slot) - 1]
                     row.append(s["statistics"][category]["sd"])
+                    specimens.extend(
+                        [label, "value", v] for v in s["statistics"][category]["values"]
+                    )
                 elif bounds:
                     row.extend([c[k]["values"][n] for k in ("y_low", "y_high")])
                 rows.append(row)
+        if summary:
+            rows.append(["Sample", "Statistic", y])
+            rows.extend(specimens)
         return 1, y, rows
     # Explicit numeric intervals accompany the actual plotted points.
     pairs, headers, values = [], [], []
@@ -190,6 +209,22 @@ def _layout(title, codes, panels, titles):
             groups.add(start + 1)
         headers.add(start + count)
         rows.extend(table)
+        for other, entry in panels.items():
+            s = entry.figure["sources"][0]
+            if (
+                SUPPLEMENT.fullmatch(other)
+                and s.get("link", {}).get("evidence_for") == code
+            ):
+                if (
+                    entry.figure["rule_id"] != fig["rule_id"]
+                    or s.get("interval") != "absolute bounds"
+                ):
+                    raise ValueError(
+                        "Evidence requires matching rules and absolute bounds."
+                    )
+                rows.append([other + " · Absolute bounds"])
+                headers.add(len(rows) + 1)
+                rows.extend(_block(entry.figure)[2])
         rows.extend([[], []])
     rows = rows[:-2]
     width = max(4, max(map(len, rows)))

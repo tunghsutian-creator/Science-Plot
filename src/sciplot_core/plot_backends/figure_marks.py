@@ -31,6 +31,9 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
         return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
     if kind == "line" and mark["id"] in ir.get("display_curves", {}):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
+    if kind == "point" and any(m["type"]=="boxplot" for m in layer["marks"]):
+        return [{"xData": coordinates(ir,layer)["x"],
+                 "yData": dataset_name(layer["dataset_id"],layer["mappings"]["y"])}]
     if kind in {"line", "point"}:
         return [{"xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
                  "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"])}]

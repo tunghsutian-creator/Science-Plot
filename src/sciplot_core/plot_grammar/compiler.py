@@ -200,6 +200,16 @@ def _compile_projected(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]
         views.append(result)
     guides = _guides(spec, views, scopes, resolver)
     layout_input, panel_margins = resolved_layout_input(spec)
+    first = views[0]["layers"][0]
+    if "spokes" in first:
+        wide = layout_input["width_mm"]>=120
+        radius, cx = (15, 29) if wide else (11, 21)
+        if "key_group" not in first:
+            radius, cx = 16, layout_input["width_mm"] / 2
+        panel_margins = dict(left=cx-radius,right=layout_input["width_mm"]-cx-radius,
+                             top=27.5-radius,bottom=27.5-radius)
+    elif "key_group" in first:
+        panel_margins = {**panel_margins, "right": 48 if layout_input["width_mm"]>=120 else 21}
     scalar_grids = resolve_scalar_grids(views, datasets)
     if scalar_grids:
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.

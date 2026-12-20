@@ -10,6 +10,7 @@ from sciplot_core.rendering_contract.quantities import (
     canonical_unit,
 )
 from .panel import data_layers
+from .series import style_parts
 from .contracts import quantity, rule_for
 from .prepare import only_keys, FIGURE, COLUMNS
 from .tables import snapshot, normal
@@ -21,7 +22,10 @@ def profiles(config):
     if not isinstance(styles, dict) or not styles:
         raise ValueError("Declare paper sample IDs and styles.")
     for key, style in styles.items():
-        only_keys(style, {"color", "marker", "label", "conditions"})
+        only_keys(
+            style,
+            {"color", "marker", "label", "conditions", "role", "group", "material"},
+        )
         if (
             not key.strip()
             or key != key.strip()
@@ -29,6 +33,14 @@ def profiles(config):
             or style["marker"] not in POINT_MARKERS
         ):
             raise ValueError("Use a stable sample ID and a supported marker.")
+        if style.get("role", "sample") not in ("sample", "reference") or any(
+            not isinstance(style[k], str) or not style[k].strip()
+            for k in ("material", "group")
+            if k in style
+        ):
+            raise ValueError(
+                "Declare role sample/reference and nonempty material or group labels."
+            )
         conditions = style.get("conditions", {})
         if not isinstance(conditions, dict) or any(
             not k.strip() or k != k.strip() or "||" in k for k in conditions
@@ -207,7 +219,15 @@ def _legend(style, sid, condition):
     return title if condition is None else f"{title} {condition}"
 
 
-GROUP_FIELDS = {"table", "samples", "condition", "conditions", "series_role"}
+GROUP_FIELDS = {
+    "component",
+    "components",
+    "table",
+    "samples",
+    "condition",
+    "conditions",
+    "series_role",
+}
 CUSTOM_FIELDS = {
     "x_label",
     "y_label",
@@ -218,6 +238,12 @@ CUSTOM_FIELDS = {
     "y_scale",
 }
 LINK_FIELDS = {
+    "axes",
+    "bounds",
+    "evidence_for",
+    "connect",
+    "point_labels",
+    "show_values",
     "require_statistics",
     "groups",
     "x",
@@ -229,9 +255,7 @@ LINK_FIELDS = {
 }
 # Linked panels use the ordinary drawing options. The source table owns all channel labels.
 DRAWING_FIELDS = (
-    FIGURE
-    - COLUMNS
-    - {"series", "x_label", "y_label", "x_scale", "y_scale", "category_ids", "boxes"}
+    FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}
 )
 
 
@@ -261,6 +285,13 @@ def _groups(req, tables, styles, *, is_grid, records):
             if "condition" in group
             else group.get("conditions", config.get("conditions", [None]))
         )
+        components = (
+            [group["component"]] if "component" in group else group.get("components")
+        )
+        if components is not None:
+            if conditions != [None] or "components" in group and "component" in group:
+                raise ValueError("Use component or components without conditions.")
+            conditions = components
         for values in (samples, conditions):
             if (
                 not isinstance(values, list)
@@ -277,13 +308,21 @@ def _groups(req, tables, styles, *, is_grid, records):
             for condition in conditions:
                 if (
                     sid not in styles
-                    or condition is not None
+                    or components is None
+                    and condition is not None
                     and condition not in styles[sid].get("conditions", {})
                 ):
                     raise ValueError(
                         f"Undeclared sample or condition: {sid}, {condition}."
                     )
-        yield name, config, samples, conditions, group.get("series_role", "data")
+        yield (
+            name,
+            config,
+            samples,
+            conditions,
+            group.get("series_role", "data"),
+            components is not None,
+        )
 
 
 def _custom_channels(name, req, table, binding, sample):
@@ -363,12 +402,71 @@ def expand(req, tables, styles, cache):
             raise ValueError(f"{name}: specify {key} from {choices}.")
     if categorical and (
         req.get("marks", rule["marks"])
-        not in (("point",) if rule["marks"] == "point" else ("bar", "box"))
+        not in (("point",) if rule["marks"] == "point" else ("bar", "box", "point"))
     ):
         raise ValueError(
             "Use the declared categorical mark, switching only between bar and box."
         )
     base = dict(x=x, y=y)
+    if name == "performance_radar":
+        if (
+            not isinstance(req.get("axes"), list)
+            or not 3 <= len(req["axes"]) <= 8
+            or any(
+                not isinstance(a, dict) or not {"unit", "name"} <= a.keys()
+                for a in req["axes"]
+            )
+        ):
+            raise ValueError("Declare 3–8 ordered performance axes with name and unit.")
+        if req.get("marks", "point") != "point" or any(
+            k in req
+            for k in (
+                "line_only",
+                "x_scale",
+                "y_scale",
+                "reference_lines",
+                "statistic",
+                "row_mask",
+                "connect",
+                "show_values",
+                "point_labels",
+            )
+        ):
+            raise ValueError(
+                "Radar uses fixed polar geometry and measured point markers."
+            )
+        base.update(axes=req["axes"], x="radial_x", y="radial_y")
+    elif "axes" in req:
+        raise ValueError("Performance axes require performance_radar.")
+    if "bounds" in req:
+        if (
+            not categorical
+            or not isinstance(req["bounds"], list)
+            or len(set(req["bounds"])) != 2
+            or len(req["bounds"]) != 2
+        ):
+            raise ValueError(
+                "Supply distinct [low, high] column names for absolute bounds."
+            )
+        base["bounds"] = req["bounds"]
+    if "evidence_for" in req:
+        if "bounds" not in req or not isinstance(req["evidence_for"], str):
+            raise ValueError("Attach absolute bounds to a named main panel.")
+        base["evidence_for"] = req["evidence_for"]
+    for flag in ("connect", "show_values", "point_labels"):
+        if flag in req:
+            if req[flag] and (
+                is_grid
+                or (flag == "show_values" and not categorical)
+                or (
+                    flag == "point_labels"
+                    and req.get("marks", rule.get("marks")) != "point"
+                )
+            ):
+                raise ValueError(f"Unsupported {flag} for these marks.")
+            if type(req[flag]) is not bool:
+                raise ValueError(f"{flag} must be boolean.")
+            base[flag] = req[flag]
     if "row_mask" in req:
         mask = req["row_mask"]
         if (
@@ -398,15 +496,23 @@ def expand(req, tables, styles, cache):
         tables,
         styles,
         is_grid=is_grid,
-        records=categorical or is_grid or "statistic" in req or "row_mask" in req,
+        records=categorical
+        or is_grid
+        or "axes" in base
+        or "statistic" in req
+        or "row_mask" in req,
     )
-    for table, config, samples, conditions, role in groups:
+    for table, config, samples, conditions, role, components in groups:
+        if components and (
+            not categorical or base["form"] == "box" or not all(conditions)
+        ):
+            raise ValueError("Components require named categorical parts.")
         binding = dict(base, table=table)
         if config["layout"] == "records":
             binding["layout"] = "records"
         if "sheet" in config:
             binding["sheet"] = config["sheet"]
-        if custom:
+        if custom and "axes" not in binding:
             _custom_channels(
                 name,
                 req,
@@ -414,7 +520,7 @@ def expand(req, tables, styles, cache):
                 binding,
                 source_label(samples[0], conditions[0]),
             )
-        if role not in ("data", "fit") or role == "fit" and (categorical or is_grid):
+        if role != "data" and (categorical or is_grid or "axes" in binding):
             raise ValueError("Use series_role=fit only for prepared XY lines.")
         if is_grid:
             link = dict(binding, condition=conditions[0], row_samples=samples)
@@ -425,6 +531,14 @@ def expand(req, tables, styles, cache):
         for sid in samples:
             for condition in conditions:
                 link = dict(binding, condition=condition)
+                if components:
+                    link.update(condition=None, component=condition)
+                if "axes" in binding:
+                    link["role"] = styles[sid].get("role", "sample")
+                if name in ("performance_comparison", "performance_radar"):
+                    link["material"] = styles[sid].get(
+                        "material", styles[sid].get("label", sid)
+                    )
                 cols = pair(config["source"], name, sid, link, cache)
                 series.append(
                     dict(
@@ -435,6 +549,15 @@ def expand(req, tables, styles, cache):
                     )
                 )
                 links.append(link)
+    single = len({s.get("sample_id") for s in series}) == 1
+    for item, link in zip(series, links, strict=True):
+        if is_grid:
+            continue
+        if single and link["condition"] and not categorical:
+            link["short"] = True
+        item["label"] = series_label(
+            styles[item["sample_id"]], item["sample_id"], link, item["series_role"]
+        )
     if categorical:
         summaries = {"statistics" in s["source"].selection["details"] for s in series}
         if len(summaries) != 1:
@@ -454,8 +577,30 @@ def expand(req, tables, styles, cache):
         if label and unit and header(label)[1] is None:
             args[dim + "_label"] = label + unit_suffix(canonical_unit(unit))
     if categorical:
-        args.setdefault("legend", False)
+        args.setdefault(
+            "legend",
+            len({s["sample_id"] for s in series}) < len(series)
+            and base["form"] != "box",
+        )
+    if (
+        "axes" in base
+        or name == "performance_comparison"
+        and any(styles[s["sample_id"]].get("role") == "reference" for s in series)
+    ):
+        if req.get("marks", "point") != "point" or req.get("line_only"):
+            raise ValueError("Grouped comparison keys require point marks.")
+        for link in links:
+            link["grouped_legend"] = args.get("legend", True)
+        args["legend"] = False
     return {**args, "series": series}, links
+
+
+def series_label(style, sid, link, role):
+    cond = link.get("component", link["condition"])
+    label = cond if link.get("short") else _legend(style, sid, cond)
+    if role != "data" and not link.get("short") and (role == "fit" or cond is None):
+        return f"{label} ({role})"
+    return label
 
 
 def style_panel(fig, styles, link=None, *, restyle=False):
@@ -517,18 +662,50 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         sid = src["sample_id"]
         style = styles[sid]
         color = style["color"] if condition is None else style["conditions"][condition]
-        is_fit = src.get("series_role") == "fit"
-        expected_label = _legend(style, sid, condition) + (" (fit)" if is_fit else "")
+        binding = src["link"]
+        role = src.get("series_role", "data")
+        color = style_parts(binding, color)
+        if role in ("masked", "flagged", "baseline"):
+            color = "#888888" if role == "baseline" else "#949494"
+        write = link is not None or restyle
+        if "axes" in binding:
+            from .radar import check
+
+            check(fig, src, layer, style, write)
+        if binding.get("grouped_legend"):
+            group = style.get(
+                "group",
+                "References" if style.get("role") == "reference" else "This work",
+            )
+            if write:
+                layer["key_group"] = group
+            if layer.get("key_group") != group:
+                raise ValueError("Inconsistent legend group.")
+        if binding.get("point_labels"):
+            if write:
+                layer["point_label"] = style.get("label", sid)
+            if layer.get("point_label") != style.get("label", sid):
+                raise ValueError("Point label differs from its sample.")
+        if "material" in binding and binding["material"] != style.get(
+            "material", style.get("label", sid)
+        ):
+            raise ValueError("Material differs from its sample profile.")
+        expected_label = series_label(style, sid, binding, role)
         if restyle:
             layer["label"] = layer["legend"]["label"] = expected_label
         if layer["label"] != expected_label:
             raise ValueError(f"{sid}: legend differs from the paper sample.")
         if "categories" in src:
             ticks = view["axes"][0]["tick_labels"]
-            label = style.get("label", sid) if shared_condition else layer["label"]
+            slot = binding.get("slot", i + 1) - 1
+            label = (
+                style.get("label", sid)
+                if shared_condition or "slot" in binding
+                else layer["label"]
+            )
             if link is not None or restyle:
-                ticks[i] = label
-            if ticks[i] not in {label, layer["label"]}:
+                ticks[slot] = label
+            if ticks[slot] not in {label, layer["label"]}:
                 raise ValueError(
                     f"{sid}: category label differs from the paper sample."
                 )
@@ -539,11 +716,17 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             else None,
         )
         owner = (sid, condition)
-        if identity in used and "categories" not in src and used[identity] != owner:
+        if (
+            role not in ("masked", "flagged", "baseline")
+            and identity in used
+            and "categories" not in src
+            and used[identity] != owner
+        ):
             raise ValueError(
                 "Two samples have indistinguishable paper styles in one panel."
             )
-        used[identity] = owner
+        if role not in ("masked", "flagged", "baseline"):
+            used[identity] = owner
         for mark in layer["marks"]:
             expected = {
                 "line": dict(line_color=color),
@@ -705,12 +888,21 @@ def repeat(request):
             if "form" in link:
                 settings["marks"] = link["form"]
                 settings["require_statistics"] = "statistics" in src
-            for field in ("statistic", "row_mask"):
+            for field in (
+                "statistic",
+                "row_mask",
+                "bounds",
+                "evidence_for",
+                "axes",
+                "connect",
+                "show_values",
+                "point_labels",
+            ):
                 if field in link:
                     settings[field] = link[field]
-            if "statistics" in src:
+            if "statistics" in src or "box_review" in src:
                 if "review_panel" in link:
-                    prior = src["statistics"][ids[0]]
+                    prior = src.get("statistics", src.get("box_review"))[ids[0]]
                     reviews[pid, ids[0], link["condition"]] = prior
                     pid0 = prior["review_with"]["plot_id"]
                     if pid0 not in codes:
@@ -722,7 +914,11 @@ def repeat(request):
             groups.append(
                 dict(
                     table=table,
-                    condition=link["condition"],
+                    **(
+                        {"component": link["component"]}
+                        if "component" in link
+                        else {"condition": link["condition"]}
+                    ),
                     samples=ids,
                     series_role=src.get("series_role", "data"),
                 )

@@ -88,7 +88,11 @@ def visible_mark(kind: str, style: dict[str, Any]) -> bool:
 
 def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any]) -> dict[str, list[Any]]:
     columns = datasets[layer["dataset_id"]]["columns"]
-    return {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
+    data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
+    if width := next((m["width_data"] for m in layer["marks"] if m["type"]=="boxplot"),None):
+        from .boxplots import jitter
+        data["x"] = jitter(data["x"],width)
+    return data
 
 
 def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,

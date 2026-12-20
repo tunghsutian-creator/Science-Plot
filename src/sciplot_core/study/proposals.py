@@ -37,10 +37,9 @@ def load(study, key):
     record = read(proposal_dir(study, key) / "proposal.json")
     if record["proposal_id"] != key:
         raise ValueError("Proposal identity mismatch.")
-    if (
-        record["status"] == "pending"
-        and project.digest({k: v for k, v in record.items() if k != "proposal_id"})[:32] != key
-    ):
+    if record["status"] == "pending" and project.digest(
+        {k: v for k, v in record.items() if k != "proposal_id"}
+    )[:32] != read(study.state).get("renewals", {}).get(key, key):
         raise ValueError("The reviewed proposal changed.")
     return record
 
@@ -227,7 +226,29 @@ def check_base(study, state, obj):
             raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
 
 
-def propose(study, req, renderer=None):
+def dependencies(state, doc, names):
+    links = lineage.graph(state, doc)
+    panels = previews.panels(doc)
+    used = [links["panels"][n] for n in names]
+    profiles = doc.get("paper", {}).get("samples", {})
+    files = [
+        state[source][key]
+        for row in used
+        for target, source in (("tables", "tables"), ("raw", "raw_files"), ("scripts", "scripts"))
+        for key in row[target]
+    ]
+    affected = set(names).union(*(r["reviews"] for r in used))
+    scoped = [
+        {k: profiles.get(k) for r in used for k in r["samples"]},
+        {n: panels[n] for n in affected},
+        sorted(affected.intersection(state["locked_panels"])),
+        state["grid"],
+        files,
+    ]
+    return project.digest(scoped), {f["path"]: f["sha256"] for f in files}
+
+
+def propose(study, req, renderer=None, *, renew=None):
     state, _, base, gen = study.snapshot()
     if req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
@@ -265,6 +286,16 @@ def propose(study, req, renderer=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if req["kind"] == "adjust":
+        record["edits"] = req.get("request", req)["edits"]
+        record["dependencies"], linked_files = dependencies(state, base, record["edits"])
+        if renew:
+            if record["dependencies"] != renew["dependencies"] or set(affected) != set(
+                renew["panels"]
+            ):
+                raise project.Conflict("Panel dependencies changed.")
+            record.update(created_at=renew["created_at"], renewed_from=renew["generation"])
+            record["inputs"].update(linked_files)
     if req["kind"] == "grid":
         record["before_grid"] = state["grid"]
     with TemporaryDirectory(dir=study.meta) as tmp, publication.worker(renderer) as worker:
@@ -303,11 +334,24 @@ def propose(study, req, renderer=None):
                 receipt=receipt,
                 warnings=receipt["warnings"],
             )
-        key = record["proposal_id"] = project.digest(record)[:32]
+        seal = project.digest(record)[:32]
+        key = record["proposal_id"] = renew["proposal_id"] if renew else seal
         (folder / "proposal.json").write_bytes(project.encode(record))
         with study.locked():
-            check_base(study, read(study.state), record)
-            os.replace(folder, study.proposals / key)
+            latest = read(study.state)
+            check_base(study, latest, record)
+            if renew:
+                if load(study, key) != renew:
+                    raise project.Conflict("Review changed during renewal.")
+                latest.setdefault("renewals", {})[key] = seal
+                files = {
+                    study.proposals / key / p.relative_to(folder): p.read_bytes()
+                    for p in folder.rglob("*")
+                    if p.is_file()
+                }
+                install(study.meta, {**files, study.state: latest})
+            else:
+                os.replace(folder, study.proposals / key)
     return record
 
 
@@ -399,8 +443,30 @@ def decide(study, key, *, accept, reason=""):
     )
 
 
-def accept(study, key):
-    return decide(study, key, accept=True)
+def accept(study, key, renderer=None):
+    result = decide(study, key, accept=True)
+    # Do not hold the publication lease while redrawing unrelated candidates.
+    result["renewed"] = []
+    result["renewal_conflicts"] = []
+    with study.locked():
+        accepted = load(study, key)
+        pending = listing(study, pending=True)
+    for other in pending:
+        if (
+            "edits" not in other
+            or other["base_generation"] != accepted["base_generation"]
+            or other["base_generation"] == result["generation"]
+            or set(other["edits"]).intersection(accepted["panels"])
+        ):
+            continue
+        req = {k: other[k] for k in ("kind", "edits", "title", "note", "agent")}
+        try:
+            propose(study, dict(req, base_generation=result["generation"]), renderer, renew=other)
+        except (ValueError, KeyError, RuntimeError, OSError):
+            result["renewal_conflicts"].append(other["proposal_id"])
+        else:
+            result["renewed"].append(other["proposal_id"])
+    return result
 
 
 def reject(study, key, reason=""):

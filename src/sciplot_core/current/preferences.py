@@ -24,7 +24,7 @@ def supported(kind):
         "bar": {"bar_panel_fraction"},
         "line": {"line_width_pt"} | AXIS_FIELDS,
         "point_line": {"line_width_pt", "marker_size_pt"} | AXIS_FIELDS,
-        "point": AXIS_FIELDS,
+        "point": {"marker_size_pt"} | AXIS_FIELDS,
     }.get(kind, set())
 
 

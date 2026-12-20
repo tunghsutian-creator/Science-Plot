@@ -59,6 +59,39 @@ def verify_data(case, opened, rows):
     assert (axes[0]["scale"]["direction"] == "descending") == (
         fig["rule_id"] == "ftir_spectrum"
     )
+    if fig["rule_id"] == "performance_radar":
+        from math import isclose, sin, cos, tau
+
+        for i, (row, src, series) in enumerate(
+            zip(rows, opened["sources"], opened["series"], strict=True)
+        ):
+            assert (
+                src["link"]["axes"] == fig["axes"] and row["Sample"] == src["sample_id"]
+            )
+            data = opened["datasets"][f"source:{i}"]["columns"]
+            points = []
+            for j, (axis, raw) in enumerate(
+                zip(fig["axes"], src["radar_values"], strict=True)
+            ):
+                value = row[f"{axis['name']} ({axis['unit']})"]
+                if value == "":
+                    assert raw is None and src["link"]["role"] == "reference"
+                    continue
+                assert raw == float(value)
+                lo, hi = axis["scale_min"], axis["scale_max"]
+                r = (raw - lo) / (hi - lo)
+                if axis["direction"] == "lower_is_better":
+                    r = 1 - r
+                angle = tau * j / len(fig["axes"])
+                points.append((-sin(angle) * r, cos(angle) * r))
+            assert series["n"] == len(points)
+            assert [m["type"] for m in series["marks"]] == case["marks"]
+            for k, dim in enumerate("xy"):
+                assert all(
+                    isclose(v, p[k], abs_tol=1e-12)
+                    for v, p in zip(data[dim]["values"], points, strict=True)
+                )
+        return
     assert len(opened["series"]) == len(fig.get("series", [{}]))
     for i, (item, extra) in enumerate(
         zip(opened["series"], fig.get("series", [{}]), strict=True)
@@ -164,7 +197,7 @@ def exercise(case, root):
     return {
         "id": case["id"],
         "rule": req["rule_id"],
-        "observations": len(rows) * len(created["series"]),
+        "observations": sum(item["n"] for item in created["series"]),
         "input_sha256": sha(source),
         "domain": created["axes"][0]["scale"]["domain"],
         "axes": case["axes"],
