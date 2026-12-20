@@ -12,6 +12,7 @@ from sciplot_core.plot_grammar.mark_geometry import (
 )
 from sciplot_core.plot_layout.decorations import PT_MM, text_width_mm
 from sciplot_core.rendering_contract.registry import render_value
+from sciplot_core.plot_layout.physical import template
 from .figure_marks import coordinates
 
 
@@ -35,6 +36,8 @@ class Ink:
         )
 
         self.frame = frame
+        self.physical = template(ir.get("rendering_contract"))
+        self.segments = []
         x, y, w, h = frame
         self.axis = max(a["style"]["line_width_pt"] for a in view["axes"]) * PT_MM / 2
         self.edge = render_value("legend.edge_padding_mm", ir.get("rendering_contract"))
@@ -88,6 +91,9 @@ class Ink:
                         obstacles.append((min(a), min(b), max(a), max(b), radius))
                         continue
                     for (a, b), (u, v) in pairwise(points):
+                        if self.physical:
+                            self.segments.append((a,b,u,v,radius))
+                            continue
                         # Bound a diagonal by short rectangles. No curve may slip
                         # through a key just because its vertices are far apart.
                         n = min(256, max(1, ceil(min(abs(a - u), abs(b - v)) / 0.25)))
@@ -102,6 +108,7 @@ class Ink:
                                     radius,
                                 )
                             )
+        self.segments = np.asarray(self.segments, dtype=float).reshape(-1, 5).T
         self.obstacles = np.array(obstacles, dtype=float).reshape(-1, 5).T
 
     def gaps(self, rect, cells=()):
@@ -115,6 +122,37 @@ class Ink:
         dx = np.maximum(0, np.maximum(a - x - w, x - u))
         dy = np.maximum(0, np.maximum(b - y - h, y - v))
         data = float((np.hypot(dx, dy) - r).min(initial=1e6))
+        if self.segments.size:
+            # Exact segment distance: orthogonal projections of the four corners,
+            # endpoints and intersections. No interpolation or vertex sampling.
+            a, b, u, v, r = self.segments
+            dx, dy = u - a, v - b
+            d2 = np.maximum(1e-30, dx * dx + dy * dy)
+            s = np.minimum.reduce(
+                [
+                    np.hypot(
+                        np.maximum(0, np.maximum(x - i, i - x - w)),
+                        np.maximum(0, np.maximum(y - j, j - y - h)),
+                    )
+                    for i, j in ((a, b), (u, v))
+                ]
+            )
+            for i in (x, x + w):
+                for j in (y, y + h):
+                    k = np.clip(((i - a) * dx + (j - b) * dy) / d2, 0, 1)
+                    s = np.minimum(s, np.hypot(a + dx * k - i, b + dy * k - j))
+            # Separating axes of a segment and an axis-aligned rectangle.
+            hit = (
+                (np.minimum(a, u) <= x + w)
+                & (np.maximum(a, u) >= x)
+                & (np.minimum(b, v) <= y + h)
+                & (np.maximum(b, v) >= y)
+                & (
+                    abs((x + w / 2 - a) * dy - (y + h / 2 - b) * dx)
+                    <= (w * abs(dy) + h * abs(dx)) / 2
+                )
+            )
+            data = min(data, float((np.where(hit, 0, s) - r).min()))
         left, t, width, height = self.frame
         axis = (
             min(x - left, left + width - x - w, y - t, t + height - y - h) - self.axis
@@ -123,7 +161,7 @@ class Ink:
 
     def place(self, width, height, preferred, *, avoid=(), fixed=False, cells=()):
         origin, t, w, h = self.frame
-        pad = self.edge + self.axis + 0.18
+        pad = self.edge + self.axis + (self.physical["key_pad_mm"] if self.physical else 0.18)
         left, top = origin + pad, t + pad
         right, bottom = origin + w - pad - width, t + h - pad - height
         corners = {
@@ -211,5 +249,8 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
         report.setdefault("legend_clearance", {})[ident] = audit
         if axis < ink.edge - 0.001 or data < ink.gap - 0.001:
             report["soft"].append(
-                dict(code="legend_clearance", semantic_id=ident, **audit)
+                dict(code="legend_clearance", semantic_id=ident, **audit, **(
+                    dict(axis_deficit_mm=round(max(ink.edge-axis,0),3),
+                         data_deficit_mm=round(max(ink.gap-data,0),3),
+                         remedy="Shorten legend entries or select a wider panel.") if ink.physical else {}))
             )

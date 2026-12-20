@@ -119,7 +119,7 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         (tile,) = (n for n in nodes if n["settings"].get("data") == name)
         if layer.get("facet"):
             from .scalar_grid import facet_bounds
-            a,b=facet_bounds(row,len(ys))
+            a,b=facet_bounds(row,len(ys),ir)
             return [tile],[(a+(b-a)*fx(left),0.,a+(b-a)*fx(right),1.)]
         return [tile], [(fx(left), fy(low), fx(right), fy(high))]
 

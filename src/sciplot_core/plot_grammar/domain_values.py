@@ -108,6 +108,88 @@ def publication_bounds(low, high, profile, rows, height, minimum, unified):
     return [snap(a, -1), snap(b, 1)], None
 
 
+def _fit_space(low, high, physical, minimum, maximum, transform, quantity):
+    length, before, after = physical
+    if length <= before + after:
+        raise ValueError(
+            "Insufficient physical space for data and key. Select a larger frame."
+        )
+    logarithmic = transform == "log"
+
+    def unit(v):
+        return math.log10(v) if logarithmic else v
+
+    lo, hi = unit(low), unit(high)
+    if lo == hi:
+        delta = 0.5 if logarithmic else (abs(lo) or 1) * 0.1
+        lo, hi = lo - delta, hi + delta
+    if minimum is not None:
+        lo, before = unit(minimum), 0
+    if maximum is not None:
+        hi, after = unit(maximum), 0
+    if hi <= lo:
+        raise ValueError("Fixed endpoint excludes the full data range.")
+    slope = (hi - lo) / (length - before - after)
+    a, b = lo - before * slope, hi + after * slope
+    if logarithmic:
+        if quantity == "molar_mass":
+            a, b = math.floor(a), math.ceil(b)
+        return [10.0**a, 10.0**b]
+    step = _linear_step(a, b)
+
+    def snap(v):
+        for q in (step, step / 2, step / 4, step / 10):
+            rounded = math.ceil(v / q - 1e-10) * q
+            if rounded - v <= slope:
+                return float(f"{rounded:.13g}")
+        return v
+
+    return [-snap(-a), snap(b)]
+
+
+def _readable_x(domain, ticks, log, width):
+    if len(ticks) >= 4 or width < 34:
+        return ticks
+    lo, hi = domain
+    if log:
+        decades = [
+            v
+            for v in ticks
+            if math.isclose(math.log10(v), round(math.log10(v)), abs_tol=1e-10)
+        ]
+        for mantissa in (5, 2):
+            candidates = sorted(
+                set(decades)
+                | {
+                    mantissa * 10.0**i
+                    for i in range(
+                        math.floor(math.log10(lo)), math.ceil(math.log10(hi))
+                    )
+                    if lo <= mantissa * 10.0**i <= hi
+                }
+            )
+            if 4 <= len(candidates) <= width / 8:
+                return candidates
+    step = _linear_step(lo, hi)
+    power = 10 ** math.floor(math.log10(step))
+    for half in (2.5, 2, 1, 0.5, 0.25, 0.2, 0.1):
+        step = half * power
+        if (hi - lo) / step > 9:
+            break
+        start = math.ceil(lo / step - 1e-10)
+        values = [
+            float(f"{(i + start) * step:.12g}")
+            for i in range(10)
+            if lo <= (i + start) * step <= hi
+        ]
+        if len(values) >= 4 and (
+            not log
+            or math.log(values[-1] / values[-2]) / math.log(hi / lo) * width >= 7
+        ):
+            return values
+    return ticks
+
+
 def numeric_axis(
     values: list[float],
     *,
@@ -120,6 +202,8 @@ def numeric_axis(
     rows=0,
     height=40,
     unified=True,
+    physical=None,
+    quantity=None,
 ) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
@@ -141,7 +225,7 @@ def numeric_axis(
             raise ValueError("Logarithmic drawable coordinates must be positive.")
         from sciplot_core.policy.axis_defaults import log_domain
 
-        if profile == "category" and padding is None:
+        if profile == "category" and padding is None and not physical:
             # A connected categorical series has few points and often a top key.
             padding = (0.16, 0.20 if rows else 0.16)
         automatic = log_domain(
@@ -149,6 +233,11 @@ def numeric_axis(
         )
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
+    if physical and padding is None and (minimum is None or maximum is None):
+        automatic = _fit_space(min(values), max(values), physical, minimum, maximum, transform, quantity)
+        if quantity == "phase" and maximum is None and 30 <= max(values) <= 90:
+            automatic[1] = max(90, automatic[1])
+        aligned = None
     domain = [
         float(automatic[0] if minimum is None else minimum),
         float(automatic[1] if maximum is None else maximum),
@@ -174,6 +263,17 @@ def numeric_axis(
             )
     else:
         ticks = _log_ticks(domain, domain, dimension)
+        if physical and ticks == domain and not all(
+            math.isclose(math.log10(v),round(math.log10(v)),abs_tol=1e-10) for v in ticks
+        ):
+            # Arbitrary log endpoints can carry 15 digits. Label short, evenly
+            # spaced values within this window, never the raw float bounds.
+            ticks = linear_ticks(domain)
+            if math.log10(domain[1]/domain[0]) > .65:
+                short = [m*10.**i for i in range(math.floor(math.log10(domain[0])), math.ceil(math.log10(domain[1]))+1)
+                         for m in (1,2,5) if domain[0] <= m*10.**i <= domain[1]]
+                if len(short) >= 3:
+                    ticks = short
         if (
             unified
             and dimension == "y"
@@ -191,6 +291,16 @@ def numeric_axis(
                     if domain[0] <= 5 * 10.0**i <= domain[1]
                 }
             )
+    if physical and dimension == "x" and (transform == "linear" or math.log10(domain[1]/domain[0]) >= 1.5):
+        ticks = _readable_x(domain, ticks, transform == "log", physical[0])
+    if physical and quantity == "offset_heat_flow" and transform == "linear":
+        unit = 10**math.floor(math.log10((domain[1]-domain[0])/3))
+        for factor in (1,2,2.5,5,10):
+            step = factor*unit
+            start = math.ceil(domain[0]/step)
+            if math.floor(domain[1]/step)-start == 3:
+                ticks=[(i+start)*step for i in range(4)]
+                break
     return domain, ticks
 
 

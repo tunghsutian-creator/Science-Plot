@@ -299,6 +299,8 @@ def edit_target(fig, change):
             if scale["domain_rule"].get("require_extent"):
                 raise ValueError(
                     "Set phase_range_deg to auto before a single-bound override."
+                    if scale["quantity"] == "phase" else
+                    f"Fixed {scale['dimension']}_limits protect the measurement range. Change the paired limits together."
                 )
             if value != "auto" and type(value) not in (float, int):
                 raise ValueError("An endpoint must be numeric or auto.")

@@ -12,7 +12,7 @@ from sciplot_core.plot_grammar.authoring import (
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
-from sciplot_core.rendering_contract.registry import writer_binding
+from sciplot_core.rendering_contract.registry import capabilities, writer_binding
 
 from . import project, preferences
 from .panel import (
@@ -125,6 +125,7 @@ def grid_values(cols, *, profiles=False):
 
 def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):
     if grid:
+        from sciplot_core.policy.visual_identity import field_palette
         zs = columns["z"]["values"]
         return [
             {
@@ -132,6 +133,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
                 "type": "scalar_grid",
                 "style": {},
                 "grid": grid,
+                **({"field_palette":field_palette(options["field_palette"])} if "field_palette" in options else {}),
                 "automatic_color_range": "color_range" not in options,
                 "color_range": options.get("color_range", [min(zs), max(zs)]),
             }
@@ -374,6 +376,8 @@ def build(req, doc, cache, *, link=None):
         and req.get("marks", "point") != "point"
     ):
         raise ValueError("Use one plotted point for each sample in this comparison.")
+    if "field_palette" in req and rule.get("marks") != "grid":
+        raise ValueError("field_palette requires a scalar grid.")
     if "color_range" in req and rule.get("marks") != "grid":
         raise ValueError("Only scalar grids have a color range.")
     if "name" in req and (not isinstance(req["name"], str) or not req["name"].strip()):
@@ -535,6 +539,8 @@ def build(req, doc, cache, *, link=None):
         for layer, obj in zip(layers, link, strict=True):
             if "model_span" in obj:
                 layer["model_span"] = obj["model_span"]
+            if obj.get("stacked") and capabilities(contract).physical_layout:
+                layer["stack_inner"] = obj["part"] < obj["parts"] - 1
             if kind == "bar" and "parts" in obj and not obj["stacked"]:
                 mark = layer["marks"][0]
                 mark["width_data"] = min(
@@ -550,7 +556,8 @@ def build(req, doc, cache, *, link=None):
                     )
                 if obj.get("connect"):
                     layer["connected"] = True
-            if obj.get("show_values") and obj.get("connect") and "marker_size_pt" not in req:
+            if (obj.get("show_values") and obj.get("connect") and "marker_size_pt" not in req
+                    and not capabilities(contract).physical_layout):
                 point = layer["marks"][0]["style"]
                 stroke = contract_value("specimen.stroke_pt", contract)
                 point.update(marker_size_pt=(contract_value("mean.diameter_pt", contract) - stroke) / 2,

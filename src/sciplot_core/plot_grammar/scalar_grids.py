@@ -74,13 +74,22 @@ def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[s
                 except ValueError as exc:
                     fail("figure_scalar_grid_data", str(exc), "/views/layers/marks/grid", "bound_scalar_grid")
                 z = columns[layer["mappings"]["z"]]
-                palette = capabilities(binding).field_palette
+                caps = capabilities(binding)
+                palette = caps.field_palette
+                colors = list(FIELD_PALETTES[palette])
+                if custom := mark.get("field_palette"):
+                    from sciplot_core.foundation.json_hashing import canonical_json_sha256
+                    from sciplot_core.scalar_visual import normalize_opaque_colormap_colors
+                    colors = normalize_opaque_colormap_colors(custom["colors"])
+                    if not caps.physical_layout or custom["sha256"] != canonical_json_sha256(colors):
+                        raise ValueError("Field palette binding mismatch.")
+                    palette = custom["id"]
                 result[mark["id"]] = {key: grid[key] for key in ("x_values", "y_values", "z_values", "grid_shape")}
                 if profiles:
                     result[mark["id"]]["profile_rows"] = True
                 result[mark["id"]].update(z_label=normalize_label(z["label"] or "Z", unit=z["unit"]), z_unit=z["unit"],
                                           color_range=mark["color_range"], colormap_name=palette,
-                                          colormap_colors=list(FIELD_PALETTES[palette]))
+                                          colormap_colors=colors)
     return result
 
 

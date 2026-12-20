@@ -52,6 +52,7 @@ FIGURE = COLUMNS | {
     "bar_panel_fraction",
     "line_width_pt",
     "color_range",
+    "field_palette",
     "marks",
     "script",
     "endotherm",

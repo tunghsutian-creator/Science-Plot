@@ -57,12 +57,12 @@ def test_square_bounds_against_actual_pdf(tmp_path, renderer, manual):
     assert rows["4"]["status"] == "drawn"  # exactly at the limit
     assert rows["5"] == {"status": "clipped"}
     with pymupdf.open(receipt["pdf"]) as pdf:
-        squares = [d["rect"] for d in pdf[0].get_drawings() if d["type"] == "f"
-                   and 2 < d["rect"].width < 6 and abs(d["rect"].width - d["rect"].height) < .01]
-    # Native PDF stores the fill and the larger stroke outline separately.
-    assert len(squares) == (6 if manual else 10)
+        squares = [d["rect"] + (-.4,-.4,.4,.4) for d in pdf[0].get_drawings() if d["type"] == "s"
+                   and d["width"] == pytest.approx(.8) and 2.8 < d["rect"].width < 2.9
+                   and abs(d["rect"].width - d["rect"].height) < .01]
+    assert len(squares) == (3 if manual else 5)
     mm = 25.4 / 72
-    first, second = sorted(squares, key=lambda r: r.x0)[::2][:2]
+    first, second = sorted(squares, key=lambda r: r.x0)[:2]
     radius = hypot(first.width, first.height) * mm / 2
     assert rows["0"]["center_mm"] == pytest.approx(
         [(first.x0 + first.x1) * mm / 2, (first.y0 + first.y1) * mm / 2], abs=.001)

@@ -143,7 +143,9 @@ def record(edit, request):
                         raise ValueError("Choose an explicit phase_range_deg first.")
                     value = [bounds[k]["value"] for k in ("minimum", "maximum")]
             elif field == "bar_panel_fraction":
-                bar = next(m for m in layers[0]["marks"] if m["type"] == "bar")
+                # Save the requested fraction before the final frame caps its physical width.
+                declared = data_layers(fig["spec"]["views"][0])
+                bar = next(m for m in declared[0]["marks"] if m["type"] == "bar")
                 if bar["width_data"] >= catalog()["bar_style"]["max_slot_fraction"]:
                     raise ValueError(
                         "Capped bar width is ambiguous. Choose an uncapped panel."

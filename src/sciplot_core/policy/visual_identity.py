@@ -39,5 +39,30 @@ SCIPLOT_CIVIDIS = (
     "#FFEA46",
 )
 
-FIELD_PALETTES = {"viridis": VIRIDIS, "sciplot_cividis": SCIPLOT_CIVIDIS}
+FIELD_PALETTES = {
+    "viridis": VIRIDIS, "sciplot_cividis": SCIPLOT_CIVIDIS,
+    "grayscale": ("#171717", "#EEEEEE"),
+    "blue_white_red": ("#2166AC", "#F7F7F7", "#B2182B"),
+}
 DEFAULT_SCALAR_FIELD_COLORS = FIELD_PALETTES[DEFAULT_SCALAR_FIELD_COLORMAP_ID]
+
+
+def field_palette(value):
+    """Resolve once at creation. Custom palettes are scoped to one saved field."""
+    import re
+    from sciplot_core.scalar_visual import normalize_opaque_colormap_colors
+    from sciplot_core.foundation.json_hashing import canonical_json_sha256
+
+    if isinstance(value, str) and value in FIELD_PALETTES:
+        value = {"id":value, "colors":list(FIELD_PALETTES[value])}
+    elif (not isinstance(value,dict) or not {"id","colors"} <= value.keys()
+          or value.keys()-{"id","colors","reverse"} or type(value.get("reverse",False)) is not bool
+          or not isinstance(value["id"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}",value["id"])
+          or value["id"] in FIELD_PALETTES):
+        raise ValueError("Select field_palette from rules or declare a distinct id and ordered colors.")
+    colors = normalize_opaque_colormap_colors(value["colors"])
+    if len(colors) > 1024 or any(len(c)!=7 for c in colors):
+        raise ValueError("Use 2–1024 opaque #RRGGBB color stops.")
+    if value.get("reverse"):
+        colors.reverse()
+    return dict(id=value["id"],colors=colors,sha256=canonical_json_sha256(colors))

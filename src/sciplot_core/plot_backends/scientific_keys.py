@@ -2,6 +2,7 @@
 
 from sciplot_core.rendering_contract.registry import render_value
 from .key_layout import Ink, advance
+from sciplot_core.plot_layout.physical import template
 from math import sin, cos, tau, ceil
 from textwrap import wrap
 
@@ -94,6 +95,7 @@ def decorations(ir, view, panel, page):
     legend = guide["style"] if guide else view["panel_label_style"]
     size = legend["font_size_pt"]
     visible = guide and guide["visible"]
+    frame = template(ir.get("rendering_contract"))
     row = size * 25.4 / 72 * 1.32
 
     def text(label, x, y, align="left", role="legend", bold=False):
@@ -183,7 +185,7 @@ def decorations(ir, view, panel, page):
             group = groups.setdefault(layer["key_group"], {})
             group.setdefault(layer.get("sample_key", layer["label"]), layer)
     if label := layers[0].get("corner_label"):
-        text(label, px + w - 2, py + 3, "right", role="panel_label", bold=True)
+        text(label, px + w - 2, py + 3, "right", role="panel_label", bold=not frame)
     reserved = None
     if keys or overview:
         leading = (
@@ -258,8 +260,11 @@ def decorations(ir, view, panel, page):
             text(name, x + 4, y)
             x += 5 + advance(name, legend)
         page[first_node].update(key_box_mm=reserved, key_view=view["id"])
+    polar = frame and wide and groups and layers[0].get("spokes")
     if groups:
         columns = 2 if wide and max(map(len, groups.values())) > 1 else 1
+        if polar:
+            columns = 2
         # Keep each heading with its data, and balance each category independently.
         n = sum(1 + ceil(len(g) / columns) for g in groups.values())
         dy = min(3.9, (height - 3) / n)
@@ -271,16 +276,33 @@ def decorations(ir, view, panel, page):
         )
         x = width - 1.5 - column * columns
         y = (height - dy * (n - 1)) / 2
+        gap, symbol_x, label_x = 0, 1.45, 3.4
+        if frame and reserve:
+            x, top, block, available_height = reserve
+            column = block / columns
+            if polar:
+                inset, baseline, column, dy, group_step = frame["radar_key_mm"]
+                x, y = x - frame["key_column_mm"][0] + inset, baseline - size * 25.4 / 72 * .35
+                gap, symbol_x, label_x = group_step - dy, 1, 4
+            else:
+                y = top + (available_height - dy * (n - 1)) / 2
+            if (y - dy / 2 < 0 or y + (n-.5)*dy + (len(groups)-1)*gap > height
+                    or not polar and dy*n > available_height):
+                raise ValueError("Right legend exceeds the fixed rows. Shorten the list or use a taller canvas.")
+        start = y - dy / 2
         for name, items in groups.items():
-            text(name, x, y, bold=True)
+            text(name, x, y, bold=not frame)
             y += dy
             for i, (label, layer) in enumerate(items.items()):
                 a, b = x + (i % columns) * column, y + (i // columns) * dy
-                symbol(layer, a + 1.45, b)
-                text(label, a + 3.4, b)
-            y += dy * ceil(len(items) / columns)
+                if frame and reserve and advance(label, legend) + label_x > column:
+                    raise ValueError(f"Legend entry {label!r} exceeds the fixed column. Shorten the label.")
+                symbol(layer, a + symbol_x, b)
+                text(label, a + label_x, b)
+            y += dy * ceil(len(items) / columns) + gap
         page[-1].update(
-            key_box_mm=[x, y - dy * n - dy / 2, column * columns, dy * n],
+            key_box_mm=([x, start, column * columns, y-gap-dy/2-start] if frame else
+                        [x, y - dy * n - dy / 2, column * columns, dy * n]),
             key_view=view["id"],
             outside=True,
         )
@@ -316,6 +338,13 @@ def decorations(ir, view, panel, page):
             mid = max(
                 1 + unit * len(lines) / 2, min(mid, height - 1 - unit * len(lines) / 2)
             )
+            if polar and len(spokes) == 5:
+                # Slots are anchored to the five rays, independent of legend text.
+                unit, north, side, south = frame["radar_label_mm"]
+                u = cx if not x else (cx + x * (radius + (4 if y > 0 else 10)))
+                u = max(0.6 + lw / 2, min(u, reserve[0] - 2 - lw / 2 if groups else width - 1 - lw / 2))
+                end = north if not x else side if y > 0 else south
+                mid = end - (len(lines) - 1) * unit / 2
             for j, line in enumerate(lines):
                 text(
                     line,
@@ -341,6 +370,8 @@ def decorations(ir, view, panel, page):
                 if px <= x <= px + w and py <= y <= py + h:
                     points.append((x, y, layer.get("point_label")))
         occupied = [(x, y) for x, y, _ in points]
+        label_ink = Ink(ir, view, panel["plot_mm"]) if frame else None
+        label_boxes = [reserved] if reserved else []
         labeled = set()
         for x, y, label in sorted(points, key=lambda point: point[1]):
             if label and label not in labeled:
@@ -362,6 +393,19 @@ def decorations(ir, view, panel, page):
                     (6, 0),
                 ]:
                     u, v = x + dx, y + dy
+                    if label_ink:
+                        from sciplot_core.foundation.rectangle_geometry import rectangle_distance
+                        half = advance(label, legend)/2 + .15
+                        rect = [u-half, v-1.15, 2*half, 2.3]
+                        edge, gap = label_ink.gaps(rect)
+                        if edge < .3 or gap < .3 or any(
+                            rectangle_distance([u-half,v-1.15,u+half,v+1.15],[a,b,a+c,b+d]) < .45
+                            for a,b,c,d in label_boxes
+                        ):
+                            continue
+                        label_boxes.append(rect)
+                        text(label, u, v, "center", role="annotation")
+                        break
                     if (
                         px + 2 <= u <= px + w - 2
                         and py + 1.3 <= v <= py + h - 1.3

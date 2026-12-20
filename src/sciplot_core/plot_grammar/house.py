@@ -78,11 +78,20 @@ def axis_flow(axis: dict[str, Any], scale: dict[str, Any], resolver: StyleResolv
 
     minors = log_minor_ticks(*scale["domain"], scale=scale["transform"], major_ticks=major_ticks,
                              multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)))
+    from sciplot_core.rendering_contract.registry import capabilities
+    physical = capabilities(resolver.binding).physical_layout
+    if physical and scale["transform"] == "linear" and not explicit_labels:
+        minors = [(x+y)/2 for x,y in zip(major_ticks,major_ticks[1:],strict=False)]
+    if physical and scale["transform"] == "log":
+        minors = [t for t in minors if 10.**math.floor(math.log10(t)) >= major_ticks[0]
+                  and 10.**(1+math.floor(math.log10(t))) <= major_ticks[-1]]
+    if physical and not minors:
+        axis["style"]["minor_ticks_visible"] = False
     decades = scale["transform"]=="log" and all(
         value>0 and math.isclose(math.log10(value),round(math.log10(value)),abs_tol=1e-10)
         for value in major_ticks)
     axis.update(text_layout="axis-metric-flow", tick_notation=axis["style"].get(
-        "tick_notation", "power10" if decades else "general"), minor_ticks=minors)
+        "tick_notation", "power10" if decades or (physical and scale["transform"]=="log" and all(len(f"{t:.3g}") <= 6 and math.isclose(float(f"{t:.3g}"), t) for t in major_ticks)) else "general"), minor_ticks=minors)
     if explicit_labels:
         axis["tick_notation"] = "labels"
         resolver.trace[axis["id"] + ":tick_labels"] = {"value": axis["tick_labels"], "source": "object override"}
