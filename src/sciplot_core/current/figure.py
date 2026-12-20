@@ -144,7 +144,7 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
                     "type": "boxplot",
                     "style": dict(catalog()["box_style"]),
                     "position": i,
-                    "width_data": 0.55,
+                    "width_data": 0.42,
                     "summary": options["boxes"][label],
                 }
             )
@@ -171,6 +171,12 @@ def marks(identifier, options, kind, columns, grid, *, slots=None, position=1):
         if kind == "point_line" and "marker_every" not in options:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
+        if (
+            kind == "point_line"
+            and len(columns["x"]["values"]) > 25
+            and "marker_every" not in options
+        ):
+            items[1]["style"].update(marker_size_pt=1.5, marker_line_width_pt=0.45)
         if "marker_size_pt" in options and len(items) > 1:
             items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
@@ -425,6 +431,8 @@ def build(req, doc, cache, *, link=None):
     columns = [dataset["columns"] for dataset in data.values()]
     if link and cats:
         cats = sample_slots(records, link, columns, cats, kind)
+    if cats:
+        rule = dict(rule, zero_y=kind == "bar")
     grid = (
         grid_values(columns[0], profiles=rule["y"] == "category")
         if kind == "grid"
@@ -436,6 +444,13 @@ def build(req, doc, cache, *, link=None):
         field = role + "_padding"
         if field in req:
             axis_policy(scale, field, req[field])
+        if role == "y" and link and "y_limits" in link[0]:
+            lo, hi = link[0]["y_limits"]
+            scale["domain_rule"] = dict(
+                minimum=dict(mode="fixed", value=lo),
+                maximum=dict(mode="fixed", value=hi),
+                require_extent=True,
+            )
         if role == "y" and "phase_range_deg" in req:
             axis_policy(scale, "phase_range_deg", req["phase_range_deg"])
         if name == "performance_radar":
@@ -489,6 +504,16 @@ def build(req, doc, cache, *, link=None):
                 "legend": {"visible": not bool(grid), "label": "" if grid else label},
             }
         )
+        if (
+            kind == "point_line"
+            and rule.get("compact_markers")
+            and "marker_size_pt" not in req
+        ):
+            for item in layers[-1]["marks"]:
+                if item["type"] == "point":
+                    item["style"].update(marker_size_pt=1.55, marker_line_width_pt=0.4)
+                if item["type"] == "line":
+                    item["style"].update(line_width_pt=0.72)
         role = record.get("series_role")
         if role in ("masked", "flagged", "baseline", "fit"):
             mark = layers[-1]["marks"][0]
@@ -512,22 +537,36 @@ def build(req, doc, cache, *, link=None):
             )
         ]
     )
-    if link and "parts" in link[0]:
-        chosen = {}
+    if link:
+        if "corner_label" in link[0]:
+            layers[0]["corner_label"] = link[0]["corner_label"]
+        composite = (
+            "parts" in link[0]
+            or link[0].get("connect")
+            or link[0].get("legend_mode") == "layered"
+        )
         for layer, obj in zip(layers, link, strict=True):
-            label = obj.get("component", obj["condition"])
-            layer["legend"]["visible"] = label not in chosen
-            chosen.setdefault(label, layer["id"])
-            if kind == "bar" and not obj["stacked"]:
-                layer["marks"][0]["width_data"] = 0.71 / obj["parts"]
-        if req["legend"]:
-            for layer in layers:
-                if layer["legend"]["visible"]:
-                    layer["condition_key"] = next(
-                        k for k, v in chosen.items() if v == layer["id"]
+            if "model_span" in obj:
+                layer["model_span"] = obj["model_span"]
+            if kind == "bar" and "parts" in obj and not obj["stacked"]:
+                mark = layer["marks"][0]
+                mark["width_data"] = min(
+                    mark["width_data"],
+                    len(cats) * catalog()["bar_style"]["panel_fraction"],
+                    0.71 / obj["parts"],
+                )
+            if composite and guides[0]["visible"]:
+                key = obj.get("component", obj["condition"])
+                if key is not None:
+                    layer["condition_key"] = obj.get("condition_labels", {}).get(
+                        key, key
                     )
+                if obj.get("connect"):
+                    layer["connected"] = True
+        if composite and any("condition_key" in layer for layer in layers):
             guides[0]["visible"] = False
     spec = single_view_figure(scales=scales, axes=axes, layers=layers, guides=guides)
+    spec["publication_spacing"] = True
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"
     if link is None:
         measured = {

@@ -29,6 +29,12 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     kind = mark["type"]
     if kind == "point" and mark["style"].get("marker_density") == "physical":
         return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
+    if kind == "line" and "model_span" in layer:
+        data = coordinates(ir, layer)
+        start, stop = layer["model_span"]
+        parts = [(start, stop, "solid"), (0, start + 1, "dashed"), (stop - 1, len(data["x"]), "dashed")]
+        return [{"xData": data["x"][i:j], "yData": data["y"][i:j], "PlotLine/style": normalize_line_style(style)}
+                for i, j, style in parts if j - i >= 2]
     if kind == "line" and mark["id"] in ir.get("display_curves", {}):
         return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
     if kind == "point" and any(m["type"]=="boxplot" for m in layer["marks"]):
@@ -46,10 +52,14 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
         box = box_summary(mark)
         low, high = x_scale["domain"]
         # A single native artist uses half the plot width as its reference slot.
-        return [{"calculate": False, "direction": "vertical", "posn": [mark["position"]],
+        body = {"calculate": False, "direction": "vertical", "posn": [mark["position"]],
                  "fillfraction": 2 * mark["width_data"] / (high - low), "median": [box.median],
                  "mean": [box.mean], "boxmin": [box.q1], "boxmax": [box.q3],
-                 "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high]}]
+                 "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high], "Whisker/hide": True}
+        # Native whiskers cross the whole box. Draw the five sealed strokes separately.
+        return [body, *(dict(xPos=[x], yPos=[y], xPos2=[u], yPos2=[v])
+                        for item in mark_data_geometry(data, mark)[-5:]
+                        for (x, y), (u, v) in [item.points])]
     result: list[dict[str, Any]] = []
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
@@ -155,6 +165,10 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
     nodes = []
     for index, geometry in enumerate(mark_geometry(ir, view, layer, mark)):
         settings, node_type = {**base, **geometry}, native_type
+        if kind == "boxplot" and index:
+            node_type = "line"
+            settings = {"positioning": "axes", "mode": "point-to-point", "clip": True,
+                        "xAxis": base["xAxis"], "yAxis": base["yAxis"], **line_settings(style), **geometry}
         if kind == "bar" and style.get("baseline_border_visible") is False:
             if "xPos2" in geometry:
                 node_type = "line"

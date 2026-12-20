@@ -11,12 +11,17 @@ from .frame_export import LOG_NEAR_DECADE_RATIO
 LOG_PADDING = {"x": (0.05, 0.08), "y": (0.06, 0.12)}
 
 
-def log_domain(values: list[float], dimension: str, padding: list[float] | None = None) -> list[float]:
+def log_domain(values: list[float], dimension: str, padding: list[float] | None = None, *, compact=True) -> list[float]:
     left, right = padding or LOG_PADDING[dimension]
     low, high = math.log10(min(values)), math.log10(max(values))
     span = high - low
     lo = low - (span * left if span else 0.08)
     hi = high + (span * right if span else 0.08)
+
+    compact = compact and dimension == "y"
+    if compact and padding is None and span:
+        delta = min(0.18, span * 0.08)
+        lo, hi = low - delta, high + delta
 
     # Explicit fractions are exact in log space; house rounding is automatic only.
     if padding is not None and span:
@@ -25,7 +30,7 @@ def log_domain(values: list[float], dimension: str, padding: list[float] | None 
     def snap(value: float, upper: bool) -> float:
         power = math.floor(value)
         mantissa = 10 ** (value - power)
-        factors = (1, 2, 5, 10)
+        factors = (1, 2, 5, 10) if not compact else (1, 1.25, 1.6, 2, 2.5, 3.2, 4, 5, 6.25, 8, 10)
         f = (
             next(x for x in factors if x >= mantissa)
             if upper

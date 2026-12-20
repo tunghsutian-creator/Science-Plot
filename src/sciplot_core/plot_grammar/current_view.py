@@ -62,9 +62,31 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
                 min(values) < endpoints["minimum"] or max(values) > endpoints["maximum"]):
             fail("figure_extent_outside_range", "Fixed range excludes measurements or uncertainty. Review the data or select auto.",
                  "/scales/domain_rule", "required_extent", scale_id=scale["id"])
+        layers = [s for v in spec["views"] for s in v["layers"]
+                  if s[dimension + "_scale"] == scale["id"] and s.get("visible", True)]
+        marks = {m["type"] for s in layers for m in s["marks"]}
+        profile, rows = "curve", 0
+        if any(v.get("display_stack") for v in spec["views"]):
+            profile = None
+        if dimension == "y":
+            rows = len({s["condition_key"] for s in layers if "condition_key" in s and "sample_key" not in s})
+            if "bar" in marks:
+                profile = "bar"
+            elif "boxplot" in marks:
+                profile = "box"
+            elif "errorbar" in marks or any(s.get("connected") for s in layers):
+                profile = "category"
+            elif scale.get("quantity") == "offset_heat_flow":
+                profile = None
+            elif scale.get("quantity") == "phase":
+                profile = "phase"
+            elif spec.get("publication_spacing") and scale.get("quantity") == "norm" and values and min(values) <= 1 <= max(values) * 1.12:
+                values.append(1.0)
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
+                profile=profile if spec.get("publication_spacing") else None, rows=rows,
+                height=max(1, spec["layout"]["height_mm"] - 16.5),
                 transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
             )
         except (ValueError, OverflowError) as exc:

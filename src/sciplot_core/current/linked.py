@@ -237,7 +237,15 @@ CUSTOM_FIELDS = {
     "x_scale",
     "y_scale",
 }
+KEY_FIELDS = (
+    "legend_mode",
+    "condition_labels",
+    "corner_label",
+    "segment_column",
+    "y_limits",
+)
 LINK_FIELDS = {
+    *KEY_FIELDS,
     "axes",
     "bounds",
     "evidence_for",
@@ -408,6 +416,39 @@ def expand(req, tables, styles, cache):
             "Use the declared categorical mark, switching only between bar and box."
         )
     base = dict(x=x, y=y)
+    mode = req.get("legend_mode")
+    if "legend_mode" in req and not (
+        mode in ("detail", "overview")
+        and name == "performance_comparison"
+        or mode == "layered"
+        and not categorical
+        and req.get("marks", rule.get("marks", "line")) == "line"
+    ):
+        raise ValueError(
+            "Use overview/detail for performance comparisons or layered for lines."
+        )
+    for k in ("corner_label", "segment_column"):
+        if k in req and (not isinstance(req[k], str) or not req[k].strip()):
+            raise ValueError(f"Use nonempty text for {k}.")
+    if "segment_column" in req and (
+        categorical
+        or req.get("marks", rule.get("marks", "line")) not in ("line", "point_line")
+    ):
+        raise ValueError("Only measured curves have model segments.")
+    if "y_limits" in req:
+        if "y_padding" in req or "phase_range_deg" in req:
+            raise ValueError("Use one y-axis range policy.")
+        limits = req["y_limits"]
+        if (
+            not isinstance(limits, list)
+            or len(limits) != 2
+            or is_grid
+            or name == "performance_radar"
+            or any(type(v) not in (float, int) for v in limits)
+            or limits[0] >= limits[1]
+        ):
+            raise ValueError("Supply increasing y_limits for a Cartesian panel.")
+    base.update({k: req[k] for k in KEY_FIELDS if k in req})
     if name == "performance_radar":
         if (
             not isinstance(req.get("axes"), list)
@@ -482,6 +523,8 @@ def expand(req, tables, styles, cache):
         base["row_mask"] = mask
     if categorical:
         base["form"] = req.get("marks", rule["marks"])
+        if req.get("connect") and base["form"] != "point":
+            raise ValueError("Connect requires a point series.")
         if "review_with" in req:
             base["review_panel"] = req["review_with"]
     if "statistic" in req:
@@ -500,7 +543,8 @@ def expand(req, tables, styles, cache):
         or is_grid
         or "axes" in base
         or "statistic" in req
-        or "row_mask" in req,
+        or "row_mask" in req
+        or "segment_column" in req,
     )
     for table, config, samples, conditions, role, components in groups:
         if components and (
@@ -571,6 +615,29 @@ def expand(req, tables, styles, cache):
             raise ValueError(
                 "Repeat must preserve the original statistics and replicate requirements."
             )
+    labels = req.get("condition_labels", {})
+    keys = {s["condition"] for s in links}
+    if (
+        not isinstance(labels, dict)
+        or not labels.keys() <= keys
+        or any(not isinstance(v, str) or not v.strip() for v in labels.values())
+        or len({labels.get(k, k) for k in keys}) != len(keys)
+    ):
+        raise ValueError("Map known conditions to distinct nonempty labels.")
+    if mode == "layered":
+        pairs = {
+            (s["sample_id"], b["condition"]) for s, b in zip(series, links, strict=True)
+        }
+        if (
+            None in keys
+            or len(keys) != 2
+            or len(pairs) != len(series)
+            or len(pairs) != 2 * len({k for k, _ in pairs})
+            or len(pairs) < 4
+        ):
+            raise ValueError(
+                "Layered keys require two curves per sample for the same two conditions."
+            )
     args = {k: v for k, v in req.items() if k in drawing}
     for dim in ("x", "y"):
         label, unit = args.get(dim + "_label"), args.get(dim + "_unit")
@@ -584,6 +651,7 @@ def expand(req, tables, styles, cache):
         )
     if (
         "axes" in base
+        or mode in ("overview", "detail")
         or name == "performance_comparison"
         and any(styles[s["sample_id"]].get("role") == "reference" for s in series)
     ):
@@ -607,6 +675,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
     """Project a shared style before fitting, then enforce it on later edits."""
     view = fig["spec"]["views"][0]
     used = {}
+    publication = fig["spec"].get("publication_spacing")
+    channels = {}
     shared_condition = (
         len(
             {
@@ -672,14 +742,45 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             from .radar import check
 
             check(fig, src, layer, style, write)
+        marker = style["marker"]
+        owner = (sid, condition)
+        mode = binding.get("legend_mode")
+        if publication and (
+            binding.get("connect")
+            or (
+                "bounds" in binding
+                and "component" in binding
+                and binding["form"] == "point"
+            )
+        ):
+            owner = binding.get("component", condition)
+            index = channels.setdefault(owner, len(channels))
+            palette = catalog()["condition_colors"]
+            if index >= len(palette):
+                raise ValueError("Too many condition-led series for the palette.")
+            if "component" in binding:
+                color = palette[(index + 1) % len(palette)]
+            else:
+                color = palette[index]
+            marker = POINT_MARKERS[index]
+        if mode == "layered" and write and "condition_key" in layer:
+            layer["sample_key"] = style.get("label", sid)
         if binding.get("grouped_legend"):
             group = style.get(
                 "group",
                 "References" if style.get("role") == "reference" else "This work",
             )
+            field = "overview_key" if mode == "overview" else "key_group"
+            if mode == "overview":
+                owner = group
+                color, marker = channels.setdefault(group, (style["color"], marker))
+            elif mode == "detail" and style.get("role") != "reference":
+                owner, color = sid, style["color"]
+                if write:
+                    layer["sample_key"] = style.get("label", sid)
             if write:
-                layer["key_group"] = group
-            if layer.get("key_group") != group:
+                layer[field] = group
+            if layer.get(field) != group:
                 raise ValueError("Inconsistent legend group.")
         if binding.get("point_labels"):
             if write:
@@ -711,11 +812,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
                 )
         identity = (
             color.lower(),
-            style["marker"]
-            if any(m["type"] == "point" for m in layer["marks"])
-            else None,
+            marker if any(m["type"] == "point" for m in layer["marks"]) else None,
         )
-        owner = (sid, condition)
         if (
             role not in ("masked", "flagged", "baseline")
             and identity in used
@@ -727,13 +825,20 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             )
         if role not in ("masked", "flagged", "baseline"):
             used[identity] = owner
+        point = dict(marker_color=color, marker=marker)
+        if publication and style.get("role") == "reference" and "material" in binding:
+            point.update(marker_fill_color="#ffffff", marker_line_width_pt=0.8)
+        if publication and binding.get("form") == "box":
+            point.update(marker_size_pt=2.0, marker_line_width_pt=0.35)
         for mark in layer["marks"]:
             expected = {
                 "line": dict(line_color=color),
-                "point": dict(marker_color=color, marker=style["marker"]),
+                "point": point,
                 "bar": dict(fill_color=color),
                 "boxplot": dict(fill_color=color),
-                "errorbar": {},
+                "errorbar": dict(line_color=color)
+                if publication and binding.get("form") == "point"
+                else {},
                 "band": {},
             }[mark["type"]]
             if link is not None or restyle:
@@ -748,6 +853,8 @@ def style_panel(fig, styles, link=None, *, restyle=False):
             continue
         suffix = unit_suffix(scale["unit"])
         label = catalog()["axes"][key][0] + suffix
+        if not publication and key == "offset_heat_flow":
+            label = "Offset heat flow" + suffix
         actual = axis["label"]
         if fig["rule_id"] in {"dsc_curve", "dsc_offset_curve"} and key in {
             "heat_flow",
@@ -890,6 +997,7 @@ def repeat(request):
                 settings["require_statistics"] = "statistics" in src
             for field in (
                 "statistic",
+                *KEY_FIELDS,
                 "row_mask",
                 "bounds",
                 "evidence_for",

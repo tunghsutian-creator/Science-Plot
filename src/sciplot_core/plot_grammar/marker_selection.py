@@ -1,4 +1,5 @@
 """Select observed point markers in one actual physical occurrence, not in the data."""
+from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from math import floor, hypot, isfinite
@@ -77,11 +78,19 @@ class _Candidate:
     radius: float
     landmark: bool
     manual: bool
+    selected: bool
 
 
 def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[float],
                 footprint: Callable[[dict[str, Any]], float]) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
+    dense = [m for s in view["layers"] if s.get("visible", True) and s["role"] == "measurement"
+             for m in s["marks"] if m["type"] == "point" and m["style"].get("marker_density") == "physical"
+             and len(ir["datasets"][s["dataset_id"]]["columns"][s["mappings"]["x"]]["values"]) > 25]
+    phases = {m["id"]: i / len(dense) for i, m in enumerate(dense)}
+    diameter = 2 * max(map(footprint, dense), default=0.)
+    pitch = diameter * max(1.4 * MARKER_SEPARATION_DIAMETERS, min(4.5, len(dense)*BETWEEN_SERIES_SEPARATION_DIAMETERS))
+    prior = []
     for layer in view["layers"]:
         if not layer.get("visible", True) or layer["role"] != "measurement":
             continue
@@ -96,11 +105,39 @@ def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[floa
             data = data_coordinates(ir["datasets"],layer)
             centers = tuple(paired_marker_centers(data,scales[layer["x_scale"]],scales[layer["y_scale"]],
                                                   plot_mm,stride=style.get("marker_thin_factor",1) if manual else 1))
+            required = {i for i, c in enumerate(centers)
+                        if i == 0 or i+1 == len(centers) or centers[i-1].run_index != c.run_index
+                        or centers[i+1].run_index != c.run_index}
+            selected = set(required)
+            if mark["id"] in phases:
+                # Fit each symbol to an observed vertex close to its arc-length target.
+                # Use the nearest free neighbour when earlier curves occupy that vertex.
+                start = 0
+                while start < len(centers):
+                    end, arc = start, [0.]
+                    while end+1 < len(centers) and centers[end+1].run_index == centers[start].run_index:
+                        c, d = centers[end], centers[end+1]
+                        arc.append(arc[-1] + hypot(c.x_mm-d.x_mm, c.y_mm-d.y_mm))
+                        end += 1
+                    target = pitch * (0.45 + phases[mark["id"]])
+                    while target < arc[-1]:
+                        lo, hi = (bisect_left(arc, target + sign * pitch * 0.4) for sign in (-1,1))
+                        for j in sorted(range(lo, hi), key=lambda t: abs(arc[t]-target)):
+                            c = centers[start+j]
+                            if min(arc[j], arc[-1]-arc[j]) < 2*radius*MARKER_SEPARATION_DIAMETERS:
+                                continue
+                            if all(hypot(c.x_mm-x, c.y_mm-y) >= BETWEEN_SERIES_SEPARATION_DIAMETERS*(radius+r)
+                                   for x,y,r in prior):
+                                selected.add(start+j)
+                                break
+                        target += pitch
+                    start = end+1
+                prior.extend((centers[i].x_mm, centers[i].y_mm, radius) for i in selected)
+            else:
+                selected = required = set(range(len(centers)))
             for i, center in enumerate(centers):
-                endpoint = not manual and (i == 0 or centers[i-1].run_index != center.run_index
-                                          or i == len(centers)-1 or centers[i+1].run_index != center.run_index)
                 yield _Candidate(MeasuredMarker(view["id"],layer["id"],mark["id"],center.index),
-                                 (center.x_mm,center.y_mm),radius,endpoint,manual)
+                                 (center.x_mm,center.y_mm),radius,i in required and not manual,manual,i in selected)
 
 
 def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
@@ -120,7 +157,8 @@ def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
         return MarkerSelection((),(),{"eligible":0,"painted":0,"represented":0})
     groups: dict[tuple[float,float], list[_Candidate]] = {}
     for item in candidates:
-        groups.setdefault(item.xy,[]).append(item)
+        if item.selected:
+            groups.setdefault(item.xy,[]).append(item)
 
     fixed_seeds: list[tuple[MarkerGlyph,bool,bool]] = []
     seeds: list[tuple[MarkerGlyph,bool,bool]] = []

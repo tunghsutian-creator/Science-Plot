@@ -38,6 +38,64 @@ def linear_ticks(domain: list[float]) -> list[float]:
     return ticks
 
 
+def publication_bounds(low, high, profile, rows, height, minimum):
+    """Reserve a fraction of the final plotting height, including any in-frame key."""
+    span = (high - low) or abs(high) or 1.0
+    margin = {"box": 0.12, "phase": 0.16, "category": 0.12, "bar": 0.12}.get(
+        profile, 0.075
+    )
+    bottom = 0 if minimum is not None else margin
+    top = max(margin, min(0.55, (1.55 + rows * 3.55) / height)) if rows else margin
+    if minimum is not None and high > minimum:
+        span = high - minimum
+    room = span / (1 - bottom - top)
+    a, b = low - bottom * room, high + top * room
+    if profile == "bar" and minimum == 0 and high > 0:
+        # Choose both the step and the upper bound so the last tick lands on the frame.
+        unit = 10 ** math.floor(math.log10(b / 5))
+        options = [
+            (n * step * unit, n)
+            for n in range(3, 8)
+            for step in (
+                0.8,
+                1,
+                1.25,
+                1.5,
+                2,
+                2.5,
+                3,
+                4,
+                5,
+                6,
+                7.5,
+                8,
+                10,
+                12,
+                12.5,
+                15,
+            )
+            if n * step * unit >= b * (0.98 if rows else 1 - 1e-10)
+        ]
+        end, count = min(
+            options, key=lambda item: abs(item[0] / b - 1) + 0.018 * abs(item[1] - 5)
+        )
+        return [0, end], [float(f"{end * i / count:.12g}") for i in range(count + 1)]
+    step = _linear_step(a, b)
+    quantum = step / 5
+
+    def snap(value, sign):
+        v = sign * value
+        major = math.ceil(v / step - 1e-10) * step
+        rounded = (
+            major
+            if major - v <= room * 0.043
+            else math.ceil(v / quantum - 1e-10) * quantum
+        )
+        return float(f"{sign * rounded:.14g}")
+
+    return [snap(a, -1), snap(b, 1)], None
+
+
 def numeric_axis(
     values: list[float],
     *,
@@ -46,22 +104,34 @@ def numeric_axis(
     minimum: float | None = None,
     maximum: float | None = None,
     padding: list[float] | None = None,
+    profile=None,
+    rows=0,
+    height=40,
 ) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
         raise ValueError("An axis requires finite drawable coordinates.")
+    aligned = None
     if transform == "linear":
         low, high = min(values), max(values)
         # Leave room for the first and last glyph even if an observation is at zero.
         span = (high - low) or abs(high) or 1.0
-        left, right = padding or (0.05, 0.05)
-        automatic = [low - span * left, high + span * right]
+        if profile and padding is None and maximum is None:
+            automatic, aligned = publication_bounds(
+                low, high, profile, rows, height, minimum
+            )
+        else:
+            left, right = padding or (0.05, 0.05)
+            automatic = [low - span * left, high + span * right]
     elif transform == "log":
         if any(value <= 0 for value in values):
             raise ValueError("Logarithmic drawable coordinates must be positive.")
         from sciplot_core.policy.axis_defaults import log_domain
 
-        automatic = log_domain(values, dimension, padding)
+        if profile == "category" and padding is None:
+            # A connected categorical series has few points and often a top key.
+            padding = (0.16, 0.20 if rows else 0.16)
+        automatic = log_domain(values, dimension, padding, compact=bool(profile))
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
     domain = [
@@ -78,7 +148,7 @@ def numeric_axis(
             "The current endpoint rules do not produce a finite increasing domain."
         )
     if transform == "linear":
-        ticks = linear_ticks(domain)
+        ticks = aligned or linear_ticks(domain)
     else:
         ticks = _log_ticks(domain, domain, dimension)
     return domain, ticks
