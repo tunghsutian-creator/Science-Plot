@@ -75,3 +75,44 @@ def test_replay_when_writer_changes(tmp_path, monkeypatch):
     assert [replay(f) for f in figures] == expected
     monkeypatch.setattr(styles, "_WRITERS", {})
     assert [replay(f) for f in figures] == expected
+
+
+@pytest.mark.parametrize("binding", [styles._V331, styles._V340, styles._V341])
+def test_verified_bar_records_use_the_bound_schema(tmp_path, monkeypatch, binding):
+    from hashlib import sha256
+    from sciplot_core.current import figure, project, publication
+    from sciplot_core.current.delivery_index import Panel
+
+    with monkeypatch.context() as patch:
+        patch.setitem(styles._WRITERS, styles.HOUSE_ID, binding)
+        path, (fig,) = make(
+            tmp_path,
+            {"p": "Sample,Crystal mass fraction (%)\nA,12\nB,30\n"},
+            [dict(name="Bars", rule_id="crystal_mass_fraction", table="p")],
+        )
+    panel = Panel.capture(*project.read(path), fig)
+    info = figure.summary(fig)
+    evidence = dict(scientific_hash=info["scientific_hash"])
+    files = {"json": "bars.json"}
+    record = publication.panel_data(panel, evidence)
+    assert "rendered_width_mm" in info["series"][0]["marks"][0]
+    assert ("rendered_width_mm" in record["series"][0]["marks"][0]) == (
+        binding == styles._V341
+    )
+
+    def receipt(data):
+        return {"bars.json": sha256(project.encode(data)).hexdigest()}
+
+    assert publication.expected_hashes(panel, evidence, files) == receipt(record)
+    extended = dict(record, series=info["series"])
+    for version in (record, extended):
+        stored = receipt(version)
+        assert (
+            publication.expected_hashes(panel, evidence, files, recorded=stored)
+            == stored
+        )
+    extended["series"][0]["marks"][0]["rendered_width_mm"] += 0.001
+    altered = receipt(extended)
+    assert (
+        publication.expected_hashes(panel, evidence, files, recorded=altered) != altered
+    )

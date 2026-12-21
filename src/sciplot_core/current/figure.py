@@ -305,7 +305,7 @@ def token(figure):
     }
 
 
-def summary(fig, *, full=False):
+def summary(fig, *, full=False, physical_width=True):
     spec = fig["spec"]
     view = spec["views"][0]
     identity = token(fig)
@@ -315,7 +315,7 @@ def summary(fig, *, full=False):
     ]
     layers = []
     widths = {}
-    if any(m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]):
+    if physical_width and any(m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]):
         ir = compile_plot(fig)
         frame = ir["layout"]["panels"][0]["plot_mm"]
         lo, hi = next(s["domain"] for s in ir["scales"] if s["dimension"] == "x")
@@ -341,7 +341,7 @@ def summary(fig, *, full=False):
                         "style": {**layer["style"].get("band", {}), **mark["style"]},
                     }
                     if mark["type"] == "band"
-                    else bar_summary(mark) if mark["type"] == "bar"
+                    else bar_summary(mark) if mark["id"] in widths
                     else mark
                     for mark in layer["marks"]
                 ],
