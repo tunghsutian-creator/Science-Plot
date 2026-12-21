@@ -25,9 +25,16 @@ def _row_nodes(ir, view, layer, mark, data, index, valid, nodes):
     row = dict(ir, datasets={layer["dataset_id"]: {"columns": columns}})
     expected = mark_nodes(row, view, layer, mark)
     count = len(expected)
-    if len(nodes) != count * sum(valid):
-        raise ValueError("Incomplete native mark.")
-    start = count * sum(valid[:index])
+    variable = mark["type"] == "errorbar" and any(n["type"] == "polygon" for n in nodes)
+    if not variable and len(nodes) == count * sum(valid):
+        start = count * sum(valid[:index])
+    else:
+        # Zero stack segments and clipped contrast strokes vary in count per row.
+        if mark["type"] not in {"bar", "errorbar"} or mark_nodes(ir, view, layer, mark) != nodes:
+            raise ValueError("Incomplete native mark.")
+        for k, col in layer["mappings"].items():
+            columns[col]["values"] = data[k][:index]
+        start = len(mark_nodes(row, view, layer, mark)) if index else 0
     selected = nodes[start : start + count]
     base = expected[0]["path"]
     for offset, node in enumerate(expected, start):
@@ -70,6 +77,8 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
             return selected, [(fx(x-half), fy(mark["baseline"]), fx(x+half), fy(data["y"][i]))]
         pieces = []
         for node in selected:
+            if node["type"] == "polygon":
+                continue  # Contrast paint lies inside its original stroke.
             s = node["settings"]
             x1, y1, x2, y2 = (s[k][0] for k in ("xPos", "yPos", "xPos2", "yPos2"))
             if s["positioning"] == "axes":

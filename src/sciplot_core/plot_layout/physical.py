@@ -34,7 +34,7 @@ def regions(frame, canvas, margins, first, with_key, column):
         if "key_group" not in first:
             cx = width / 2
         elif width < 2 * column:
-            cx = 19
+            cx, cy, _ = frame.get("radar_single_mm", [19, cy, 0])
         margins = dict(
             left=cx - half,
             right=width - cx - half,
@@ -159,7 +159,11 @@ def projection(spec, properties):
         )
         for j in (2 * i, 2 * i + 1):
             pad[j] = max(pad[j], half_axis + gap + pt * ink)
-    result = {"x": (w, *pad[:2]), "y": (h, *pad[2:])}
+    result = {
+        "x": (w, *pad[:2]),
+        "y": (h, *pad[2:]),
+        "phase_anchor_fraction": frame.get("phase_anchor_fraction", 0),
+    }
     if reserve:
         height, below, above = reserve
         # A top legend can use the full width. Leave one physical pen budget
@@ -208,3 +212,95 @@ def key_correction(size, spec, scale, geometry, values):
         ratio = fraction(peak, dict(scale, domain=[bottom, max(values)]))
         threshold = length - low - (length - low - threshold) / ratio
     return length, low + below, max(high + above, threshold + 0.1)
+
+
+def curve_key_correction(size, spec, scale, geometry):
+    """One bounded reserve for an automatic line key with no free edge position."""
+    from itertools import pairwise
+    from math import ceil
+    from sciplot_core.plot_grammar.mark_geometry import fraction, visible_mark
+    from .clearance import Clearance
+    from .decorations import PT_MM
+    from sciplot_core.rendering_contract.native_key_budget import native_key_budget
+
+    view = spec["views"][0]
+    keys = [
+        g for g in spec["guides"] if g["visible"] and g["location"] == "inside-best"
+    ]
+    layers = [s for s in view["layers"] if s.get("visible", True)]
+    if (
+        len(keys) != 1
+        or scale["direction"] == "descending"
+        or len(spec["scales"]) != 2
+        or any(
+            "condition_key" in s or "key_group" in s or "overview_key" in s
+            for s in layers
+        )
+        or any(m["type"] not in {"line", "rule"} for s in layers for m in s["marks"])
+    ):
+        return
+    (key,) = keys
+    names = [
+        key["labels"].get(s["id"], s["legend"]["label"])
+        for s in layers
+        if s["legend"]["visible"]
+        and (not key["layer_ids"] or s["id"] in key["layer_ids"])
+    ]
+    if not names:
+        return
+    binding = spec["rendering_contract"]
+
+    def value(k):
+        return contract_value(k, binding)
+
+    frame = value("layout.frame")
+    w, (h, low, high) = size["x"][0], size["y"]
+    axis = value("axis.line_width_pt") * PT_MM / 2
+    edge, gap = value("legend.edge_padding_mm"), value("legend.curve_clearance_mm")
+    cols = min(key["columns"], len(names))
+    font = key["style"].get("font_size_pt", value("legend.font_size_pt"))
+    # A full-cell budget for spaces and punctuation would move data even
+    # when the native legend already fits. Only retry for a crowded frame.
+    cells = max(sum(0.5 if c in " /.,:;!|il" else 1 for c in n) for n in names)
+    kw, kh, _ = native_key_budget(
+        label_cells=cells,
+        font_size_pt=font,
+        columns=cols,
+        rows=ceil(len(names) / cols),
+        key_length_mm=key["style"].get("key_length_mm", value("legend.key_length_mm")),
+        frame_visible=key["style"].get("frame_visible", value("legend.frame_visible")),
+        margin_size=key["style"].get(
+            "margin_size", value("legend.margin_font_fraction")
+        ),
+    )
+    pad = edge + axis + frame["key_pad_mm"]
+    if kw + 2 * pad > w or kh + 2 * pad > h:
+        return
+    sx = next(s for s in spec["scales"] if s["dimension"] == "x")
+    segments = []
+    for layer in layers:
+        marks = {m["id"]: m for m in layer["marks"]}
+        for item in geometry[layer["id"]]:
+            mark = marks[item.mark_id]
+            if not visible_mark(mark["type"], mark["style"]):
+                continue
+            r = mark["style"].get("line_width_pt", value("line.width_pt")) * PT_MM / 2
+            if item.kind == "horizontal":
+                y = h * (1 - fraction(item.points[0][1], scale))
+                segments.append((0, y, w, y, r))
+            elif item.kind == "vertical":
+                x = w * fraction(item.points[0][0], sx)
+                segments.append((x, 0, x, h, r))
+            else:
+                points = (
+                    (w * fraction(x, sx), h * (1 - fraction(y, scale)))
+                    for x, y in item.points
+                )
+                segments.extend((*a, *b, r) for a, b in pairwise(points))
+    ink = Clearance((0, 0, w, h), frame, axis, edge, gap, segments)
+    if ink.gaps(ink.place(kw, kh, "top-right"))[1] >= gap:
+        return
+    desired = pad + kh + gap + max(seg[-1] for seg in segments) + 0.15
+    top = min(high + frame["legend_retry_mm"], desired)
+    if high < top < h - low:
+        return h, low, top

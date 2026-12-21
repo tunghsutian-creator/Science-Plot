@@ -108,7 +108,7 @@ def publication_bounds(low, high, profile, rows, height, minimum, unified):
     return [snap(a, -1), snap(b, 1)], None
 
 
-def _fit_space(low, high, physical, minimum, maximum, transform, quantity):
+def _fit_space(low, high, physical, minimum, maximum, transform, quantity, ink_aware=True):
     length, before, after = physical
     if length <= before + after:
         raise ValueError(
@@ -141,7 +141,12 @@ def _fit_space(low, high, physical, minimum, maximum, transform, quantity):
         for q in (step, step / 2, step / 4, step / 10):
             rounded = math.ceil(v / q - 1e-10) * q
             if rounded - v <= slope:
-                return float(f"{rounded:.13g}")
+                # Never lose a sub-unit margin to significant-digit formatting
+                # when a narrow window rides on a large measurement origin.
+                clean = float(f"{rounded:.13g}")
+                if ink_aware and abs(clean - rounded) > slope * 1e-7:
+                    return max(v, rounded)
+                return clean
         return v
 
     return [-snap(-a), snap(b)]
@@ -204,6 +209,8 @@ def numeric_axis(
     unified=True,
     physical=None,
     quantity=None,
+    phase_anchor_fraction=0.45,
+    ink_aware=True,
 ) -> tuple[list[float], list[float]]:
     """Project explicit endpoints or ordinary defaults; never remove an observation."""
     if not values or any(not math.isfinite(value) for value in values):
@@ -234,9 +241,11 @@ def numeric_axis(
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
     if physical and padding is None and (minimum is None or maximum is None):
-        automatic = _fit_space(min(values), max(values), physical, minimum, maximum, transform, quantity)
+        automatic = _fit_space(min(values), max(values), physical, minimum, maximum, transform, quantity, ink_aware)
         if quantity == "phase" and maximum is None and 30 <= max(values) <= 90:
-            automatic[1] = max(90, automatic[1])
+            span = max(values) - min(values)
+            if span >= phase_anchor_fraction * (90 - automatic[0]):
+                automatic[1] = max(90, automatic[1])
         aligned = None
     domain = [
         float(automatic[0] if minimum is None else minimum),
@@ -293,6 +302,14 @@ def numeric_axis(
             )
     if physical and dimension == "x" and (transform == "linear" or math.log10(domain[1]/domain[0]) >= 1.5):
         ticks = _readable_x(domain, ticks, transform == "log", physical[0])
+    if (physical and ink_aware and dimension == "x" and transform == "log"
+            and len(ticks) < 4 and physical[0] >= 34 and math.log10(domain[1]/domain[0]) < 1.5):
+        middle = sorted(set(ticks) | {m * 10.**n for m in (2,5)
+                        for n in range(math.floor(math.log10(domain[0])),math.ceil(math.log10(domain[1])))
+                        if domain[0] < m*10.**n < domain[1]})
+        if len(middle) >= 4 and all(math.log(b/a)*physical[0] >= 7*math.log(domain[1]/domain[0])
+                                    for a,b in zip(middle,middle[1:],strict=False)):
+            ticks = middle
     if physical and quantity == "offset_heat_flow" and transform == "linear":
         unit = 10**math.floor(math.log10((domain[1]-domain[0])/3))
         for factor in (1,2,2.5,5,10):

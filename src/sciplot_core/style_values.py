@@ -4,6 +4,16 @@ import math
 import re
 from typing import Any
 
+
+def luminance(rgb):
+    """Relative luminance of sRGB channels in [0, 255], including composited colors."""
+    def linear(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return sum(w * linear(c) for w, c in zip((0.2126, 0.7152, 0.0722), rgb, strict=True))
+
+
 # Accepted native patterns are persisted in the document schema. A plotting
 # preset may choose a sequence without changing the readable vocabulary.
 DEFAULT_LINE_STYLE_SEQUENCE = ("solid", "dashed", "dotted", "dash-dot", "dash-dot-dot", "dashed-fine", "dotted-fine")

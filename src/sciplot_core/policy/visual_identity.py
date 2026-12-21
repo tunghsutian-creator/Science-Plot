@@ -39,6 +39,19 @@ SCIPLOT_CIVIDIS = (
     "#FFEA46",
 )
 
+# Archive the two historical defaults independently of the editable palette catalog.
+def published_palette(name, expected=None):
+    from sciplot_core.foundation.json_hashing import canonical_json_sha256
+
+    colors, digest = {
+        "viridis": (VIRIDIS, "d31d745eb919adc54c7031e81d0dbeb1ee65d508b7c297c1828c3abde8468a5a"),
+        "sciplot_cividis": (SCIPLOT_CIVIDIS, "9afa60fc919c0590ad01907b3775b22c5e63e6b77a135f4daa45e9a6ca901f9c"),
+    }[name]
+    if canonical_json_sha256(list(colors)) != (expected or digest):
+        raise ValueError("Published palette differs from its pinned color stops.")
+    return list(colors)
+
+
 FIELD_PALETTES = {
     "viridis": VIRIDIS, "sciplot_cividis": SCIPLOT_CIVIDIS,
     "grayscale": ("#171717", "#EEEEEE"),

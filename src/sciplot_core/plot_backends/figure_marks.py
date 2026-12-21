@@ -116,15 +116,27 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
                         for item in mark_data_geometry(data, mark)[-5:]
                         for (x, y), (u, v) in [item.points])]
     result: list[dict[str, Any]] = []
+    binding = ir.get("rendering_contract")
+    guarded = capabilities(binding).ink_aware
+    bar = next((m for m in layer["marks"] if m["type"] == "bar"), None)
+    if bar:
+        frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+        if guarded:
+            from .bar_ink import contrasting_ink, clipped_strokes, thin_face
+            if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
+                return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
             points = item.points
-            if kind == "bar" and mark["style"]["border_width_pt"] > 0:
-                frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-                binding = ir.get("rendering_contract")
+            face = {}
+            if kind == "bar" and guarded:
+                mark_for_path, face = thin_face(points, mark, x_scale, y_scale, frame)
+            else:
+                mark_for_path = mark
+            if kind == "bar" and (guarded or mark["style"]["border_width_pt"] > 0):
                 if capabilities(binding).physical_layout and mark["style"].get("baseline_border_visible", True):
-                    points = _bar_path(points, mark, (x_scale,y_scale), frame, render_value("bar.radius_mm", binding), layer)
-                    if layer.get("stack_inner"):
+                    points = _bar_path(points, mark_for_path, (x_scale,y_scale), frame, render_value("bar.radius_mm", binding), layer)
+                    if layer.get("stack_inner") and mark_for_path["style"]["border_width_pt"] > 0:
                         for i,j in ((0,1),(0,3),(1,2)):
                             (x1,y1),(x2,y2) = points[i],points[j]
                             result.append(dict(xPos=[x1],yPos=[y1],xPos2=[x2],yPos2=[y2]))
@@ -135,7 +147,7 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
                 # stroke. Put them before the fill for native reverse paint order.
                 for (x1, y1), (x2, y2) in polygon_borders(points, mark):
                     result.append({"xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
-            result.append({"xPos": [x for x, _ in points], "yPos": [y for _, y in points]})
+            result.append({"xPos": [x for x, _ in points], "yPos": [y for _, y in points], **face})
         elif kind == "errorbar":
             (x, low), (_, high) = item.points
             result.append({"xPos": [x], "yPos": [low], "xPos2": [x], "yPos2": [high]})
@@ -224,6 +236,10 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
     nodes = []
     for index, geometry in enumerate(mark_geometry(ir, view, layer, mark)):
         settings, node_type = {**base, **geometry}, native_type
+        if kind == "errorbar" and "Fill/color" in geometry:
+            node_type = "polygon"
+            settings = {"xAxis": base["xAxis"], "yAxis": base["yAxis"], "Fill/hide": False,
+                        "Line/hide": True, "Fill/transparency": 0, **geometry}
         if kind == "boxplot" and index:
             node_type = "line"
             settings = {"positioning": "axes", "mode": "point-to-point", "clip": True,

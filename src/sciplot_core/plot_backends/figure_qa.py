@@ -161,6 +161,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     bound = ir.get("rendering_contract") is not None
+    from sciplot_core.rendering_contract.registry import capabilities
+    native_marks = _NATIVE_MARKS | {"rule"} if capabilities(ir.get("rendering_contract")).ink_aware else _NATIVE_MARKS
     has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
     for view in ir["views"] if has_targets else ():
         panel = panels[view["id"]]
@@ -168,7 +170,7 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            marks = [mark for mark in layer["marks"] if mark["type"] in _NATIVE_MARKS] if bound else []
+            marks = [mark for mark in layer["marks"] if mark["type"] in native_marks] if bound else []
             if marks:
                 for mark in marks:
                     kind = mark["type"]
@@ -193,6 +195,8 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
                                    **({"data_geometry": geometry} if geometry else {}))
     from .key_layout import audit_keys
     audit_keys(ir,nodes,loaded,helper,dpi,result,observations)
+    from .bar_ink import audit_bars
+    audit_bars(ir, result)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:
@@ -256,6 +260,8 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
         elif node["type"] == "boxplot":
             parts = mark_data_geometry(coordinates(ir, layer), mark)
         elif node["type"] == "line":
+            if mark["type"] == "rule":
+                stroke_radius = physical_size_points(settings["Line/width"]) * PT_MM / 2
             points: tuple[Point, ...] = (
                 (settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))
             parts = [Geometry("path", points, identity)]
@@ -263,7 +269,8 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
             if settings["Fill/transparency"] == 100 and settings["Line/hide"]:
                 continue  # A transparent bar's native polygon has no drawn border.
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
-            parts = polygon_appearance(points, mark)
+            parts = ([Geometry("polygon", points, identity)] if mark["type"] == "errorbar"
+                     else polygon_appearance(points, mark))
 
         for part in parts:
             if settings.get("positioning") == "relative":

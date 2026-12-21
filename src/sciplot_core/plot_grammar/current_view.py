@@ -46,7 +46,7 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], *,
                    replay_ticks: bool = False) -> dict[str, Any]:
     caps = capabilities(spec.get("rendering_contract"))
-    from sciplot_core.plot_layout.physical import projection, key_correction
+    from sciplot_core.plot_layout.physical import projection, key_correction, curve_key_correction
     from sciplot_core.rendering_contract import require_binding
     size = projection(spec, require_binding(spec["rendering_contract"])["properties"]) if caps.physical_layout else None
     ticks_by_scale = {}
@@ -94,16 +94,21 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
                 values or [endpoints["minimum"], endpoints["maximum"]],
                 unified=caps.publication_bounds,
                 physical=size.get(dimension) if size else None,
+                phase_anchor_fraction=size["phase_anchor_fraction"] if size else 0, ink_aware=caps.ink_aware,
                 quantity=scale["quantity"],
                 profile=profile if spec.get("publication_spacing") else None, rows=rows,
                 height=max(1, spec["layout"]["height_mm"] - 16.5),
                 transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
             )
-            if (size and "top_key" in size and dimension == "y" and automatic
-                    and endpoints["maximum"] is None and not rule.get("padding")):
-                adjusted = key_correction(size, spec, dict(scale, domain=domain), geometries, values)
+            if (size and dimension == "y" and automatic and endpoints["maximum"] is None
+                    and not rule.get("padding")):
+                adjusted = None
+                if "top_key" in size:
+                    adjusted = key_correction(size, spec, dict(scale, domain=domain), geometries, values)
+                elif caps.ink_aware and endpoints["minimum"] is None:
+                    adjusted = curve_key_correction(size, spec, dict(scale, domain=domain), geometries)
                 if adjusted:
-                    domain, ticks = numeric_axis(values, physical=adjusted,
+                    domain, ticks = numeric_axis(values, physical=adjusted, phase_anchor_fraction=size["phase_anchor_fraction"],
                         quantity=scale["quantity"], transform=scale["transform"], dimension=dimension, **endpoints)
         except (ValueError, OverflowError) as exc:
             fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])

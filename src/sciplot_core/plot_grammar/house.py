@@ -82,7 +82,9 @@ def axis_flow(axis: dict[str, Any], scale: dict[str, Any], resolver: StyleResolv
     physical = capabilities(resolver.binding).physical_layout
     if physical and scale["transform"] == "linear" and not explicit_labels:
         minors = [(x+y)/2 for x,y in zip(major_ticks,major_ticks[1:],strict=False)]
-    if physical and scale["transform"] == "log":
+    if physical and not major_ticks:
+        minors = []
+    elif physical and scale["transform"] == "log":
         minors = [t for t in minors if 10.**math.floor(math.log10(t)) >= major_ticks[0]
                   and 10.**(1+math.floor(math.log10(t))) <= major_ticks[-1]]
     if physical and not minors:

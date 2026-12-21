@@ -63,7 +63,7 @@ def drawing(fig, *, fitting=False):
         return spec, data
     spec, data = deepcopy(spec), dict(data)
     layers = spec["views"][0]["layers"]
-    heights, paths = {}, {}
+    heights, paths, stack_tops = {}, {}, {}
 
     def auxiliary(layer, kind, x, y, **style):
         key = f"aux:{len(layers)}"
@@ -107,6 +107,11 @@ def drawing(fig, *, fitting=False):
             base = heights.get(x[0], 0.0)
             if not fitting and mark["baseline"] != base:
                 raise ValueError("Inconsistent stack baseline.")
+            if capabilities(spec.get("rendering_contract")).ink_aware and y[0] > 0:
+                if x[0] in stack_tops:
+                    stack_tops[x[0]]["stack_inner"] = True
+                layer["stack_inner"] = False
+                stack_tops[x[0]] = layer
             mark["baseline"] = base
             heights[x[0]] = base + y[0]
             data[key] = deepcopy(data[key])
