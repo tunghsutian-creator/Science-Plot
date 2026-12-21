@@ -215,14 +215,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(
                     200, previews.preview(w, self.server.renderer, item[:-4]), "image/png"
                 )
-            case ["api", view, item] if view in ("pdf", "detail"):
-                pdf = view == "pdf"
-                if item.endswith(".pdf" if pdf else ".png") and len(item) > 4:
-                    name = item[:-4]
-                    data = previews.sync(w, self.server.renderer, name, hd=view == "detail")[name]
-                    return self.send(
-                        200, data[0 if pdf else 1], "application/pdf" if pdf else "image/png"
-                    )
+            case ["api", "pdf", item] if item.endswith(".pdf") and len(item) > 4:
+                name = item[:-4]
+                raw, _ = previews.sync(w, self.server.renderer, name)[name]
+                return self.send(200, raw, "application/pdf")
         self.send_error(404)
 
     def post(self, parts):
@@ -267,8 +263,6 @@ class Handler(BaseHTTPRequestHandler):
                     req["lock" if data["locked"] else "unlock"] = data["panel"]
                 else:
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
-            case ["api", "plate_edit"]:
-                req = dict(data, op="plate_edit")
             case ["api", "plate"]:
                 return composer.save(self.server.study, data)
             case ["api", "theme"]:

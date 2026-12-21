@@ -1,6 +1,6 @@
-# SciPlot 5.1.2 论文工作台
+# SciPlot 5.1.3 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.1.2 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.1.3 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -23,9 +23,9 @@ sciplot serve . --no-open
 
 ## 浏览与回退
 
-在「分图」用方向键移动焦点，空格或回车打开灯箱，N 聚焦整图批注，L 切换定稿。按 / 搜索图号、样品、绘图规则或批注。窄屏点击右上角筛选按钮展开搜索和图组跳转。灯箱用左右键切图、Esc 关闭。触控板捏合以光标为中心缩放，也可拖底栏滑条。放大后双指滑动或拖动平移，点百分比回到 100%，再左右轻扫翻图。整图批注按回车或失焦保存，点 × 清除。锁定的分图不能移动或改动。
+在「分图」用方向键移动焦点，空格或回车打开灯箱，N 聚焦整图批注，L 切换定稿。按 / 搜索图号、样品、绘图规则或批注。窄屏点击右上角筛选按钮展开搜索和图组跳转。灯箱用左右键切图、Esc 关闭。触控板捏合以光标为中心缩放，也可拖底栏滑条。放大后双指滑动或拖动平移，点百分比回到 100%。捏合缩小到 105% 以内，松手会回到 100%。左右轻扫翻图，轻推后松手回弹。整图批注按回车或失焦保存，点 × 清除。锁定的分图不能移动或改动。
 
-按 P 或点图钉进入批注模式，点图添加定点批注，回车保存，Shift + 回车换行。悬停编号可查看，点击可编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。若点中矢量元素，`target` 标明 `series-…`、`axes`、`legend` 或 `inset`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待 AI 修改”可同时看到整图批注与定点批注。
+按 P 或点图钉进入批注模式，点图添加定点批注，回车保存，Shift + 回车换行。悬停编号可查看，点击可编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。点中矢量元素时，气泡顶部显示目标，`target` 标明 `series-…`、`axes`、`legend` 或 `inset`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待 AI 修改”可同时看到整图批注与定点批注。
 
 `{"op":"context","selected_panel":"Fig1a","add_pin":{"x":0.7,"y":0.25,"text":"图例左移"}}` 添加一点。每次请求仅用一种操作。修改用 `"update_pin":{"id":"编号 ID","text":"新内容"}`，删除用 `"remove_pin":"编号 ID"`，清除该图所有点用 `"clear_pins":true`。用返回的 id 标识批注。采纳时只消解此次更新分图上的两类批注，回执中的 `resolved_annotations` 是消解总数。
 
@@ -95,7 +95,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 ## 拼版
 
-先用 `brief` 的 `scope=full` 核对图组 ID、分图与现有 `plate`。在「拼版」里点选空格，合并或对半拆分。把中间一格拆成两半，分别与左右两格合并可得 90 + 90 mm。分图可点击放入或拖入。外部图用占位。点「保存拼版」立即生效，本次编辑中可撤销上次保存。AI 通过 `compose` 提交待审提案。
+先用 `brief` 的 `scope=full` 核对图组 ID、分图与现有 `plate`。在「拼版」里点选空格，合并或对半拆分。把中间一格拆成两半，分别与左右两格合并可得 90 + 90 mm。分图可点击放入或拖入。外部图用占位。每次人工编辑即时保存，「撤销」恢复上一步。AI 通过 `compose` 提交待审提案。
 
 行距 2.5 mm，三行整页 180 × 170 mm。跨行图顶对齐，保留 110 mm 原高。导出裁掉末尾全空行，其余每格依阅读顺序编号，包括空白与占位。默认网格仅放右下角时编号为 i。
 
@@ -114,7 +114,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 - `{"op":"context"}` 读取焦点。可传 `selected_panel`、`note`、`selected_sample` 或 `decisions:[{"id":"d1","text":"保留原始单位","pinned":true}]`。用户可用 `lock` 或 `unlock` 指定图名。遇到 `panel_locked` 停止改动相关分图，勿自行解锁。
 - `{"op":"proposals"}` 查询方案。多个候选可并存。请用户对照旧图、新图、差异和警告后自行采纳或驳回。相应操作为 `accept` 或 `reject` 加 `proposal_id`，驳回可带 `reason`。若报 `project_conflict`，重新读取 brief 后基于新版本提案。
-- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
+- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。在工作台导出后，点「在访达中显示」打开目录或定位工程包。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
 - 核实整稿后运行 `sciplot study . --request '{"op":"deliver","output_dir":"delivery","tiff":false}' --json`。核对返回的 `verified`、`generation` 和 `manifest_sha256`。交付会立即复验。默认规格也可用 `sciplot manuscript --request Paper.sciplot --verify delivery --manifest-sha256 DIGEST --json` 独立复查。保留包外摘要。原交付内容有人工修改时请换空目录。
 - 投稿前在 Illustrator 中放入外部素材并隐藏占位层。仅外发审定图与纯数据表。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
 

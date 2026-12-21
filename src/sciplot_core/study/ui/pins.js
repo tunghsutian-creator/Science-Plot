@@ -4,6 +4,7 @@ import { $ } from './common.js'
 export function annotations(write) {
   const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
+  const badge=$('#pin-target'), labels={legend:'图例',axes:'坐标轴',inset:'放大窗'}
   let panel, pins=[], active, focused, hide
   function mode(on) {
     point.setAttribute('aria-pressed',on)
@@ -28,9 +29,18 @@ export function annotations(write) {
       b.classList.toggle('flip',x>w-30)
       if(!b.classList.contains('active'))continue
       const clamp=(n,max)=>Math.max(8,Math.min(n,max-8))
-      const right=x+bw+44<=w, beside=right||x>=bw+44
-      const dx=right?x+36:beside?x-bw-36:x-bw/2
-      const dy=beside?y-34:y+bh+44<=h?y+36:y-bh-36
+      // Use the nearest free margin first, especially on portrait screens.
+      const above=top>=bh+20, below=h-top-height>=bh+20
+      let dx=x-bw/2, dy=y-34
+      if(above||below){
+        dy=above&&(!below||y<h/2)?Math.min(top-12,y-34)-bh:Math.max(top+height+12,y+34)
+      }else if(left>=bw*.8&&Math.min(x-left,left+width-x)<bw){
+        dx=x<w/2?left-bw-12:left+width+12
+      }else if(x>=bw+44||w-x>=bw+44){
+        dx=x>=bw+44&&(x<w/2||w-x<bw+44)?x-bw-36:x+36
+      }else{
+        dy=y+bh+44<=h?y+36:y-bh-36
+      }
       card.style.left=clamp(dx,w-bw)+'px'
       card.style.top=clamp(dy,h-bh)+'px'
     }
@@ -68,6 +78,9 @@ export function annotations(write) {
     const b=pin.id?layer.children[i]:dot(pin,i)
     b.classList.add('active')
     remove.hidden=!pin.id
+    const label=pin.target?.startsWith('series-')?pin.target.slice(7):labels[pin.target]
+    badge.textContent=label||''
+    badge.hidden=!label
     text.value=pin.text
     card.hidden=false
     place()

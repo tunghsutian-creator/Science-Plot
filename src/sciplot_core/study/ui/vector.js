@@ -16,15 +16,74 @@ function drawing(raw) {
   return document.importNode(root,true)
 }
 
+// Wheel has no end event on macOS. Track the coast separately from the
+// visible drag so loading the next SVG cannot re-arm a decaying swipe.
+function paging(frame,step) {
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  let travel=0, coast=0, last=0, magnitude=0, paused=false, release, entering=0, motion
+  function settle() {
+    clearTimeout(release)
+    motion?.cancel()
+    travel=0
+    frame.classList.remove('tracking')
+    frame.style.translate=''
+  }
+  function move(dx,time) {
+    const gap=time-last, amount=Math.abs(dx), dir=Math.sign(dx)
+    // A slow tail can include large gaps. Require a new burst after
+    // a pause, a full stop or a real reversal (ignore one-pixel jitter).
+    if(gap>160){paused=true;travel=0}
+    const fresh=gap>800||paused&&amount>magnitude+1
+    last=time
+    magnitude=amount
+    if(coast&&!fresh&&(dir===coast||amount<3))return
+    coast=0
+    paused=false
+    motion?.cancel()
+    travel+=dx
+    const limit=Math.min(76,frame.clientWidth*.15)
+    const distance=Math.abs(travel), sign=Math.sign(travel)
+    const edge=$(sign>0?'#following':'#previous').disabled
+    const shift=limit*distance/(limit+distance)*(edge ? .5 : 1)
+    frame.classList.add('tracking')
+    if(!reduced.matches)frame.style.translate=-sign*shift+'px'
+    clearTimeout(release)
+    const flick=gap>0&&gap<60&&amount/gap>1&&distance>=limit*.55&&dir===sign
+    if(edge||distance<limit&&!flick){
+      release=setTimeout(settle,110)
+      return
+    }
+    entering=coast=sign
+    step(sign)
+  }
+  return {
+    move,settle,
+    reset(){
+      settle()
+      entering=coast=magnitude=last=0
+      paused=false
+    },
+    arrive(){
+      if(entering&&!reduced.matches){
+        const offset=entering*Math.min(52,frame.clientWidth*.1)
+        motion=frame.animate([{translate:offset+'px',opacity:.65},{translate:'0px',opacity:1}],
+          {duration:280,easing:getComputedStyle(frame).getPropertyValue('--ease')})
+      }
+      entering=0
+    }
+  }
+}
+
 export function canvasView(step,pins) {
   const frame=$('#viewport'), photo=$('#photo'), markers=$('#markers')
   const slider=$('#zoom'), percent=$('#percent')
-  let scale=1,x=0,y=0,drag,gesture,swipe=0,switched=false,last=0
+  const swipe=paging(frame,step)
+  let scale=1,x=0,y=0,drag,gesture,snap
   const clamp=(n,b)=>Math.max(-b,Math.min(n,b))
-  function paint() {
+  function paint(rect) {
     const box=photo.firstElementChild?.viewBox.baseVal
     if(!box)return
-    const {width,height}=frame.getBoundingClientRect()
+    const {width,height}=rect||frame.getBoundingClientRect()
     if(!width||!height)return
     const fit=Math.min(width/box.width,height/box.height)
     const w=box.width*fit, h=box.height*fit
@@ -37,6 +96,7 @@ export function canvasView(step,pins) {
     pins.place()
   }
   function zoom(value,event) {
+    clearTimeout(snap)
     const next=Math.max(1,Math.min(4,value))
     const box=frame.getBoundingClientRect()
     const cx=event?event.clientX-box.left-box.width/2:0
@@ -48,7 +108,15 @@ export function canvasView(step,pins) {
     slider.style.setProperty('--fill',(scale-1)*100/3+'%')
     percent.textContent=Math.round(100*scale)+'%'
     frame.classList.toggle('magnified',scale>1)
-    paint()
+    paint(box)
+  }
+  function pinch(value,e) {
+    swipe.settle()
+    const shrinking=value<scale
+    zoom(value,e)
+    if(shrinking&&scale>1&&scale<=1.05+Number.EPSILON){
+      snap=setTimeout(()=>zoom(1),140)
+    }
   }
   slider.oninput=()=>zoom(Number(slider.value)/100)
   percent.onclick=()=>zoom(1)
@@ -58,25 +126,24 @@ export function canvasView(step,pins) {
     if(gesture)return
     const unit=[1,16,frame.clientHeight][e.deltaMode]
     const dx=e.deltaX*unit, dy=e.deltaY*unit
-    if(e.ctrlKey)return zoom(scale*Math.exp(-dy*.01),e)
+    if(e.ctrlKey){
+      if(dy)pinch(scale*Math.exp(-dy*.01),e)
+      return
+    }
     if(scale>1){
       x-=dx
       y-=dy
       return paint()
     }
-    // One turn per swipe, including its inertial tail.
-    if(e.timeStamp-last>220){swipe=0;switched=false}
-    last=e.timeStamp
-    if(switched||Math.abs(dx)<=Math.abs(dy))return
-    swipe+=dx
-    if(Math.abs(swipe)>=58){
-      switched=true
-      step(Math.sign(swipe))
-    }
+    if(Math.abs(dx)>Math.abs(dy))swipe.move(dx,e.timeStamp)
   },{passive:false})
-  frame.addEventListener('gesturestart',e=>{e.preventDefault();gesture=scale})
-  frame.addEventListener('gesturechange',e=>{e.preventDefault();zoom(gesture*e.scale,e)})
-  frame.addEventListener('gestureend',e=>{e.preventDefault();gesture=null})
+  frame.addEventListener('gesturestart',e=>{e.preventDefault();clearTimeout(snap);gesture=scale})
+  frame.addEventListener('gesturechange',e=>{e.preventDefault();pinch(gesture*e.scale,e)})
+  frame.addEventListener('gestureend',e=>{
+    e.preventDefault()
+    gesture=null
+    if(scale<=1.05+Number.EPSILON)zoom(1)
+  })
   photo.onpointerdown=e=>{
     if(e.button||!e.isPrimary||frame.classList.contains('pointing')||scale===1)return
     photo.setPointerCapture(e.pointerId)
@@ -91,9 +158,11 @@ export function canvasView(step,pins) {
   photo.onlostpointercapture=()=>{drag=null}
   photo.onclick=pins.anchor
   frame.onclick=e=>{if(e.target===frame)pins.dismiss()}
-  new ResizeObserver(paint).observe(frame)
+  new ResizeObserver(()=>paint()).observe(frame)
   return {
-    clear(){
+    clear(closed=false){
+      if(closed)swipe.reset()
+      else swipe.settle()
       drag=gesture=null
       photo.replaceChildren()
       pins.dismiss()
@@ -105,6 +174,7 @@ export function canvasView(step,pins) {
       svg.setAttribute('role','img')
       photo.replaceChildren(svg)
       paint()
+      swipe.arrive()
     }
   }
 }

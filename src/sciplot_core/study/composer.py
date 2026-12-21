@@ -131,15 +131,21 @@ def check_unique(grid):
         used.update(names)
 
 
-def compose(grid, group, cells, doc):
+def find_group(grid, group):
     target = next((g for g in grid if g["id"] == group), None)
     if not target:
         raise ValueError("请选择图组。")
+    return target
+
+
+def compose(grid, group, cells, doc):
+    target = find_group(grid, group)
     if cells == []:
         target.pop("plate", None)
-        return
+        return []
     target["plate"] = layout(cells, sizes(doc))
     check_unique(grid)
+    return target["plate"]
 
 
 def save(study, data):
@@ -151,16 +157,26 @@ def save(study, data):
         base = project.digest(grid)
         if data["base_generation"] != generation or data["base_grid_hash"] != base:
             raise project.Conflict("论文或拼版已更新，请刷新后重试。")
-        compose(grid, data["group"], data["cells"], doc)
+        if ("edit" in data) == ("cells" in data):
+            raise ValueError("请提交一次编辑或还原一份拼版。")
+        if "edit" in data:
+            group = find_group(grid, data["group"])
+            plate = group.get("plate") or initial()
+            cells = edit(plate, sizes(doc), **data["edit"])
+            if cells == plate:
+                return dict(grid_hash=base, cells=group.get("plate", []))
+            group["plate"] = cells
+            check_unique(grid)
+        else:
+            cells = compose(grid, data["group"], data["cells"], doc)
         current = project.digest(grid)
         if base != current:
             install(study.meta, {study.state: state})
-        return dict(grid_hash=current)
+        return dict(grid_hash=current, cells=cells)
 
 
-def edit(cells, dimensions, action, ids, *, panel=None, note=""):
-    """One local edit for the browser and the embedded app. No disk writes."""
-    plate = layout(cells, dimensions)
+def edit(plate, dimensions, action, ids, *, panel=None, note=""):
+    """Apply one operation to a complete, validated plate."""
     height = max(bounds(c)[0] for c in plate)
     if action == "append":
         return layout(plate + [cell(height, 0)], dimensions)

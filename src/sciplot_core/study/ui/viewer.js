@@ -14,6 +14,7 @@ function controls(files) {
   <div id="viewport">
     <div id="photo"></div><div id="markers"></div>
     <div id="pin-form" class="glass" hidden>
+      <span id="pin-target" hidden></span>
       <textarea id="pin-text" rows="1" placeholder="给 AI 留批注…" aria-label="定点批注内容"></textarea>
       <div class="row">${button('remove-pin','trash','删除批注')}${button('cancel-pin','cross','取消')}
         <button class="save" aria-label="保存批注" title="保存批注">${icon('send')}</button></div>
@@ -72,7 +73,7 @@ export function lightbox({write,step,image,report,files=false}) {
   dialog.oncancel=e=>{if(pins.dismiss())e.preventDefault()}
   dialog.addEventListener('close',()=>{
     if(dialog.open)return
-    canvas.clear()
+    canvas.clear(true)
     revision=null
   })
   document.addEventListener('keydown',e=>{

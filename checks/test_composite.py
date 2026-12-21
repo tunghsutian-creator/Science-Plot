@@ -204,3 +204,18 @@ def test_semantic_svg_and_pdf(paper):
                 2 * dist(pt, xy) for pt, xy in zip(outer, vertices, strict=True)
             ] == pytest.approx([float(line.get("stroke-width"))] * len(vertices), abs=0.025)
     assert len(list((root / "figures_svg").glob("*.svg"))) == 2
+
+
+def test_closed_marker_paths():
+    from sciplot_core.studio_core.svg_markers import closed_marker
+
+    for contour in (
+        "m0,-2.48l2.15,3.73l-4.3,0l2.15,-3.73",
+        "m-1.41,-1.41l2.83,0l0,2.83l-2.83,0l0,-2.83",
+        "m0,2l2,-2l-2,-2l-2,2l2,2",
+    ):
+        assert closed_marker(contour) == contour.rsplit("l", 1)[0] + "Z"
+    circle = "m1,0c0,1,0,1,-1,1c-1,0,-1,0,-1,-1c0,-1,0,-1,1,-1c1,0,1,0,1,1"
+    assert closed_marker(circle) == circle + "Z"
+    for path in ("m0,1l2,1l-2,0l2,1", "m0,1l0,2m0,2l0,-2", circle + "Z"):
+        assert closed_marker(path) == path

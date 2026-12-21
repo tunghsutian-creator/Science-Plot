@@ -65,29 +65,24 @@ const plateKey=cells=>JSON.stringify(cells,['row','col','row_span','col_span','k
 
 export function composer() {
   let groupID,revision,selected,busy=false
-  const drafts=new Map(), images=new Map(), undo=new Map()
+  const images=new Map(), undo=new Map()
   let observer
-  return function mount(root,state,{request,image,refresh,report}) {
+  return function mount(root,state,{save,image,report}) {
     const spec=state.plate_label
     const key=state.project_file+':'+state.generation
-    if(revision!==key){drafts.clear();images.clear();undo.clear();revision=key;selected=null}
-    for(const [id,draft] of drafts) {
-      const saved=state.grid.find(g=>g.id===id)
-      if(!saved||draft.base!==plateKey(saved.plate))drafts.delete(id)
-    }
+    if(revision!==key){images.clear();undo.clear();revision=key;selected=null}
     const group=state.grid.find(g=>g.id===groupID)||state.grid[0]
     groupID=group.id
-    const cells=drafts.get(groupID)?.cells||group.plate||state.initial_plate
+    const cells=group.plate||state.initial_plate
     const c=cells.find(t=>t.id===selected)||cells[0]
     const panels=state.grid.flatMap(g=>g.panels)
-    const placed=new Set(state.grid.flatMap(g=>(drafts.get(g.id)?.cells||g.plate||[]).map(t=>t.panel)))
+    const placed=new Set(state.grid.flatMap(g=>(g.plate||[]).map(t=>t.panel)))
     const available=panels.filter(p=>!placed.has(p.name))
     const merge=joins(cells,c,spec)
     const dropdown=(id,label,options)=>`<div class="select"><select id="${id}" aria-label="${label}">${options}</select>${icon('down')}</div>`
     const action=(id,title,glyph)=>`<button data-op="${id}">${glyph?icon(glyph):''}${title}</button>`
-    const dirty=drafts.has(groupID)
+    if(undo.has(groupID)&&undo.get(groupID).after!==plateKey(group.plate))undo.delete(groupID)
     const prior=undo.get(groupID)
-    if(prior && prior.after!==plateKey(group.plate))undo.delete(groupID)
     const tray=root.querySelector('.tray')
     const scroll=tray&&tray.dataset.id===groupID?[tray.scrollLeft,tray.scrollTop]:[0,0]
     const edit=c.kind==='panel'?action('clear','移出分图','cross'):`
@@ -104,7 +99,7 @@ export function composer() {
         <div class="row between desk-top">
           ${dropdown('figure-group','拼版图组',state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
           <small>180 × ${paperHeight(plateHeight(cells),spec)} mm</small>
-          <div class="row">${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}</div>
+          <div class="row">${prior?action('undo','撤销','undo'):''}${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}</div>
         </div>
         ${board(cells,spec,c.id)}
       </div>
@@ -114,45 +109,38 @@ export function composer() {
         <div class="row between tray-title"><h3>放入分图</h3><small>${available.length} 张可用</small></div>
         <div class="tray" data-id="${html(group.id)}">${available.map(p=>`<button draggable="true" data-artwork="${html(p.name)}" title="${html(p.name)} · ${sizes(p.panel_size)} mm">
           <img draggable="false" data-art="${html(p.name)}" alt=""><span>${html(p.name)}${p.panel_size==='60x55'?'':`<small>${html(sizes(p.panel_size))}</small>`}</span></button>`).join('')}</div>
-        <div class="row save-plate">${dirty?action('discard','撤销修改'):undo.has(groupID)?action('undo','撤销保存'):''}
-          <button class="save" data-op="save" ${dirty?'':'disabled'}>保存拼版</button></div>
       </div>
     </section>`
     const section=root.querySelector('.composer')
-    const redraw=()=>mount(root,state,{request,image,refresh,report})
+    const redraw=()=>mount(root,state,{save,image,report})
     const field=id=>section.querySelector(id)
     field('.tray').scrollTo(...scroll)
     async function run(action,extra={}) {
       if(busy)return
       busy=true
+      section.inert=true
       try{
-        if(action==='save'||action==='undo'){
-          await request('plate',{group:group.id,cells:action==='save'?cells:prior.cells,
-            base_generation:state.generation,base_grid_hash:state.grid_hash})
-          if(action==='save')undo.set(group.id,{cells:group.plate||[],after:plateKey(cells)})
-          else undo.delete(group.id)
-          drafts.delete(group.id)
-          await refresh()
-          return
-        }
-        if(action==='discard')drafts.delete(group.id)
-        else{
-          const edit={action,ids:[c.id],...extra}
-          if(action==='placeholder')edit.note=field('#asset').value
-          const result=await request('plate_edit',{cells,edit})
-          if(plateKey(result.cells)===plateKey(group.plate||state.initial_plate))drafts.delete(group.id)
-          else drafts.set(group.id,{cells:result.cells,base:plateKey(group.plate)})
-          selected=edit.ids[0]
-        }
-        redraw()
+        const edit={action,ids:[c.id],...extra}
+        if(action==='placeholder')edit.note=field('#asset').value
+        const change=action==='undo'?{cells:prior.cells}:{edit}
+        const result=await save({group:group.id,...change,
+          base_generation:state.generation,base_grid_hash:state.grid_hash})
+        if(result.grid_hash===state.grid_hash)return
+        if(action==='undo')undo.delete(group.id)
+        else undo.set(group.id,{cells:group.plate||[],after:plateKey(result.cells)})
+        if(result.cells.length)group.plate=result.cells
+        else delete group.plate
+        state.grid_hash=result.grid_hash
+        if(groupID===group.id)selected=edit.ids[0]
+        if(section.isConnected)redraw()
       }catch(err){report(err.message)}
-      finally{busy=false}
+      finally{busy=false;section.inert=false}
     }
     section.onchange=e=>{
       if(e.target.id==='figure-group'){groupID=e.target.value;selected=null;redraw()}
       if(e.target.id==='join'&&e.target.value)run('merge',{ids:e.target.value.split(',')})
     }
-    section.onkeydown=e=>{if(e.target.id==='asset'&&e.key==='Enter'){e.preventDefault();run('placeholder')}}
+    section.onkeydown=e=>{if(e.target.id==='asset'&&e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();run('placeholder')}}
     section.onclick=e=>{
       const b=e.target.closest('button')
       if(!b||busy)return

@@ -95,6 +95,14 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
         assert opened == [
             ["/usr/bin/open", str(study.root / name)] for name in ("figures", "delivery")
         ]
+        (study.root / "投稿文件").mkdir()
+        (study.root / "完整工程.zip").touch()
+        for target in ("投稿文件", "archive"):
+            request(server, "reveal", dict(target=target))
+        assert opened[2:] == [
+            ["/usr/bin/open", str(study.root / "投稿文件")],
+            ["/usr/bin/open", "-R", str(study.root / "完整工程.zip")],
+        ]
         with pytest.raises(HTTPError) as denied:
             request(server, "reveal", dict(target="delivery"), False)
         assert denied.value.code == 403
@@ -102,7 +110,7 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
         for target in ("raw", "../figures", str(study.root / "figures"), "delivery/figures"):
             with pytest.raises(HTTPError):
                 request(server, "reveal", dict(target=target))
-        assert len(opened) == 2
+        assert len(opened) == 4
 
 
 def test_mcp_streamable(tmp_path):

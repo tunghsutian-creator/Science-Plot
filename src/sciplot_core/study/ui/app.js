@@ -52,13 +52,29 @@ $('#tools').onclick = () => {
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header', entry.target.offsetHeight + 'px')
 }).observe($('header'))
-function notify(message) {
+function notify(message,target) {
   const box = $('#toast'), host = viewer.open ? viewer : document.body
   host.append(box)
   box.textContent = message
   box.hidden = false
-  clearTimeout(timer)
-  timer = setTimeout(() => box.hidden = true, 4200)
+  if(target){
+    const button=document.createElement('button')
+    button.textContent='在访达中显示'
+    button.onclick=async()=>{
+      button.disabled=true
+      try {
+        await api('reveal',{target})
+        if(button.isConnected)box.hidden=true
+      } catch(err){notify(err.message)}
+    }
+    box.append(button)
+  }
+  function schedule() {
+    clearTimeout(timer)
+    if(!box.matches(':hover,:focus-within'))timer=setTimeout(()=>box.hidden=true,target?15000:4200)
+  }
+  box.onpointerenter=box.onpointerleave=box.onfocusin=box.onfocusout=schedule
+  schedule()
 }
 async function api(path, data) {
   const res = await fetch('/api/' + path, data === undefined ? {} : {
@@ -109,7 +125,7 @@ function render() {
   const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
   if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
-  if(tab==='compose') mountComposer(main,state,{image:preview,request:api,report:notify,refresh})
+  if(tab==='compose') mountComposer(main,state,{image:preview,save:savePlate,report:notify})
   if (tab==='reviews') {
     main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
     paintBoard(main,preview).catch(err=>notify(err.message))
@@ -247,6 +263,19 @@ function choose(key) {
   selectTab('reviews')
   if (key && state.context.selected_proposal !== key) context({selected_proposal:key})
 }
+// Invalidate a preflight that started before this edit. Defer incoming
+// state notifications until the editor has its new grid hash.
+async function savePlate(data) {
+  if(busy)throw Error('请等待当前操作完成')
+  busy=true
+  sequence++
+  try {
+    return await api('plate',data)
+  } finally {
+    busy=false
+    if(pending)sync()
+  }
+}
 async function perform(button, run) {
   if (busy) return
   busy = true
@@ -315,10 +344,8 @@ document.addEventListener('click',e => {
       notify(archive?'正在打包工程…':'正在导出投稿文件…')
       try {
         const result=await api('export',{formats,archive})
-        return ()=> {
-          notify(archive?'已导出完整工程.zip':`已导出 ${result.panels} 张分图和 ${result.plates} 张拼版`)
-          api('reveal',{target:archive?'archive':'投稿文件'}).catch(err=>notify(err.message))
-        }
+        return ()=>notify(archive?'已导出完整工程包':`已导出 ${result.panels} 张分图${result.plates?'、'+result.plates+' 张拼版':''}`,
+          archive?'archive':'投稿文件')
       } finally {
         control.disabled=false
         control.classList.remove('working')

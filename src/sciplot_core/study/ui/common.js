@@ -5,6 +5,7 @@ const url = encodeURIComponent
 const sizes = s => s?.replace('x','×') ?? ''
 const paths = {
   more:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12h.2m3.8 0h.2m3.8 0h.2',
+  undo:'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2',
   add:'M12 5v14M5 12h14',
   split:'M3 4h18v16H3zM12 4v3m0 4v2m0 4v3',
   external:'M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M16 8h.1',

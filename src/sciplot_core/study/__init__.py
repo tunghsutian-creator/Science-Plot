@@ -177,9 +177,6 @@ def handle(path, request, *, renderer=None):
         return study.init(request.get("title"))
     if op in ("brief", "status"):
         return brief(study)
-    if op == "plate_edit":
-        _, _, doc, _ = study.snapshot()
-        return dict(cells=composer.edit(request["cells"], composer.sizes(doc), **request["edit"]))
     if op == "gc":
         from . import gc
 

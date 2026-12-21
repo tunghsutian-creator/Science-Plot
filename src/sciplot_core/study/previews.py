@@ -8,6 +8,7 @@ from threading import RLock
 from sciplot_core.current import figure, project
 from sciplot_core.current.dialogue import _panel_slug
 from sciplot_core.current.panel import panel_size
+from sciplot_core.studio_core.svg_markers import upgrade
 from .state import install, read
 
 paint_lock = RLock()
@@ -28,14 +29,14 @@ def pdf_path(study, doc, fig):
     return study.path("figures/" + _panel_slug(fig, doc) + ".pdf", "figures", exists=False)
 
 
-def png(root, slug, fig, density=10):
+def png(root, slug, fig):
     from PyQt6.QtCore import QBuffer, QIODevice
     from PyQt6.QtWidgets import QApplication
     from sciplot_core.current.proof import panel_image
 
     _app = QApplication.instance() or QApplication([])
     width, height = map(int, panel_size(fig).split("x"))
-    image = panel_image(root, slug, width * density, height * density, exact=True)
+    image = panel_image(root, slug, width * 10, height * 10, exact=True)
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG"):
@@ -99,10 +100,10 @@ def render(study, doc, fig, renderer, entry=None):
     return raw, image, evidence
 
 
-def sync(study, renderer, name=None, *, hd=False):
+def sync(study, renderer, name=None):
     from . import gc
 
-    result = ensure(study, renderer, name, hd=hd)
+    result = ensure(study, renderer, name)
     if name is None:
         with study.locked():
             files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
@@ -111,7 +112,7 @@ def sync(study, renderer, name=None, *, hd=False):
     return result
 
 
-def ensure(study, renderer, name=None, *, hd=False):
+def ensure(study, renderer, name=None):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     figures = panels(doc)
@@ -134,13 +135,6 @@ def ensure(study, renderer, name=None, *, hd=False):
                         study.state: latest,
                     },
                 )
-        if hd:
-            # Use exactly the verified bytes, even if a new generation is accepted mid-request.
-            with TemporaryDirectory(dir=study.meta) as tmp, paint_lock:
-                root = Path(tmp)
-                (root / "figures").mkdir()
-                (root / "figures/detail.pdf").write_bytes(raw)
-                image = png(root, "detail", f, density=30)
         result[key] = (raw, image)
     return result
 
@@ -162,6 +156,14 @@ def preview(study, renderer, name):
 
 def vector_path(study, receipt):
     return study.path(f".sciplot/cache/{receipt['pdf_sha256']}.svg", ".sciplot", exists=False)
+
+
+def read_vector(study, path):
+    raw = path.read_bytes()
+    vector = upgrade(raw)
+    if vector != raw:
+        install(study.meta, {path: vector})
+    return vector
 
 
 def artwork(study, renderer, fig, receipt, *, vector, tiff=None):
@@ -190,7 +192,8 @@ def artwork(study, renderer, fig, receipt, *, vector, tiff=None):
                     if tiff:
                         (stage / "figure.tiff").replace(tiff)
         if vector:
-            return path.read_bytes()
+            with study.locked():
+                return read_vector(study, path)
 
 
 def svg(study, renderer, name):
@@ -198,6 +201,6 @@ def svg(study, renderer, name):
         receipt = read(study.state)["renders"][name]
         path = vector_path(study, receipt)
         if path.exists():
-            return path.read_bytes()
+            return read_vector(study, path)
         fig = panels(study.document()[0])[name]
     return artwork(study, renderer, fig, receipt, vector=True)

@@ -1,6 +1,6 @@
 // Embedded workbench. The parent is the only transport, including for images.
 const mountAppComposer=composer()
-let seq=0, epoch=0, study, paper, selected, reviewID, groupIndex=0, mode
+let seq=0, epoch=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
 const pending=new Map()
 const send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*')
 function rpc(method,params) {
@@ -47,6 +47,7 @@ async function load(data) {
   const state=data.reviews?data:await tool('view')
   if(ticket!==epoch)return
   study=state
+  reviewGrid=study.grid_hash
   selected=data.app.panel || study.context.selected_panel
   groupIndex=Math.max(0,study.grid.findIndex(g=>g.panels.some(p=>p.name===selected)))
   show(reviewID?'review':'sheets')
@@ -80,14 +81,18 @@ function select(items,index,onchange,label='切换图组') {
 async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
-    mountAppComposer(content,{...study,project_file:paper},{request:tool,image:async panel=>(await tool('image',{panel})).src,
-      report:message=>$('#notice').textContent=message,refresh:async()=>{
-        study=await tool('view')
-        if(mode==='compose')show(mode)
-      }})
+    study.project_file=paper
+    mountAppComposer(content,study,{save:data=>tool('plate',data),image:async panel=>(await tool('image',{panel})).src,
+      report:message=>$('#notice').textContent=message})
     return
   }
   if(mode==='review') {
+    if(study.grid_hash!==reviewGrid){
+      const next=await tool('view')
+      if(ticket!==epoch)return
+      study=next
+      reviewGrid=study.grid_hash
+    }
     const reviews=study.reviews
     if(!reviews.length){content.innerHTML='<div class="empty">暂无待审方案</div>';return}
     const r=reviews.find(r=>r.proposal_id===reviewID)||reviews[0]
@@ -135,6 +140,7 @@ async function renderApp(ticket) {
       try {
         await tool(action,{proposal_id,reason:form.querySelector('input').value})
         study=await tool('view')
+        reviewGrid=study.grid_hash
         show(r.plates.length?'compose':'sheets')
       }catch(err){show('review');alertError(err)}
     }
@@ -187,7 +193,7 @@ const presentApp=lightbox({
   }
 })
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
-rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   theme(result.hostContext||{})
   send({method:'ui/notifications/initialized',params:{}})
 }).catch(alertError)

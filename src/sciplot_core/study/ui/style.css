@@ -88,6 +88,11 @@ select { appearance: none; width: 100%; padding-right: 29px; text-overflow: elli
 #toast { position: fixed; inset: auto 0 90px; z-index: 6; width: fit-content; max-width: 90%; margin: auto;
   padding: 11px 20px; border-radius: 20px; background: var(--ink); color: var(--bg); box-shadow: var(--shade); pointer-events: none }
 
+#toast:has(button) {bottom:20px;display:flex;align-items:center;gap:12px;pointer-events:auto;padding:7px 8px 7px 17px;
+  background:var(--card);color:var(--ink);border-radius:25px;font-size:13px;
+  box-shadow:var(--sheen),0 2px 9px #0001}
+#toast button {flex:none;background:var(--soft);font-weight:580}
+
 /* Navigation and finder */
 header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: center; gap: 18px; border-radius: 24px; padding: 13px 17px }
 #papers { padding:0; background:transparent; font:inherit; letter-spacing:inherit; border-radius:8px }
@@ -157,6 +162,7 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 #finalize[aria-checked=true] {background:var(--ink);color:var(--bg)}
 #viewport {position:relative;width:100%;min-height:0;overscroll-behavior:contain;
   user-select:none;-webkit-user-select:none;z-index:2}
+#viewport:not(.tracking) {transition:translate .32s var(--ease)}
 #viewport.magnified {overflow:clip;border-radius:16px}
 #photo {position:absolute;overflow:hidden;border-radius:16px;background:white;color:#000;
   box-shadow:0 1px 2px #0000000a,0 8px 24px #0000000d;touch-action:none}
@@ -182,11 +188,13 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 .marker.below.flip span {border-radius:15px 4px 15px 15px}
 .marker.active span,.marker:hover span {background:var(--accent)}
 .marker.active {z-index:1}
-#pin-form {position:absolute;width:min(294px,100% - 16px);padding:10px 12px;border-radius:21px;z-index:2;
+#pin-form {position:absolute;width:min(268px,100% - 16px);padding:10px 12px;border-radius:21px;z-index:2;
   background:color-mix(in srgb,var(--card) 90%,transparent)}
+#pin-target {display:block;width:fit-content;max-width:100%;padding:3px 9px;margin:0 0 4px;
+  border-radius:12px;background:var(--line);font-size:12px;font-weight:610;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pin-text {display:block;text-wrap:pretty;width:100%;resize:none;background:transparent;padding:4px 5px;font-size:15px;line-height:1.55;
   field-sizing:content;min-height:34px;max-height:110px;outline:none;border-radius:10px;user-select:text;-webkit-user-select:text}
-#pin-form .row {justify-content:flex-end;margin-top:6px;gap:5px}
+#pin-form .row {justify-content:flex-end;margin-top:1px;gap:5px}
 #pin-form button {min-width:31px;min-height:31px}
 #pin-form .save {background:var(--ink);color:var(--card)}
 #remove-pin {margin-right:auto;color:var(--alert)}
@@ -400,8 +408,11 @@ figcaption {margin-bottom:10px;font-weight:530}
 .slot.vacant {background:transparent;color:#65656b;box-shadow:inset 0 0 0 .5px #e4e4e9}
 .editing .slot {box-shadow:inset 0 0 0 .55px #dddddf}
 .editing .slot.vacant:hover {background:#f7f7f9}
-.editing .slot[aria-pressed=true]::after {content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 clamp(1px,.3cqw,2px) var(--accent);pointer-events:none}
-.editing .slot:focus-visible {outline-offset:-2px}
+.editing .slot[aria-pressed=true]::after {content:"";position:absolute;inset:clamp(6px,1cqw,8px);border-radius:7px;
+  box-shadow:inset 0 0 0 clamp(1.5px,.3cqw,2px) var(--accent),inset 0 0 8px #0071e317;pointer-events:none}
+.editing .slot:focus-visible {outline-offset:-3px}
+.editing .slot.placeholder[aria-pressed=true] {outline:none;box-shadow:none}
+.editing .plate-tags text {paint-order:stroke;stroke:white;stroke-width:3px;stroke-linejoin:round;text-rendering:geometricPrecision}
 .editing .slot[aria-pressed=true] span svg {color:var(--accent)}
 .studio {display:flex;flex-direction:column;gap:15px;padding:20px}
 .studio h3 {font-size:16px}
@@ -422,7 +433,9 @@ figcaption {margin-bottom:10px;font-weight:530}
 .tray span {display:flex;align-items:center;justify-content:center;gap:6px;height:28px;font-size:12px}
 .tray small {font-size:11px;background:var(--line);border-radius:8px;padding:0 5px;color:var(--ink)}
 @media (max-height:800px) {.tray {max-height:calc(var(--tile-height)*2 + 9px)}}
-.save-plate button:last-child {flex:1}
+.desk-top [data-op=undo] {background:transparent;font-weight:540}
+.desk-top .select {min-width:0}
+.desk-top .row, .desk-top small {flex:none;white-space:nowrap}
 .plate-proof {margin:14px auto 24px;width:min(100%,62dvh)}
 .plate-proof h3 {margin-bottom:6px}
 .plate-proof:has(.both) {width:100%}
@@ -439,6 +452,9 @@ figcaption {margin-bottom:10px;font-weight:530}
   .desk-top {gap:9px;margin-bottom:8px}
   .desk-top select {font-size:16px}
   .desk-top .select {max-width:36%}
+  .desk-top .row {gap:4px}
+  .desk-top:has([data-op=trim]) small {display:none}
+  .desk-top button {padding-inline:7px}
   .studio .geometry>* {flex:1}
   .tray-title {padding-top:8px}
   .tray span {padding:3px 6px}

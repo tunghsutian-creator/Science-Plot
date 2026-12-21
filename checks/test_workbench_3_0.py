@@ -399,7 +399,9 @@ def test_loopback_sse_and_external_proposal(paper):
                 assert vector.headers["Content-Type"] == "image/svg+xml"
                 assert b'id="axes"' in vector.read()
             assert png("preview/Fig1a.png") == (600, 550)
-            assert png("detail/Fig1a.png") == (1800, 1650)
+            with pytest.raises(HTTPError) as err:
+                request("detail/Fig1a.png")
+            assert err.value.code == 404
             with pytest.raises(HTTPError) as err:
                 request("context", dict(lock="Fig1a"), Origin="https://other.example")
             assert err.value.code == 403 and not api("state")["locked_panels"]
@@ -849,6 +851,44 @@ def test_manual_plate_save_and_undo(paper):
     assert brief(study, sidebar=True)["grid"] == before["grid"]
 
 
+def test_atomic_plate_operations(paper, monkeypatch):
+    from sciplot_core.study import composer
+
+    study = Study(paper)
+    before = brief(study, sidebar=True)
+    request = dict(
+        group="Fig1", base_generation=before["generation"], base_grid_hash=before["grid_hash"]
+    )
+    commits = []
+    install = composer.install
+
+    def record(root, files):
+        commits.append(list(files))
+        install(root, files)
+
+    monkeypatch.setattr(composer, "install", record)
+
+    def apply(action, *ids, **args):
+        result = composer.save(study, dict(request, edit=dict(action=action, ids=ids, **args)))
+        request["base_grid_hash"] = result["grid_hash"]
+        assert result["cells"] == study.snapshot()[0]["grid"][0]["plate"]
+        return result["cells"]
+
+    assert len(apply("split", "r0c0")) == 10
+    with pytest.raises(ValueError, match="相邻"):
+        apply("merge", "r0c0", "r0c4")
+    assert len(apply("merge", "r0c0", "r0c1")) == 9
+    assert apply("placeholder", "r0c0", note="SEM")[0]["note"] == "SEM"
+    apply("placeholder", "r0c0", note=" SEM ")
+    assert apply("clear", "r0c0")[0]["kind"] == "empty"
+    assert len(apply("append")) == 12
+    assert len(apply("trim")) == 9
+    assert apply("place", "r2c4", panel=NAMES[0])[-1]["panel"] == NAMES[0]
+    assert commits == [[study.state]] * 7
+    assert composer.save(study, dict(request, cells=[]))["grid_hash"] == before["grid_hash"]
+    assert brief(study, sidebar=True)["reviews"] == before["reviews"]
+
+
 def test_compose_review_rollback(paper):
     from test_composer import check_page
 
@@ -931,8 +971,11 @@ def test_vector_cache_and_retirement(paper, monkeypatch):
     with publication.worker() as engine, ThreadPoolExecutor(3) as pool:
         payloads = list(pool.map(lambda _: previews.svg(study, engine, name), range(3)))
         assert calls == [name] and payloads == [path.read_bytes()] * 3
+        path.write_bytes(payloads[0].replace(b' data-sciplot-svg="2"', b""))
+        upgraded = previews.svg(study, engine, name)
+        assert upgraded == payloads[0] == path.read_bytes()
         stamp = path.stat().st_mtime_ns
-        assert previews.svg(study, engine, name) == payloads[0]
+        assert previews.svg(study, engine, name) == upgraded
         (cache / ("0" * 64 + ".svg")).touch()
         assert op(paper, "gc")["cache"] == 1
         result = op(paper, "export")

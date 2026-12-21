@@ -111,7 +111,6 @@ TOOLS.extend(
                         "context",
                         "accept",
                         "reject",
-                        "plate_edit",
                         "plate",
                     ]
                 ),
@@ -201,7 +200,7 @@ def crop(study, worker, args):
     if "proposal_id" in args:
         raw = proposals.artifact(study, proposals.load(study, args["proposal_id"]), name, "after")
     else:
-        raw = previews.sync(study, worker, name, hd=True)[name][1]
+        raw = previews.preview(study, worker, name)
     with Image.open(BytesIO(raw)) as img:
         x, y, right, bottom = [
             round(n * size) for n, size in zip(args["box"], img.size * 2, strict=True)

@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_backends.figure_marks import graph_path
 from sciplot_core.studio_core.native_export_adapter import EXPORT_DPI
+from sciplot_core.studio_core.svg_markers import serialize
 
 
 def groups(ir, names):
@@ -134,8 +135,7 @@ def _document(raw, layers, mm):
             definitions.append(el)
     if len(definitions):
         root.insert(0, definitions)
-    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return serialize(root)
 
 
 def export(document, ir, names, path):
