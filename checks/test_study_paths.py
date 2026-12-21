@@ -8,6 +8,8 @@ from sciplot_core.current import project
 from sciplot_core.study import handle
 from sciplot_core.study.state import Study
 
+pytestmark = pytest.mark.usefixtures("study_home")
+
 TABLE = "Strain (%),Tensile stress (MPa)\n0,0\n1,4\n2,7\n"
 
 

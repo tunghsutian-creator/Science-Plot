@@ -7,9 +7,9 @@ description: Use the local SciPlot CLI to draw and revise scientific figures, qu
 
 请使用本技能旁的 `scripts/sciplot`。先用 `doctor --json` 核对版本、加载路径和 ready 状态。外部 AI 负责理解数据、选择具体图种和编写可复跑的处理脚本。SciPlot 不调用模型。
 
-一篇论文一个[课题工作台](references/study.md)。已有课题先读 AGENTS.md，再用 `sciplot study . --request '{"op":"brief"}' --json` 接手，核对选中分图、批注、驳回意见、置顶决策、样品和定稿锁。先查 impact，再登记或刷新上游文件。原件、脚本和标准表分别放在 raw/、scripts/、prepared/。
+一篇论文一个[课题工作台](references/study.md)。已有课题先读 AGENTS.md，再用 `sciplot study . --request '{"op":"brief"}' --json` 接手，核对选中分图、整图批注 `panel_notes`、定点批注 `panel_pins`（左上角为原点的归一化坐标）、驳回意见、置顶决策、样品和定稿锁。先查 impact，再登记或刷新上游文件。原件、脚本和标准表分别放在 raw/、scripts/、prepared/。
 
-工作台中所有改动通过 propose 提交，等用户在侧边栏对比采纳。不得自行解锁或直接改写 Paper.sciplot。用 `sciplot study . --serve` 打开网页，或用 `sciplot mcp .` 接入标准 stdio 客户端。整稿使用 study 的 deliver 并核对回执。
+工作台中所有改动通过 propose 提交，等用户在侧边栏对比采纳。不得自行解锁或直接改写 Paper.sciplot。采纳会消解更新分图的批注。用 `sciplot serve .` 打开网页，或用 `sciplot mcp .` 接入标准 stdio 客户端。整稿使用 study 的 deliver 并核对回执。
 
 独立绘图时，新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
 

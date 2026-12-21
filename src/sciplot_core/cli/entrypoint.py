@@ -33,8 +33,11 @@ def commands(*, machine=False):
     mode = study.add_mutually_exclusive_group()
     mode.add_argument("--request")
     mode.add_argument("--serve", action="store_true")
-    study.add_argument("--port", type=int)
-    study.add_argument("--no-open", action="store_true")
+    workbench = cmds.add_parser("serve", aliases=["workbench"], allow_abbrev=False)
+    workbench.add_argument("path", nargs="?")
+    for entry in (study, workbench):
+        entry.add_argument("--port", type=int, default=argparse.SUPPRESS)
+        entry.add_argument("--no-open", action="store_true", default=argparse.SUPPRESS)
     sub("rules")
     sub("doctor")
     ai = sub("ai")
@@ -308,7 +311,7 @@ def main(argv=None):
         args = args[1:]
     try:
         opts = vars(commands(machine=machine).parse_args(args))
-        if opts.pop("serve", False):
+        if opts.pop("serve", False) or opts["action"] in {"serve", "workbench"}:
             from sciplot_core.study.server import serve
 
             opts.pop("action")

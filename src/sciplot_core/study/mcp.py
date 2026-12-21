@@ -21,7 +21,10 @@ STRING = dict(type="string")
 OBJECT = dict(type="object")
 ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
-    tool("study_brief", "Read active panel, notes, locks, samples, drift and pending proposals."),
+    tool(
+        "study_brief",
+        "Read active panel, panel_notes, panel_pins (normalized x/y from top left), locks, samples, drift and pending proposals.",
+    ),
     tool(
         "study_impact",
         "Trace one dependency through tables, panels, reviews and locks.",

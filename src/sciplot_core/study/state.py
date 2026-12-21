@@ -14,7 +14,9 @@ GUIDE = """<!-- sciplot-study-3 -->
 # SciPlot 论文课题
 
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
-查看当前选中的图、样品、批注、上次驳回意见、置顶决策与 locked_panels。
+查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
+从 context.panel_notes 读整图批注，context.panel_pins 按图列出定点批注。
+x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。采纳后更新分图的批注会自动消解。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
 保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
 所有建图、改图、刷新和图组调整通过 propose 提交，等待用户在侧边栏比较并采纳。
@@ -84,6 +86,46 @@ def install(root, replacements):
                 else:
                     target.unlink(missing_ok=True)
             raise
+
+
+def edit_pins(ctx, req):
+    actions = req.keys() & {"add_pin", "update_pin", "remove_pin", "clear_pins"}
+    if not actions:
+        return
+    name = ctx["selected_panel"]
+    if not name or len(actions) != 1:
+        raise ValueError("Select one panel and one pin operation.")
+    action = actions.pop()
+    data = req[action]
+    pins = ctx["panel_pins"]
+    rows = pins.setdefault(name, [])
+    if action == "clear_pins":
+        if data is not True:
+            raise ValueError("Use clear_pins=true.")
+        del pins[name]
+        return
+    if action in {"add_pin", "update_pin"}:
+        fields = {"x", "y", "text"} if action == "add_pin" else {"id", "text"}
+        if not isinstance(data, dict) or data.keys() != fields:
+            raise ValueError(f"Expected pin fields: {sorted(fields)}")
+        text = data["text"]
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Supply pin text.")
+    if action == "add_pin":
+        if any(type(v) not in (int, float) or not 0 <= v <= 1 for v in (data["x"], data["y"])):
+            raise ValueError("Pin coordinates must be within [0, 1].")
+        rows.append(dict(data, id=uuid4().hex, created_at=now()))
+        return
+    key = data["id"] if action == "update_pin" else data
+    pin = next((row for row in rows if row["id"] == key), None)
+    if pin is None:
+        raise ValueError("Unknown pin.")
+    if action == "update_pin":
+        pin["text"] = text
+    else:
+        rows.remove(pin)
+        if not rows:
+            del pins[name]
 
 
 class Study:
@@ -165,6 +207,7 @@ class Study:
                     selected_sample=None,
                     selected_proposal=None,
                     panel_notes={},
+                    panel_pins={},
                     updated_at=now(),
                 )
             guide = self.root / "AGENTS.md"
@@ -173,7 +216,11 @@ class Study:
             ):
                 files[guide] = GUIDE.encode()
             install(self.root, files)
-        return dict(project_file=str(self.file), title=read(self.state)["title"])
+        from . import recent
+
+        title = read(self.state)["title"]
+        recent.papers(self, title)
+        return dict(project_file=str(self.file), title=title)
 
     def snapshot(self):
         with self.locked():
@@ -210,6 +257,8 @@ class Study:
                     ctx["panel_notes"][name] = text
                 else:
                     ctx["panel_notes"].pop(name, None)
+            ctx.setdefault("panel_pins", {})
+            edit_pins(ctx, req)
             decisions = {d["id"]: d for d in state["decisions"]}
             for item in req.get("decisions", []):
                 key = item.get("id") or uuid4().hex
@@ -220,7 +269,10 @@ class Study:
             state["decisions"] = list(decisions.values())
             if req.keys() - {"op"}:
                 ctx["updated_at"] = now()
-                install(self.root, {self.state: state, self.context: ctx})
+                files = {self.context: ctx}
+                if req.keys() & {"lock", "unlock", "decisions"}:
+                    files[self.state] = state
+                install(self.root, files)
             return dict(
                 context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"]
             )

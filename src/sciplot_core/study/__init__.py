@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from sciplot_core.current import figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
-from . import history, lineage, previews, proposals
+from . import history, lineage, preflight, previews, proposals
 from .state import Study, install, read
 
 
@@ -41,6 +41,7 @@ def brief(study, *, sidebar=False):
         doc, gen = study.document()
         pending = proposals.listing(study, pending=True)
         recent = history.summary(study) if sidebar else []
+    ctx.setdefault("panel_pins", {})
     links = lineage.graph(state, doc)
     drift = lineage.detect_drift(study, state, doc, links)
     locked = state["locked_panels"]
@@ -82,22 +83,15 @@ def brief(study, *, sidebar=False):
         ],
     )
     if sidebar:
-        errors = []
-        if gen and not any(d["code"] == "statistics_pending" for d in drift):
-            try:
-                manuscript.inputs(manuscript.Snapshot(doc, gen, {}))
-            except ValueError as exc:
-                errors.append(str(exc))
-        delivery = state.get("delivery", {})
         result.update(
             history=recent,
             grid_hash=project.digest(state["grid"]),
             reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
-            preflight_errors=errors,
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),
             figures_path=str(study.root / "figures"),
-            delivery=delivery if delivery.get("generation") == gen else {},
+            delivery=preflight.delivery(study, state, gen),
         )
+        result["preflight"] = preflight.inspect(doc, result)
     return result
 
 

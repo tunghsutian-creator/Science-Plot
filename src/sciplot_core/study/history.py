@@ -42,10 +42,14 @@ def snapshot(study, state, proposal):
         paths={k: t["path"] for k, t in state["tables"].items()},
     )
     rows.insert(0, entry)
+    expired = [project.digest(r) for r in rows[LIMIT:]]
     return {
         folder / (project.digest(entry) + ".sciplot"): study.file.read_bytes(),
         folder / "index.json": rows[:LIMIT],
-        **{folder / (project.digest(r) + ".sciplot"): None for r in rows[LIMIT:]},
+        **{folder / (key + ".sciplot"): None for key in expired},
+        **{
+            png: None for key in expired for png in (study.meta / "cache").glob(f"hist-{key}-*.png")
+        },
     }
 
 
@@ -80,3 +84,41 @@ def guard_inputs(study, record):
                     message=f"{path} 与历史数据不同。回退不会覆盖标准表，重新核对前无法交付。",
                 )
             )
+
+
+def preview(study, key, name, renderer):
+    from sciplot_core.current.dialogue import _panel_slug
+    from . import previews
+    from .state import install
+
+    doc, _ = restore(study, key, study.snapshot()[2])
+    fig = previews.panels(doc)[name]
+    slug = _panel_slug(fig, doc)
+    path = study.path(f".sciplot/cache/hist-{key}-{slug}.png", ".sciplot", exists=False)
+    with previews.paint_lock:
+        if path.exists():
+            return path.read_bytes()
+        _, image, _ = previews.render(study, doc, fig, renderer)
+        with study.locked():
+            if (study.meta / "history" / (key + ".sciplot")).is_file():
+                install(study.meta, {path: image})
+        return image
+
+
+def diff(study, key, name):
+    from sciplot_core.current.panel import panel_size
+    from . import previews, proposals
+
+    _, _, current, generation = study.snapshot()
+    past, _ = restore(study, key, current)
+    before = previews.panels(past).get(name)
+    after = previews.panels(current).get(name)
+    if before is None and after is None:
+        raise ValueError("Unknown panel in both versions.")
+    return dict(
+        generation=generation,
+        before_size=panel_size(before) if before else None,
+        after_size=panel_size(after) if after else None,
+        changes=proposals.difference(before, after) if after else [],
+        change_kinds=proposals.compare(past, current).get(name, []),
+    )

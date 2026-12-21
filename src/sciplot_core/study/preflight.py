@@ -1,0 +1,97 @@
+"""Read-only checks for the submission inspector and its verified proof."""
+
+from hashlib import sha256
+from pathlib import Path
+
+from sciplot_core.current import manuscript
+from sciplot_core.current.panel import data_layers
+from .state import read
+
+
+CHANNELS = {"line": ("line_color",), "point": ("marker", "marker_color"), "bar": ("fill_color",)}
+
+
+def conflicts(doc, palette):
+    # Only compare marks that encode the sample, within the same role and condition.
+    seen = {}
+    for fig in doc["figures"]:
+        layers = data_layers(fig["spec"]["views"][0])
+        single = len({s.get("link", {}).get("condition") for s in fig["sources"]}) == 1
+        for src, layer in zip(fig["sources"], layers, strict=True):
+            sid = src.get("sample_id")
+            link = src.get("link", {})
+            if sid not in palette or palette[sid].get("role") == "reference":
+                continue
+            if link.get("legend_mode") == "overview" or link.get("connect") or "component" in link:
+                continue
+            role = (
+                src.get("series_role", "data"),
+                layer["role"],
+                link.get("role"),
+                link.get("legend_mode"),
+                link.get("form"),
+            )
+            for mark in layer["marks"]:
+                kind = mark["type"]
+                for field in CHANNELS.get(kind, ()):
+                    value = mark["style"].get(field)
+                    if value:
+                        encoding = (kind, kind == "bar" and single)
+                        key = sid, link.get("condition"), role, encoding, field
+                        seen.setdefault(key, {}).setdefault(value.lower(), set()).add(fig["name"])
+    issues = []
+    for (sid, condition, *_, field), values in seen.items():
+        names = set.union(*values.values())
+        if len(values) > 1 and len(names) > 1:
+            issues.append(
+                dict(sample_id=sid, condition=condition, field=field, panels=sorted(names))
+            )
+    return issues
+
+
+def delivery(study, state, generation):
+    record = state.get("delivery")
+    if not record or record["generation"] != generation:
+        return {}
+    root = Path(record["delivery"])
+    if root.parent != study.root or root.name == ".." or root.is_symlink():
+        return {}
+    for name in ("manifest.json", "proof.pdf"):
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            return {}
+    return dict(record, delivery=str(root))
+
+
+def proof(study):
+    with study.locked():
+        record = delivery(study, read(study.state), study.document()[1])
+        if not record:
+            raise ValueError("请先生成当前版本的交付包。")
+        root = Path(record["delivery"])
+        manifest, _ = manuscript.read_manifest(root, record["manifest_sha256"])
+        raw = (root / "proof.pdf").read_bytes()
+        if sha256(raw).hexdigest() != manifest["files"]["proof.pdf"]:
+            raise ValueError("校样 PDF 与交付清单不一致。")
+        return raw
+
+
+def inspect(doc, result):
+    gen = result["generation"]
+    errors = []
+    if gen and not any(d["code"] == "statistics_pending" for d in result["drift"]):
+        try:
+            manuscript.inputs(manuscript.Snapshot(doc, gen, {}))
+        except ValueError as exc:
+            errors.append(str(exc))
+    ctx = result["context"]
+    names = result["lineage"]["panels"]
+    notes = sum(bool(ctx["panel_notes"].get(n)) for n in names)
+    pins = sum(len(ctx["panel_pins"].get(n, ())) for n in names)
+    return dict(
+        upstream=dict(drift=len(result["drift"]), untracked=len(result["untracked_files"])),
+        contract=errors,
+        styles=conflicts(doc, result["samples"]),
+        annotations=dict(notes=notes, pins=pins),
+        review=dict(pending=len(result["reviews"]), current=bool(result["delivery"])),
+    )

@@ -17,7 +17,8 @@
           <path d="M7 30C18 30 22 10 33 10" stroke-width="1.7" opacity=".65"/>
         </g>
       </svg>
-      <div><h1 id="title">SciPlot</h1><div id="summary" class="row" aria-live="polite">正在读取课题…</div></div>
+      <h1><button id="papers" popovertarget="recent" aria-label="切换论文"><span id="title">SciPlot</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button></h1>
     </div>
     <nav class="segment glass row" aria-label="工作台">
       <button data-tab="figures" data-icon="gallery" aria-pressed="true">图组</button>
@@ -29,6 +30,14 @@
       <button id="theme" aria-label="切换主题"></button>
     </div>
   </header>
+  <div id="recent" class="glass" popover>
+    <div id="choices"></div>
+    <form id="switch-paper" class="row">
+      <input id="folder" required aria-label="本机论文目录" placeholder="输入本机论文目录…" autocomplete="off">
+      <button class="save">打开</button>
+    </form>
+    <p role="alert"></p>
+  </div>
   <main></main>
   <dialog id="viewer" aria-labelledby="panel-title">
     <div class="workspace">
@@ -36,8 +45,9 @@
         <div class="row viewer-bar">
           <button class="glass" data-icon="cross" data-action="close" aria-label="关闭" autofocus></button>
           <h2 id="panel-title"></h2>
+          <button class="glass" data-icon="pin" id="point" aria-pressed="false" aria-label="标点批注" title="标点批注 · 也可按住 Option 点图"></button>
         </div>
-        <div id="viewport"><img alt="" id="photo" draggable="false"></div>
+        <div id="viewport"><img alt="" id="photo" draggable="false"><div id="markers"></div></div>
         <div class="glass segment row" id="zoom" aria-label="翻页与缩放">
           <button data-action="previous" data-icon="left" aria-label="上一张"></button>
           <span id="position"></span>

@@ -445,6 +445,7 @@ def decide(study, key, *, accept, reason=""):
             raise project.Conflict("Already reviewed.")
         ctx = read(study.context)
         files = {}
+        resolved = 0
         if ctx["selected_proposal"] == key:
             ctx["selected_proposal"] = None
             files[study.context] = ctx
@@ -496,6 +497,11 @@ def decide(study, key, *, accept, reason=""):
                     study, obj, name, "after"
                 )
                 state.setdefault("renders", {})[name] = evidence
+            for name in obj["panels"]:
+                resolved += int(ctx["panel_notes"].pop(name, None) is not None)
+                resolved += len(ctx.get("panel_pins", {}).pop(name, ()))
+            if resolved:
+                files[study.context] = ctx
             state.update(grid=obj["grid"], tables=obj["tables"])
             if ctx["selected_group"] not in {g["id"] for g in state["grid"]}:
                 ctx["selected_group"] = state["grid"][0]["id"]
@@ -521,6 +527,7 @@ def decide(study, key, *, accept, reason=""):
     return dict(
         proposal_id=key,
         status=obj["status"],
+        resolved_annotations=resolved,
         generation=obj["generation"] if accept else obj["base_generation"],
     )
 

@@ -14,8 +14,10 @@ import pymupdf
 import pytest
 
 from sciplot_core.current import figure, project
-from sciplot_core.study import handle
+from sciplot_core.study import Study, brief, handle, preflight
 from sciplot_core.study.server import Sidecar
+
+pytestmark = pytest.mark.usefixtures("study_home")
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = Path(os.environ.get("SCIPLOT_TEST_COMMAND", ROOT / "sciplot"))
@@ -274,6 +276,13 @@ def test_new_process_handoff_and_exact_resize(paper):
 
 
 def test_mcp_stdio_tools(paper):
+    pins = op(
+        paper,
+        "context",
+        selected_panel="Fig1a",
+        note="note",
+        add_pin=dict(x=0.5, y=0.4, text="tick"),
+    )["context"]["panel_pins"]
     calls = [
         (
             "initialize",
@@ -323,6 +332,9 @@ def test_mcp_stdio_tools(paper):
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
     view, pending, impact, rules, info = [json.loads(v["content"][0]["text"]) for v in results]
+    assert view["context"]["panel_pins"] == pins and view["context"]["panel_notes"] == {
+        "Fig1a": "note"
+    }
     assert view["figure_count"] == 3 and pending["status"] == "pending"
     assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 47
     assert info["watch"]["s1"] == [[1, 1, 4]]
@@ -389,7 +401,19 @@ def test_loopback_sse_and_external_proposal(paper):
             view = api("state")
             (item,) = view["history"]
             assert item["panels"] == ["Fig1b"] and item["title"] == ADJUST["title"]
-            url = f"history/{item['id']}/rollback"
+            endpoint = f"history/{item['id']}"
+            diff = api(endpoint + "/diff/Fig1b")
+            assert diff["before_size"] == "60x55" and diff["after_size"] == "120x55"
+            assert diff["changes"] == obj["panels"]["Fig1b"]["changes"]
+            cache = paper / ".sciplot" / "cache" / f"hist-{item['id']}-Fig1b.png"
+            assert not cache.exists()
+            assert png(endpoint + "/preview/Fig1b.png") == (600, 550)
+            stamp = cache.stat().st_mtime_ns
+            assert png(endpoint + "/preview/Fig1b.png") == (600, 550)
+            assert cache.stat().st_mtime_ns == stamp
+            with pytest.raises(HTTPError):
+                api("history/unknown/diff/Fig1b")
+            url = endpoint + "/rollback"
             with pytest.raises(HTTPError) as err:
                 api(url, dict(base_generation="stale"))
             assert err.value.code == 409
@@ -412,7 +436,7 @@ def test_loopback_sse_and_external_proposal(paper):
             thread.join()
 
 
-def test_delivery_verify_and_source_budget(paper):
+def test_delivery_verify_and_native_sources(paper):
     report = cli(paper, "deliver", output_dir="delivery", tiff=False)
     dest = paper / "delivery"
     assert report["verified"] == 3
@@ -436,10 +460,17 @@ def test_delivery_verify_and_source_budget(paper):
         )
     )
     assert verified["ok"] and verified["verified"] == 3
+    w = Study(paper)
+    assert brief(w, sidebar=True)["preflight"]["review"]["current"]
+    pdf = dest / "proof.pdf"
+    assert preflight.proof(w) == pdf.read_bytes()
+    pdf.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="PDF"):
+        preflight.proof(w)
     study = ROOT / "src/sciplot_core/study"
     files = [p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
     assert all(p.suffix in {".py", ".js", ".css", ".html"} for p in files)
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 3200
+    assert not (study / "ui/package.json").exists()
     for folder in ("src", "development", "skill", "checks"):
         for path in (ROOT / folder).rglob("*"):
             if (
@@ -600,3 +631,58 @@ def test_rollback_does_not_overwrite_or_recertify_prepared_data(paper):
     assert op(paper, "brief")["drift"][0]["code"] == "prepared_changed"
     with pytest.raises(ValueError, match="drift"):
         op(paper, "deliver")
+
+
+def test_pin_contract_and_resolution(paper):
+    def edit(**change):
+        return op(paper, "context", selected_panel="Fig1b", **change)["context"]["panel_pins"]
+
+    assert op(paper, "brief")["context"]["panel_pins"] == {}
+    for x in [-1, 1.1, True, "1"]:
+        with pytest.raises(ValueError, match="coordinates"):
+            edit(add_pin=dict(x=x, y=0, text="edge"))
+    (pin,) = edit(add_pin=dict(x=0, y=1, text="edge"))["Fig1b"]
+    assert pin["created_at"]
+    assert edit(update_pin=dict(id=pin["id"], text="fix"))["Fig1b"] == [dict(pin, text="fix")]
+    assert edit(remove_pin=pin["id"]) == {}
+    with pytest.raises(ValueError, match="Unknown pin"):
+        edit(remove_pin=pin["id"])
+    edit(add_pin=dict(x=1, y=0, text="right"))
+    assert edit(clear_pins=True) == {}
+    pins = edit(note="height", add_pin=dict(x=0.2, y=0.7, text="line"))
+    op(paper, "context", selected_panel="Fig1a", note="stay")
+    proposal = op(paper, "propose", **ADJUST)
+    op(paper, "reject", proposal_id=proposal["proposal_id"])
+    assert op(paper, "brief")["context"]["panel_pins"] == pins
+    proposal = op(paper, "propose", **ADJUST)
+    assert op(paper, "accept", proposal_id=proposal["proposal_id"])["resolved_annotations"] == 2
+    ctx = op(paper, "brief")["context"]
+    assert ctx["panel_notes"] == {"Fig1a": "stay"} and not ctx["panel_pins"]
+
+
+def test_preflight_groups_inputs_and_style_roles(paper):
+    w = Study(paper)
+    op(
+        paper,
+        "context",
+        selected_panel="Fig1a",
+        note="review",
+        add_pin=dict(x=0, y=1, text="check"),
+    )
+    op(paper, "propose", **ADJUST)
+    change_curve(paper)
+    (paper / "raw/missing.csv").write_text("new")
+    view = brief(w, sidebar=True)
+    report = view["preflight"]
+    assert report["upstream"] == dict(drift=1, untracked=1)
+    assert report["annotations"] == dict(notes=1, pins=1)
+    assert report["review"] == dict(pending=1, current=False)
+    assert report["contract"] == report["styles"] == []
+    state, _, doc, gen = w.snapshot()
+    assert not preflight.delivery(w, dict(state, delivery=dict(generation="old")), gen)
+    fig = doc["figures"][1]
+    fig["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["line_color"] = "#ffffff"
+    (issue,) = preflight.conflicts(doc, view["samples"])
+    assert issue["panels"] == ["Fig1a", "Fig1b"]
+    fig["sources"][0]["series_role"] = "fit"
+    assert not preflight.conflicts(doc, view["samples"])

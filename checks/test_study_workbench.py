@@ -1,0 +1,105 @@
+"""Study switching and local-only API boundaries."""
+
+from contextlib import contextmanager
+import json
+import threading
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+
+from sciplot_core.study import Study, recent
+from sciplot_core.study.server import Sidecar
+
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
+@contextmanager
+def running(path):
+    with Sidecar(path) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def request(server, route, data=None, origin=True):
+    headers = {"Content-Type": "application/json"}
+    if origin:
+        headers["Origin"] = server.url
+    return urlopen(
+        Request(
+            server.url + "/api/" + route,
+            data=json.dumps(data).encode() if data is not None else None,
+            headers=headers,
+        ),
+        timeout=6,
+    )
+
+
+def test_recent_order_limit_and_pruning(tmp_path):
+    with pytest.raises(ValueError):
+        recent.latest()
+    for i in range(11):
+        Study(tmp_path / str(i)).init(str(i))
+    assert [r["title"] for r in recent.papers()] == [str(i) for i in range(10, 0, -1)]
+    (tmp_path / "10").rename(tmp_path / "away")
+    assert recent.latest() == str(tmp_path / "9")
+    Study(tmp_path / "7").init()
+    assert recent.latest() == str(tmp_path / "7")
+    assert len(recent.papers()) == 9
+
+
+def test_switch_stream_epoch_and_port(tmp_path):
+    a = Study(tmp_path / "a")
+    b = Study(tmp_path / "b")
+    a.init()
+    b.init()
+    with running(a.root) as server, Sidecar(b.root, server.server_port) as fallback:
+        assert server.server_port != fallback.server_port
+        with request(server, "events") as events:
+            assert events.readline() == b"data: ready\n"
+            events.readline()
+            with pytest.raises(HTTPError) as denied:
+                request(server, "switch", dict(path=str(b.root)), False)
+            assert denied.value.code == 403
+            for invalid in ["relative", str(tmp_path)]:
+                with pytest.raises(HTTPError):
+                    request(server, "switch", dict(path=invalid))
+            assert server.study_epoch == 0 and server.study.root == a.root
+            assert json.load(request(server, "switch", dict(path=str(b.root))))["study_epoch"] == 1
+            assert events.readline() == b"data: switched\n"
+            events.readline()
+            assert events.readline() == b"data: ready\n"
+            events.readline()
+            with pytest.raises(HTTPError) as stale:
+                request(server, "context", dict(study_epoch=0, selected_group="stale"))
+            assert stale.value.code == 409
+            assert json.load(request(server, "state"))["title"] == "b"
+            b.focus(dict(selected_group="SI"))
+            assert events.readline() == b"data: change\n"
+            assert json.load(request(server, "recent"))["recent"][0]["path"] == str(b.root)
+
+
+def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch):
+    study = Study(tmp_path / "paper")
+    study.init()
+    opened = []
+    with running(study.root) as server:
+        monkeypatch.setattr("subprocess.run", lambda cmd, check: opened.append(cmd))
+        for target in ("figures", "delivery"):
+            request(server, "reveal", dict(target=target))
+        assert opened == [
+            ["/usr/bin/open", str(study.root / name)] for name in ("figures", "delivery")
+        ]
+        with pytest.raises(HTTPError) as denied:
+            request(server, "reveal", dict(target="delivery"), False)
+        assert denied.value.code == 403
+        (study.root / "delivery/figures").symlink_to(tmp_path)
+        for target in ("raw", "../figures", str(study.root / "figures"), "delivery/figures"):
+            with pytest.raises(HTTPError):
+                request(server, "reveal", dict(target=target))
+        assert len(opened) == 2

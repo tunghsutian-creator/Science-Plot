@@ -8,6 +8,9 @@ from sciplot_core.study import lineage
 from sciplot_core.study.state import Study
 
 
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
 def setup(root):
     study = Study(root)
     study.init("Materials")

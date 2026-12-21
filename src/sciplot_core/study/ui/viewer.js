@@ -11,6 +11,11 @@ function paint() {
   x = clamp(x, Math.max(0, (photo.naturalWidth * ratio * scale - w) / 2))
   y = clamp(y, Math.max(0, (photo.naturalHeight * ratio * scale - h) / 2))
   photo.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+  const box = photo.getBoundingClientRect(), frame = viewport.getBoundingClientRect()
+  Object.assign(document.querySelector('#markers').style, {
+    left:(box.left-frame.left)+'px', top:(box.top-frame.top)+'px',
+    width:box.width+'px', height:box.height+'px'
+  })
 }
 
 export function zoom(next, cx = 0, cy = 0) {
@@ -53,6 +58,7 @@ viewport.addEventListener('wheel', e => {
     e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2)
 }, {passive:false})
 viewport.onpointerdown = e => {
+  if (e.altKey || viewport.classList.contains("pointing") || e.target.closest("button")) return
   if (scale === 1 || !e.isPrimary || e.button !== 0) return
   viewport.setPointerCapture(e.pointerId)
   drag = {x:e.clientX - x, y:e.clientY - y}

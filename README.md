@@ -1,14 +1,16 @@
-# SciPlot 3.5.0 · 论文工作台与 AI 绘图
+# SciPlot 4.0.0 · 论文工作台与 AI 绘图
 
-[论文工作台](skill/references/study.md)按原始文件、处理脚本、标准表、受管分图和投稿源数据五层追踪一篇论文。原生工程为 `Paper.sciplot`。用 `sciplot study . --serve` 在本机预览 Veusz 分图、锁定定稿、留下批注并对比方案。按 180 mm 版心分三栏预览。最终拼版在 Illustrator 中进行。
+[论文工作台](skill/references/study.md)按原始文件、处理脚本、标准表、受管分图和投稿源数据五层追踪一篇论文。原生工程为 `Paper.sciplot`。用 `sciplot serve .` 在本机预览 Veusz 分图、锁定定稿、留下批注并对比方案。按 180 mm 版心分三栏预览。最终拼版在 Illustrator 中进行。
 
 ```sh
 sciplot study . --request '{"op":"init","title":"论文课题"}' --json
 sciplot study . --request '{"op":"brief"}' --json
-sciplot study . --serve --port 0 --no-open
+sciplot serve . --no-open
 ```
 
-点击分图打开高清灯箱，放大后拖动检查细节。等尺寸方案可以拖动卷帘对照。工作台在采纳现有工程的修改前保留最近 15 个快照，可在“血缘与交付”中生成回退提案。
+默认入口为 [127.0.0.1:47120](http://127.0.0.1:47120/)。若端口已占用，以命令输出的地址为准。下次运行 `sciplot serve` 即可返回上次的论文，点标题可切换目录。
+
+在画廊和整组校样中用方向键巡图，空格打开灯箱，按住 Option 点图添加定点批注。等尺寸方案与历史版本都能用卷帘对照。每次采纳已有工程的修改前保留快照，最多 15 条。在“血缘与交付”中检查待办、打开整稿校样或生成回退提案。
 
 任意客户端可用 CLI 或 `sciplot mcp .` 接手。改动用 propose 提交，用户采纳后更新工程与分图。用 deliver 生成并核验整稿，投稿数据表和内部追溯表分开保存。
 
