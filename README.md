@@ -1,4 +1,4 @@
-# SciPlot 4.0.0 · 论文工作台与 AI 绘图
+# SciPlot 5.0.0 · 论文工作台与 AI 绘图
 
 [论文工作台](skill/references/study.md)按原始文件、处理脚本、标准表、受管分图和投稿源数据五层追踪一篇论文。原生工程为 `Paper.sciplot`。用 `sciplot serve .` 在本机预览 Veusz 分图、锁定定稿、留下批注并对比方案。按 180 mm 版心分三栏预览。最终拼版在 Illustrator 中进行。
 
@@ -12,7 +12,11 @@ sciplot serve . --no-open
 
 在画廊和整组校样中用方向键巡图，空格打开灯箱，按住 Option 点图添加定点批注。等尺寸方案与历史版本都能用卷帘对照。每次采纳已有工程的修改前保留快照，最多 15 条。在“血缘与交付”中检查待办、打开整稿校样或生成回退提案。
 
-任意客户端可用 CLI 或 `sciplot mcp .` 接手。改动用 propose 提交，用户采纳后更新工程与分图。用 deliver 生成并核验整稿，投稿数据表和内部追溯表分开保存。
+`sciplot mcp` 自动跟随最近的活动论文。`sciplot connect --print` 检查连接并打印客户端配置。运行工作台后也可使用 `http://127.0.0.1:47120/mcp`。支持 MCP Apps 的客户端可在对话内校样、批注、卷帘审定。
+
+用 `composite_plot` 组合曲线、误差、放大窗、共享轴与断轴。工作台的「血缘与交付 → 出版风格」可切换默认、经典全框、极简高对比或[自定义风格](skill/references/study.md)。灯箱可下载可编辑 SVG。整稿交付中的 `figures_svg/` 与 `figures/` 共用清单核验。
+
+改动用 propose 提交，用户采纳后更新工程与分图。用 deliver 生成并核验整稿，投稿数据表和内部追溯表分开保存。
 
 ## 独立绘图
 

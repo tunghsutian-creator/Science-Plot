@@ -1,0 +1,206 @@
+"""Publication and replay through the normal study transaction and native painter."""
+
+import pytest
+import pymupdf
+from openpyxl import load_workbook
+
+from sciplot_core.current import figure
+from sciplot_core.study import Study, handle
+from sciplot_core.plot_grammar.composite import materialize
+from sciplot_core.study.mcp import rules
+
+BASE = dict(
+    rule_id="composite_plot",
+    source="prepared/sample.csv",
+    x="Dose",
+    y="A",
+    layers=[dict(type="line", sample_id="ref")],
+)
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
+@pytest.fixture
+def paper(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    (tmp_path / "prepared/sample.csv").write_text(
+        "Dose,A,B,Low,High\n1,2,8,1,3\n2,3,6,2,4\n3,4,4,3,5\n4,5,2,4,6\n"
+    )
+    return tmp_path
+
+
+def create(paper, figs):
+    proposal = handle(
+        paper,
+        dict(
+            op="propose",
+            kind="create",
+            figures=[
+                dict(BASE, name=f"Fig1{letter}", **row)
+                for letter, row in zip("abcdefg", figs, strict=False)
+            ],
+        ),
+    )
+    handle(paper, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    return Study(paper).document()[0]["figures"]
+
+
+def test_views_and_history(paper):
+    assert "inset" in str(rules({"rule_id": "composite_plot"}))
+    stack = dict(
+        layers=[dict(type="line"), dict(type="scatter", y="B")],
+        stack=dict(share="x", facets=[dict(layers=[1], weight=7), dict(layers=[2], weight=3)]),
+    )
+    stack["layers"][1]["y_unit"] = "V"
+    figures = create(
+        paper,
+        [
+            dict(inset=dict(x=[1, 2], y=[2, 3], position="bottom-right")),
+            stack,
+            dict(
+                stack,
+                layers=[dict(type="line"), dict(type="scatter", y="B")],
+                stack=dict(stack["stack"], share="y"),
+            ),
+            *[dict(axis_break=dict(axis=k, range=[2.4, 2.8])) for k in "xy"],
+        ],
+    )
+    for n, f in enumerate(figures):
+        ir = materialize(figure.compile_plot(f))
+        a, b = ir["layout"]["panels"]
+        assert a["view_id"] != b["view_id"]
+        if n == 0:
+            assert b["parent_view"] == a["view_id"]
+            assert ir["scales"][2]["domain"] == [1, 2]
+        if n in (1, 2):
+            i = 2 if n == 1 else 3
+            assert a["plot_mm"][i] == b["plot_mm"][i]
+            assert a["plot_mm"][5 - i] / b["plot_mm"][5 - i] == pytest.approx(7 / 3)
+        if n > 2:
+            k = n - 3
+            left, right = sorted([ir["scales"][j]["domain"] for j in (k, 2 + k)])
+            assert (left[1], right[0]) == (2.4, 2.8)
+    assert handle(paper, dict(op="deliver"))["verified"] == 5
+    book = load_workbook(paper / "delivery/source-data.xlsx", read_only=True)
+    assert book.sheetnames == ["Figure 1"]
+    assert any(4 in row for row in book.active.values)
+    book.close()
+    handle(
+        paper, dict(op="context", selected_panel="Fig1a", add_pin=dict(x=0.2, y=0.3, text="width"))
+    )
+    p = handle(paper, dict(op="propose", kind="adjust", edits=dict(Fig1a={"s1.width": 1.42})))
+    handle(paper, dict(op="accept", proposal_id=p["proposal_id"]))
+    assert not handle(paper, dict(op="brief"))["context"]["panel_pins"]
+    key = handle(paper, dict(op="history"))["history"][0]["id"]
+    assert list(handle(paper, dict(op="rollback", history_id=key))["panels"]) == ["Fig1a"]
+
+
+def test_mark_families(paper):
+    layers = [dict(type=k, low="Low", high="High") for k in ("band", "errorbar")]
+    layers.extend(
+        [
+            dict(type="line"),
+            dict(type="scatter"),
+            dict(type="fit", y="B"),
+            dict(type="bar"),
+            dict(type="rule", axis="y", value=4),
+            dict(type="region", axis="x", range=[1, 2]),
+            dict(type="annotation", text="Test", at=[2, 6], arrow_to=[3, 4]),
+        ]
+    )
+    create(paper, [dict(legend=False, layers=layers)])
+    with pymupdf.open(paper / "figures/Fig1a.pdf") as doc:
+        assert "Test" in doc[0].get_text()
+        assert len(doc[0].get_drawings()) > 20
+
+
+def test_box(paper):
+    (paper / "prepared/sample.csv").write_text("Dose,A\n1,1\n1,3\n1,5\n2,1\n2,3\n2,5\n")
+    box = dict(whisker_low=1, q1=2, median=3, q3=4, whisker_high=5, mean=3)
+    create(paper, [dict(layers=[dict(type="box", boxes={"1": box, "2": box})])])
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        dict(axis_break=dict(axis="y", range=[2, 1])),
+        dict(inset=dict(x=[-5, 0], y=[4, 6])),
+        dict(stack=dict(share="x", facets=[dict(layers=[1]), dict(layers=[1])])),
+        dict(layers=[dict(type="band", low="Low")]),
+    ],
+)
+def test_invalid_layout(paper, config):
+    with pytest.raises(ValueError):
+        create(paper, [config])
+    assert not (paper / "Paper.sciplot").exists()
+
+
+def test_semantic_svg_and_pdf(paper):
+    from xml.etree import ElementTree as ET
+    from hashlib import sha256
+    import json
+
+    create(
+        paper,
+        [
+            dict(inset=dict(x=[1, 2], y=[2, 3], position="bottom-right")),
+            dict(
+                layers=[
+                    dict(type="line", sample_id="ref"),
+                    dict(type="scatter", y="B", sample_id="test"),
+                ]
+            ),
+        ],
+    )
+    handle(paper, dict(op="deliver"))
+    root = paper / "delivery"
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    for path in sorted((root / "figures_svg").glob("*.svg")):
+        assert (
+            manifest["files"]["figures_svg/" + path.name] == sha256(path.read_bytes()).hexdigest()
+        )
+        svg = ET.parse(path)
+        ids = {g.get("id") for g in svg.findall("{*}g")}
+        assert {"series-ref", "axes"} <= ids
+        assert ({"inset", "guides"} if path.stem == "Fig1a" else {"legend", "series-test"}) <= ids
+        assert all(len(g) for g in svg.findall(".//{*}g"))
+        assert all(p.get("d") for p in svg.findall(".//{*}path"))
+        assert not svg.findall(".//{*}use")
+        assert all(not g.findall(".//*[@clip-path]") for g in svg.findall(".//*[@clip-path]"))
+        assert all(t.get("font-family") for t in svg.findall(".//{*}text"))
+        with pymupdf.open(root / "figures" / (path.stem + ".pdf")) as pdf:
+            page = pdf[0]
+            assert "Dose" in page.get_text()
+            xy = tuple(map(float, svg.getroot().attrib["viewBox"].split()))
+            assert tuple(page.rect) == pytest.approx(xy, abs=0.001)
+            title = next(t for t in svg.findall(".//{*}text") if t.text == "Dose")
+            assert float(title.get("font-size")) == 7
+            # Qt embeds integer device pixel fonts at the PDF printer's 300 dpi.
+            assert round(7 * 300 / 72) * 72 / 300 == pytest.approx(
+                next(
+                    span["size"]
+                    for block in page.get_text("dict")["blocks"]
+                    for row in block["lines"]
+                    for span in row["spans"]
+                    if span["text"].strip() == "Dose"
+                ),
+                abs=0.01,
+            )
+            line = svg.find("./{*}g[@id='series-ref']/{*}polyline")
+            vertices = [tuple(map(float, p.split(","))) for p in line.get("points").split()]
+            # Qt's translucent curve is a filled outline. The first outer edge
+            # runs half a stroke away from each knot of this collinear fixture.
+            from math import dist
+
+            trace = next(
+                t
+                for t in page.get_drawings()
+                if t["type"] == "f"
+                and t["rect"].width > 240
+                and t["fill"] == pytest.approx((34 / 255,) * 3)
+            )
+            edges = trace["items"][: len(vertices) - 1]
+            outer = [edges[0][1], *[segment[2] for segment in edges]]
+            assert [
+                2 * dist(pt, xy) for pt, xy in zip(outer, vertices, strict=True)
+            ] == pytest.approx([float(line.get("stroke-width"))] * len(vertices), abs=0.025)
+    assert len(list((root / "figures_svg").glob("*.svg"))) == 2

@@ -73,11 +73,13 @@ def _restore(payload, ir, workspace, tiff):
     )
     if expected != ir["ir_hash"]:
         raise RenderError("The current drawing differs from its IR hash.")
-    receipt, pdf, raster = payload
+    receipt, pdf, raster, svg = payload
     result = json.loads(receipt)
     exports = [("pdf", "figure.pdf", pdf)]
     if tiff:
         exports.append(("tiff_300", "figure.tiff", raster))
+    if svg:
+        exports.append(("svg", "figure.svg", svg))
     for key, name, raw in exports:
         if sha256(raw).hexdigest() != result[key + "_sha256"]:
             raise RenderError("Cached output differs from its audit receipt.")
@@ -161,22 +163,23 @@ class Renderer:
             proc.stdout.close()
             self.log.close()
 
-    def paint(self, ir, workspace, tiff, *, watch=None):
+    def paint(self, ir, workspace, tiff, *, watch=None, svg=None):
         try:
             key = (
                 __version__,
                 ir["ir_hash"],
                 bool(tiff),
+                canonical_json_sha256(svg, allow_nan=False),
                 canonical_json_sha256(watch or {}, allow_nan=False),
             )
             payload = _CACHE.get(key)
             with (workspace / "current.json").open("xb") as file:
                 file.write(encode_json_line(ir))
             if payload is None:
-                result = self._paint(ir, workspace, tiff, watch)
+                result = self._paint(ir, workspace, tiff, watch, svg)
             else:
                 result = _restore(payload, ir, workspace, tiff)
-            self._validate(result, ir, workspace, tiff)
+            self._validate(result, ir, workspace, tiff, svg)
             if payload is None:
                 _CACHE.put(
                     key,
@@ -184,6 +187,7 @@ class Renderer:
                         encode_json_line(result),
                         (workspace / "figure.pdf").read_bytes(),
                         (workspace / "figure.tiff").read_bytes() if tiff else b"",
+                        (workspace / "figure.svg").read_bytes() if svg is not None else b"",
                     ),
                 )
             else:
@@ -202,12 +206,14 @@ class Renderer:
         if self.process is None:
             self._start()
 
-    def _paint(self, ir, workspace, tiff, watch):
+    def _paint(self, ir, workspace, tiff, watch, svg):
         self.prepare()
         proc = self.process
         try:
             proc.stdin.write(
-                encode_json_line({"directory": str(workspace), "tiff": tiff, "watch": watch})
+                encode_json_line(
+                    {"directory": str(workspace), "tiff": tiff, "watch": watch, "svg": svg}
+                )
             )
             proc.stdin.flush()
         except BrokenPipeError as exc:
@@ -232,7 +238,7 @@ class Renderer:
         return result
 
     @staticmethod
-    def _validate(result, ir, workspace, tiff):
+    def _validate(result, ir, workspace, tiff, svg=None):
         if (
             result["kind"] != "sciplot_generated_panel_pdf"
             or result["ir_hash"] != ir["ir_hash"]
@@ -241,7 +247,9 @@ class Renderer:
             or result["publication_qa"]["status"] != "passed"
         ):
             raise RenderError("Native receipt does not match the audited plot.")
-        for key, ext in (("pdf", "pdf"), ("tiff_300", "tiff")):
+        for key, ext in (("pdf", "pdf"), ("tiff_300", "tiff"), ("svg", "svg")):
+            if key == "svg" and svg is None:
+                continue
             if key == "tiff_300" and not tiff:
                 continue
             path = workspace / f"figure.{ext}"

@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from sciplot_core.current import figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
+from sciplot_core.rendering_contract.profiles import available
 from . import history, lineage, preflight, previews, proposals
 from .state import Study, install, read
 
@@ -85,6 +86,8 @@ def brief(study, *, sidebar=False):
     if sidebar:
         result.update(
             history=recent,
+            theme=doc.get("paper", {}).get("theme", "default"),
+            styles=available(doc.get("paper", {}).get("theme", "default")),
             grid_hash=project.digest(state["grid"]),
             reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),

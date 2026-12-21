@@ -83,10 +83,16 @@ def assemble(doc, request, figures, origin=None, review=None):
     """Prepare one project in memory. Save or draw only after validation."""
     from .planning import Review
 
+    from .themes import canonical
+
     validator = review or Review(figures, discover=False)
     cache, added = {}, []
     tables = {}
-    if "paper" in request:
+    if "paper" in request and set(request["paper"]) == {"theme"}:
+        if doc["figures"]:
+            raise ValueError("Switch the whole paper with revise.")
+        doc["paper"] = dict(theme=canonical(request["paper"]["theme"]), samples={}, units={})
+    elif "paper" in request:
         config = request["paper"]
         if "paper" in doc:
             config = {
@@ -103,6 +109,12 @@ def assemble(doc, request, figures, origin=None, review=None):
         ):
             raise ValueError("Use the existing paper sample profiles.")
         doc.setdefault("paper", {"samples": styles, "units": config.get("units", {})})
+        if "theme" in config:
+            if doc["figures"] and canonical(config["theme"]) != doc["paper"].get(
+                "theme", "default"
+            ):
+                raise ValueError("Switch the whole paper with revise.")
+            doc["paper"]["theme"] = canonical(config["theme"])
         tables = register(doc, tables, cache)
 
     for number, definition in enumerate(figures, 1):
@@ -220,7 +232,7 @@ def create(request):
     if publish_to:
         from .manuscript import release
 
-        result = release(doc, project.digest(doc), publish_to, guards, baseline)
+        result = release(doc, project.generation(doc), publish_to, guards, baseline)
         return dict(**result, figure_count=len(doc["figures"]), unselected_records=unused)
     generation = project.save(path, doc, expected)
     return {**report(path, doc, generation, added), "unselected_records": unused}

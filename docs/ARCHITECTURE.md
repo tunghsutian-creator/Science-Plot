@@ -70,3 +70,11 @@ current/snapshot.py 统一读取单文件工程与交付内的固定成员 inter
 新建独立表时，工作台把验证过的本地路径交给读取器，只将课题内相对路径写进来源记录。具名表仍由 table ID 定位。相同文件名和相同字节都无法证明两个实验共用一个来源。旧记录有多个候选路径时必须重新指定各分图的来源。调整方案预览可以基于上次采纳的数据，采纳和自动续期都要核对该图真实依赖的摘要。
 
 current/link_options.py 校验用于展开的选项，linked.py 负责表格与通道展开，paper_style.py 把样品契约投影到图层并复核。current/figure.py 将轴、图元和图例组装为统一图形。plot_grammar/compiler.py 按固定区域求解布局、限制物理宽度并生成渲染记录。plot_backends/scientific_keys.py 在同一版面和字体条件下分别绘制条件图例、右栏、雷达标注和点旁标签。
+
+## 5.0 组合视图、出版风格和 MCP Apps
+
+`current/composite.py` 把声明层绑定到原有表和标记。`plot_grammar/composite.py` 在原版心内计算子图区域和刻度，原始测量与显示区间分开保存。Veusz 对展开后的原生图逐项复核。`veusz_worker/semantic_svg.py` 从同一份已审计文档按打印分辨率重放绘制记录，按原生组件与样品身份归组。PDF 与 SVG 都写入交付清单。
+
+`rendering_contract/profiles.py` 只在选用或换版时读取用户风格。工程以内容摘要去重完整契约，读取时重新验证，历史重放与受管渲染进程无需访问本机风格目录。旧工程仍使用各自固化的契约。
+
+`study/mcp.py` 统一处理 stdio 与回环 HTTP。`study/app_resource.py` 将共享组件、样式与 `bridge.js` 内联为独立资源。网页工作台和嵌入页面共用提案、锁和采纳事务。

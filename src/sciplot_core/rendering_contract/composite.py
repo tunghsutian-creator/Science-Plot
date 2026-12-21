@@ -1,0 +1,40 @@
+"""The public authoring vocabulary is also returned by rules_catalog."""
+
+COMPOSITE = {
+    "x": "custom",
+    "y": "custom",
+    "marks": "composite",
+    "example": {
+        "rule_id": "composite_plot",
+        "source": "prepared/run.csv",
+        "x": "Time",
+        "y_label": "Signal",
+        "layers": [
+            {"type": "line", "y": "A", "label": "A"},
+            {"type": "scatter", "y": "B", "label": "B"},
+        ],
+    },
+    "layers": "Ordered bottom to top. Data layers inherit source, x, y, x_unit, y_unit. Optional sample_id, unique label. Use x_label and y_label including units. Linear or log via x_scale, y_scale. panel_size e.g. 120x55. legend boolean.",
+    "types": {
+        "line": "x,y",
+        "scatter": "x,y",
+        "fit": "x,y (prepared fit, dashed)",
+        "band": "x,y,low,high (absolute enclosing columns)",
+        "errorbar": "x,y,low,high",
+        "bar": "numeric x,y, baseline 0",
+        "box": "x,y observations with boxes keyed by consecutive positions 1,2,... Each summary has whisker_low,q1,median,q3,whisker_high,mean.",
+        "region": {"axis": "x", "range": [1, 2]},
+        "rule": {"axis": "y", "value": 0},
+        "annotation": {"text": "Peak", "at": [3, 4], "arrow_to": [4, 2]},
+    },
+    "layout": "One optional layout. Inset position top-left, top-right, bottom-left, bottom-right or box [left,top,width,height] in frame fractions. Stack share x (vertical) or y (horizontal), 2–4 facets by 1-based data layer index. Break weights run low to high.",
+    "inset": {"position": "top-right", "x": [1, 2], "y": [3, 5], "highlight": True},
+    "stack": {
+        "share": "x",
+        "facets": [
+            {"layers": [1], "weight": 7, "label": "A"},
+            {"layers": [2], "weight": 3, "label": "B"},
+        ],
+    },
+    "axis_break": {"axis": "x", "range": [3, 7], "weights": [1, 1]},
+}

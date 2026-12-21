@@ -3,12 +3,13 @@
 from typing import Any
 
 
-def binding_schema() -> dict[str, Any]:
+def binding_schema(*, embedded=True) -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
         "required": ["contract_id", "content_hash"],
         "properties": {
+            **({"snapshot": {"type": "object"}} if embedded else {}),
             "contract_id": {"type": "string", "pattern": "^sciplot-[a-z0-9-]+-v[1-9][0-9]*$"},
             "content_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         },
@@ -55,7 +56,7 @@ def rendering_contract_schema() -> dict[str, Any]:
         "properties": {
             "kind": {"const": "sciplot_rendering_style_contract"},
             "schema_version": {"const": 1},
-            **binding_schema()["properties"],
+            **binding_schema(embedded=False)["properties"],
             "authority": {
                 "enum": [
                     "legacy_source_extraction",

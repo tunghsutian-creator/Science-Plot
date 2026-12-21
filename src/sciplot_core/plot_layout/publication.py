@@ -69,6 +69,10 @@ def structural_publication_qa(
         if not _contains(panel["cell_mm"], panel["plot_mm"], 1e-7):
             hard.append(_issue("plot_outside_panel", panel["view_id"]))
         for other in panels[index + 1 :]:
+            if other.get("parent_view") == panel["view_id"] and _contains(
+                panel["plot_mm"], other["cell_mm"], 1e-7
+            ):
+                continue
             if _overlap(panel["cell_mm"], other["cell_mm"], 1e-7):
                 hard.append(_issue("panel_overlap", panel["view_id"], other_id=other["view_id"]))
             if _overlap(panel["plot_mm"], other["plot_mm"], 1e-7):
@@ -101,7 +105,9 @@ def structural_publication_qa(
                     annotation["id"],
                 )
             )
-    area = sum(panel["plot_mm"][2] * panel["plot_mm"][3] for panel in panels)
+    area = sum(
+        panel["plot_mm"][2] * panel["plot_mm"][3] for panel in panels if "parent_view" not in panel
+    )
     # A separate legend column occupies real page area. Measure the plot
     # against the space left to it, never double-count overlapping rectangles.
     available = canvas[2] * canvas[3]

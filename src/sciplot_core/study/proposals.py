@@ -10,6 +10,7 @@ from uuid import uuid4
 from sciplot_core.current import (
     changes,
     external_stats,
+    feedback,
     figure,
     linked,
     project,
@@ -17,6 +18,7 @@ from sciplot_core.current import (
     service,
 )
 from sciplot_core.current.panel import panel_size
+from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
 from . import history, lineage, previews
@@ -179,6 +181,7 @@ def properties(fig):
     view = fig["spec"]["views"][0]
     result = {
         "panel.size": panel_size(fig),
+        "panel.theme": style_name(fig["spec"]["rendering_contract"]),
         "panel.reference_lines": fig.get("reference_lines", []),
     }
     for axis, scale in zip(view["axes"], fig["spec"]["scales"], strict=True):
@@ -413,7 +416,12 @@ def propose(study, req, renderer=None, *, renew=None):
                 install(study.meta, {**files, study.state: latest})
             else:
                 os.replace(folder, study.proposals / key)
-    return record
+    issues = [
+        f"{n} · {code}"
+        for n, row in record["panels"].items()
+        for code in feedback.layout_issues(row)
+    ]
+    return dict(record, layout_ok=not issues, **({"layout_issues": issues} if issues else {}))
 
 
 def artifact(study, obj, name, side):

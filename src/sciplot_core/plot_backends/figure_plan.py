@@ -4,6 +4,7 @@ from math import hypot
 from typing import Any
 
 from sciplot_core.plot_document import DocumentError
+from sciplot_core.rendering_contract.registry import HOUSE_ID, render_value
 from sciplot_core.plot_grammar.peak_annotations import MARKER_DIAMETER_MM
 from sciplot_core.plot_backends.native_primitives import native_name, number_unit
 from sciplot_core.plot_backends.house_guides import axis_node, axis_label_nodes, legend_nodes
@@ -304,7 +305,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         if guide["visible"] and guide.get("text_layout") != "legend-metric-flow":
             page_foreground.extend(_guide_nodes(guide, ir))
     graph_nodes: list[dict[str, Any]] = []
-    for view in ir["views"]:
+    for view in sorted(ir["views"], key=lambda v: v["id"] != "view:inset"):
         panel = next(p for p in layout["panels"] if p["view_id"] == view["id"])
         x, y, w, h = panel["plot_mm"]
         if view.get("panel_label"):
@@ -339,6 +340,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 },
             }
         )
+        if "parent_view" in panel:
+            graph_nodes[-1]["settings"].update(
+                {"Border/hide": False, "Border/width": "0.55pt", "Border/color": "#333333"}
+            )
         used = sorted(
             {layer[dimension + "_scale"] for layer in view["layers"] for dimension in ("x", "y")}
         )
@@ -367,6 +372,34 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             facet_guides(ir, view, panel, graph_nodes, page_foreground)
         for axis in () if view["layers"][0].get("facet") else view["axes"]:
             for node in _axis_nodes(axis, scales[axis["scale_id"]], view, layout, panel):
+                if (
+                    node["type"] == "axis"
+                    and ir.get("rendering_contract", {}).get("contract_id", HOUSE_ID) != HOUSE_ID
+                    and "parent_view" not in panel
+                ):
+                    contract = ir["rendering_contract"]
+                    sides = render_value("axis.frame_sides", contract)
+                    opposite = "top" if axis["side"] == "bottom" else "right"
+                    settings = node["settings"]
+                    settings["Line/hide"] = not sides[axis["side"]]
+                    settings["autoMirror"] = sides[opposite] and render_value(
+                        "axis.auto_mirror", contract
+                    )
+                    if sides[opposite] and not settings["autoMirror"]:
+                        spare = dict(
+                            settings,
+                            otherPosition=1.0,
+                            **{
+                                "Line/hide": False,
+                                "Label/hide": True,
+                                "TickLabels/hide": True,
+                                "MajorTicks/hide": True,
+                                "MinorTicks/hide": True,
+                            },
+                        )
+                        graph_nodes.append(
+                            dict(type="axis", path=node["path"] + "_edge", settings=spare)
+                        )
                 (graph_nodes if node["type"] == "axis" else page_foreground).append(node)
             graph_nodes.extend(axis_label_nodes(axis, scales[axis["scale_id"]], view, scales))
         for guide in ir["guides"]:
@@ -397,6 +430,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             # Box observations sit over the fill, unlike background replicates.
             for mark in marks if any(m["type"] == "boxplot" for m in marks) else reversed(marks):
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
+        if "composite" in ir:
+            from .composite import ornaments
+
+            ornaments(ir, view, panel, graph_nodes, page_foreground)
         if "spokes" in view["layers"][0]:
             from .scientific_keys import radar_grid
 

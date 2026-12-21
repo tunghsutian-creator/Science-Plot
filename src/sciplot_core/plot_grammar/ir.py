@@ -82,6 +82,7 @@ def ir_schema_v2() -> dict[str, Any]:
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
         "style_provenance": {"type": "object"},
+        "composite": {"type": "object"},
     }
     fields["display_curves"] = {
         "type": "object",
@@ -126,6 +127,7 @@ def ir_schema_v2() -> dict[str, Any]:
                 "rendering_contract",
                 "composition_policy",
                 "style_provenance",
+                "composite",
                 "display_curves",
                 "scalar_grids",
             }

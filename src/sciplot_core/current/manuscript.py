@@ -228,7 +228,7 @@ def verify_data(root, state, panels, reports, tiff, publication):
         expected = expected_hashes(
             panel._replace(generation=item["render_generation"]),
             item["evidence"],
-            panel_files(code, tiff, manuscript=True),
+            panel_files(code, tiff, manuscript=True, svg=state.get("svg", False)),
             recorded=state["files"],
         )
         for name, digest in expected.items():
@@ -287,7 +287,9 @@ def _action(panel, code, prior, base, tiff):
     kinds = change_kinds(old["token"], panel.identity()["token"])
     if not kinds:
         return (
-            "reissued" if prior["tiff"] != tiff or old["name"] != panel.figure["name"] else "reused"
+            "reissued"
+            if not prior.get("svg") or prior["tiff"] != tiff or old["name"] != panel.figure["name"]
+            else "reused"
         )
     if kinds == ["source"] and _review_only(base, code, panel.figure):
         return "reviewed"
@@ -479,6 +481,7 @@ def run(
             if saved != request.generation:
                 raise project.Conflict("The staged project differs from the approved result.")
         (stage / "figures").mkdir()
+        (stage / "figures_svg").mkdir()
         (stage / "data").mkdir()
         for code, panel in panels.items():
             action = _action(panel, code, prior, base, tiff)
@@ -545,6 +548,7 @@ def run(
             proof(stage, records, None, references=reports)
         state = dict(
             format="sciplot-manuscript-3",
+            svg=True,
             publication=publication,
             embedded=embedded,
             order=list(panels),

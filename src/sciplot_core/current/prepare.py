@@ -250,7 +250,7 @@ def extra_columns(headers, opts, grid):
     return cols
 
 
-def measurements(request, name, rule, cache):
+def measurements(request, name, rule, cache, *, independent=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
@@ -288,8 +288,11 @@ def measurements(request, name, rule, cache):
                 units[role] = next(iter(facts), "")
         if not shared:
             shared = {key: dict(value) for key, value in axes.items()}
-        elif shared["x"] != axes["x"] or any(
-            shared["y"][field] != axes["y"][field] for field in ("unit", "scale", "direction")
+        elif (independent != "x" and shared["x"] != axes["x"]) or (
+            independent != "y"
+            and any(
+                shared["y"][field] != axes["y"][field] for field in ("unit", "scale", "direction")
+            )
         ):
             raise ValueError("A shared axis requires matching units, scale and x quantity.")
         y = axes["y"]["quantity"]

@@ -78,10 +78,15 @@ def graph(state, doc):
         scripts = {k for k, v in state["scripts"].items() if files.intersection(v["outputs"])}
         raw = {name for key in scripts for name in state["scripts"][key]["inputs"]}
         reviews = {by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r}
+        from sciplot_core.current.themes import profiles
+
+        styles = profiles(
+            doc.get("paper", {}).get("samples", {}), f["spec"].get("rendering_contract")
+        )
         colors = {}
         for row in rows:
             sid = row["sample_id"]
-            style = doc.get("paper", {}).get("samples", {}).get(sid)
+            style = styles.get(sid)
             if style:
                 condition = row["condition"]
                 paint = style.get("conditions", {}).get(condition, style["color"])

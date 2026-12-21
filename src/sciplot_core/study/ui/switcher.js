@@ -26,7 +26,23 @@ export function connectPapers(api,active,flush) {
           ${same ? icon('tick') : ''}`
         button.title = item.path
         button.onclick = () => same ? menu.hidePopover() : open(item.path)
-        $('#choices').append(button)
+        const row=document.createElement('div')
+        row.className='row'
+        row.append(button)
+        if (!same) {
+          const remove=document.createElement('button')
+          remove.title='从最近论文移除'
+          remove.setAttribute('aria-label',remove.title)
+          remove.innerHTML=icon('cross')
+          remove.onclick=async()=>{
+            try {
+              await api('recent/remove',{path:item.path})
+              row.remove()
+            } catch(err) { alert.textContent=err.message }
+          }
+          row.append(remove)
+        }
+        $('#choices').append(row)
       }
     } catch (err) {
       alert.textContent = err.message

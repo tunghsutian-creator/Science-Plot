@@ -24,6 +24,7 @@ def main():
                     folder / "figure.pdf",
                     tiff_300=folder / "figure.tiff" if job["tiff"] else None,
                     watch=job.get("watch"),
+                    svg=job.get("svg"),
                 )
                 status = b"+"
             except NativeCategoryOmission as exc:

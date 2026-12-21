@@ -73,8 +73,15 @@ _RESOURCES = {
     (HOUSE_ID, _V341): ("house-3.4.1.json", replace(_MARKS, physical_layout=True, ink_aware=True)),
     (COMPOSITION_CONTRACT_ID, _COMPOSITION): ("sciplot-figure-composition-v1.json", None),
 }
-HOUSE_CONTRACT_IDS = tuple(dict.fromkeys(cid for (cid, _), (_, caps) in _RESOURCES.items() if caps))
-_WRITERS = {HOUSE_ID: _V341, COMPOSITION_CONTRACT_ID: _COMPOSITION}
+PRESETS = {
+    "sciplot-enclosed-v1": "62adcf2cfc12c0e3470c0f919703f5864564b390bfd5470a94369e79a05d8bc8",
+    "sciplot-minimal-v1": "b0125ac76d25d1abece479f96cffd5d9808edc7632201c8e066c9dd6bc9d4989",
+}
+CUSTOM_ID = "sciplot-custom-v1"
+for preset, digest in PRESETS.items():
+    _RESOURCES[preset, digest] = (preset + ".json", _RESOURCES[HOUSE_ID, _V341][1])
+HOUSE_CONTRACT_IDS = (HOUSE_ID, *PRESETS, CUSTOM_ID)
+_WRITERS = {HOUSE_ID: _V341, COMPOSITION_CONTRACT_ID: _COMPOSITION, **PRESETS}
 
 
 @lru_cache(maxsize=None)
@@ -120,6 +127,21 @@ def _bound(binding):
     from jsonschema import Draft202012Validator
 
     Draft202012Validator(binding_schema()).validate(binding)
+    if binding["contract_id"] == CUSTOM_ID:
+        from .profiles import embedded
+
+        if "snapshot" not in binding:
+            raise ValueError("A named style needs its embedded contract.")
+        data = json.dumps(
+            binding["snapshot"],
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return embedded(data, binding["content_hash"]), _RESOURCES[HOUSE_ID, _V341][1]
+    if "snapshot" in binding:
+        raise ValueError("Only named styles may embed a contract.")
     return _snapshot(binding["contract_id"], binding["content_hash"])
 
 

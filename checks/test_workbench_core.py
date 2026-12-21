@@ -217,10 +217,12 @@ def test_cli_delivery_and_protocol(tmp_path):
     out = subprocess.check_output([cmd, "mcp", w.root], input=frame + body + b"\n")
     hdr, data = out.split(b"\r\n\r\n", 1)
     size = int(hdr.split(b":")[1])
-    assert len(json.loads(data[:size])["result"]["tools"]) == 6
-    assert json.loads(json.loads(data[size:])["result"]["content"][0]["text"])["watch"]["s1"] == [
-        [1, 1, 5]
-    ]
+    tools = json.loads(data[:size])["result"]["tools"]
+    assert len(tools) == 11
+    assert [
+        t["name"] for t in tools if t.get("_meta", {}).get("ui", {}).get("visibility") == ["app"]
+    ] == ["sciplot_app"]
+    assert json.loads(data[size:])["result"]["structuredContent"]["watch"]["s1"] == [[1, 1, 5]]
 
 
 def test_revise_and_append(tmp_path):

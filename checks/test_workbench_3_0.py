@@ -322,21 +322,27 @@ def test_mcp_stdio_tools(paper):
     assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"]
     assert ping == {}
     assert sorted(tool["name"] for tool in listing["tools"]) == [
+        "sciplot_app",
+        "sciplot_open_workbench",
+        "sciplot_panel_crop",
         "sciplot_panel_inspect",
         "sciplot_rules_catalog",
         "sciplot_study_brief",
         "sciplot_study_impact",
+        "sciplot_study_list",
         "sciplot_study_propose",
         "sciplot_study_register",
+        "sciplot_study_switch",
     ]
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
-    view, pending, impact, rules, info = [json.loads(v["content"][0]["text"]) for v in results]
+    view, pending, impact, rules, info = [v["structuredContent"] for v in results]
+    assert "grid" not in view and pending["layout_ok"]
     assert view["context"]["panel_pins"] == pins and view["context"]["panel_notes"] == {
         "Fig1a": "note"
     }
     assert view["figure_count"] == 3 and pending["status"] == "pending"
-    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 47
+    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 48
     assert info["watch"]["s1"] == [[1, 1, 4]]
 
 
@@ -686,3 +692,73 @@ def test_preflight_groups_inputs_and_style_roles(paper):
     assert issue["panels"] == ["Fig1a", "Fig1b"]
     fig["sources"][0]["series_role"] = "fit"
     assert not preflight.conflicts(doc, view["samples"])
+
+
+def test_style_roundtrip(paper):
+    from sciplot_core.rendering_contract.registry import PRESETS, load_contract, content_hash
+
+    for name, digest in PRESETS.items():
+        assert content_hash(load_contract(name)) == digest
+    w = Study(paper)
+    initial = w.snapshot()[2]
+    folder = Path.home() / ".sciplot/styles"
+    folder.mkdir(parents=True)
+    custom = folder / "Lab.json"
+    custom.write_text(
+        json.dumps(
+            {
+                "extends": "minimal",
+                "palette.colors": ["#313451", "#018577", "#A14112"],
+                "line.width_pt": 1.12,
+            }
+        )
+    )
+    for name in ("enclosed", "minimal", "Lab", "default"):
+        change = op(paper, "propose", kind="revise", theme=name)
+        assert set(change["panels"]) == set(NAMES)
+        op(paper, "accept", proposal_id=change["proposal_id"])
+        doc = w.snapshot()[2]
+        assert doc["paper"]["theme"] == name
+        if name == "Lab":
+            from sciplot_core.rendering_contract.registry import contract_value, require_binding
+
+            custom.unlink()
+            doc = w.document()[0]
+            embedded = doc["figures"][0]["spec"]["rendering_contract"]
+            assert contract_value("line.width_pt", embedded) == 1.12
+            assert set(contract_value("box.fill_colors", embedded)) == set(
+                contract_value("palette.colors", embedded)
+            )
+            assert project.generation(doc) == w.document()[1]
+            assert op(paper, "deliver")["verified"] == 3
+            with pytest.raises(ValueError, match="digest"):
+                require_binding(dict(embedded, content_hash="0" * 64))
+        for a, b in zip(initial["figures"], doc["figures"], strict=True):
+            assert figure.token(a)["scientific_hash"] == figure.token(b)["scientific_hash"]
+            assert figure.panel_size(a) == figure.panel_size(b)
+        assert brief(w, sidebar=True)["preflight"]["contract"] == []
+
+
+def test_profile_scope(tmp_path):
+    from sciplot_core.current.themes import binding
+    from sciplot_core.rendering_contract.registry import contract_value
+
+    assert binding("default") == binding("sciplot")
+    for name in ("default", "minimal", "enclosed"):
+        profile = binding(name)
+        assert contract_value("font.size_pt", profile) == 7
+        assert contract_value("legend.font_size_pt", profile) == 6
+        assert contract_value("axis.outer_ticks", profile) == (name != "enclosed")
+        assert contract_value("axis.minor_ticks_visible", profile) == (name != "minimal")
+    directory = Path.home() / ".sciplot/styles"
+    directory.mkdir(parents=True)
+    for key, value in [
+        ("font.size_pt", 8),
+        ("palette.colors", ["not-hex"]),
+        ("axis.outer_ticks", 1),
+        ("line.width_pt", 0),
+        ("extends", "my-other"),
+    ]:
+        (directory / "test.json").write_text(json.dumps({"extends": "default", key: value}))
+        with pytest.raises(ValueError, match="Invalid style"):
+            binding("test")

@@ -12,7 +12,7 @@ from sciplot_core.plot_grammar.authoring import (
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
-from sciplot_core.rendering_contract.registry import capabilities, writer_binding
+from sciplot_core.rendering_contract.registry import capabilities
 
 from . import project, preferences
 from .panel import (
@@ -284,8 +284,9 @@ def token(figure):
                 figure["spec"],
                 figure.get("reference_lines", []),
                 figure.get("fixed_width_mm"),
+                *([figure["composition"]] if "composition" in figure else []),
             ]
-            if "reference_lines" in figure or "fixed_width_mm" in figure
+            if "composition" in figure or "reference_lines" in figure or "fixed_width_mm" in figure
             else figure["spec"]
         ),
     }
@@ -343,6 +344,7 @@ def summary(fig, *, full=False, physical_width=True):
         )
     return {
         **{k: fig[k] for k in ("recipe_origin", "style_origin") if k in fig},
+        **({"composition": fig["composition"]} if "composition" in fig else {}),
         "name": fig["name"],
         "rule_id": fig["rule_id"],
         **identity,
@@ -365,11 +367,28 @@ def compile_plot(fig):
 
     validate_labels(fig)
     tok = token(fig)
-    return compile_figure(
+    ir = compile_figure(
         *drawing(fig),
         scientific_hash=tok["scientific_hash"],
         presentation_hash=tok["presentation_hash"],
     )
+    if "composition" in fig:
+        from sciplot_core.plot_grammar.ir import validate_ir_v2
+        from sciplot_core.plot_grammar.composite import frames
+
+        plan = dict(fig["composition"])
+        if br := plan.get("axis_break"):
+            policy = next(
+                q["domain_rule"] for q in fig["spec"]["scales"] if q["dimension"] == br["axis"]
+            )
+            plan["auto_bounds"] = [
+                end for end in ("minimum", "maximum") if policy[end]["mode"] == "auto"
+            ]
+        ir["composite"] = plan
+        ir.pop("ir_hash")
+        frames(ir)
+        return validate_ir_v2(ir)
+    return ir
 
 
 def _drawing_request(req, name, rule, link):
@@ -619,8 +638,14 @@ def _match_fits(spec, layers, records):
 
 
 def build(req, doc, cache, *, link=None):
-    contract = writer_binding()
+    from .themes import active
+
+    contract = active(doc, cache)
     name, rule = rule_for(req.get("rule_id"))
+    if name == "composite_plot":
+        from .composite import build_composite
+
+        return build_composite(req, doc, cache, contract, rule)
     req, floor = _drawing_request(req, name, rule, link)
     data, records, coords, cats = measurements(req, name, rule, cache)
     kind = _mark_kind(req, rule, link, cats)

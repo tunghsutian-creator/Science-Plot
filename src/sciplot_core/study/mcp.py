@@ -7,10 +7,13 @@ import sys
 from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
-from . import handle
+from jsonschema import Draft202012Validator
+from . import app_resource, Study, brief, handle, recent, previews, proposals
 
 
 def tool(name, description, properties=None, required=()):
+    if name not in ("rules_catalog", "study_list"):
+        properties = dict(properties or {}, paper=STRING)
     schema = dict(type="object", properties=properties or {}, additionalProperties=False)
     if required:
         schema["required"] = list(required)
@@ -23,7 +26,8 @@ ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
     tool(
         "study_brief",
-        "Read active panel, panel_notes, panel_pins (normalized x/y from top left), locks, samples, drift and pending proposals.",
+        "Read active panel, panel_notes, panel_pins (normalized x/y from top left), locks, drift and pending proposals. Use scope=full for all samples and panels.",
+        dict(scope=dict(enum=["focus", "full"])),
     ),
     tool(
         "study_impact",
@@ -37,7 +41,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Create with paper and figures, adjust with edits by panel, "
+        "Submit for review. Create with paper_config and figures, adjust with edits by panel, "
         "revise with refresh or profiles, or supply the complete grid of {id,title,panels}.",
         dict(
             kind=dict(type="string", enum=["create", "adjust", "revise", "grid"]),
@@ -45,7 +49,8 @@ TOOLS = [
             agent=STRING,
             note=STRING,
             base_generation=dict(type=["string", "null"]),
-            paper=OBJECT,
+            paper_config=OBJECT,
+            theme=STRING,
             figures=ROWS,
             edits=OBJECT,
             grid_target=STRING,
@@ -63,32 +68,227 @@ TOOLS = [
         dict(panel=STRING, watch=OBJECT),
         ["panel"],
     ),
-    tool("rules_catalog", "List available material plotting rules and units."),
+    tool(
+        "rules_catalog",
+        "Index by category, search query or exact rule_id for input contracts.",
+        dict(query=STRING, category=STRING, rule_id=STRING),
+    ),
+    tool("study_list", "Recent papers."),
+    tool("study_switch", "Select paper by absolute path or recent name.", {}, ["paper"]),
+    tool(
+        "panel_crop",
+        "Crop a panel or proposal. Box [left,top,right,bottom] in 0–1 coordinates.",
+        dict(
+            panel=STRING,
+            proposal_id=STRING,
+            box=dict(
+                type="array",
+                minItems=4,
+                maxItems=4,
+                items=dict(type="number", minimum=0, maximum=1),
+            ),
+        ),
+        ["panel", "box"],
+    ),
 ]
+TOOLS.extend(
+    [
+        tool("open_workbench", "Open the current paper for interactive review."),
+        tool(
+            "app",
+            "Workbench callbacks.",
+            dict(
+                action=dict(enum=["view", "image", "context", "accept", "reject"]),
+                panel=STRING,
+                selected_panel=STRING,
+                hd=dict(type="boolean"),
+                proposal_id=STRING,
+                side=dict(enum=["before", "after"]),
+                note=STRING,
+                reason=STRING,
+                add_pin=OBJECT,
+                update_pin=OBJECT,
+                remove_pin=STRING,
+            ),
+            ["action", "paper"],
+        ),
+    ]
+)
+for spec in TOOLS:
+    if spec["name"] in ("sciplot_study_brief", "sciplot_study_propose", "sciplot_open_workbench"):
+        spec["_meta"] = app_resource.LINK
+    if spec["name"] == "sciplot_app":
+        spec["_meta"] = dict(ui=dict(visibility=["app"]))
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 
-def call(path, worker, params):
-    name = params.get("name")
-    if name not in {t["name"] for t in TOOLS}:
-        raise ValueError("Unknown tool.")
-    args = params.get("arguments", {})
-    from sciplot_core.cli.entrypoint import _failure
+def rules(args):
     from sciplot_core.rendering_contract.quantities import catalog
 
-    try:
-        op = name.split("_")[-1]
-        result = catalog() if op == "catalog" else handle(path, {**args, "op": op}, renderer=worker)
-        failed = False
-    except Exception as exc:
-        result = _failure(exc)
-        failed = True
+    catalog_data = catalog()
+    rows = []
+    for name, contract in catalog_data["rules"].items():
+        category = contract.get("marks", "line")
+        summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
+        key = (name + " " + summary).lower()
+        if args.get("category", "").lower() not in key or args.get("query", "").lower() not in key:
+            continue
+        if args.get("rule_id", name) != name:
+            continue
+        row = dict(rule_id=name, summary=summary)
+        if args.keys() & {"rule_id", "query"}:
+            row["contract"] = contract
+            row["axes"] = {
+                v: catalog_data["axes"][v]
+                for v in (contract.get("x"), contract.get("y"))
+                if isinstance(v, str) and v in catalog_data["axes"]
+            }
+        rows.append(row)
+    return dict(rules=rows)
+
+
+def focus(study, scope):
+    view = brief(study, sidebar=True)
+    view["preflight_errors"] = view["preflight"]["contract"]
+    if scope == "full":
+        return {k: v for k, v in view.items() if k not in ("lineage", "reviews", "history")}
+    result = {
+        k: view[k]
+        for k in (
+            "title",
+            "generation",
+            "figure_count",
+            "pending_proposals",
+            "drift",
+            "preflight_errors",
+            "locked_panels",
+        )
+    }
+    result["context"] = {
+        k: view["context"][k] for k in ("selected_panel", "panel_notes", "panel_pins")
+    }
+    return result
+
+
+def crop(study, worker, args):
+    from io import BytesIO
+    from PIL import Image
+    import base64
+
+    name = args["panel"]
+    if "proposal_id" in args:
+        raw = proposals.artifact(study, proposals.load(study, args["proposal_id"]), name, "after")
+    else:
+        raw = previews.sync(study, worker, name, hd=True)[name][1]
+    with Image.open(BytesIO(raw)) as img:
+        x, y, right, bottom = [
+            round(n * size) for n, size in zip(args["box"], img.size * 2, strict=True)
+        ]
+        if right <= x or bottom <= y:
+            raise ValueError("Crop must have positive area.")
+        tile = img.crop((x, y, right, bottom))
+        tile.thumbnail((768, 768))
+        out = BytesIO()
+        tile.save(out, "PNG")
     return dict(
-        content=[dict(type="text", text=json.dumps(result, ensure_ascii=False))], isError=failed
+        content=[
+            dict(type="image", mimeType="image/png", data=base64.b64encode(out.getvalue()).decode())
+        ]
     )
 
 
-def reply(path, worker, msg):
+def answer(data, summary):
+    return dict(content=[dict(type="text", text=summary)], structuredContent=data, isError=False)
+
+
+def invoke(path, worker, op, args, server):
+    if op == "catalog":
+        data = rules(args)
+        ids = [row["rule_id"] for row in data["rules"]]
+        if len(ids) > 12:
+            return answer(data, f"{len(ids)} rules · use query or rule_id for a contract")
+        return answer(data, ", ".join(ids) or "No rules")
+    if op == "list":
+        rows = recent.papers()
+        return answer(dict(papers=rows), " · ".join(r["title"] for r in rows) or "No recent papers")
+    selector = args.pop("paper", None)
+    study = Study(recent.resolve(selector) if selector or not path else path)
+    if op == "switch":
+        if server:
+            server.switch(str(study.root))
+            title = server.title
+        else:
+            state, _, doc, _ = study.snapshot()
+            proposals.validate_grid(state["grid"], doc)
+            title = state["title"]
+            recent.papers(study, title)
+        return answer(dict(title=title, path=str(study.root)), title)
+    if op == "crop":
+        return crop(study, worker, args)
+    if op == "app":
+        return answer(app_resource.action(study, worker, args), "")
+    if op == "workbench":
+        data = app_resource.view(study)
+        data["app"] = app_resource.attachment(study, worker, data["context"]["selected_panel"])
+        return answer(data, data["title"])
+    if op == "brief":
+        data = focus(study, args.get("scope", "focus"))
+        ctx = data["context"]
+        data["app"] = app_resource.attachment(study, worker, ctx["selected_panel"])
+        summary = f"{data['title']} · {data['figure_count']} panels · {ctx['selected_panel'] or 'no selection'} · {len(data['pending_proposals'])} pending"
+        if data["drift"] or data["preflight_errors"]:
+            summary += " · check upstream and contracts"
+        return answer(data, summary)
+    if "paper_config" in args:
+        args["paper"] = args.pop("paper_config")
+    data = handle(study.root, {**args, "op": op}, renderer=worker)
+    if op == "propose":
+        app = app_resource.attachment(study, worker, proposal=data)
+        data = {
+            k: data[k]
+            for k in (
+                "proposal_id",
+                "status",
+                "title",
+                "layout_ok",
+                "layout_issues",
+                "review_panels",
+            )
+            if k in data
+        }
+        data["app"] = app
+        return answer(
+            data, "\n".join(["Pending " + data["proposal_id"], *data.get("layout_issues", [])])
+        )
+    return answer(data, json.dumps(data, ensure_ascii=False, separators=(",", ":"))[:340])
+
+
+def call(path, worker, params, server=None):
+    from sciplot_core.cli.entrypoint import _failure
+
+    name = params.get("name")
+    spec = next((t for t in TOOLS if t["name"] == name), None)
+    if not spec:
+        raise ValueError("Unknown tool.")
+    args = params.get("arguments", {})
+    error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
+    if error:
+        raise ValueError(error.message[:250])
+    try:
+        result = invoke(path, worker, name.split("_")[-1], dict(args), server)
+        if len(encode_json_line(result)) >= 2**20 - 512:
+            raise ValueError("Response exceeds 1 MiB. Request a smaller selection.")
+        return result
+    except Exception as exc:
+        result = _failure(exc)
+        return dict(
+            content=[dict(type="text", text=result["message"][:320])],
+            structuredContent=result,
+            isError=True,
+        )
+
+
+def reply(path, worker, msg, server=None):
     response = dict(jsonrpc="2.0", id=msg.get("id") if isinstance(msg, dict) else None)
 
     def error(code, message):
@@ -110,15 +310,21 @@ def reply(path, worker, msg):
         result = dict(
             protocolVersion=version if version in VERSIONS else VERSIONS[0],
             serverInfo=dict(name="sciplot", version=__version__),
-            capabilities=dict(tools={}),
+            capabilities=dict(tools={}, resources={}),
         )
     elif method == "ping":
         result = {}
+    elif method == "resources/list":
+        result = dict(resources=[app_resource.RESOURCE])
+    elif method == "resources/read":
+        if params.get("uri") != app_resource.URI:
+            return error(-32002, "Unknown resource")
+        result = dict(contents=[app_resource.resource()])
     elif method == "tools/list":
         result = dict(tools=TOOLS)
     elif method == "tools/call":
         try:
-            result = call(path, worker, params)
+            result = call(path, worker, params, server)
         except (TypeError, ValueError) as exc:
             return error(-32602, str(exc))
     else:
@@ -126,7 +332,7 @@ def reply(path, worker, msg):
     return dict(**response, result=result)
 
 
-def serve(path):
+def serve(path=None):
     source, out = sys.stdin.buffer, sys.stdout.buffer
     with redirect_stdout(sys.stderr), Renderer() as worker:
         while line := source.readline():
@@ -141,7 +347,14 @@ def serve(path):
                     while source.readline().strip():
                         pass
                     line = source.read(size)
-                response = reply(path, worker, decode_json(line))
+                msg = decode_json(line)
+                response = reply(path, worker, msg)
+                if (
+                    response
+                    and not response.get("result", {}).get("isError", True)
+                    and msg.get("params", {}).get("name") == "sciplot_study_switch"
+                ):
+                    path = None
             except ValueError:
                 response = dict(
                     jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error")

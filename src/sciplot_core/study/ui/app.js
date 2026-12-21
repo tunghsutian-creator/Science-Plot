@@ -192,7 +192,8 @@ function inspect() {
   showPhoto(name, preview(name,'detail'), preview(name), notify)
   $('aside').innerHTML = `<div class="row between">
     ${p.panel_size==='60x55'?'':`<span>${sizes(p.panel_size)} mm</span>`}
-    <a target="_blank" rel="noopener" href="/api/pdf/${url(name)}.pdf">矢量 PDF ${icon('open')}</a></div>
+    <div class="row files"><a target="_blank" rel="noopener" href="/api/pdf/${url(name)}.pdf">PDF ${icon('open')}</a>
+    <a href="/api/svg/${url(name)}.svg" download="${html(name)}.svg">SVG ${icon('download')}</a></div></div>
     ${swatches(p.samples)}
     <hr><button class="switch" data-action="lock" role="switch" aria-checked="${lock}">
       ${icon(lock ? 'lock' : 'unlock')}锁定定稿<i></i></button>
@@ -366,6 +367,10 @@ document.addEventListener('change',e => {
   if (input.id==='transfer' && input.value) perform(input,async () => {
     const p = await move(panel,0,input.value)
     return () => choose(p.proposal_id)
+  })
+  if (input.id==='style-preset') perform(input,async()=>{
+    const p=await api('theme',{theme:input.value,base_generation:state.generation})
+    return ()=>choose(p.proposal_id)
   })
   if (input.id==='choose') choose(input.value)
 })

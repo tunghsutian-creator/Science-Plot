@@ -8,6 +8,7 @@ function paint() {
   const w = viewport.clientWidth, h = viewport.clientHeight
   const ratio = Math.min(w / photo.naturalWidth, h / photo.naturalHeight)
   if (!Number.isFinite(ratio)) return
+  photo.style.width = photo.naturalWidth * ratio + 'px'
   x = clamp(x, Math.max(0, (photo.naturalWidth * ratio * scale - w) / 2))
   y = clamp(y, Math.max(0, (photo.naturalHeight * ratio * scale - h) / 2))
   photo.style.transform = `translate(${x}px, ${y}px) scale(${scale})`

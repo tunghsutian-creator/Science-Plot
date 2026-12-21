@@ -201,6 +201,10 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 raw = proposals.artifact(w, proposals.load(w, key), item[:-4], side)
                 return self.send(200, raw, "image/png")
+            case ["api", "svg", item] if item.endswith(".svg"):
+                return self.send(
+                    200, previews.svg(w, self.server.renderer, item[:-4]), "image/svg+xml"
+                )
             case ["api", view, item] if view in ("pdf", "preview", "detail"):
                 pdf = view == "pdf"
                 if item.endswith(".pdf" if pdf else ".png") and len(item) > 4:
@@ -226,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def mutate(self, parts, data):
         match parts:
+            case ["api", "recent", "remove"]:
+                return dict(recent=recent.papers(remove=data["path"]))
             case ["api", "reveal"]:
                 target = data["target"]
                 if target not in ("delivery", "delivery/figures", "figures"):
@@ -245,6 +251,15 @@ class Handler(BaseHTTPRequestHandler):
                     req["lock" if data["locked"] else "unlock"] = data["panel"]
                 else:
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
+            case ["api", "theme"]:
+                req = dict(
+                    op="propose",
+                    kind="revise",
+                    agent="SciPlot",
+                    title="全稿风格 · " + data["theme"],
+                    theme=data["theme"],
+                    base_generation=data["base_generation"],
+                )
             case ["api", "grid"]:
                 req = dict(
                     op="propose", kind="grid", agent="SciPlot", title="调整图组", grid=data["grid"]
@@ -266,6 +281,34 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Unknown workbench action.")
         return handle(self.server.study.root, req, renderer=self.server.renderer)
 
+    def mcp(self):
+        from . import mcp
+
+        if self.command != "POST":
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.end_headers()
+            return
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 2**20 or self.headers.get_content_type() != "application/json":
+            return self.send_error(400)
+        if self.headers.get("MCP-Protocol-Version", mcp.VERSIONS[0]) not in mcp.VERSIONS:
+            return self.send_error(400)
+        try:
+            msg = decode_json(self.rfile.read(size))
+        except ValueError:
+            return self.send(
+                400,
+                encode_json_line(
+                    dict(jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error"))
+                ),
+            )
+        with self.server.transition:
+            response = mcp.reply(self.server.study.root, self.server.renderer, msg, self.server)
+        return (
+            self.send(202, b"") if response is None else self.send(200, encode_json_line(response))
+        )
+
     def dispatch(self):
         if (
             self.headers.get_all("Host") != [self.server.host]
@@ -275,11 +318,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         route = urlsplit(self.path).path
         parts = [unquote(s) for s in route[1:].split("/")]
-        if parts in (["api", "switch"], ["api", "reveal"]) and self.headers.get_all("Origin") != [
-            self.server.url
-        ]:
+        if parts in (
+            ["api", "switch"],
+            ["api", "reveal"],
+            ["api", "recent", "remove"],
+        ) and self.headers.get_all("Origin") != [self.server.url]:
             return self.send_error(403)
         try:
+            if route == "/mcp":
+                return self.mcp()
             if self.command == "GET":
                 self.get(route, parts)
             else:

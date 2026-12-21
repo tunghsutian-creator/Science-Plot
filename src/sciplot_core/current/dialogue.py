@@ -61,7 +61,7 @@ def _in_place(scene, doc, gen, fig, stage, report, extra):
         report["scientific_audit"] != "passed"
         or report["publication_qa"] != "passed"
         or _read(stage, "figure.pdf")[1] != report["pdf_sha256"]
-        or project.digest(doc) != gen
+        or project.generation(doc) != gen
     ):
         raise ValueError("Staged project or audited PDF mismatch.")
     files = [(stage / "figure.pdf", pdf)]

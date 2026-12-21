@@ -103,3 +103,62 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
             with pytest.raises(HTTPError):
                 request(server, "reveal", dict(target=target))
         assert len(opened) == 2
+
+
+def test_mcp_streamable(tmp_path):
+    w = Study(tmp_path / "sample")
+    w.init()
+    with running(w.root) as server:
+
+        def post(msg, origin=server.url):
+            return urlopen(
+                Request(
+                    server.url + "/mcp",
+                    data=json.dumps(dict(jsonrpc="2.0", **msg)).encode(),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": origin,
+                        "Accept": "application/json, text/event-stream",
+                    },
+                ),
+                timeout=5,
+            )
+
+        with pytest.raises(HTTPError) as ex:
+            post(dict(method="ping", id=1), "http://outside.test")
+        assert ex.value.code == 403
+        assert post(dict(method="notifications/initialized")).status == 202
+
+        def call(name, **args):
+            result = json.load(
+                post(
+                    dict(
+                        method="tools/call",
+                        id=2,
+                        params=dict(name="sciplot_" + name, arguments=args),
+                    )
+                )
+            )["result"]
+            assert not result["isError"]
+            return result["structuredContent"]
+
+        assert call("study_list")["papers"][0]["title"] == "sample"
+        assert "grid" in call("study_brief", scope="full", paper="sample")
+        assert "grid" not in call("study_brief")
+        assert len(call("rules_catalog", rule_id="tensile_curve")["rules"]) == 1
+        assert len(call("rules_catalog", query="tensile")["rules"]) > 1
+        assert not call("rules_catalog", category="unknown")["rules"]
+
+
+def test_app_contract():
+    from sciplot_core.study import mcp
+
+    tools = {t["name"]: t for t in mcp.TOOLS}
+    assert tools["sciplot_app"]["_meta"]["ui"]["visibility"] == ["app"]
+    uri = tools["sciplot_open_workbench"]["_meta"]["ui"]["resourceUri"]
+    result = mcp.reply(
+        None, None, dict(jsonrpc="2.0", id=1, method="resources/read", params=dict(uri=uri))
+    )
+    page = result["result"]["contents"][0]
+    assert page["mimeType"] == "text/html;profile=mcp-app"
+    assert "ui/initialize" in page["text"] and "script src" not in page["text"]

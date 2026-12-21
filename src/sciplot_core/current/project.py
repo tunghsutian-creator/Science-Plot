@@ -66,8 +66,32 @@ def project_path(value):
     return path.parent.resolve() / path.name
 
 
+def _archive(project):
+    """One embedded style per digest across every figure in a paper."""
+    styles = {}
+    figures = []
+    for original in project["figures"]:
+        fig = original
+        spec = fig["spec"]
+        binding = spec.get("rendering_contract", {})
+        if "snapshot" in binding:
+            ref = {k: v for k, v in binding.items() if k != "snapshot"}
+            key = ref["content_hash"]
+            if styles.setdefault(key, binding["snapshot"]) != binding["snapshot"]:
+                raise ValueError("Conflicting snapshots for a style.")
+            fig = dict(fig, spec=dict(spec, rendering_contract=ref))
+        figures.append(fig)
+    if not styles:
+        return project
+    return dict(project, paper=dict(project["paper"], embedded_styles=styles), figures=figures)
+
+
+def generation(project):
+    return digest(_archive(project))
+
+
 def pack(project):
-    raw = encode(project)
+    raw = encode(_archive(project))
     if len(raw) > MAX_BYTES:
         raise ValueError("Project exceeds the 256 MiB uncompressed limit.")
     seal = hashlib.sha256(raw).digest()
@@ -134,6 +158,7 @@ def unpack(blob):
                 "height_mm",
                 "fixed_width_mm",
                 "reference_lines",
+                "composition",
             }
             != required
             or fig.get("height_mm", 55.0) not in (55, 110)
@@ -159,6 +184,16 @@ def unpack(blob):
         raise ValueError("Preprocessing script references or content are invalid.")
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate figure identity.")
+    styles = project.get("paper", {}).pop("embedded_styles", {})
+    if styles:
+        from sciplot_core.rendering_contract.registry import CUSTOM_ID, require_binding
+
+        for key, snapshot in styles.items():
+            require_binding(dict(contract_id=CUSTOM_ID, content_hash=key, snapshot=snapshot))
+        for fig in project["figures"]:
+            binding = fig["spec"]["rendering_contract"]
+            if binding["contract_id"] == CUSTOM_ID:
+                binding["snapshot"] = styles[binding["content_hash"]]
     return project, checksum.hex()
 
 

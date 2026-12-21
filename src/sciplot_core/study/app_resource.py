@@ -1,0 +1,113 @@
+"""SEP-1865 resource and small, paper-bound view operations."""
+
+from base64 import b64encode
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+
+from . import brief, handle, previews, proposals
+
+URI = "ui://sciplot/workbench.html"
+RESOURCE = dict(
+    uri=URI,
+    name="SciPlot",
+    mimeType="text/html;profile=mcp-app",
+    _meta=dict(ui=dict(prefersBorder=False)),
+)
+LINK = {
+    "ui": {"resourceUri": URI},
+    "com.google.antigravity/ui": {
+        "entrypoints": [dict(type="aux_pane", title="SciPlot", hideFloatingComposer=True)]
+    },
+}
+UI = Path(__file__).with_name("ui")
+
+
+def resource():
+    def inline(name):
+        lines = (UI / (name + ".js")).read_text().splitlines()
+        return "\n".join(
+            line.removeprefix("export ")
+            for line in lines
+            if not line.startswith(("import ", "export {"))
+        )
+
+    scripts = "\n".join(inline(k) for k in ("common", "comparison", "pins", "bridge"))
+    page = (
+        (UI / "embedded.html")
+        .read_text()
+        .replace("/*css*/", (UI / "style.css").read_text())
+        .replace("/*js*/", scripts)
+    )
+    return dict(RESOURCE, text=page)
+
+
+def image(raw, width):
+    with Image.open(BytesIO(raw)) as loaded:
+        tile = loaded
+        tile.thumbnail((width, width))
+        out = BytesIO()
+        if width <= 80:
+            tile = tile.convert("RGB").quantize(colors=16, dither=Image.Dither.NONE)
+        tile.save(out, "PNG", optimize=True)
+    return "data:image/png;base64," + b64encode(out.getvalue()).decode()
+
+
+def attachment(study, worker, name=None, proposal=None):
+    app = dict(paper=str(study.root))
+    if proposal:
+        app["proposal_id"] = proposal["proposal_id"]
+        if proposal["panels"]:
+            name = next(iter(proposal["panels"]))
+            side = "after" if proposal["panels"][name]["after_size"] else "before"
+            raw = proposals.artifact(study, proposal, name, side)
+    elif name:
+        raw = previews.sync(study, worker, name)[name][1]
+    if name:
+        app.update(panel=name, thumbnail=image(raw, 72))
+    return app
+
+
+def view(study):
+    state = brief(study, sidebar=True)
+    reviews = []
+    for row in state["reviews"]:
+        panels = {
+            n: {k: p[k] for k in ("before_size", "after_size", "change_kinds")}
+            for n, p in row["panels"].items()
+        }
+        reviews.append(
+            dict(
+                proposal_id=row["proposal_id"],
+                title=row["title"],
+                panels=panels,
+                stale=row["stale"],
+            )
+        )
+    return dict(
+        title=state["title"],
+        context=state["context"],
+        grid=state["grid"],
+        reviews=reviews,
+        generation=state["generation"],
+    )
+
+
+def action(study, worker, args):
+    op = args.pop("action")
+    if op == "view":
+        return view(study)
+    if op == "image":
+        name = args["panel"]
+        if "proposal_id" in args:
+            record = proposals.load(study, args["proposal_id"])
+            if record["status"] != "pending":
+                raise ValueError("Proposal already reviewed.")
+            raw = proposals.artifact(study, record, name, args["side"])
+        else:
+            raw = previews.sync(study, worker, name, hd=args.get("hd", False))[name][1]
+        return dict(src=image(raw, 1800 if args.get("hd") else 720))
+    if op == "context":
+        return study.focus(dict(args, op=op))
+    return handle(study.root, dict(args, op=op), renderer=worker)

@@ -58,11 +58,21 @@ def publish(output_dir, inputs, *, kind, baseline=None, renderer=None):
             install_new_delivery(stage, dest)
 
 
-def render(fig, workspace, tiff, renderer, *, watch=None):
+def sample_names(fig):
+    return {s["dataset_id"]: s.get("sample_id", s["sample"]) for s in fig["sources"]}
+
+
+def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
     try:
         renderer.prepare()  # Overlap private Qt startup with compilation.
         ir = compile_plot(fig)
-        result = renderer.paint(ir, workspace, tiff, **({"watch": watch} if watch else {}))
+        result = renderer.paint(
+            ir,
+            workspace,
+            tiff,
+            **({"watch": watch} if watch else {}),
+            **({"svg": sample_names(fig)} if svg else {}),
+        )
     except Exception as exc:
         exc.panel = fig["name"]
         raise
@@ -79,7 +89,7 @@ def render(fig, workspace, tiff, renderer, *, watch=None):
         warnings.extend(crossing_warnings(ir))
     return {
         key: result[key]
-        for key in ("ir_hash", "scientific_hash", "pdf_sha256", "tiff_300_sha256")
+        for key in ("ir_hash", "scientific_hash", "pdf_sha256", "tiff_300_sha256", "svg_sha256")
         if key in result
     } | {
         "scientific_audit": result["scientific_audit"]["status"],
@@ -116,15 +126,17 @@ def panel_data(panel, evidence, *, include_width=False):
         "sources": fig["sources"],
         "script": fig["script"],
         "datasets": fig["datasets"],
-        **{k: state[k] for k in ("panel_size", "reference_lines") if k in state},
+        **{k: state[k] for k in ("panel_size", "reference_lines", "composition") if k in state},
         "series": state["series"],
         "axes": state["axes"],
     }
 
 
-def panel_files(stem, tiff, *, manuscript=False, with_data=True, csv=True):
+def panel_files(stem, tiff, *, manuscript=False, svg=True, with_data=True, csv=True):
     image = f"figures/{stem}" if manuscript else stem
     files = {"pdf": image + ".pdf"}
+    if manuscript and svg:
+        files["svg"] = f"figures_svg/{stem}.svg"
     if tiff:
         files["tiff_300"] = image + ".tiff"
     if with_data:
@@ -145,7 +157,7 @@ def expected_hashes(panel, evidence, files, *, recorded=None):
     result = {
         name: evidence[role + "_sha256"]
         for role, name in files.items()
-        if role in ("pdf", "tiff_300")
+        if role in ("pdf", "tiff_300", "svg")
     }
     for name, raw in source_files(panel, evidence, files):
         digest = sha256(raw).hexdigest()
@@ -166,8 +178,10 @@ def expected_hashes(panel, evidence, files, *, recorded=None):
 def write_panel(panel, stage, files, renderer):
     with TemporaryDirectory(dir=stage) as tmp:
         pdf = Path(tmp) / "figure.pdf"
-        evidence = render(panel.figure, pdf.parent, "tiff_300" in files, renderer)
-        for role in ("pdf", "tiff_300"):
+        evidence = render(
+            panel.figure, pdf.parent, "tiff_300" in files, renderer, svg="svg" in files
+        )
+        for role in ("pdf", "tiff_300", "svg"):
             if role in files:
                 target = stage / files[role]
                 pdf.with_suffix(target.suffix).rename(target)

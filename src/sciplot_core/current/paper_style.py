@@ -319,6 +319,9 @@ def _validate_axes(fig, view, publication):
 def style_panel(fig, styles, link=None, *, restyle=False):
     """Project a shared style before fitting, then enforce it on later edits."""
     view = fig["spec"]["views"][0]
+    from .themes import profiles
+
+    styles = profiles(styles, fig["spec"].get("rendering_contract"))
     paper = _PaperStyle(fig, styles, link, restyle)
     for i, (src, layer) in enumerate(zip(fig["sources"], data_layers(view), strict=True)):
         if link is not None:

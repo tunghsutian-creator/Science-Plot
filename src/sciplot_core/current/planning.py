@@ -109,6 +109,9 @@ class Review:
         if "rule_id" not in item and not self._identify(item, cache):
             return True
         name, rule = rule_for(item.get("rule_id"))
+        if name == "composite_plot":
+            # Column bindings live on individual layers.
+            return False
         before = len(self.issues)
         missing = {}
         for i, (table, opts) in enumerate(_bindings(item, name, rule, cache), 1):

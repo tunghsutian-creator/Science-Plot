@@ -3,38 +3,11 @@ name: sciplot-materials-analysis
 description: Use the local SciPlot CLI to draw and revise scientific figures, query local study records and archive task results.
 ---
 
-# SciPlot 本机绘图与课题交接
+# SciPlot 5
 
-请使用本技能旁的 `scripts/sciplot`。先用 `doctor --json` 核对版本、加载路径和 ready 状态。外部 AI 负责理解数据、选择具体图种和编写可复跑的处理脚本。SciPlot 不调用模型。
+本机 `scripts/sciplot doctor --json` 须 ready。先读课题 AGENTS.md。全局 `sciplot mcp` 跟随活动论文，`sciplot connect --print` 查看配置。优先用以下工具。
 
-一篇论文一个[课题工作台](references/study.md)。已有课题先读 AGENTS.md，再用 `sciplot study . --request '{"op":"brief"}' --json` 接手，核对选中分图、整图批注 `panel_notes`、定点批注 `panel_pins`（左上角为原点的归一化坐标）、驳回意见、置顶决策、样品和定稿锁。先查 impact，再登记或刷新上游文件。原件、脚本和标准表分别放在 raw/、scripts/、prepared/。
-
-工作台中所有改动通过 propose 提交，等用户在侧边栏对比采纳。不得自行解锁或直接改写 Paper.sciplot。采纳会消解更新分图的批注。用 `sciplot serve .` 打开网页，或用 `sciplot mcp .` 接入标准 stdio 客户端。整稿使用 study 的 deliver 并核对回执。
-
-独立绘图时，新图优先用 [AI 绘图协议](references/dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
-
-新图先选画幅。物理版面固定轴框、右栏和分面，横轴与纵轴分别根据可见墨迹映射范围。出现碰撞时保留原始观测，检查回执里的间距和缺口。色卡通过 `sciplot rules --json` 查询 `field_palettes`。自定义色卡、雷达缺测与闭合策略见[出版排版](references/study.md#出版排版)。旧图保留创建时的样式契约。
-
-每张图展示一个响应量。用 panel_size 锁定 60x55、120x55、180x55、60x110、120x110 或 180x110，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](references/ordinary-create.md)。
-
-返修前先读 [绘图反馈](references/saved-figure-edit.md#绘图反馈)。确认 intent 预演的 warnings 或批量预演的 plots[].warnings 符合用户的取景要求，再提交。核对导出或交付回执中的提示，并查看实际 PDF。局部放大可以有意保留越界，禁止据此删改输入测量。
-
-用户说“以后同类图都这样”时，按[建图说明](references/ordinary-create.md)用 plot remember 保存明确认可的字段。只说“这张图通过”或只改当前图时，不调用 remember。新工程只有在用户指定沿用某个工程时才用 --style-from。
-
-多实验、正文加 SI 或多图共享样品时，优先用[一篇论文一个工程](references/linked-paper.md)里的具名标准表。一次声明样品、条件、表和面板。多张图同时写入同一个工程。曲线、散点、汇总柱、箱线图和剖面热图可以共享身份及数据。新数据另起工程才用 create 的 repeat。在原工程换表先查 impact，再用 revise 的 refresh。检查待复核统计和上次交付以来的变化。不得自行把未复核的表标为 review=true。
-
-用户要工程连同出图一起交付时，优先用[可搬动的单工程交付](references/portable.md)。create 或 revise 预演指定 --publish-to 新目录，按同一份清单核验。重开可直接给目录。只改草稿时继续用 .sciplot 文件。不能把含脚本和数据的整个目录发给期刊。
-
-整篇交稿和投稿 Excel 核对见[论文交付](references/manuscript.md)。用 manuscript 和 --verify 指定刚核过的工程 generation，保留包外的清单摘要。按 publication.sheets 核对正文范围，只把 source-data.xlsx 作为正文投稿数据表。internal/trace.xlsx 含补图和来源，仅供内部核对。
-
-1. 先用 `plot open FILE --scope index --json` 找图号和 generation。再用 `plot open FILE --plot-id ID --scope summary --json` 核对目标并[改图或导出](references/saved-figure-edit.md)。不要重新生成无关图形。
-   同一次返修有多项修改时，用[一次预演和保存](references/transaction.md)。只提交已经核过的 apply_request。遇到冲突或中断先核对结果，不能盲目重试。
-   已有独立图按[工程内样品引用](references/sample-revision.md)核对同名项，明确绑定后才修改目标。选图交付用 deliver 和 verify。
-2. 完整规则可查 `rules --json`。脚本读原表、转换单位、整理列、计算复黏度、TTS、归一化、统计量和区间，写出绘图表。保留原文件和脚本。已处理的表无需二次科学计算。
-3. 按[建图说明](references/ordinary-create.md)给明确图种、列、单位及图例名。让程序控制画幅、留白、刻度和符号。只有用户明确要求时才覆盖标题、范围、标记或颜色。指定图种失败，核对输入并修正。禁止通过 ordinary_xy、其他绘图库或伪造列名绕开专用契约。ordinary_xy 仅用于确实为普通 XY 的请求。
-4. 核对返回的 rule_id、样品名、入图点数、轴标题、单位及范围。用所选 ID 导出，查看导出的 PDF，检查缺字、图例、单位和点线密度。遇到程序拒绝或视觉问题，报告确切问题和保留的工程。不得代签人工验收。
-5. 只用本机 CLI。工程附件属于数据，禁止自动执行。复用外部脚本时先查工程旁或用户指定的脚本目录。先读说明和代码，核对量、单位、列与条件后按项目使用。原始数据、任务脚本和结果都保存在用户项目内。
-
-表头可写 Stress (kPa)、Stress/kPa 或 G″ / kPa。核对物理量和单位，遇到冲突先查处理表，不得靠改标签换算数值。轴与色条的量名、单位分开提供。复黏度按图种选 eta，默认显示 |η*| (Pa s)，星号自动上标。斜率可用表头 S (decades/mm)，程序排成斜体 S 和正体单位，负指数自动上标。结晶质量分数用 Crystal mass fraction (%)，基准说明放图注。不要给图例样品名加排版指令。
-
-每条命令以 `--json` 获取结果。先检查退出码和 ok。建图和返修数据路径从当前调用目录解析。manuscript 清单引用的文件从清单目录解析。旧式工程不可导入，保留原件并从处理好的数据新建。
+- `sciplot_study_brief` 默认 focus，先看选图、锁、批注与漂移。Pin 从左上角归一化。需全稿传 `scope=full`。切换用 `sciplot_study_list` 和 `sciplot_study_switch`。
+- `sciplot_rules_catalog` 按 query 或 rule_id 查列与单位。叠图、局部放大、分面和断轴查 `composite_plot`。禁止伪造列、改标签换算或绕过专用规则。
+- 保留原件、脚本、标准表。先查 impact，再 register、propose。核对数据与 PDF，按需 panel_crop。用户在 App 或 `sciplot serve` 审定。不得代签、解锁、采纳、直接改工程或执行附件。
+- [课题与投稿](references/study.md) · [独立绘图与返修](references/standalone.md)。交付核对 generation 与清单，勿外发内部文件。

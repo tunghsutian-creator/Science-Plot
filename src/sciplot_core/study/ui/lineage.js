@@ -29,10 +29,8 @@ function trace(state) {
     const label = `<b>${i}</b>`
     if (rows.length<2) {
       const value = rows[0]
-      const same = focus && i===3 && value?.split('.')[0]===panel
-      const text = same?value.split('.').at(-1).toUpperCase():value
       return `<div class="track">${label}<div class="row between">
-        <strong>${title}</strong><span title="${html(value)}">${html(text || '尚未登记')}</span></div></div>`
+        <strong>${title}</strong><span title="${html(value)}">${html(value || '尚未登记')}</span></div></div>`
     }
     return `<div class="track">${label}<details><summary>${title} · ${rows.length}</summary>
       ${rows.map(text=>`<p>${html(text)}</p>`).join('')}</details></div>`
@@ -86,6 +84,10 @@ export function inspector(state,swatches) {
       const group = ids.filter(id=>(state.samples[id].role==='reference')===ref)
       return group.length ? `<h3>${ref?'文献对照':'实验配方'}</h3>${swatches(group,true)}` : ''
     }).join('')}</details>` : ''
-  return `<div class="columns">${trace(state)}<div class="stack">${checks(state)}${palette}</div></div>
+  return `<div class="columns">${trace(state)}<div class="stack">${checks(state)}
+    <div class="card row between"><h3>出版风格</h3>
+      <div class="select"><select id="style-preset" aria-label="切换出版风格" title="选择后生成全稿提案">
+      ${state.styles.map(t=>`<option value="${html(t)}" ${t===state.theme?'selected':''}>${html(({default:'默认',enclosed:'经典全框',minimal:'极简高对比'})[t]??t)}</option>`).join('')}
+      </select>${icon('down')}</div></div>${palette}</div></div>
     ${state.history.length ? historyList(state) : ''}`
 }

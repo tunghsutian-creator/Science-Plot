@@ -8,7 +8,11 @@ import re
 
 @lru_cache(maxsize=1)
 def catalog():
-    return json.loads(Path(__file__).with_name("rules.json").read_bytes())
+    from .composite import COMPOSITE
+
+    data = json.loads(Path(__file__).with_name("rules.json").read_bytes())
+    data["rules"]["composite_plot"] = COMPOSITE
+    return data
 
 
 def header(value):

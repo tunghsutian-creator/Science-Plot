@@ -21,7 +21,7 @@ const paths = {
   lock:'M6 10h12v11H6z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2',
   unlock:'M6 10h12v11H6z M8 10V7a4 4 0 0 1 8 0 M12 15v2',
   next:'M9 5l7 7-7 7', left:'M19 12H5m6-6-6 6 6 6', right:'M5 12h14m-6-6 6 6-6 6',
-  open:'M13 4h7v7m0-7L9 15M9 5H4v15h15v-5', tick:'M4 12l5 5L20 6',
+  download:'M5 16v4h14v-4M12 3v12m-5-5 5 5 5-5', open:'M13 4h7v7m0-7L9 15M9 5H4v15h15v-5', tick:'M4 12l5 5L20 6',
   cross:'M6 6l12 12M18 6 6 18', copy:'M9 9h11v12H9zM15 6V3H4v12h2',
   circle:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0', triangle:'M12 2 23 21H1Z',
   triangledown:'M12 22 23 3H1Z', diamond:'M12 1 23 12 12 23 1 12Z', square:'M3 3h18v18H3Z',

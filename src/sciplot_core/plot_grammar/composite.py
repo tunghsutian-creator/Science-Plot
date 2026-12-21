@@ -1,0 +1,273 @@
+"""Resolve compound views in the original physical frame without altering any observations."""
+
+from copy import deepcopy
+from math import isfinite, log10, ceil, floor
+from .domain_values import linear_ticks, publication_bounds
+
+
+def numbers(seq, n):
+    if (
+        not isinstance(seq, list)
+        or len(seq) != n
+        or not all(type(x) in (int, float) and isfinite(x) for x in seq)
+    ):
+        raise ValueError(f"Supply {n} finite coordinates.")
+    return seq
+
+
+def interval(bounds):
+    lo, hi = numbers(bounds, 2)
+    if lo >= hi:
+        raise ValueError("An interval needs increasing endpoints.")
+    return lo, hi
+
+
+def dimension(d):
+    if d not in ("x", "y"):
+        raise ValueError("Choose x or y.")
+    return "xy".index(d)
+
+
+def split(frame, i, weights, gap):
+    numbers(weights, len(weights))
+    if min(weights) <= 0:
+        raise ValueError("Use positive facet weights.")
+    cursor = frame[i]
+    for wt in weights:
+        box = list(frame)
+        box[i] = cursor
+        box[i + 2] = (frame[i + 2] - gap) * wt / sum(weights)
+        if box[i + 2] < 10:
+            raise ValueError("Increase panel size for this split.")
+        yield box
+        cursor += box[i + 2] + gap
+
+
+def frames(ir):
+    plan = ir["composite"]
+    panel = ir["layout"]["panels"][0]
+    box = panel["plot_mm"]
+    x, y, w, h = box
+    ids = list(range(1, len(ir["views"][0]["layers"]) + 1))
+    domains = [list(s["domain"]) for s in ir["scales"]]
+    for d in plan["decorations"]:
+        if d["type"] == "annotation":
+            numbers(d["at"], 2)
+            if not isinstance(d["text"], str) or not d["text"].strip():
+                raise ValueError("Supply annotation text.")
+            if "arrow_to" in d:
+                numbers(d["arrow_to"], 2)
+        else:
+            dimension(d["axis"])
+            if d["type"] == "region":
+                interval(d["range"])
+            else:
+                numbers([d["value"]], 1)
+    main = dict(box=box, ids=ids, domains=domains)
+    if "inset" in plan:
+        inset = plan["inset"]
+        if (
+            set(inset) - {"x", "y", "position", "box", "highlight"}
+            or {"position", "box"} <= inset.keys()
+        ):
+            raise ValueError("Choose inset position or a normalized box.")
+        position = inset.get("position", "top-right")
+        if position not in {"top-right", "bottom-right", "top-left", "bottom-left"}:
+            raise ValueError("Choose an inset corner.")
+        rect = inset.get(
+            "box",
+            [
+                0.63 if "right" in position else 0.14,
+                0.075 if "top" in position else 0.53,
+                0.32,
+                0.34,
+            ],
+        )
+        a, b, p, q = numbers(rect, 4)
+        if min(a, b) < 0 or a + p > 1 or b + q > 1 or w * p < 12 or h * q < 9:
+            raise ValueError("Inset must fit inside the physical plot.")
+        windows = [inset[k] for k in "xy"]
+        for limits, (lo, hi) in zip(windows, domains, strict=True):
+            left, right = interval(limits)
+            if not lo <= left < right <= hi:
+                raise ValueError("The inset must zoom into the main axes.")
+        return [
+            main,
+            dict(box=[x + w * a, y + h * b, w * p, h * q], ids=ids, domains=windows, nested=True),
+        ]
+    result = []
+    if "axis_break" in plan:
+        br = plan["axis_break"]
+        if set(br) - {"axis", "range", "weights"}:
+            raise ValueError("Use axis, range and optional weights.")
+        i = dimension(br["axis"])
+        a, b = interval(br["range"])
+        lo, hi = domains[i]
+        if not lo < a < b < hi:
+            raise ValueError("Both sides of a break need a visible interval.")
+        scale = ir["scales"][i]
+        if scale["transform"] == "linear":
+            data = [
+                v
+                for ds in ir["datasets"].values()
+                for key, col in ds["columns"].items()
+                if key.startswith(br["axis"])
+                for v in col["values"]
+                if v is not None
+            ]
+            if min(data) < a and "minimum" in plan["auto_bounds"]:
+                lo = max(lo, min(data) - 0.12 * (a - min(data)))
+            if max(data) > b and "maximum" in plan["auto_bounds"]:
+                hi = min(hi, max(data) + 0.12 * (max(data) - b))
+        limits = [[lo, a], [b, hi]]
+        weights = numbers(br.get("weights", [1, 1]), 2)
+        if i:
+            weights = weights[::-1]
+            limits.reverse()
+        for frame, dom in zip(split(box, i, weights, 2.5), limits, strict=True):
+            ranges = list(domains)
+            ranges[i] = dom
+            result.append(dict(box=frame, ids=ids, domains=ranges, split=i))
+    elif "stack" in plan:
+        stack = plan["stack"]
+        i = 1 - dimension(stack["share"])
+        facets = stack["facets"]
+        if (
+            set(stack) != {"share", "facets"}
+            or not 2 <= len(facets) <= 4
+            or sorted(k for f in facets for k in f["layers"]) != ids
+        ):
+            raise ValueError("Partition all data layers into 2–4 facets, indexed from 1.")
+        weights = [f.get("weight", 1) for f in facets]
+        layers = ir["views"][0]["layers"]
+        for f, frame in zip(facets, split(box, i, weights, 0), strict=True):
+            if not f["layers"] or set(f) - {"layers", "weight", "label", "unit"}:
+                raise ValueError("Give each facet layers, optional weight and label.")
+            ranges = list(domains)
+            dim = "xy"[i]
+            cols = [ir["datasets"][layers[j - 1]["dataset_id"]]["columns"] for j in f["layers"]]
+            values = [
+                v
+                for row in cols
+                for k, col in row.items()
+                if k == dim or k.startswith(dim + "_")
+                for v in col["values"]
+                if v is not None
+            ]
+            lo, hi = min(values), max(values)
+            if ir["scales"][i]["transform"] == "log":
+                lo, hi = log10(lo), log10(hi)
+                pad = (hi - lo or 1) * 0.1
+                ranges[i] = [10 ** (lo - pad), 10 ** (hi + pad)]
+            else:
+                ranges[i] = publication_bounds(lo, hi, "curve", 0, frame[3], None, True)[0]
+            result.append(
+                dict(
+                    box=frame,
+                    ids=f["layers"],
+                    domains=ranges,
+                    split=i,
+                    label=f["label"],
+                    unit=f["unit"],
+                )
+            )
+    else:
+        return [main]
+    return result
+
+
+def ticks(scale, length, compact):
+    lo, hi = scale["domain"]
+    if scale["transform"] == "log":
+        ticks = [10.0**k for k in range(ceil(log10(lo)), floor(log10(hi)) + 1)]
+        if len(ticks) < 2:
+            ticks = linear_ticks([lo, hi])
+    else:
+        ticks = linear_ticks([lo, hi])
+    step = max(1, ceil(len(ticks) / max(2, min(3 if compact else 6, int(length / 7)))))
+    return ticks[::step]
+
+
+def materialize(ir):
+    """Project the sealed composition to Veusz views shared by audit and export."""
+    if "composite" not in ir:
+        return ir
+    units = frames(ir)
+    old = ir["views"][0]
+    layout = ir["layout"]
+    panel = layout["panels"][0]
+    views, panels, scales, guides = [], [], [], []
+    for n, unit in enumerate(units):
+        nested = unit.get("nested", False)
+        box = unit["box"]
+        k = unit.get("split")
+        vid = "view:inset" if nested else f"view:facet:{n}" if n else old["id"]
+        view = deepcopy(old)
+        view.update(id=vid, layers=[view["layers"][j - 1] for j in unit["ids"]])
+        cell = list(panel["cell_mm"])
+        part = dict(panel, view_id=vid, plot_mm=box, cell_mm=cell)
+        if nested:
+            part.update(parent_view=old["id"], cell_mm=panel["plot_mm"])
+        if k is not None:
+            part[("column", "row")[k]] = n
+            end = cell[k] + cell[k + 2] if n == len(units) - 1 else box[k] + box[k + 2]
+            if n:
+                cell[k] = box[k]
+            cell[k + 2] = end - cell[k]
+        for j, (a, original) in enumerate(zip(view["axes"], ir["scales"], strict=True)):
+            scale = dict(original, domain=unit["domains"][j])
+            if n:
+                scale["id"] += f":{n}"
+                a["id"] += f":{n}"
+                a["scale_id"] = scale["id"]
+                for layer in view["layers"]:
+                    layer["xy"[j] + "_scale"] = scale["id"]
+            scales.append(scale)
+            if nested or k == j:
+                a.update(
+                    ticks=ticks(scale, box[2 + j], nested), minor_ticks=[], tick_notation="general"
+                )
+                a["style"]["minor_ticks_visible"] = False
+                if k == j:
+                    lo, hi = scale["domain"]
+                    pad = (hi - lo) * min(0.19, (4 if j == 0 else 2) / box[2 + j])
+                    a["ticks"] = [
+                        t
+                        for t in a["ticks"]
+                        if (n == 0 or (t < hi - pad if j else t > lo + pad))
+                        and (n == len(units) - 1 or (t > lo + pad if j else t < hi - pad))
+                    ]
+            if nested:
+                a["label_visible"] = False
+                a["style"].update(font_size_pt=6, tick_length_pt=2, minor_ticks_visible=False)
+            if k is not None and j != k and n != (len(units) - 1 if k else 0):
+                a.update(label_visible=False, ticks=[], minor_ticks=[], decorations_visible=False)
+                a["style"]["minor_ticks_visible"] = False
+                if "axis_break" in ir["composite"]:
+                    a["visible"] = False
+            if k == j and "axis_break" in ir["composite"]:
+                a["label_visible"] = False
+            if k == j and unit.get("label"):
+                scale["unit"] = unit["unit"]
+                a["label"] = unit["label"]
+                a.pop("label_runs", None)
+        if not nested and ("axis_break" not in ir["composite"] or n == 0):
+            for guide in ir["guides"]:
+                if not guide["visible"]:
+                    continue
+                ids = {layer["id"] for layer in view["layers"]}
+                entries = [entry for entry in guide["entries"] if entry["layer_id"] in ids]
+                if entries:
+                    guides.append(
+                        dict(guide, id=guide["id"] + f":{n}", view_id=vid, entries=entries)
+                    )
+        views.append(view)
+        panels.append(part)
+    return dict(
+        ir,
+        layout=dict(layout, panels=panels),
+        views=views,
+        scales=scales,
+        guides=guides,
+        base_frame=panel["plot_mm"],
+    )

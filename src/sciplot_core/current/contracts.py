@@ -266,6 +266,14 @@ def validate_labels(fig):
         )
     ):
         raise ValueError("Radar geometry is fixed by its declared performance axes.")
+    units = {}
+    if "stack" in fig.get("composition", {}):
+        from .composite import facet_axis
+
+        role = facet_axis(fig)
+        for facet in fig["composition"]["stack"]["facets"]:
+            for n in facet["layers"]:
+                units[(f"source:{n - 1}", role)] = facet["unit"]
     owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
     seen = set()
     for layer, source in zip(data_layers(view), fig["sources"], strict=True):
@@ -276,9 +284,9 @@ def validate_labels(fig):
         for role in ("x", "y"):
             scale = scales[layer[role + "_scale"]]
             quantity_key = layer["mapping_semantics"][role]
-            if cols[role]["unit"] != scale["unit"] or quantity_key not in scale.get(
-                "quantity_members", [scale["quantity"]]
-            ):
+            if cols[role]["unit"] != units.get(
+                (key, role), scale["unit"]
+            ) or quantity_key not in scale.get("quantity_members", [scale["quantity"]]):
                 raise ValueError("Series quantity or unit differs from the axis.")
         if source["y_quantity"] != layer["mapping_semantics"]["y"]:
             raise ValueError("Response differs from its prepared source.")

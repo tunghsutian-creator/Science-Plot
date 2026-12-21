@@ -20,11 +20,11 @@ function draw() {
       <span class="glass">${i+1}</span></button>`).join('')
   $('#points').innerHTML = all.map((pin,i) => {
     const number = `<b>${i+1}</b>`
-    if (editor && pin.id===editor.id) return `<form id="pin-form" data-point="${i}">
+    if (editor && pin.id===editor.id) return `<div id="pin-form" data-point="${i}">
       <div class="row">${number}<textarea id="pin-text" rows="2" required aria-label="定点批注"
       placeholder="在这里修改…">${html(editor.text)}</textarea></div>
       <div class="row">${pin.id?'<button type="button" id="remove-pin">删除</button>':''}
-      <button type="button" id="cancel-pin">取消</button><button class="save">保存</button></div></form>`
+      <button type="button" id="cancel-pin">取消</button><button class="save">保存</button></div></div>`
     return `<button class="pin-row" data-point="${i}">${number}<span>${html(pin.text)}</span></button>`
   }).join('')
   for (const item of document.querySelectorAll('[data-point]')) {
@@ -43,13 +43,13 @@ function draw() {
   input.onkeydown = e => {
     if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) {
       e.preventDefault()
-      $('#pin-form').requestSubmit()
+      $('#pin-form .save').click()
     }
   }
   $('#cancel-pin').onclick = () => edit(null)
   if (editor.id) $('#remove-pin').onclick = () => save({remove_pin:editor.id})
-  $('#pin-form').onsubmit = e => {
-    e.preventDefault()
+  $('#pin-form .save').onclick = () => {
+    if(!input.reportValidity())return
     const {x,y,id,text} = editor
     save(id ? {update_pin:{id,text}} : {add_pin:{x,y,text}})
   }

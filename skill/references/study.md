@@ -1,6 +1,6 @@
-# SciPlot 4.0.0 论文工作台
+# SciPlot 5.0.0 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 4.0.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.0.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -103,16 +103,55 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 ## 标准 MCP
 
-将 MCP 客户端的 stdio 启动命令设为 sciplot 可执行文件，参数为 `["mcp","课题目录绝对路径"]`。服务支持逐行 JSON-RPC 2.0 与 Content-Length 消息。工具参数省略 op。
+运行 `sciplot connect --print` 检查握手并预览配置。`sciplot connect --client codex` 合并本机设置，也支持 claude、cursor、antigravity 和 all。stdio 参数为 `["mcp"]`，默认使用最近活动论文。传 `paper` 可指定绝对路径、目录名或唯一标题。显式传目录启动 `sciplot mcp .` 可固定初始论文。工作台同时提供 `POST http://127.0.0.1:47120/mcp`。
+
+支持 MCP Apps 的宿主可打开 `ui://sciplot/workbench.html`。先读 `content` 摘要，再按需解析 `structuredContent`，其中 app.thumbnail 是轻量预览。宿主决定哪些内容送入模型。`sciplot_app` 仅供嵌入页面回调。服务支持逐行 JSON-RPC 2.0 与 Content-Length 消息。工具参数省略 op。
 
 | 工具 | 用途 |
 | --- | --- |
-| `sciplot_study_brief` | 从当前焦点和批注接手 |
+| `sciplot_study_brief` | 默认 focus，网格与样品清单传 `scope=full` |
+| `sciplot_study_list`、`sciplot_study_switch` | 查询最近论文、切换当前论文 |
+| `sciplot_open_workbench` | 嵌入整组校样、批注、审定 |
+| `sciplot_panel_crop` | 指定 panel 与归一化 box 数组 [左, 上, 右, 下]，按需看局部图 |
 | `sciplot_study_impact` | 查询依赖和锁定范围 |
 | `sciplot_study_register` | 登记原件和脚本 |
 | `sciplot_study_propose` | 提交候选，等待用户审核 |
 | `sciplot_panel_inspect` | 按 panel 读轴、图例与系列，可传 `"watch":{"s1":[{"i":0}]}` 抽查坐标 |
-| `sciplot_rules_catalog` | 查询内置绘图规则和单位 |
+| `sciplot_rules_catalog` | 默认返回索引，category 筛选，query 或 rule_id 查询契约 |
+
+## 出版风格
+
+新论文用 `paper.theme` 指定风格。MCP 建图时将论文配置放在 `paper_config`。全稿换版提交 `{"op":"propose","kind":"revise","theme":"enclosed"}`。定稿锁仍有效。三套内置风格均保留 7 pt 轴标、6 pt 图例和原物理区域。
+
+| 风格 | 轴框与刻度 | 轴线 / 主线 | 色板 |
+|---|---|---|---|
+| default，别名 sciplot | 开放，朝外 | 0.8 / 1.0 pt | 对照组优先 |
+| enclosed | 全框，朝内，镜像 | 0.75 / 0.95 pt | Paul Tol Bright |
+| minimal | 开放，朝外，无次刻度 | 0.75 / 0.9 pt | Okabe-Ito |
+
+把以下示例保存为 `~/.sciplot/styles/lagoon.json` 后用 `theme="lagoon"` 选用。名称使用字母、数字、下划线或短横线。`extends` 指定一套内置风格，禁止递归继承。采用带点的扁平键。还可覆盖 `axis.frame_sides`（bottom、left、right、top 布尔值）、`axis.auto_mirror`、`axis.line_width_pt` 和 `font.family`。柱、箱填充及描边从主色派生。自定义契约按摘要随工程存储，外部文件的后续编辑不改变已存分图。
+
+```json
+{
+  "extends": "enclosed",
+  "palette.colors": ["#253048", "#008883", "#D65A32", "#8052AC", "#85992B", "#9C415A", "#4482AE"],
+  "axis.outer_ticks": true,
+  "axis.minor_ticks_visible": false,
+  "line.width_pt": 1.15
+}
+```
+
+## 组合绘图
+
+按 `rule_id=composite_plot` 检索语法。每层可覆盖 source、x、y、label、sample_id，使用已经处理好的数值列。line、scatter、fit、bar、box 使用原始观测或外部准备的结果。fit 只显示外部拟合曲线，box 需额外提供每组外算摘要。band 和 errorbar 的 low、high 是绝对上下界。region 与 rule 的 axis 取 x 或 y，annotation 的 at、arrow_to 使用数据坐标。示例需要已经存在的标准表。
+
+```json
+{"op":"propose","kind":"create","figures":[{"name":"Fig1a","rule_id":"composite_plot","source":"prepared/run.csv","x":"Time","y_label":"Signal","layers":[{"type":"line","y":"A"},{"type":"scatter","y":"B"}],"inset":{"position":"top-right","x":[1,2],"y":[3,5],"highlight":true}}]}
+```
+
+每幅图至多选一种分框。放大窗可改用 box [左, 上, 宽, 高] 的比例框。共享轴用 `"stack":{"share":"x","facets":[{"layers":[1],"weight":7},{"layers":[2],"weight":3}]}`，以 1 起算的数据图层序号划分 2 到 4 个分面。share 为 y 时左右排列。断轴用 `"axis_break":{"axis":"y","range":[20,60],"weights":[1,2]}`，比例按数值从低到高。原始观测保留在投稿表。
+
+灯箱的 SVG 链接按需导出。整稿交付同时核验 `figures/*.pdf`、`figures_svg/*.svg`、数据表和清单。Illustrator 中可按样品、坐标轴、图例和放大窗独立编辑，保留原文件作核验依据。
 
 ## 出版排版
 

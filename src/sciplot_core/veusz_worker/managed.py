@@ -23,7 +23,9 @@ def _read_ir(path: Path) -> tuple[dict[str, Any], str]:
     payload = path.read_bytes()
     validated = validate_ir(json.loads(payload.decode("utf-8")))
     validate_capabilities(validated)
-    return validated, sha256(payload).hexdigest()
+    from sciplot_core.plot_grammar.composite import materialize
+
+    return materialize(validated), sha256(payload).hexdigest()
 
 
 @contextmanager
@@ -80,7 +82,7 @@ def _audited_candidate(
 
 
 def render_panel_pdf(
-    ir_path: Path, destination: Path, *, tiff_300: Path | None = None, watch=None
+    ir_path: Path, destination: Path, *, tiff_300: Path | None = None, watch=None, svg=None
 ) -> dict[str, Any]:
     """Paint exact native formats from the same audited generated document."""
     from sciplot_core.studio_core.native_export_adapter import paint_native_format
@@ -101,6 +103,7 @@ def render_panel_pdf(
         candidate = Path(staging) / "document.vsz"
         targets = {
             "pdf": destination,
+            **({"svg": destination.with_suffix(".svg")} if svg is not None else {}),
             **({"tiff_300": tiff_300} if tiff_300 is not None else {}),
         }
         files = {fmt: Path(staging) / ("panel" + target.suffix) for fmt, target in targets.items()}
@@ -111,7 +114,12 @@ def render_panel_pdf(
         ):
             interface = import_module("veusz.document").CommandInterface(loaded)
             for fmt, path in files.items():
-                paint_native_format(interface, fmt, path)
+                if fmt == "svg":
+                    from .semantic_svg import export
+
+                    export(loaded, ir, svg, path)
+                else:
+                    paint_native_format(interface, fmt, path)
         if file_sha256(candidate) != audited_hash or file_sha256(ir_path) != ir_sha256:
             raise ValueError("The generated panel's audited document or IR changed during export.")
         hashes = {fmt: file_sha256(path) for fmt, path in files.items()}
@@ -130,6 +138,7 @@ def render_panel_pdf(
         "kind": "sciplot_generated_panel_pdf",
         "pdf": str(destination),
         "pdf_sha256": hashes["pdf"],
+        **(dict(svg=str(targets["svg"]), svg_sha256=hashes["svg"]) if svg is not None else {}),
         **(
             {"tiff_300": str(tiff_300), "tiff_300_sha256": hashes["tiff_300"]}
             if tiff_300 is not None

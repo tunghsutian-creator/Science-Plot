@@ -9,7 +9,7 @@ document.addEventListener('input',({target}) => {
 
 const aligned = info => info.before_size && info.before_size === info.after_size
 function differences(info) {
-  const names = {'panel.size':'物理尺寸', 'panel.reference_lines':'参考线', 'legend.visible':'图例可见',
+  const names = {'panel.theme':'出版风格','panel.size':'物理尺寸', 'panel.reference_lines':'参考线', 'legend.visible':'图例可见',
     'legend.location':'图例位置','legend.columns':'图例列数','x.range':'X 轴范围','y.range':'Y 轴范围',
     'x.ticks':'X 轴刻度','y.ticks':'Y 轴刻度','x.padding':'X 轴留白','y.padding':'Y 轴留白',
     'legend.order':'图例顺序','legend.labels':'图例名称',marker:'标记',marker_color:'标记颜色',fill_color:'填充颜色',
@@ -23,6 +23,9 @@ function differences(info) {
         `<span>${html(keys[k] ?? k)} ${format(k==='line_style' ? styles[x] ?? x : x)}</span>`).join(' ')
     }
     if (/^#[0-9a-f]{6}$/i.test(v)) return `<i class="color" style="background:${html(v)}"></i>${v}`
+    if (v==='default')return '默认'
+    if (v==='enclosed')return '经典全框'
+    if (v==='minimal')return '极简高对比'
     return html(v ?? '默认')
   }
   const groups = new Map()

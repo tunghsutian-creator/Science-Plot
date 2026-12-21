@@ -37,6 +37,11 @@ class Edit:
 def _step(edit, op, body):
     from . import preferences, revision, service, samples, external_stats
 
+    if op == "revise" and "theme" in body:
+        from .themes import revise
+
+        only_keys(body, {"theme"})
+        return revise(edit, body["theme"])
     if op == "intent":
         return service.edit_figure(edit, body)
     if op == "bind":
@@ -165,7 +170,7 @@ def prepare(op, body, doc, gen):
     preflight(doc)
     used = project.referenced_scripts(doc["figures"])
     doc["scripts"] = {k: v for k, v in doc["scripts"].items() if k in used}
-    proposed = project.digest(doc)
+    proposed = project.generation(doc)
     if proposed == gen:
         raise ValueError("No change to save.")
     return result, proposed

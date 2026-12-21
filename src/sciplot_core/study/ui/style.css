@@ -64,7 +64,7 @@ button, select, summary, a { cursor: pointer; font-weight: 510 }
 button, a, select, .switch i::before { transition: background .28s var(--ease), box-shadow .28s var(--ease), transform .28s var(--ease) }
 button:disabled { opacity: .42; cursor: default }
 button:not(.sheet .tile):active:enabled { transform: scale(.97) }
-:focus-visible, .wipe:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px }
+:focus-visible, .wipe:has(:focus-visible) .glass { outline: 2px solid var(--accent); outline-offset: 3px }
 svg { flex: none; width: 17px; height: 17px; vertical-align: middle }
 img { display: block; width: 100%; height: auto; background: #FFFFFF; color-scheme: light }
 .row { display: flex; align-items: center; gap: 8px }
@@ -96,6 +96,7 @@ header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: ce
   margin:0; border:none; width:min(400px,100vw - 2 * var(--gap)); max-height:calc(100dvh - var(--header) - 42px);
   padding:10px; color:inherit; border-radius:20px; overflow:auto }
 #choices button { width:100%; justify-content:space-between; text-align:left; padding:10px 12px; background:transparent; border-radius:12px }
+#choices button + button { width:auto; flex:none; color:var(--quiet) }
 #choices button span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 [data-theme=dark] #recent { background:rgba(34,34,38,.92) }
 ::placeholder { color:var(--quiet); opacity:1 }
@@ -167,9 +168,10 @@ dialog::backdrop { background: rgba(22,22,26,.52); -webkit-backdrop-filter: blur
 .marker { position:absolute; pointer-events:auto; translate:-50% -50%; background:none }
 .marker::before, .marker span { grid-area:1/1; box-shadow:0 1px 5px #0002, 0 0 0 1px #0003 }
 .marker::before { content:''; width:5px; height:5px; border-radius:50%; background:#323237; outline:1px solid white }
-.marker span { translate:var(--dx) var(--dy) }
+.marker span { translate:var(--dx) var(--dy); width:21px; height:21px; font-size:12px; background:#22222be6; color:white }
 .marker.linked span, #points .linked b { background:var(--accent); color:var(--bg) }
 #points b { background:var(--soft) }
+#style-preset { max-width:min(46vw,220px) }
 .pin-row { width:100%; text-align:left; justify-content:start; margin-bottom:7px; border-radius:14px; padding:8px }
 #pin-form .row { justify-content:end; gap:6px }
 #remove-pin { color:var(--alert); margin-right:auto }
@@ -184,6 +186,8 @@ dialog::backdrop { background: rgba(22,22,26,.52); -webkit-backdrop-filter: blur
 #position { font-size: 13px; font-weight: 560; min-width: 42px; text-align: center }
 .divider { width: 1px; height: 18px; margin-inline: 6px; background: var(--line) }
 aside { align-self: center; padding: 23px; max-height: 100%; border-radius: 20px; overflow: auto; overscroll-behavior: contain }
+aside .files { margin-left:auto; gap:16px }
+aside .files svg { width:14px; height:14px }
 aside a, [data-action=clear] { background: transparent; padding: 0; min-height: 26px }
 .samples { flex-wrap: wrap; gap: 8px; margin-top: 11px }
 .samples button { flex-wrap: wrap; padding: 5px 10px; background: var(--choice); border-radius: 12px }

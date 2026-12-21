@@ -83,13 +83,17 @@ def render(study, doc, fig, renderer, entry=None):
         ):
             raise ValueError("Unverified native rendering.")
         image = png(root, "figure", fig)
+    from sciplot_core.plot_grammar.current_view import crossing_warnings
+
     evidence = dict(
         ir_hash=ir["ir_hash"],
         pdf_sha256=sha(raw),
         png_sha256=sha(image),
         scientific_audit="passed",
         publication_qa="passed",
-        warnings=ir["layout_qa"]["soft"] + receipt["publication_qa"].get("soft", []),
+        warnings=ir["layout_qa"]["soft"]
+        + receipt["publication_qa"].get("soft", [])
+        + list(crossing_warnings(ir)),
     )
     return raw, image, evidence
 
@@ -126,3 +130,16 @@ def sync(study, renderer, name=None, *, hd=False):
                 image = png(root, "detail", f, density=30)
         result[key] = (raw, image)
     return result
+
+
+def svg(study, renderer, name):
+    from sciplot_core.current.publication import render
+
+    _, _, doc, generation = study.snapshot()
+    fig = panels(doc)[name]
+    with TemporaryDirectory(dir=study.meta) as temp, paint_lock:
+        render(fig, Path(temp), False, renderer, svg=True)
+        data = Path(temp, "figure.svg").read_bytes()
+    if study.document()[1] != generation:
+        raise project.Conflict("The paper changed while exporting SVG.")
+    return data

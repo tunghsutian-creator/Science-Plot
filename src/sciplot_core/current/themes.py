@@ -1,0 +1,94 @@
+"""One immutable binding per figure. Keep the authored sample profiles in the paper."""
+
+from sciplot_core.rendering_contract.registry import (
+    HOUSE_ID,
+    CUSTOM_ID,
+    contract_binding,
+    contract_value,
+)
+from sciplot_core.rendering_contract.profiles import BUILTINS, freeze
+from .panel import panel_size
+
+
+def canonical(name):
+    return "default" if name == "sciplot" else name
+
+
+def binding(name):
+    name = canonical(name)
+    return contract_binding(BUILTINS[name]) if name in BUILTINS else freeze(name)
+
+
+def active(doc, cache):
+    name = canonical(doc.get("paper", {}).get("theme", "default"))
+    if name in BUILTINS:
+        return binding(name)
+    if doc["figures"]:
+        return doc["figures"][0]["spec"]["rendering_contract"]
+    key = ("profile", name)
+    if key not in cache:
+        cache[key] = freeze(name)
+    return cache[key]
+
+
+def label(contract):
+    cid = contract["contract_id"]
+    if cid == CUSTOM_ID:
+        return contract_value("palette.id", contract)
+    return next(k for k, v in BUILTINS.items() if v == cid)
+
+
+def profiles(styles, contract):
+    if not contract or contract["contract_id"] == HOUSE_ID:
+        return styles
+    colors = contract_value("palette.colors", contract)
+    # Assign one swatch per distinct formulation colour. Preserve reference and condition encodings.
+    keys = dict.fromkeys(
+        styles[s]["color"] for s in sorted(styles) if styles[s].get("role") != "reference"
+    )
+    mapping = {key: colors[i % len(colors)] for i, key in enumerate(keys)}
+    result = {}
+    for sid, style in styles.items():
+        old = style["color"]
+        if old not in mapping or style.get("role") == "reference":
+            result[sid] = style
+            continue
+        result[sid] = dict(
+            style,
+            color=mapping[old],
+            appearance={
+                k: v
+                for k, v in style.get("appearance", {}).items()
+                if k not in ("box_fill", "box_border", "box_point", "bar_fill")
+            },
+            conditions={
+                k: mapping[old] if v == old else v for k, v in style.get("conditions", {}).items()
+            },
+        )
+    return result
+
+
+def revise(edit, name):
+    from .figure import fit
+    from .paper_style import style_panel
+
+    name = canonical(name)
+    contract = binding(name)
+    policy = edit.doc.setdefault("paper", dict(samples={}, units={}))
+    policy["theme"] = name
+    changed = []
+    for fig in edit.doc["figures"]:
+        if fig["spec"]["rendering_contract"] == contract:
+            continue
+        size = panel_size(fig)
+        fig["spec"]["rendering_contract"] = contract
+        if any("link" in src for src in fig["sources"]):
+            style_panel(fig, policy["samples"], restyle=True)
+        warnings = fit(fig)
+        if panel_size(fig) != size:
+            raise ValueError(f"{fig['name']}: theme would change physical size.")
+        edit.touch(fig, warnings)
+        changed.append(fig["name"])
+    if not changed:
+        raise ValueError("This theme is already active.")
+    return dict(theme=name, changes=changed)

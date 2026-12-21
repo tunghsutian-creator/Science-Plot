@@ -196,3 +196,14 @@ def preview(scene, pdf, report, watch, view):
     image = pdf.with_suffix(".png")
     make_view([("figure", pdf)], image, width=view["width"], box=box)
     return dict(preview=image.name)
+
+
+def layout_issues(report):
+    """Only frame crossings and measured layout faults need an agent response."""
+    return sorted(
+        {
+            w["code"]
+            for w in report["warnings"]
+            if any(k in w["code"] for k in ("outside", "partial_", "collision", "clip", "overlap"))
+        }
+    )

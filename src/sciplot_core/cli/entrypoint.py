@@ -27,7 +27,10 @@ def commands(*, machine=False):
     def sub(name):
         return cmds.add_parser(name, allow_abbrev=False, argument_default=argparse.SUPPRESS)
 
-    sub("mcp").add_argument("path", nargs="?", default=".")
+    sub("mcp").add_argument("path", nargs="?", default=None)
+    connect = sub("connect")
+    connect.add_argument("--client", choices=["claude", "codex", "antigravity", "cursor", "all"])
+    connect.add_argument("--print", dest="preview", action="store_true")
     study = sub("study")
     study.add_argument("path", nargs="?", default=".")
     mode = study.add_mutually_exclusive_group()
@@ -176,6 +179,10 @@ def request_data(source):
 
 
 def run(action, opts):
+    if action == "connect":
+        from sciplot_core.study.connect import connect
+
+        return connect(**opts)
     if action == "study":
         from sciplot_core.study import handle
 
