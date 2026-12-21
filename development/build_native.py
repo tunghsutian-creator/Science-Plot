@@ -36,9 +36,7 @@ def checked_headers(qt_version):
 def build_helpers(output, qt, qt_version):
     headers, includes = checked_headers(qt_version)
     bindings = Path(sysconfig.get_path("platlib")) / "PyQt6/bindings"
-    abi = tomllib.loads((bindings / "QtCore/QtCore.toml").read_text())[
-        "sip-abi-version"
-    ]
+    abi = tomllib.loads((bindings / "QtCore/QtCore.toml").read_text())["sip-abi-version"]
     frameworks = [qt / f"{name}.framework/Versions/A" / name for name in INTERFACES]
     target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
     rpath = "@loader_path/" + os.path.relpath(qt, output)

@@ -23,9 +23,16 @@ def _finite_float(value: str) -> float:
 
 
 def decode_json(raw: str | bytes) -> Any:
-    return json.loads(raw, object_pairs_hook=unique_object,
-                      parse_float=_finite_float, parse_constant=_finite_float)
+    return json.loads(
+        raw,
+        object_pairs_hook=unique_object,
+        parse_float=_finite_float,
+        parse_constant=_finite_float,
+    )
 
 
 def encode_json_line(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode() + b"\n"
+    return (
+        json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        + b"\n"
+    )

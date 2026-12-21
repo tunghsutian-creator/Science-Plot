@@ -71,12 +71,17 @@ def test_retry_guards(tmp_path, monkeypatch, case):
         if case == "untyped":
             raise RenderError("axis:x: native output omitted category labels ['B'].")
         if len(calls) == 1 or case == "repeat":
-            raise NativeCategoryOmission("axis:y" if case == "vertical" else "axis:x", ["B"], "hash")
+            raise NativeCategoryOmission(
+                "axis:y" if case == "vertical" else "axis:x", ["B"], "hash"
+            )
         if case == "label":
             candidate["spec"]["views"][0]["axes"][0]["tick_labels"][0] = "changed"
         (folder / "figure.pdf").write_bytes(b"unverified")
-        return dict(scientific_hash="changed" if case == "science" else token(fig)["scientific_hash"],
-                    scientific_audit="passed", publication_qa="passed")
+        return dict(
+            scientific_hash="changed" if case == "science" else token(fig)["scientific_hash"],
+            scientific_audit="passed",
+            publication_qa="passed",
+        )
 
     monkeypatch.setattr(publication, "render", render)
     with pytest.raises(RenderError):

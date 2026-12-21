@@ -13,20 +13,33 @@ from math import ceil, floor, hypot, isclose
 from typing import Any
 
 from sciplot_core.plot_grammar.mark_geometry import visible_mark
-from sciplot_core.plot_grammar.marker_selection import MarkerGlyph, MarkerSelection, paired_marker_centers
+from sciplot_core.plot_grammar.marker_selection import (
+    MarkerGlyph,
+    MarkerSelection,
+    paired_marker_centers,
+)
 from .figure_marks import coordinates, mark_path
 from .physical_markers import physical_marker_occurrence, physical_marker_radius_mm
 
 
-def watched_points(ir: dict[str, Any], watch: dict[str, list[int]], occurrences: dict[str, MarkerSelection],
-                   painted: dict[str, list[tuple[float, float]]], records: dict[str, tuple[bool, int | None]],
-                   ) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str, int]]:
+def watched_points(
+    ir: dict[str, Any],
+    watch: dict[str, list[int]],
+    occurrences: dict[str, MarkerSelection],
+    painted: dict[str, list[tuple[float, float]]],
+    records: dict[str, tuple[bool, int | None]],
+) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str, int]]:
     totals: dict[str, int] = {}
     result: dict[str, dict[str, dict[str, Any]]] = {
-        key: {str(i): {"status": "unknown"} for i in indices} for key, indices in watch.items()}
+        key: {str(i): {"status": "unknown"} for i in indices} for key, indices in watch.items()
+    }
     scales = {scale["id"]: scale for scale in ir["scales"]}
     for view in ir["views"]:
-        layers = [layer for layer in view["layers"] if layer.get("visible", True) and layer["role"] == "measurement"]
+        layers = [
+            layer
+            for layer in view["layers"]
+            if layer.get("visible", True) and layer["role"] == "measurement"
+        ]
         if not any(layer["id"] in watch for layer in layers):
             continue
         vid = view["id"]
@@ -40,14 +53,20 @@ def watched_points(ir: dict[str, Any], watch: dict[str, list[int]], occurrences:
             for ref in glyph.observations:
                 # A fixed manual mark can also be listed in a coincident
                 # adaptive group. Prefer its own independently painted glyph.
-                if str(ref.index) in result.get(ref.layer_id, {}) and (ref == rep or ref not in owners):
+                if str(ref.index) in result.get(ref.layer_id, {}) and (
+                    ref == rep or ref not in owners
+                ):
                     owners[ref] = rep
 
         measured = {}
         complete = True
         for layer in layers:
-            marks = [m for m in layer["marks"] if m["type"] == "point"
-                     and visible_mark("point", {"marker_opacity": 1, **m["style"]})]
+            marks = [
+                m
+                for m in layer["marks"]
+                if m["type"] == "point"
+                and visible_mark("point", {"marker_opacity": 1, **m["style"]})
+            ]
             if len(marks) != 1:
                 if marks:
                     complete = False
@@ -59,17 +78,24 @@ def watched_points(ir: dict[str, Any], watch: dict[str, list[int]], occurrences:
             # Preserve the original finite-run order, including manual stride.
             # Do not guess a nearest index when native paths were coalesced.
             matched = count == len(actual) == len(glyphs) and all(
-                isclose(g.x_mm, x, abs_tol=.12) and isclose(g.y_mm, y, abs_tol=.12)
-                for g, (x, y) in zip(glyphs, actual, strict=True))
+                isclose(g.x_mm, x, abs_tol=0.12) and isclose(g.y_mm, y, abs_tol=0.12)
+                for g, (x, y) in zip(glyphs, actual, strict=True)
+            )
             complete &= matched
             if matched and glyphs:
-                radius = glyphs[0].radius_mm if equalarea else physical_marker_radius_mm(mark, equalarea=False)
+                radius = (
+                    glyphs[0].radius_mm
+                    if equalarea
+                    else physical_marker_radius_mm(mark, equalarea=False)
+                )
                 for g, (x, y) in zip(glyphs, actual, strict=True):
                     measured[g.representative] = x, y, radius
             if key not in watch:
                 continue
             data = coordinates(ir, layer)
-            centers = paired_marker_centers(data, scales[layer["x_scale"]], scales[layer["y_scale"]], plot)
+            centers = paired_marker_centers(
+                data, scales[layer["x_scale"]], scales[layer["y_scale"]], plot
+            )
             inside = {c.index for c in centers if str(c.index) in result[key]}
             for i in watch[key]:
                 if not 0 <= i < len(data["x"]) or data["x"][i] is None or data["y"][i] is None:
@@ -87,11 +113,18 @@ def watched_points(ir: dict[str, Any], watch: dict[str, list[int]], occurrences:
                 row["status"] = "unknown"
                 continue
             x, y, radius = measured[rep]
-            row.update(status="drawn", center_mm=[round(x, 4), round(y, 4)],
-                       radius_bound_mm=ceil(radius * 1000) / 1000)
+            row.update(
+                status="drawn",
+                center_mm=[round(x, 4), round(y, 4)],
+                radius_bound_mm=ceil(radius * 1000) / 1000,
+            )
             if ref != rep:
                 row.update(status="shared", via=[rep.layer_id, rep.index])
             if complete and len(measured) > 1:
-                gap = min(hypot(x - a, y - b) - radius - r for peer, (a, b, r) in measured.items() if peer != rep)
+                gap = min(
+                    hypot(x - a, y - b) - radius - r
+                    for peer, (a, b, r) in measured.items()
+                    if peer != rep
+                )
                 row["gap_bound_mm"] = floor(gap * 1000) / 1000
     return result, totals

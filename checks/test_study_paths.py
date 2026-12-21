@@ -33,15 +33,9 @@ def seed(root, *, same=True, named=False, append=False):
             root,
             "register",
             raw=[dict(id=label, path=f"raw/{label}.txt")],
-            scripts=[
-                dict(
-                    id=label, path=f"scripts/{label}.py", inputs=[label], outputs=[path]
-                )
-            ],
+            scripts=[dict(id=label, path=f"scripts/{label}.py", inputs=[label], outputs=[path])],
         )
-        row = dict(
-            name="Fig1" + label.lower(), rule_id="tensile_curve", panel_size="60x55"
-        )
+        row = dict(name="Fig1" + label.lower(), rule_id="tensile_curve", panel_size="60x55")
         if named:
             data = "Sample," + data.replace("\n", "\nX,")[:-2]
             tables[label] = dict(source=path, samples=["X"], layout="records")
@@ -55,11 +49,7 @@ def seed(root, *, same=True, named=False, append=False):
             rows.append(row)
     if rows:
         args = (
-            dict(
-                paper=dict(
-                    samples={"X": dict(color="#193344", marker="circle")}, tables=tables
-                )
-            )
+            dict(paper=dict(samples={"X": dict(color="#193344", marker="circle")}, tables=tables))
             if named
             else {}
         )
@@ -100,9 +90,7 @@ def test_distinct_paths_survive_reopen(tmp_path, same, named, append):
 def test_adjustment_checks_exact_inputs(tmp_path, path):
     seed(tmp_path)
     before = (tmp_path / "Paper.sciplot").read_bytes()
-    p = request(
-        tmp_path, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}}
-    )
+    p = request(tmp_path, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
     data = (tmp_path / path).read_bytes()
     (tmp_path / path).write_bytes(data + b"\n")
     with pytest.raises(project.Conflict, match=path):
@@ -122,9 +110,7 @@ def test_legacy_collision_requires_explicit_rebinding(tmp_path):
     state["tables"] = {"prepared/curves.csv": next(iter(state["tables"].values()))}
     w.file.write_bytes(project.pack(doc)[0])
     w.state.write_text(json.dumps(state))
-    assert any(
-        d["code"] == "ambiguous_prepared" for d in request(tmp_path, "brief")["drift"]
-    )
+    assert any(d["code"] == "ambiguous_prepared" for d in request(tmp_path, "brief")["drift"])
     with pytest.raises(ValueError, match="drift"):
         request(tmp_path, "deliver")
     accept(

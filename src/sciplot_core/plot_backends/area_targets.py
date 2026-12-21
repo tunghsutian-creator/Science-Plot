@@ -19,9 +19,7 @@ def _row_nodes(ir, view, layer, mark, data, index, valid, nodes):
     # or a stem followed by two physical caps. Gaps emit no widgets.
     # Lower just this row again to check every path and its settings without
     # building another full set of widgets or inferring identity by distance.
-    columns = {
-        col: {"values": [data[k][index]]} for k, col in layer["mappings"].items()
-    }
+    columns = {col: {"values": [data[k][index]]} for k, col in layer["mappings"].items()}
     row = dict(ir, datasets={layer["dataset_id"]: {"columns": columns}})
     expected = mark_nodes(row, view, layer, mark)
     count = len(expected)
@@ -74,7 +72,7 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
             # The stroke is inside the requested bounds, so probe its full
             # visible extent rather than just the inset fill polygon.
             half = mark["width_data"] / 2
-            return selected, [(fx(x-half), fy(mark["baseline"]), fx(x+half), fy(data["y"][i]))]
+            return selected, [(fx(x - half), fy(mark["baseline"]), fx(x + half), fy(data["y"][i]))]
         pieces = []
         for node in selected:
             if node["type"] == "polygon":
@@ -128,8 +126,9 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         (tile,) = (n for n in nodes if n["settings"].get("data") == name)
         if layer.get("facet"):
             from .scalar_grid import facet_bounds
-            a,b=facet_bounds(row,len(ys),ir)
-            return [tile],[(a+(b-a)*fx(left),0.,a+(b-a)*fx(right),1.)]
+
+            a, b = facet_bounds(row, len(ys), ir)
+            return [tile], [(a + (b - a) * fx(left), 0.0, a + (b - a) * fx(right), 1.0)]
         return [tile], [(fx(left), fy(low), fx(right), fy(high))]
 
     if nodes != mark_nodes(ir, view, layer, mark):
@@ -141,13 +140,12 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
     cx = fx(x)
     # A single vertical native box has a slot of half the plot width.
     half = s["fillfraction"] / 4
-    q1, q3, lo, hi = (
-        fy(s[k][0]) for k in ("boxmin", "boxmax", "whiskermin", "whiskermax")
-    )
+    q1, q3, lo, hi = (fy(s[k][0]) for k in ("boxmin", "boxmax", "whiskermin", "whiskermax"))
     return nodes, [
         (cx - half, q1, cx + half, q3),
-        (cx, lo, cx, q1), (cx, q3, cx, hi),
-        (cx-half, fy(s["median"][0]), cx+half, fy(s["median"][0])),
+        (cx, lo, cx, q1),
+        (cx, q3, cx, hi),
+        (cx - half, fy(s["median"][0]), cx + half, fy(s["median"][0])),
         *((cx - half / 2, v, cx + half / 2, v) for v in (lo, hi)),
     ]
 
@@ -198,9 +196,7 @@ def area_target(ir, view, layer, mark, index, nodes):
         if type(index) is not int or not 0 <= index < len(data["x"]):
             return {"status": "unknown"}
         scales = {s["id"]: s for s in ir["scales"]}
-        plot = next(
-            p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"]
-        )
+        plot = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
         parts = _pieces(
             ir,
             view,

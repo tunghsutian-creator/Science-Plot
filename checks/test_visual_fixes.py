@@ -43,9 +43,7 @@ def test_stack_outline_is_inside(worker, tmp_path):
     )
     paths = paint(worker, tmp_path, fig).get_drawings()
     for color in ("113355", "773311"):
-        (body,) = [
-            d["rect"] for d in paths if rgb(d["fill"]) == color and d["rect"].height > 8
-        ]
+        (body,) = [d["rect"] for d in paths if rgb(d["fill"]) == color and d["rect"].height > 8]
         sides = sorted(
             (d for d in paths if rgb(d["color"]) == color and not d["rect"].width),
             key=lambda d: d["rect"].x0,
@@ -54,19 +52,17 @@ def test_stack_outline_is_inside(worker, tmp_path):
         (top,) = [d for d in paths if rgb(d["color"]) == color and d["type"] == "fs"]
         assert a["width"] == top["width"] == pytest.approx(0.70)
         assert len(top["items"]) >= 12
-        assert (top["rect"].x0, top["rect"].x1) == pytest.approx((body.x0,body.x1),abs=.01)
+        assert (top["rect"].x0, top["rect"].x1) == pytest.approx((body.x0, body.x1), abs=0.01)
         assert (
             a["rect"].x0 - a["width"] / 2,
             b["rect"].x1 + b["width"] / 2,
-        ) == pytest.approx((body.x0-.35, body.x1+.35), abs=0.01)
+        ) == pytest.approx((body.x0 - 0.35, body.x1 + 0.35), abs=0.01)
         assert a["rect"].y0 == pytest.approx(top["rect"].y1, abs=0.01)
 
 
 def test_dark_platform_and_centered_key(worker, tmp_path):
     rows = "Sample,Thickness position (mm),Storage modulus (Pa)\n" + "".join(
-        f"{s},{i},{100000 if abs(i) > 5 else 100}\n"
-        for s in STYLES
-        for i in range(-10, 11)
+        f"{s},{i},{100000 if abs(i) > 5 else 100}\n" for s in STYLES for i in range(-10, 11)
     )
     styles = deepcopy(STYLES)
     styles["B"]["color"] = "#40C3A8"
@@ -98,9 +94,7 @@ def test_dark_platform_and_centered_key(worker, tmp_path):
         and rgb(d["fill"] or d["color"]) in ("113355", "40c3a8")
     ]
     assert lines == ["40c3a8", "113355"]
-    a, b = sorted(
-        (w for w in page.get_text("words") if w[4] in STYLES), key=lambda w: w[1]
-    )
+    a, b = sorted((w for w in page.get_text("words") if w[4] in STYLES), key=lambda w: w[1])
     assert (a[4], b[4]) == ("A", "B") and b[3] * MM < 20
     assert abs(a[0] - (axis(page).x0 + axis(page).x1) / 2) * MM < 5
 
@@ -151,9 +145,7 @@ def test_nonuniform_profile_runs(worker, tmp_path):
 
 def test_three_row_legend(worker, tmp_path):
     rows = "Sample,Condition,Strain (%),Tensile stress (MPa)\n" + "".join(
-        f"{s},{c},0,0\n{s},{c},.2,8\n{s},{c},2,9\n"
-        for s in STYLES
-        for c in ("dry", "wet")
+        f"{s},{c},0,0\n{s},{c},.2,8\n{s},{c},2,9\n" for s in STYLES for c in ("dry", "wet")
     )
     _, (fig,) = make(
         tmp_path,
@@ -171,11 +163,7 @@ def test_three_row_legend(worker, tmp_path):
         series_styles(),
     )
     page = paint(worker, tmp_path, fig)
-    swatches = [
-        d["rect"]
-        for d in page.get_drawings()
-        if abs(d["rect"].height * MM - 1.35) < 0.005
-    ]
+    swatches = [d["rect"] for d in page.get_drawings() if abs(d["rect"].height * MM - 1.35) < 0.005]
     assert len(swatches) == 4 and all(abs(r.width * MM - 2.5) < 0.005 for r in swatches)
     spans = {
         s["text"]: s
@@ -224,12 +212,16 @@ def test_compact_means_and_replicates(worker, tmp_path):
             [
                 d
                 for d in ds
-                if rgb(d["color"]) == color and d["width"] == pytest.approx(.8)
-                and 2.8 < d["rect"].width < 3.3 and d["rect"].height > 2.8
+                if rgb(d["color"]) == color
+                and d["width"] == pytest.approx(0.8)
+                and 2.8 < d["rect"].width < 3.3
+                and d["rect"].height > 2.8
             ],
             key=lambda d: d["rect"].x0,
         )
-        assert len(means) == 2 and means[0]["rect"].width + means[0]["width"] == pytest.approx(4, abs=0.01)
+        assert len(means) == 2 and means[0]["rect"].width + means[0]["width"] == pytest.approx(
+            4, abs=0.01
+        )
         assert means[0]["items"][0][0] != means[1]["items"][0][0]
         dots = [d for d in ds if rgb(d["fill"]) == tint and len(d["items"]) <= 4]
         assert len(dots) == 6
@@ -238,14 +230,10 @@ def test_compact_means_and_replicates(worker, tmp_path):
             def centre(d):
                 return (d["rect"].x0 + d["rect"].x1) / 2
 
-            samples = [
-                d for d in dots if abs(centre(d) - centre(mean)) < axis(page).width / 4
-            ]
+            samples = [d for d in dots if abs(centre(d) - centre(mean)) < axis(page).width / 4]
             assert len(samples) == 3
             assert max(d["seqno"] for d in samples) < mean["seqno"]
-            offsets = sorted(
-                (centre(d) - centre(mean)) * 2 / axis(page).width for d in samples
-            )
+            offsets = sorted((centre(d) - centre(mean)) * 2 / axis(page).width for d in samples)
             assert offsets == pytest.approx([-0.14, 0, 0.14], abs=0.001)
 
 
@@ -317,11 +305,13 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
         dots = [
             d
             for d in ds
-            if d["type"]=="fs" and abs(d["rect"].width + d["width"] - 4) < 0.01 and abs(d["rect"].x0 - r.x0) < r.width
+            if d["type"] == "fs"
+            and abs(d["rect"].width + d["width"] - 4) < 0.01
+            and abs(d["rect"].x0 - r.x0) < r.width
         ]
         assert len(dots) == 5
         assert all(
-            r.x0 <= d["rect"].x0 - .125 < d["rect"].x1 + .125 <= r.x1 and d["seqno"] > b["seqno"]
+            r.x0 <= d["rect"].x0 - 0.125 < d["rect"].x1 + 0.125 <= r.x1 and d["seqno"] > b["seqno"]
             for d in dots
         )
         dx = [(d["rect"].x0 + d["rect"].x1 - r.x0 - r.x1) / r.width for d in dots]
@@ -367,6 +357,7 @@ def test_paper_appearance_roles(worker, tmp_path):
     )
     paths = paint(worker, tmp_path, radar).get_drawings()
     assert (
-        sum(rgb(d["color"]) == "c24753" and 3.6 < d["rect"].width + d["width"] < 3.7 for d in paths) == 4
+        sum(rgb(d["color"]) == "c24753" and 3.6 < d["rect"].width + d["width"] < 3.7 for d in paths)
+        == 4
     )
     assert any(rgb(d["color"]) == "c24753" and d["rect"].width > 10 for d in paths)

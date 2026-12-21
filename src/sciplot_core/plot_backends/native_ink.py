@@ -63,18 +63,20 @@ class Ink:
         left, top, right, bottom = limits
         x, y = floor(left), floor(top)
         w, h = ceil(right) - x, ceil(bottom) - y
-        a, b, c, d = (ceil(v * 4 - .5) for v in limits)
+        a, b, c, d = (ceil(v * 4 - 0.5) for v in limits)
         if c <= a or d <= b or 16 * w * h > 512 * 512:
             return "unknown"
 
         def replay(only=None):
             tile = QImage(w * 4, h * 4, QImage.Format.Format_ARGB32_Premultiplied)
-            tile.fill(0 if only else 0xffffffff)
+            tile.fill(0 if only else 0xFFFFFFFF)
             painter = QPainter(tile)
             if not painter.isActive():
                 raise RuntimeError("Cannot replay native paint records.")
             try:
-                painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+                painter.setRenderHints(
+                    QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+                )
                 painter.setWindow(x, y, w, h)
                 for path, record in self._records:
                     if only is None or (path in selected) == only:

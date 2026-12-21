@@ -75,11 +75,7 @@ def audit_bars(ir, report):
                             )
                         )
                         break
-            if (
-                error
-                and not error.get("auto_contrast")
-                and contrasting_ink(ir, bar, error)
-            ):
+            if error and not error.get("auto_contrast") and contrasting_ink(ir, bar, error):
                 report["soft"].append(
                     dict(
                         code="low_errorbar_contrast",
@@ -95,16 +91,12 @@ def clipped_strokes(data, bar, mark, sx, sy, frame):
     half = mark["style"]["line_width_pt"] * PT_MM / 2
     base = fraction(_base(bar["baseline"], sy), sy)
     result = []
-    for x, y, low, high in zip(
-        *(data[k] for k in ("x", "y", "y_low", "y_high")), strict=True
-    ):
+    for x, y, low, high in zip(*(data[k] for k in ("x", "y", "y_low", "y_high")), strict=True):
         if None in (x, y, low, high):
             continue
         cx, top = fraction(x, sx), fraction(y, sy)
         a, b = fraction(low, sy), fraction(high, sy)
-        left, right = sorted(
-            fraction(x + sign * bar["width_data"] / 2, sx) for sign in (-1, 1)
-        )
+        left, right = sorted(fraction(x + sign * bar["width_data"] / 2, sx) for sign in (-1, 1))
         bottom, upper = sorted((base, top))
         caps = error_caps(((cx, a), (cx, b)), mark["style"]["cap_width_pt"], width)
 

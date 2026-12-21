@@ -1,4 +1,5 @@
 """Select observed point markers in one actual physical occurrence, not in the data."""
+
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -6,7 +7,8 @@ from math import floor, hypot, isfinite
 from typing import Any
 
 from sciplot_core.policy.frame_export import (
-    BETWEEN_SERIES_SEPARATION_DIAMETERS, MARKER_SEPARATION_DIAMETERS,
+    BETWEEN_SERIES_SEPARATION_DIAMETERS,
+    MARKER_SEPARATION_DIAMETERS,
 )
 from .mark_geometry import coordinates, fraction, measured_pair_runs, visible_mark
 
@@ -19,8 +21,14 @@ class PairedMarkerCenter:
     y_mm: float
 
 
-def paired_marker_centers(data: dict[str, list[Any]], x_scale: dict[str, Any], y_scale: dict[str, Any],
-                          plot_mm: Sequence[float], *, stride: int = 1) -> Iterator[PairedMarkerCenter]:
+def paired_marker_centers(
+    data: dict[str, list[Any]],
+    x_scale: dict[str, Any],
+    y_scale: dict[str, Any],
+    plot_mm: Sequence[float],
+    *,
+    stride: int = 1,
+) -> Iterator[PairedMarkerCenter]:
     """Apply manual finite-run stride before graph clipping, as native points do."""
     left, top, width, height = plot_mm
     for run, offset, index, x, y in measured_pair_runs(data):
@@ -28,9 +36,9 @@ def paired_marker_centers(data: dict[str, list[Any]], x_scale: dict[str, Any], y
             continue
         if (x_scale["transform"] == "log" and x <= 0) or (y_scale["transform"] == "log" and y <= 0):
             continue
-        fx, fy = fraction(x,x_scale), fraction(y,y_scale)
+        fx, fy = fraction(x, x_scale), fraction(y, y_scale)
         if 0 <= fx <= 1 and 0 <= fy <= 1:
-            yield PairedMarkerCenter(index,run,left+fx*width,top+(1-fy)*height)
+            yield PairedMarkerCenter(index, run, left + fx * width, top + (1 - fy) * height)
 
 
 @dataclass(frozen=True)
@@ -41,8 +49,13 @@ class MeasuredMarker:
     index: int
 
     def reference(self) -> dict[str, Any]:
-        return {"family":"curve","view_id":self.view_id,"layer_id":self.layer_id,
-                "mark_id":self.mark_id,"index":self.index}
+        return {
+            "family": "curve",
+            "view_id": self.view_id,
+            "layer_id": self.layer_id,
+            "mark_id": self.mark_id,
+            "index": self.index,
+        }
 
 
 @dataclass(frozen=True)
@@ -62,13 +75,28 @@ class MarkerSelection:
     counts: dict[str, int]
 
     def indices(self, mark_id: str) -> tuple[int, ...]:
-        return tuple(sorted(g.representative.index for g in self.glyphs if g.representative.mark_id == mark_id))
+        return tuple(
+            sorted(
+                g.representative.index for g in self.glyphs if g.representative.mark_id == mark_id
+            )
+        )
 
     def public(self) -> dict[str, Any]:
-        return {"visible": dict(self.counts),
-                "glyphs": [{"reference":g.representative.reference(),"observations":[r.reference() for r in g.observations],
-                            "x_mm":g.x_mm,"y_mm":g.y_mm,"radius_mm":g.radius_mm,"landmark":g.landmark} for g in self.glyphs],
-                "unavoidable_collisions": list(self.collisions)}
+        return {
+            "visible": dict(self.counts),
+            "glyphs": [
+                {
+                    "reference": g.representative.reference(),
+                    "observations": [r.reference() for r in g.observations],
+                    "x_mm": g.x_mm,
+                    "y_mm": g.y_mm,
+                    "radius_mm": g.radius_mm,
+                    "landmark": g.landmark,
+                }
+                for g in self.glyphs
+            ],
+            "unavoidable_collisions": list(self.collisions),
+        }
 
 
 @dataclass(frozen=True)
@@ -81,15 +109,21 @@ class _Candidate:
     selected: bool
 
 
-def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[float],
-                footprint: Callable[[dict[str, Any]], float]) -> Iterator[_Candidate]:
+def _candidates(
+    ir: dict[str, Any],
+    view: dict[str, Any],
+    plot_mm: Sequence[float],
+    footprint: Callable[[dict[str, Any]], float],
+) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     series, occupied = [], []
     for layer in view["layers"]:
         if not layer.get("visible", True) or layer["role"] != "measurement":
             continue
         for mark in layer["marks"]:
-            if mark["type"] != "point" or not visible_mark("point", {"marker_opacity": 1, **mark["style"]}):
+            if mark["type"] != "point" or not visible_mark(
+                "point", {"marker_opacity": 1, **mark["style"]}
+            ):
                 continue
             style = mark["style"]
             manual = style.get("marker_density") != "physical"
@@ -97,17 +131,33 @@ def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[floa
             if not isfinite(radius) or radius <= 0:
                 raise ValueError("The native marker needs an exact positive physical footprint.")
             data = coordinates(ir, layer)
-            centers = tuple(paired_marker_centers(data,scales[layer["x_scale"]],scales[layer["y_scale"]],
-                                                  plot_mm,stride=style.get("marker_thin_factor",1) if manual else 1))
-            required = {i for i, c in enumerate(centers)
-                        if i == 0 or i+1 == len(centers) or centers[i-1].run_index != c.run_index
-                        or centers[i+1].run_index != c.run_index}
+            centers = tuple(
+                paired_marker_centers(
+                    data,
+                    scales[layer["x_scale"]],
+                    scales[layer["y_scale"]],
+                    plot_mm,
+                    stride=style.get("marker_thin_factor", 1) if manual else 1,
+                )
+            )
+            required = {
+                i
+                for i, c in enumerate(centers)
+                if i == 0
+                or i + 1 == len(centers)
+                or centers[i - 1].run_index != c.run_index
+                or centers[i + 1].run_index != c.run_index
+            }
             # Stable scientific identity, independent of the order-derived layer IDs.
             adaptive = not manual and len(centers) > 25
             if not adaptive:
                 required = set(range(len(centers)))
-            key = (layer.get("label", ""), tuple((c.x_mm, c.y_mm) for c in centers),
-                   style.get("marker", ""), style.get("marker_color", ""))
+            key = (
+                layer.get("label", ""),
+                tuple((c.x_mm, c.y_mm) for c in centers),
+                style.get("marker", ""),
+                style.get("marker_color", ""),
+            )
             series.append((key, layer, mark, centers, required, set(required), radius, manual))
             occupied.extend((centers[i], radius, mark["id"]) for i in required)
 
@@ -119,49 +169,77 @@ def _candidates(ir: dict[str, Any], view: dict[str, Any], plot_mm: Sequence[floa
         queue = []
         start = 0
         while start < len(centers):
-            end, arc = start, [0.]
-            while end+1 < len(centers) and centers[end+1].run_index == centers[start].run_index:
-                c, d = centers[end], centers[end+1]
+            end, arc = start, [0.0]
+            while end + 1 < len(centers) and centers[end + 1].run_index == centers[start].run_index:
+                c, d = centers[end], centers[end + 1]
                 dx = abs(c.x_mm - d.x_mm)
-                arc.append(arc[-1] + .55 * dx + .45 * hypot(dx, c.y_mm-d.y_mm))
+                arc.append(arc[-1] + 0.55 * dx + 0.45 * hypot(dx, c.y_mm - d.y_mm))
                 end += 1
             intervals = max(1, round(arc[-1] / max(3.55, plot_mm[2] / 21)))
             step = arc[-1] / intervals
             for j in range(1, intervals):
-                target = (j + .7 * ((rank+.5)/len(dense)-.5)) * step
-                left, right = (bisect_left(arc, target + sign * step * .6) for sign in (-1, 1))
+                target = (j + 0.7 * ((rank + 0.5) / len(dense) - 0.5)) * step
+                left, right = (bisect_left(arc, target + sign * step * 0.6) for sign in (-1, 1))
+
                 def score(i, centers=centers, start=start, arc=arc, target=target, step=step):
-                    a,b,c = centers[start+i-1:start+i+2]
-                    extremum = (b.y_mm-a.y_mm)*(c.y_mm-b.y_mm) < 0
-                    return abs(arc[i]-target) - .3 * step * extremum
-                queue.append([start+i for i in sorted(range(max(1,left),min(right, end-start)), key=score)])
-            start = end+1
+                    a, b, c = centers[start + i - 1 : start + i + 2]
+                    extremum = (b.y_mm - a.y_mm) * (c.y_mm - b.y_mm) < 0
+                    return abs(arc[i] - target) - 0.3 * step * extremum
+
+                queue.append(
+                    [
+                        start + i
+                        for i in sorted(range(max(1, left), min(right, end - start)), key=score)
+                    ]
+                )
+            start = end + 1
         queues.append((mark["id"], centers, chosen, radius, queue))
 
     # Allocate in rounds, rotating tie breaks. Both sparse measurements and
     # dense endpoints are reserved before any curve receives an interior slot.
     for turn in range(max((len(q[-1]) for q in queues), default=0)):
         offset = turn % len(queues)
-        for name, centers, chosen, radius, queue in sorted(queues[offset:]+queues[:offset], key=lambda q: len(q[2])):
+        for name, centers, chosen, radius, queue in sorted(
+            queues[offset:] + queues[:offset], key=lambda q: len(q[2])
+        ):
             if turn >= len(queue):
                 continue
             for i in queue[turn]:
                 c = centers[i]
-                if all(hypot(c.x_mm-d.x_mm, c.y_mm-d.y_mm) >= (radius+r) *
-                       (MARKER_SEPARATION_DIAMETERS if name == other else BETWEEN_SERIES_SEPARATION_DIAMETERS)
-                       for d,r,other in occupied):
+                if all(
+                    hypot(c.x_mm - d.x_mm, c.y_mm - d.y_mm)
+                    >= (radius + r)
+                    * (
+                        MARKER_SEPARATION_DIAMETERS
+                        if name == other
+                        else BETWEEN_SERIES_SEPARATION_DIAMETERS
+                    )
+                    for d, r, other in occupied
+                ):
                     chosen.add(i)
                     occupied.append((c, radius, name))
                     break
-    for _, layer, mark, centers, required, selected, radius, manual in sorted(series,key=lambda s:s[0]):
+    for _, layer, mark, centers, required, selected, radius, manual in sorted(
+        series, key=lambda s: s[0]
+    ):
         for i, center in enumerate(centers):
-            yield _Candidate(MeasuredMarker(view["id"],layer["id"],mark["id"],center.index),
-                             (center.x_mm,center.y_mm),radius,i in required and not manual,manual,i in selected)
+            yield _Candidate(
+                MeasuredMarker(view["id"], layer["id"], mark["id"], center.index),
+                (center.x_mm, center.y_mm),
+                radius,
+                i in required and not manual,
+                manual,
+                i in selected,
+            )
 
 
-def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
-                      footprint: Callable[[dict[str, Any]], float],
-                      plot_mm: Sequence[float] | None = None) -> MarkerSelection:
+def marker_occurrence(
+    ir: dict[str, Any],
+    view: dict[str, Any],
+    *,
+    footprint: Callable[[dict[str, Any]], float],
+    plot_mm: Sequence[float] | None = None,
+) -> MarkerSelection:
     """Round-robin selection inside one native plot rectangle.
 
     Exact co-locations share a glyph; distinct mandatory endpoints remain
@@ -170,66 +248,116 @@ def marker_occurrence(ir: dict[str, Any], view: dict[str, Any], *,
     adaptive fill. Uniquely selected marks stay at their saved measured point.
     """
     if plot_mm is None:
-        plot_mm = next(panel["plot_mm"] for panel in ir["layout"]["panels"] if panel["view_id"] == view["id"])
-    candidates = tuple(_candidates(ir,view,plot_mm,footprint))
+        plot_mm = next(
+            panel["plot_mm"] for panel in ir["layout"]["panels"] if panel["view_id"] == view["id"]
+        )
+    candidates = tuple(_candidates(ir, view, plot_mm, footprint))
     if not candidates:
-        return MarkerSelection((),(),{"eligible":0,"painted":0,"represented":0})
-    groups: dict[tuple[float,float,str], list[_Candidate]] = {}
+        return MarkerSelection((), (), {"eligible": 0, "painted": 0, "represented": 0})
+    groups: dict[tuple[float, float, str], list[_Candidate]] = {}
     for item in candidates:
         if item.selected:
-            groups.setdefault((*item.xy,item.reference.layer_id),[]).append(item)
+            groups.setdefault((*item.xy, item.reference.layer_id), []).append(item)
 
-    fixed_seeds: list[tuple[MarkerGlyph,bool,bool]] = []
-    seeds: list[tuple[MarkerGlyph,bool,bool]] = []
-    fills: list[tuple[MarkerGlyph,bool,bool]] = []
-    for (x,y,_), members in groups.items():
+    fixed_seeds: list[tuple[MarkerGlyph, bool, bool]] = []
+    seeds: list[tuple[MarkerGlyph, bool, bool]] = []
+    fills: list[tuple[MarkerGlyph, bool, bool]] = []
+    for (x, y, _), members in groups.items():
         fixed = [m for m in members if m.manual]
         adaptive = [m for m in members if not m.manual]
         priority = next((m for m in adaptive if m.landmark), adaptive[0] if adaptive else None)
         # The first manual center is the representative of any adaptive
         # alternatives; don't erase other physically painted manual marks.
         if fixed:
-            all_references = tuple(m.reference for m in members) if adaptive else (fixed[0].reference,)
-            fixed_seeds.append((MarkerGlyph(fixed[0].reference,all_references,x,y,fixed[0].radius,
-                                     bool(priority and priority.landmark)),True,bool(adaptive)))
-            fixed_seeds.extend((MarkerGlyph(m.reference,(m.reference,),x,y,m.radius,False),True,False) for m in fixed[1:])
+            all_references = (
+                tuple(m.reference for m in members) if adaptive else (fixed[0].reference,)
+            )
+            fixed_seeds.append(
+                (
+                    MarkerGlyph(
+                        fixed[0].reference,
+                        all_references,
+                        x,
+                        y,
+                        fixed[0].radius,
+                        bool(priority and priority.landmark),
+                    ),
+                    True,
+                    bool(adaptive),
+                )
+            )
+            fixed_seeds.extend(
+                (MarkerGlyph(m.reference, (m.reference,), x, y, m.radius, False), True, False)
+                for m in fixed[1:]
+            )
         else:
             assert priority is not None
-            row = (MarkerGlyph(priority.reference,tuple(m.reference for m in members),x,y,
-                               priority.radius,priority.landmark),False,True)
+            row = (
+                MarkerGlyph(
+                    priority.reference,
+                    tuple(m.reference for m in members),
+                    x,
+                    y,
+                    priority.radius,
+                    priority.landmark,
+                ),
+                False,
+                True,
+            )
             (seeds if priority.landmark else fills).append(row)
 
     # A spatial bin has the maximum possible pair clearance as its side;
     # only its immediate neighbors can block it. A finite-run endpoint isn't
     # sacrificed for a greedy optional marker placed earlier in the series.
-    side = 2*max(MARKER_SEPARATION_DIAMETERS,BETWEEN_SERIES_SEPARATION_DIAMETERS)*max(m.radius for m in candidates)
-    cells: dict[tuple[int,int],list[tuple[MarkerGlyph,bool]]] = {}
+    side = (
+        2
+        * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS)
+        * max(m.radius for m in candidates)
+    )
+    cells: dict[tuple[int, int], list[tuple[MarkerGlyph, bool]]] = {}
     glyphs: list[MarkerGlyph] = []
     collisions: list[dict[str, Any]] = []
-    for glyph, manual, has_adaptive in (*fixed_seeds,*seeds,*fills):
-        gx,gy = floor(glyph.x_mm/side),floor(glyph.y_mm/side)
+    for glyph, manual, has_adaptive in (*fixed_seeds, *seeds, *fills):
+        gx, gy = floor(glyph.x_mm / side), floor(glyph.y_mm / side)
         if has_adaptive or glyph.landmark:
             obstructed = []
-            for bx in range(gx-1,gx+2):
-                for by in range(gy-1,gy+2):
-                    for other, other_manual in cells.get((bx,by)) or ():
-                        distance = hypot(glyph.x_mm-other.x_mm,glyph.y_mm-other.y_mm)
+            for bx in range(gx - 1, gx + 2):
+                for by in range(gy - 1, gy + 2):
+                    for other, other_manual in cells.get((bx, by)) or ():
+                        distance = hypot(glyph.x_mm - other.x_mm, glyph.y_mm - other.y_mm)
                         if distance == 0 and manual and other_manual:
                             continue
                         # Crossings should not deprive a second trace of its markers.
                         same = glyph.representative.layer_id == other.representative.layer_id
-                        pitch = MARKER_SEPARATION_DIAMETERS if same else BETWEEN_SERIES_SEPARATION_DIAMETERS
-                        required = pitch*(glyph.radius_mm+other.radius_mm)
+                        pitch = (
+                            MARKER_SEPARATION_DIAMETERS
+                            if same
+                            else BETWEEN_SERIES_SEPARATION_DIAMETERS
+                        )
+                        required = pitch * (glyph.radius_mm + other.radius_mm)
                         if distance < required:
-                            obstructed.append((other,distance,required))
-            collisions.extend({"left":other.representative.reference(),"right":glyph.representative.reference(),
-                               "distance_mm":distance,"required_mm":required}
-                              for other,distance,required in obstructed)
-        cells.setdefault((gx,gy),[]).append((glyph,manual))
+                            obstructed.append((other, distance, required))
+            collisions.extend(
+                {
+                    "left": other.representative.reference(),
+                    "right": glyph.representative.reference(),
+                    "distance_mm": distance,
+                    "required_mm": required,
+                }
+                for other, distance, required in obstructed
+            )
+        cells.setdefault((gx, gy), []).append((glyph, manual))
         glyphs.append(glyph)
     # No physical-mode sorting changes native plot/legend order or original
     # point order; only the glyph set varies by occurrence.
-    order = {item.reference:i for i,item in enumerate(candidates)}
+    order = {item.reference: i for i, item in enumerate(candidates)}
     glyphs.sort(key=lambda g: order[g.representative])
-    return MarkerSelection(tuple(glyphs),tuple(collisions),{"eligible":len(candidates),"painted":len(glyphs),
-                          "represented":len({r for glyph in glyphs for r in glyph.observations})})
+    return MarkerSelection(
+        tuple(glyphs),
+        tuple(collisions),
+        {
+            "eligible": len(candidates),
+            "painted": len(glyphs),
+            "represented": len({r for glyph in glyphs for r in glyph.observations}),
+        },
+    )

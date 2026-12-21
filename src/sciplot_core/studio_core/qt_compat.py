@@ -79,9 +79,7 @@ def ensure_veusz_loader_compat() -> None:
     ) -> tuple[list[str], dict[str, int]]:
         dataset_name = str(descriptor).split("(", 1)[0].strip()
         if not dataset_name:
-            raise ValueError(
-                f"Unsupported Veusz ImportString descriptor: {descriptor!r}"
-            )
+            raise ValueError(f"Unsupported Veusz ImportString descriptor: {descriptor!r}")
         values: list[float] = []
         invalid = 0
         for line in str(dstring).splitlines():

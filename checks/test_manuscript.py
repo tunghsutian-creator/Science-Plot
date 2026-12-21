@@ -133,9 +133,7 @@ def test_cumulative_data_and_style_share_one_classification(tmp_path):
     request, path, pid = study(tmp_path)
     base = tmp_path / "base"
     first = manuscript.run(request, output_dir=base)
-    checkpoint = paper.deliver(
-        path, tmp_path / "checkpoint", project.read(path)[1], all_plots=True
-    )
+    checkpoint = paper.deliver(path, tmp_path / "checkpoint", project.read(path)[1], all_plots=True)
     src = tmp_path / "raw.csv"
     src.write_text("Strain,Tensile stress\n0,0\n1,7\n2,6\n")
     for patch, kind in [
@@ -167,13 +165,9 @@ def test_cumulative_data_and_style_share_one_classification(tmp_path):
         request, output_dir=out, since=base, manifest_sha256=first["manifest_sha256"]
     )
     assert result["actions"]["Fig1a"] == "+".join(delta["changes"][pid])
-    assert (out / "data/Fig1a.csv").read_bytes() == (
-        tmp_path / "delta/01/values.csv"
-    ).read_bytes()
+    assert (out / "data/Fig1a.csv").read_bytes() == (tmp_path / "delta/01/values.csv").read_bytes()
     assert (
-        manuscript.run(request, verify=out, manifest_sha256=result["manifest_sha256"])[
-            "verified"
-        ]
+        manuscript.run(request, verify=out, manifest_sha256=result["manifest_sha256"])["verified"]
         == 1
     )
     with pytest.raises(paper.DeliveryError):

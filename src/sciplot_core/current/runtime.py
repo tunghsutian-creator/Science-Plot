@@ -31,9 +31,7 @@ def check_package(root):
         or meta.get("sha256") != actual
         or meta.get("version") != __version__
     ):
-        raise PackageError(
-            "Package files or version differ from the built distribution."
-        )
+        raise PackageError("Package files or version differ from the built distribution.")
     return actual
 
 
@@ -57,11 +55,7 @@ def _mac_runtime(root):
     from importlib import import_module
 
     app = QApplication.instance() or QApplication([])
-    if (
-        app.platformName() != "offscreen"
-        or QPdfDocument(None).pageCount() != 0
-        or not Image.core
-    ):
+    if app.platformName() != "offscreen" or QPdfDocument(None).pageCount() != 0 or not Image.core:
         raise PackageError("The offscreen PDF or image runtime is unavailable.")
     for name in ("openpyxl", "xlrd", "jsonschema", "numpy"):
         import_module(name)

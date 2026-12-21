@@ -32,9 +32,7 @@ def axis_policy(scale, field, value):
             or scale["unit"] != "°"
             or scale["transform"] != "linear"
         ):
-            raise ValueError(
-                "A reusable phase interval requires a linear phase axis in degrees."
-            )
+            raise ValueError("A reusable phase interval requires a linear phase axis in degrees.")
         if value == "auto":
             scale["domain_rule"] = {
                 "minimum": {"mode": "auto"},
@@ -60,9 +58,7 @@ def rule_for(value):
     config = catalog()
     name = config["rule_aliases"].get(value, value)
     if name not in config["rules"]:
-        raise ValueError(
-            "An explicit supported rule_id is required. Use 'sciplot rules --json'."
-        )
+        raise ValueError("An explicit supported rule_id is required. Use 'sciplot rules --json'.")
     return name, config["rules"][name]
 
 
@@ -119,8 +115,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         and observed_key not in catalog()["axes"]
         and len(column.strip()) > 1
         and any(
-            key != "category" and _display_title(key, column.strip())
-            for key in catalog()["axes"]
+            key != "category" and _display_title(key, column.strip()) for key in catalog()["axes"]
         )
     ):
         raise ValueError(f"Measured header {column!r} conflicts with {name} {role}.")
@@ -147,9 +142,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         # A column name is an identifier. It cannot silently select a different
         # physical quantity from the same family.
         if explicit is not None or chosen in catalog()["axes"] and chosen != "category":
-            raise ValueError(
-                f"{name} requires {role} from {allowed}, received {chosen!r}."
-            )
+            raise ValueError(f"{name} requires {role} from {allowed}, received {chosen!r}.")
         chosen = rule[role]
     if custom:
         label, default, defaults = column, "", []
@@ -162,11 +155,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
             f"Conflicting units for {column}: {facts}. Supply consistently processed data."
         )
     unit = facts[0] if facts else default
-    accepted = (
-        catalog()["modulus_units"]
-        if default in catalog()["modulus_units"]
-        else [default]
-    )
+    accepted = catalog()["modulus_units"] if default in catalog()["modulus_units"] else [default]
     if chosen == "time" and rule["x"] == "time":
         accepted = catalog()["time_units"]
     if not custom and unit not in accepted:
@@ -186,9 +175,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         raise ValueError("Axes must use log or linear scales.")
     suffix = unit_suffix(unit)
     override_label = options.get(role + "_label")
-    text, runs = axis_title(
-        {"quantity": chosen, "unit": unit}, override_label or label + suffix
-    )
+    text, runs = axis_title({"quantity": chosen, "unit": unit}, override_label or label + suffix)
     return {
         "quantity": chosen,
         "unit": unit,
@@ -240,9 +227,7 @@ def _check_axis(name, scale, axis):
     if len(parts) != len(keys) or not all(
         _matches(name, key, text) for key, text in zip(keys, parts, strict=True)
     ):
-        raise ValueError(
-            f"Axis {axis['id']} must identify the bound quantities {keys}."
-        )
+        raise ValueError(f"Axis {axis['id']} must identify the bound quantities {keys}.")
 
 
 def _identity(text):
@@ -260,14 +245,17 @@ def validate_labels(fig):
     if fig["rule_id"] == "performance_radar":
         from .radar import extent
         from sciplot_core.rendering_contract.registry import capabilities
+
         contract = spec["rendering_contract"]
         bound = 1
         if capabilities(contract).radar_label_budget:
-            bound = extent(fig["sources"][0]["link"]["axes"], f'{fig["fixed_width_mm"]:g}x55', contract)
+            bound = extent(
+                fig["sources"][0]["link"]["axes"], f"{fig['fixed_width_mm']:g}x55", contract
+            )
     if fig["rule_id"] == "performance_radar" and (
         fig.get("reference_lines")
         or any(
-            sc["domain"] != [-bound,bound]
+            sc["domain"] != [-bound, bound]
             or sc["transform"] != "linear"
             or sc["direction"] != "ascending"
             or any(
@@ -303,9 +291,7 @@ def validate_labels(fig):
             or owners.get(label, key) != key
             or layer["legend"]["label"] != layer["label"]
         ):
-            raise ValueError(
-                "Use distinct series labels without borrowing another sample ID."
-            )
+            raise ValueError("Use distinct series labels without borrowing another sample ID.")
         # On shared modulus axes, a legend can be the only link between
         # a trace and its quantity. Sample IDs such as G2 are not symbols.
         if source["y_quantity"] in {"g1", "g2", "e1", "e2"}:

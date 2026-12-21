@@ -41,9 +41,7 @@ def table(path, data, **opts):
 def plan(path, state, item, **kw):
     return revision.revise(
         path,
-        dict(
-            mode="plan", expected_generation=state["generation"], refresh=[item], **kw
-        ),
+        dict(mode="plan", expected_generation=state["generation"], refresh=[item], **kw),
     )
 
 
@@ -202,9 +200,7 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
         assert "ReviewofFig1a" in page and "Rechecked/p.3" in page
         assert reviewed["current"][:12] not in page
     assert all((r["sample_id"], r["condition"]) == ("A", "dry") for r in rows)
-    assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {
-        "Figure 1"
-    }
+    assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {"Figure 1"}
     assert out["publication"]["checked_numbers"] == 20
     public = load_workbook(target / "source-data.xlsx")
     assert public.sheetnames == ["Figure 1"]
@@ -238,10 +234,7 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
     for name in ["s.csv", "t.csv"]:
         (tmp_path / name).unlink()
     assert (
-        manuscript.run(path, verify=target, manifest_sha256=out["manifest_sha256"])[
-            "verified"
-        ]
-        == 2
+        manuscript.run(path, verify=target, manifest_sha256=out["manifest_sha256"])["verified"] == 2
     )
 
 
@@ -252,9 +245,7 @@ def test_one_table_grows_without_forking_or_replacing_old_panels(tmp_path):
         file,
         "Sample,omega (rad/s),g1 (Pa),g2 (Pa)\nA,1,2,3\nB,1,8,9\nA,2,3,4\nB,2,9,11\n",
     )
-    curve = dict(
-        rule_id="rheology_frequency_sweep", table="osc", x="omega", y="g1", name="Fig1"
-    )
+    curve = dict(rule_id="rheology_frequency_sweep", table="osc", x="omega", y="g1", name="Fig1")
     state = service.create(study(tmp_path, dict(osc=info), [curve]))
     append = dict(
         append_to=path,
@@ -269,13 +260,8 @@ def test_one_table_grows_without_forking_or_replacing_old_panels(tmp_path):
     assert not change["plots"] and len(change["table_changes"]) == 1
     append["expected_generation"] = change["generation"]
     added = service.create(append)
-    assert (
-        added["figure_count"] == 2
-        and added["sources"][0]["link"]["layout"] == "records"
-    )
-    assert (
-        service.inspect(path)["figures"][0]["revision_token"] == state["revision_token"]
-    )
+    assert added["figure_count"] == 2 and added["sources"][0]["link"]["layout"] == "records"
+    assert service.inspect(path)["figures"][0]["revision_token"] == state["revision_token"]
     file.write_text(file.read_text().replace("3,5", "6,5"))
     preview = plan(path, added, dict(table="osc", source=str(file)))
     assert [(e["sample_id"], e["name"]) for e in preview["changes"]] == [("A", "Fig1")]
@@ -311,8 +297,7 @@ def test_shared_means_propagate_replicates_even_if_the_dot_did_not_move(tmp_path
     updated = apply(path, state, item)
     assert [s["name"] for s in updated["changes"]] == ["Fig1", "S1"]
     assert all(
-        set(s["delta"]) == {"replicates"} and s["sample_id"] == "A"
-        for s in updated["changes"]
+        set(s["delta"]) == {"replicates"} and s["sample_id"] == "A" for s in updated["changes"]
     )
     write([5, 6, 7, 10])
     planned = plan(path, updated, item)
@@ -360,9 +345,7 @@ def test_profiles_use_all_measured_positions_and_log_each_sample(tmp_path):
     assert [s["sample_id"] for s in update["changes"]] == ["A", "B"]
     assert all(set(s["delta"]) == {"z"} for s in update["changes"])
     folder = tmp_path / "proof"
-    published = paper.deliver(
-        path, folder, update["generation"], all_plots=True, workbook=True
-    )
+    published = paper.deliver(path, folder, update["generation"], all_plots=True, workbook=True)
     assert published["panels"][0]["evidence"]["scientific_audit"] == "passed"
     with (folder / "changes.csv").open(encoding="utf-8-sig") as f:
         assert [v["sample_id"] for v in csv.DictReader(f)] == ["A", "B"]
@@ -468,9 +451,7 @@ def test_multiple_projects_share_the_same_quantity_policy(tmp_path):
     for index, unit in enumerate(["MPa", "GPa"]):
         path = tmp_path / f"p{index}.sciplot"
         csvfile = tmp_path / f"p{index}.csv"
-        t = table(
-            csvfile, f"Sample,strain (%),tensile ({unit})\nA,0,0\nA,1,2\nB,0,0\nB,2,3\n"
-        )
+        t = table(csvfile, f"Sample,strain (%),tensile ({unit})\nA,0,0\nA,1,2\nB,0,0\nB,2,3\n")
         req = study(
             tmp_path,
             {"s": t},
@@ -525,9 +506,9 @@ def test_workbook_input_pin_and_full_category_labels(tmp_path):
     page["C7"] = 0.79
     book.save(source)
     change = apply(path, result, dict(table="foam", source=str(source)))
-    assert [
-        (r["sample_id"], r["condition"], r["sheet"]) for r in change["changes"]
-    ] == [("P2", "60%", "Results")]
+    assert [(r["sample_id"], r["condition"], r["sheet"]) for r in change["changes"]] == [
+        ("P2", "60%", "Results")
+    ]
     source.unlink()
     final = service.export(path, tmp_path / "panel")
     import pymupdf
@@ -544,9 +525,7 @@ def test_same_measurements_drive_the_map_and_a_named_subset(tmp_path):
         "A,0,2,0\nB,0,3,0\nA,1,8,1\nB,1,9,1\nA,2,5,1\nB,2,7,1\nA,3,1,1\nB,3,4,1\n"
     )
     info = table(src, raw)
-    detail = dict(
-        name="Zoom", rule_id="slope_profile", table="field", row_mask="detail"
-    )
+    detail = dict(name="Zoom", rule_id="slope_profile", table="field", row_mask="detail")
     req = study(
         tmp_path,
         dict(field=info),
@@ -590,9 +569,7 @@ def test_same_measurements_drive_the_map_and_a_named_subset(tmp_path):
         )
     )
     assert [s["n"] for s in copy["figures"][0]["series"]] == [4, 3]
-    only = service.create(
-        {**req, "figures": [detail], "project_file": tmp_path / "detail.sciplot"}
-    )
+    only = service.create({**req, "figures": [detail], "project_file": tmp_path / "detail.sciplot"})
     assert only["unselected_records"] == [
         dict(table="field", sample_id="B", condition=None, rows=1)
     ]
@@ -602,9 +579,7 @@ def test_same_measurements_drive_the_map_and_a_named_subset(tmp_path):
         service.create({**stats, "project_file": tmp_path / "invalid.sciplot"})
 
 
-def test_refreshing_shared_workbook_checks_siblings_but_never_signs_them(
-    tmp_path, monkeypatch
-):
+def test_refreshing_shared_workbook_checks_siblings_but_never_signs_them(tmp_path, monkeypatch):
     from pathlib import Path
 
     req = mechanics(tmp_path)

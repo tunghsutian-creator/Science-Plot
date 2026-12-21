@@ -99,9 +99,7 @@ def _in_place(scene, doc, gen, fig, stage, report, extra):
             raise
 
     saved = project.save(path, doc, scene.gen, install=install)
-    return dict(
-        ref=reference(path, saved, fig), project=str(path), pdf=str(pdf), **extra
-    )
+    return dict(ref=reference(path, saved, fig), project=str(path), pdf=str(pdf), **extra)
 
 
 def _adjust(scene, req, renderer=None):
@@ -119,9 +117,7 @@ def _adjust(scene, req, renderer=None):
 
         issues = review(scene, edits)
         if issues:
-            error = ValueError(
-                "Correct the reported fields together. No output installed."
-            )
+            error = ValueError("Correct the reported fields together. No output installed.")
             error.reason_code, error.issues = "invalid_edits", issues
             raise error from exc
         raise
@@ -133,13 +129,9 @@ def _adjust(scene, req, renderer=None):
             if report["scientific_hash"] != token(scene.fig)["scientific_hash"]:
                 raise ValueError("Submitted measurements changed.")
             extra = feedback.facts(scene, report, watch)
-            extra.update(
-                feedback.preview(scene, stage / "figure.pdf", report, watch, view)
-            )
+            extra.update(feedback.preview(scene, stage / "figure.pdf", report, watch, view))
             return _in_place(scene, doc, gen, fig, stage, report, extra)
-    with publication.publish(
-        req["out"], scene.guards, kind="adjust", renderer=renderer
-    ) as (
+    with publication.publish(req["out"], scene.guards, kind="adjust", renderer=renderer) as (
         dest,
         stage,
         renderer,
@@ -188,17 +180,13 @@ def _try(scene, req, base=None, folder=None, *, renderer=None):
                 edits = [*previous, delta] if delta != {} else previous
                 _, gen, fig = _alternative(scene, edits)
                 with TemporaryDirectory(dir=stage) as tmp:
-                    evidence = publication.render(
-                        fig, Path(tmp), False, renderer, watch=watch
-                    )
+                    evidence = publication.render(fig, Path(tmp), False, renderer, watch=watch)
                     if evidence["scientific_hash"] != origin:
                         raise ValueError("Submitted measurements changed.")
                     facts = feedback.facts(scene, evidence, watch)
                     Path(tmp, "figure.pdf").rename(stage / (name + ".pdf"))
             except ValueError as exc:
-                reply[name] = dict(
-                    error=getattr(exc, "reason_code", None) or str(exc)[:180]
-                )
+                reply[name] = dict(error=getattr(exc, "reason_code", None) or str(exc)[:180])
                 continue
             reply[name] = facts
             records[name] = dict(edits=edits, generation=gen, evidence=evidence)
@@ -346,17 +334,13 @@ def handle(source, req, *, renderer=None):
     if op == "create":
         from .service import create
 
-        only_keys(
-            req, {"op", "figures", "paper", "style_from", "script", "project_file"}
-        )
+        only_keys(req, {"op", "figures", "paper", "style_from", "script", "project_file"})
         if "project_file" in req and str(source) != "-":
             raise ValueError("Select one project path.")
         fresh = str(source) == "-"
         if fresh:
             source = req.get("project_file", "Paper.sciplot")
-        result = create(
-            {**{k: v for k, v in req.items() if k != "op"}, "project_file": source}
-        )
+        result = create({**{k: v for k, v in req.items() if k != "op"}, "project_file": source})
         figures = result["figures"]
         response = dict(panels=index(figures))
         if fresh:

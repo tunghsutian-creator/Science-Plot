@@ -33,9 +33,7 @@ def destination(output_dir, baseline=None, *, portable=False):
 
 def recheck(files):
     for p, digest in files.items():
-        actual = (
-            project.read(p)[1] if p.suffix.lower() == ".sciplot" else file_sha256(p)
-        )
+        actual = project.read(p)[1] if p.suffix.lower() == ".sciplot" else file_sha256(p)
         if actual != digest:
             raise project.Conflict(f"{p.name} changed during publication.")
 
@@ -54,9 +52,7 @@ def publish(output_dir, inputs, *, kind, baseline=None, renderer=None):
         with worker(renderer) as active:
             yield dest, stage, active
         with ExitStack() as locks:
-            for directory in sorted(
-                {p.parent for p in inputs if p.suffix.lower() == ".sciplot"}
-            ):
+            for directory in sorted({p.parent for p in inputs if p.suffix.lower() == ".sciplot"}):
                 locks.enter_context(project.directory_lock(directory))
             recheck(inputs)
             install_new_delivery(stage, dest)
@@ -66,9 +62,7 @@ def render(fig, workspace, tiff, renderer, *, watch=None):
     try:
         renderer.prepare()  # Overlap private Qt startup with compilation.
         ir = compile_plot(fig)
-        result = renderer.paint(
-            ir, workspace, tiff, **({"watch": watch} if watch else {})
-        )
+        result = renderer.paint(ir, workspace, tiff, **({"watch": watch} if watch else {}))
     except Exception as exc:
         exc.panel = fig["name"]
         raise
@@ -155,8 +149,12 @@ def expected_hashes(panel, evidence, files, *, recorded=None):
     }
     for name, raw in source_files(panel, evidence, files):
         digest = sha256(raw).hexdigest()
-        if (recorded and name == files.get("json") and recorded.get(name) != digest
-                and not capabilities(panel.figure["spec"].get("rendering_contract")).ink_aware):
+        if (
+            recorded
+            and name == files.get("json")
+            and recorded.get(name) != digest
+            and not capabilities(panel.figure["spec"].get("rendering_contract")).ink_aware
+        ):
             # An interim exporter included physical widths when re-exporting
             # older bars. Rebuild those exact bytes too, never trust supplied fields.
             extended = project.encode(panel_data(panel, evidence, include_width=True))

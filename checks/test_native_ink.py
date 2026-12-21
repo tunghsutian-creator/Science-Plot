@@ -41,17 +41,20 @@ def figure(tmp_path, rule, text):
     return compile_plot(build(dict(source=str(source), rule_id=rule, x=0, y=1), project.new(), {}))
 
 
-@pytest.mark.parametrize(("opacity", "under"), [(1, "covered"), (.95, "visible")])
+@pytest.mark.parametrize(("opacity", "under"), [(1, "covered"), (0.95, "visible")])
 def test_thin_line_under_marker(tmp_path, native, opacity, under):
-    ir = figure(tmp_path, "dma_temperature_sweep",
-                "Temperature (°C),Storage modulus (MPa)\n1,1\n2,2\n3,3\n4,4\n5,5\n")
+    ir = figure(
+        tmp_path,
+        "dma_temperature_sweep",
+        "Temperature (°C),Storage modulus (MPa)\n1,1\n2,2\n3,3\n4,4\n5,5\n",
+    )
     view = ir["views"][0]
     line, points = view["layers"][0]["marks"]
     points["style"].update(marker_opacity=opacity, marker_color="#ff0000")
-    line["style"].update(line_width_pt=.02)
+    line["style"].update(line_width_pt=0.02)
     a, b = physical_marker_occurrence(ir, view).glyphs[1:3]
-    center = [b.x_mm - .1, b.y_mm - .1, .2, .2]
-    midway = [(a.x_mm + b.x_mm) / 2 - .1, (a.y_mm + b.y_mm) / 2 - .1, .2, .2]
+    center = [b.x_mm - 0.1, b.y_mm - 0.1, 0.2, 0.2]
+    midway = [(a.x_mm + b.x_mm) / 2 - 0.1, (a.y_mm + b.y_mm) / 2 - 0.1, 0.2, 0.2]
     helper, nodes = scene(native, ir)
     ink = Ink(helper, nodes, DPI)
     assert ink.probe(line["id"], center) == under
@@ -70,7 +73,7 @@ def test_separate_bar_paths(tmp_path, native):
     mark = ir["views"][0]["layers"][0]["marks"][0]["id"]
     first, second, _ = [n["path"] for n in nodes if n.get("semantic_id") == mark]
     x, y, w, h = ir["layout"]["panels"][0]["plot_mm"]
-    box = [x + w / 6 - .5, y + h * .8, 1, 1]
+    box = [x + w / 6 - 0.5, y + h * 0.8, 1, 1]
     ink = Ink(helper, nodes, DPI)
     assert ink.probe(mark, box) == "visible"
     assert ink.probe(mark, box, paths=[first]) == "visible"

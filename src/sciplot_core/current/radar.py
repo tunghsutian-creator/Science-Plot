@@ -44,7 +44,7 @@ def project(axes, values, role, policy=None):
         vertices.append([-r * sin(tau * i / len(axes)), r * cos(tau * i / len(axes))])
     if not vertices:
         raise ValueError("Each radar series needs at least one measured axis.")
-    if len(vertices) != len(axes) and policy.get("connect",False):
+    if len(vertices) != len(axes) and policy.get("connect", False):
         raise ValueError("Missing axes cannot form a closed polygon.")
     return vertices, spokes
 
@@ -56,9 +56,9 @@ def select_radar(table, sid, link, rows):
     values, indices = [], []
     for a in link["axes"]:
         cols = [i for i, h in enumerate(table.headers) if header(h)[0] == a["name"]]
-        if len(cols) != 1 or canonical_unit(
-            header(table.headers[cols[0]])[1]
-        ) != canonical_unit(a["unit"]):
+        if len(cols) != 1 or canonical_unit(header(table.headers[cols[0]])[1]) != canonical_unit(
+            a["unit"]
+        ):
             raise ValueError(f"Missing or inconsistent radar column/unit: {a['name']}.")
         col = cols[0]
         v = table.rows[n][col]
@@ -73,9 +73,7 @@ def select_radar(table, sid, link, rows):
         end=n + 1,
         details=dict(radar_values=values, axis_columns=indices),
     )
-    return dict(
-        source=replace(table, rows=raw, selection=trace), x=0, y=1, unit_row=None
-    )
+    return dict(source=replace(table, rows=raw, selection=trace), x=0, y=1, unit_row=None)
 
 
 def check(fig, src, layer, style, write):
@@ -86,11 +84,12 @@ def check(fig, src, layer, style, write):
         link["axes"] != fig["sources"][0]["link"]["axes"]
         or link["role"] != style.get("role", "sample")
         or link.get("radar") != style.get("radar")
-        or vertices
-        != [list(p) for p in zip(cols["x"]["values"], cols["y"]["values"], strict=True)]
+        or vertices != [list(p) for p in zip(cols["x"]["values"], cols["y"]["values"], strict=True)]
     ):
         raise ValueError("Radar vertices must exactly match the physical source.")
-    close = len(vertices) == len(spokes) and link.get("radar",{}).get("connect",link["role"] == "sample")
+    close = len(vertices) == len(spokes) and link.get("radar", {}).get(
+        "connect", link["role"] == "sample"
+    )
     if write:
         layer.update(spokes=spokes, closed=close)
     if layer.get("spokes") != spokes or layer["closed"] != close:
@@ -107,6 +106,7 @@ def extent(axes, panel_size, contract):
     em = contract_value("legend.font_size_pt", contract) * PT_MM
     half = 25 if panel_size == "120x55" else 17
     from sciplot_core.plot_layout.physical import template
+
     frame = template(contract)
     if frame and "radar_single_mm" in frame and panel_size == "60x55":
         return half / frame["radar_single_mm"][2]

@@ -40,9 +40,7 @@ def test_freeze_prior_print_geometry(monkeypatch, tmp_path, renderer):
 
 def test_physical_axis_mapping():
     def axis(data, **kw):
-        return numeric_axis(
-            data, dimension="y", transform="linear", physical=(38.5, 0, 6.5), **kw
-        )
+        return numeric_axis(data, dimension="y", transform="linear", physical=(38.5, 0, 6.5), **kw)
 
     bounds, ticks = axis([0, 32.8662], minimum=0)
     assert bounds == [0, 40] and ticks == [0, 10, 20, 30, 40]
@@ -54,12 +52,10 @@ def test_physical_axis_mapping():
         numeric_axis([2, 3], dimension="x", transform="linear", physical=(6, 3, 3))
     with pytest.raises(ValueError, match="positive"):
         numeric_axis([-1, 2], dimension="x", transform="log", physical=(41.5, 3, 3))
-    domain, _ = numeric_axis(
-        [1e-8, 1e5], dimension="x", transform="log", physical=(41.5, 3.5, 3.5)
+    domain, _ = numeric_axis([1e-8, 1e5], dimension="x", transform="log", physical=(41.5, 3.5, 3.5))
+    assert (log10(domain[1]) - 5) * 41.5 / (log10(domain[1]) - log10(domain[0])) == pytest.approx(
+        3.5
     )
-    assert (log10(domain[1]) - 5) * 41.5 / (
-        log10(domain[1]) - log10(domain[0])
-    ) == pytest.approx(3.5)
 
 
 def test_frame_and_minor_ticks(renderer, tmp_path):
@@ -107,9 +103,7 @@ def test_declarative_palette(tmp_path):
     rows = "Sample,Thickness position (mm),S (decades/mm)\n" + "".join(
         f"{s},{x},{x + 2}\n" for s in STYLES for x in [-2, -0.3, 0]
     )
-    custom = dict(
-        id="laboratory", colors=["#001122", "#99AABB", "#CCFFFF"], reverse=True
-    )
+    custom = dict(id="laboratory", colors=["#001122", "#99AABB", "#CCFFFF"], reverse=True)
     _, (fig,) = make(
         tmp_path,
         {"p": rows},
@@ -125,9 +119,7 @@ def test_declarative_palette(tmp_path):
         ],
     )
     ir = compile_plot(fig)
-    assert ir["layout"]["panels"][0]["plot_mm"] == pytest.approx(
-        [13, 9.6, 162.52, 34.4]
-    )
+    assert ir["layout"]["panels"][0]["plot_mm"] == pytest.approx([13, 9.6, 162.52, 34.4])
     (grid,) = ir["scalar_grids"].values()
     assert grid["colormap_colors"] == list(reversed(custom["colors"]))
     assert grid["x_values"] == [-2, -0.3, 0]
@@ -175,9 +167,7 @@ def test_fixed_radar_and_roles(tmp_path, renderer):
     assert b["marks"][0]["style"]["marker_fill_color"] == "#ffffff"
     assert len(ir["datasets"][a["dataset_id"]]["columns"]["x"]["values"]) == 4
     with pytest.raises(ValueError, match="closed"):
-        project(
-            axes, [1, None, 1, 1, 1], "sample", dict(allow_missing=True, connect=True)
-        )
+        project(axes, [1, None, 1, 1, 1], "sample", dict(allow_missing=True, connect=True))
     page = paint(renderer, tmp_path, fig)
     spans = [
         s
@@ -185,9 +175,7 @@ def test_fixed_radar_and_roles(tmp_path, renderer):
         for line in block["lines"]
         for s in line["spans"]
     ]
-    assert all(
-        "bold" not in s["font"].lower() and abs(s["size"] - 6) < 0.05 for s in spans
-    )
+    assert all("bold" not in s["font"].lower() and abs(s["size"] - 6) < 0.05 for s in spans)
     title = next(s for s in spans if s["text"] == "This work")
     assert [x * MM for x in title["origin"]] == pytest.approx([64.5, 7.4], abs=0.1)
     body = max(

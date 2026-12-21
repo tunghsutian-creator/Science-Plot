@@ -37,15 +37,25 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
         # The single scalar layer draws only the sealed 2D grid. Do not
         # duplicate its original long table inside the native derivative.
         return {}
-    result = {dataset_name(identity, column): [float("nan") if value is None else float(value)
-                                            for value in record["values"]]
-            for identity, dataset in ir["datasets"].items() for column, record in dataset["columns"].items()}
+    result = {
+        dataset_name(identity, column): [
+            float("nan") if value is None else float(value) for value in record["values"]
+        ]
+        for identity, dataset in ir["datasets"].items()
+        for column, record in dataset["columns"].items()
+    }
     for identifier, display in ir.get("display_curves", {}).items():
         for channel in ("x", "y"):
-            result[display_dataset_name(identifier, channel)] = [float("nan") if value is None else float(value)
-                                                               for value in display["curve"][channel]]
-    if any(mark["style"].get("marker_density") == "physical" for view in ir.get("views", ())
-           for layer in view["layers"] for mark in layer["marks"]):
+            result[display_dataset_name(identifier, channel)] = [
+                float("nan") if value is None else float(value)
+                for value in display["curve"][channel]
+            ]
+    if any(
+        mark["style"].get("marker_density") == "physical"
+        for view in ir.get("views", ())
+        for layer in view["layers"]
+        for mark in layer["marks"]
+    ):
         from sciplot_core.plot_backends.physical_markers import physical_marker_occurrence
         from sciplot_core.plot_grammar.mark_geometry import data_coordinates
 
@@ -62,6 +72,8 @@ def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
                         # missing value retains the display binding but cannot
                         # paint or introduce an acquired (x, y) point.
                         result[display_dataset_name(mark["id"], channel)] = (
-                            [float(data[channel][i]) for i in indices] if indices else [float("nan")]
+                            [float(data[channel][i]) for i in indices]
+                            if indices
+                            else [float("nan")]
                         )
     return result

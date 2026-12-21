@@ -56,23 +56,17 @@ def verify_data(case, opened, rows):
     assert opened["rule_id"] == fig["rule_id"]
     assert [a["label"] for a in axes] == case["axes"], axes
     assert [a["scale"]["transform"] for a in axes] == case["scales"]
-    assert (axes[0]["scale"]["direction"] == "descending") == (
-        fig["rule_id"] == "ftir_spectrum"
-    )
+    assert (axes[0]["scale"]["direction"] == "descending") == (fig["rule_id"] == "ftir_spectrum")
     if fig["rule_id"] == "performance_radar":
         from math import isclose, sin, cos, tau
 
         for i, (row, src, series) in enumerate(
             zip(rows, opened["sources"], opened["series"], strict=True)
         ):
-            assert (
-                src["link"]["axes"] == fig["axes"] and row["Sample"] == src["sample_id"]
-            )
+            assert src["link"]["axes"] == fig["axes"] and row["Sample"] == src["sample_id"]
             data = opened["datasets"][f"source:{i}"]["columns"]
             points = []
-            for j, (axis, raw) in enumerate(
-                zip(fig["axes"], src["radar_values"], strict=True)
-            ):
+            for j, (axis, raw) in enumerate(zip(fig["axes"], src["radar_values"], strict=True)):
                 value = row[f"{axis['name']} ({axis['unit']})"]
                 if value == "":
                     assert raw is None and src["link"]["role"] == "reference"
@@ -93,9 +87,7 @@ def verify_data(case, opened, rows):
                 )
         return
     assert len(opened["series"]) == len(fig.get("series", [{}]))
-    for i, (item, extra) in enumerate(
-        zip(opened["series"], fig.get("series", [{}]), strict=True)
-    ):
+    for i, (item, extra) in enumerate(zip(opened["series"], fig.get("series", [{}]), strict=True)):
         cols = opened["datasets"][f"source:{i}"]["columns"]
         assert item["n"] == len(rows)
         assert [m["type"] for m in item["marks"]] == case["marks"]
@@ -127,9 +119,7 @@ def verify_data(case, opened, rows):
         if case["marks"] == ["line", "point"]:
             assert item["marks"][1]["style"]["marker_density"] == "physical"
     if fig["rule_id"] == "rheology_tts":
-        assert any(
-            r.get("subscript") and r["text"] == "T" for r in axes[0]["label_runs"]
-        )
+        assert any(r.get("subscript") and r["text"] == "T" for r in axes[0]["label_runs"])
 
 
 def exercise(case, root):
@@ -146,9 +136,7 @@ def exercise(case, root):
         rows = list(csv.DictReader(stream))
     project = folder / "日常 study.sciplot"
     start = time.monotonic()
-    created = run(
-        folder, "task", "create", request={**req, "project_file": project.name}
-    )
+    created = run(folder, "task", "create", request={**req, "project_file": project.name})
     local.unlink()
     before = sha(project)
     reopened = run(
@@ -220,9 +208,7 @@ def inspect_type(page, record):
         for code, glyph, *_ in trace["chars"]:
             assert glyph > 0 or chr(code).isspace(), (code, glyph, trace["font"])
     text = page.get_text()
-    assert not any(
-        x in text for x in ("\ufffd", "\x00", "□", "⁻", r"\eta", "^{", "_{")
-    ), text
+    assert not any(x in text for x in ("\ufffd", "\x00", "□", "⁻", r"\eta", "^{", "_{")), text
     spans = [
         (s, line["dir"])
         for block in page.get_text("dict")["blocks"]
@@ -233,11 +219,7 @@ def inspect_type(page, record):
 
     def find(fragment, font, *, script=False, direction=None):
         for s, vec in spans:
-            match = (
-                s["text"] == fragment
-                if script or font == italic
-                else fragment in s["text"]
-            )
+            match = s["text"] == fragment if script or font == italic else fragment in s["text"]
             if (
                 match
                 and s["font"] == font
@@ -289,10 +271,7 @@ def inspect_type(page, record):
         check("a", "T", italic, down=True, child_font=italic)
         find("ω", italic)
     if name == "crystal_fraction":
-        assert (
-            find("Crystal mass fraction (%)", regular)[0]["text"]
-            == "Crystal mass fraction (%)"
-        )
+        assert find("Crystal mass fraction (%)", regular)[0]["text"] == "Crystal mass fraction (%)"
     if record["axes"][1].startswith(("E′", "E″", "G′", "G″")):
         find(record["axes"][1][0], italic)
 
@@ -315,13 +294,8 @@ def inspect_exports(root, record, sheets, index):
         target.insert_text((x + 10, y + 13), record["id"], fontsize=10)
         target.show_pdf_page(pymupdf.Rect(x + 6, y + 20, x + 284, y + 247), doc, 0)
     with Image.open(folder / "figure.tiff") as tif:
-        assert tif.format == "TIFF" and all(
-            abs(dpi - 300) < 1 for dpi in tif.info["dpi"]
-        )
-        assert (
-            abs(tif.width - 2 * image.width) <= 6
-            and abs(tif.height - 2 * image.height) <= 6
-        )
+        assert tif.format == "TIFF" and all(abs(dpi - 300) < 1 for dpi in tif.info["dpi"])
+        assert abs(tif.width - 2 * image.width) <= 6 and abs(tif.height - 2 * image.height) <= 6
         compare = tif.convert("L").resize(image.size, Image.Resampling.LANCZOS)
         assert ImageStat.Stat(compare).stddev[0] > 9
         # Native rasterization uses slightly different hinting than the PDF.
@@ -544,8 +518,7 @@ def main():
         assert info == report["linked_cli"]
         assert info["status"] == "ready" and info["version"] == identity["version"]
         assert (
-            Path(info["source"]) == APP / "src"
-            and Path(info["veusz"]) == APP / "third_party/veusz"
+            Path(info["source"]) == APP / "src" and Path(info["veusz"]) == APP / "third_party/veusz"
         )
         rules = set(run(work, "rules")["rules"])
         assert rules == {case["figure"]["rule_id"] for case in cases}
@@ -578,9 +551,7 @@ def main():
             report["failures"].append({"id": "safety", "error": repr(e)})
     report["seconds"] = round(time.monotonic() - start, 2)
     report["passed"] = len(report["cases"]) == len(cases) and not report["failures"]
-    (CHECK / "result.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n"
-    )
+    (CHECK / "result.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(
         "passed",
         len(report["cases"]),

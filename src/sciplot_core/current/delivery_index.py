@@ -22,9 +22,7 @@ class Panel(NamedTuple):
 
     @classmethod
     def capture(cls, doc, gen, figure):
-        return cls(
-            figure, doc["project_id"], gen, doc.get("paper", {}).get("tables", {})
-        )
+        return cls(figure, doc["project_id"], gen, doc.get("paper", {}).get("tables", {}))
 
     def identity(self):
         return dict(
@@ -148,10 +146,7 @@ def table(fig):
                     _text(layer["mapping_semantics"]["x"]),
                     _text(layer["mapping_semantics"]["y"]),
                     _text(item["quantity"]) if "z" in cols else "",
-                    *(
-                        _text(cols[k]["unit"]) if k in cols else ""
-                        for k in ("x", "y", "z")
-                    ),
+                    *(_text(cols[k]["unit"]) if k in cols else "" for k in ("x", "y", "z")),
                     *(cols[k]["values"][i] if k in cols else "" for k in roles),
                 ]
             )

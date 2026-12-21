@@ -29,9 +29,7 @@ def _parts(scene, mark=1):
     ir, view, layer = scene
     artist = layer["marks"][mark]
     nodes = [
-        n
-        for n in drawing_plan(ir)
-        if n.get("semantic_id") == artist["id"] or n["type"] == "image"
+        n for n in drawing_plan(ir) if n.get("semantic_id") == artist["id"] or n["type"] == "image"
     ]
     return artist, nodes
 
@@ -49,8 +47,13 @@ def test_targets_match_real_exported_bar_and_both_caps(tmp_path):
         rects = []
         for d in pdf[0].get_drawings():
             # Include the inset pen in the bar silhouette. Cap targets use centre lines.
-            half = (d["width"] or 0)/2 if d["type"] == "fs" else 0
-            rects.append([(v + sign*half) * 25.4/72 for v,sign in zip(d["rect"],(-1,-1,1,1),strict=True)])
+            half = (d["width"] or 0) / 2 if d["type"] == "fs" else 0
+            rects.append(
+                [
+                    (v + sign * half) * 25.4 / 72
+                    for v, sign in zip(d["rect"], (-1, -1, 1, 1), strict=True)
+                ]
+            )
     x, y, w, h = _target(scene, 1, 0)["box_mm"]
     a, b, c, d = _target(scene, 1, 1)["box_mm"]
     # Independently locate the four distinct vector objects of sample B.
@@ -120,9 +123,7 @@ def test_gaps_and_coincident_rows_preserve_separate_native_widgets():
     layer["marks"][0]["style"].update(baseline_border_visible=False, border_width_pt=1)
     columns["y"]["values"][0] = None
     bar, nodes = _parts(scene, 0)
-    assert area_target(*scene, bar, 2, nodes)["paths"] == [
-        n["path"] for n in nodes[4:8]
-    ]
+    assert area_target(*scene, bar, 2, nodes)["paths"] == [n["path"] for n in nodes[4:8]]
     assert area_target(*scene, bar, -1, nodes) == {"status": "unknown"}
 
 
@@ -192,7 +193,5 @@ def test_profile_tiles_follow_measured_local_centres_not_union_grid():
     assert a["box_mm"] == [20, 25, 15, 15]
     assert b["box_mm"] == [25, 10, 15, 15]
     assert b["paths"] != a["paths"]
-    assert _parts(scene, 0)[1][1]["settings"]["data"] == grid_dataset_name(
-        mark["id"] + ":1"
-    )
+    assert _parts(scene, 0)[1][1]["settings"]["data"] == grid_dataset_name(mark["id"] + ":1")
     assert _target(scene, 2, 0) == {"status": "missing"}

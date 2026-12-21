@@ -53,22 +53,16 @@ LINK_FIELDS = {
     "row_mask",
 }
 # Linked panels use the ordinary drawing options. The source table owns all channel labels.
-DRAWING_FIELDS = (
-    FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}
-)
+DRAWING_FIELDS = FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}
 
 
 def _channels(req, name, rule, categorical, is_grid):
     if "z_unit" in req and not is_grid:
         raise ValueError("Only heatmaps support a z unit.")
     if "review_with" in req and (
-        not categorical
-        or not isinstance(req["review_with"], str)
-        or not req["review_with"].strip()
+        not categorical or not isinstance(req["review_with"], str) or not req["review_with"].strip()
     ):
-        raise ValueError(
-            "Use review_with to identify a quantitative panel for a summary bar."
-        )
+        raise ValueError("Use review_with to identify a quantitative panel for a summary bar.")
     if "statistic" in req and (
         categorical
         or req["statistic"] != "mean"
@@ -90,13 +84,9 @@ def _channels(req, name, rule, categorical, is_grid):
         req.get("marks", rule["marks"])
         not in (("point",) if rule["marks"] == "point" else ("bar", "box", "point"))
     ):
-        raise ValueError(
-            "Use the declared categorical mark, switching only between bar and box."
-        )
+        raise ValueError("Use the declared categorical mark, switching only between bar and box.")
     base = dict(x=x, y=y)
     return base
-
-
 
 
 def _group_keys(req, mode, name):
@@ -122,23 +112,17 @@ def _group_keys(req, mode, name):
                     for k in ("color",) + (("edge",) if "edge" in obj else ())
                 )
             ):
-                raise ValueError(
-                    "Provide a marker and hex color for each overview group."
-                )
+                raise ValueError("Provide a marker and hex color for each overview group.")
 
 
 def _key_options(req, name, rule, categorical, is_grid):
     mode = req.get("legend_mode")
     if "facet" in req and not (
-        is_grid
-        and req["facet"] == "horizontal"
-        and (rule["y"] == "category" or name == "heatmap")
+        is_grid and req["facet"] == "horizontal" and (rule["y"] == "category" or name == "heatmap")
     ):
         raise ValueError("Horizontal facets require sample profiles.")
     if "mean_marker" in req and not (
-        req.get("connect")
-        and req.get("show_values")
-        and type(req["mean_marker"]) is bool
+        req.get("connect") and req.get("show_values") and type(req["mean_marker"]) is bool
     ):
         raise ValueError("mean_marker requires connected means with specimen values.")
     if "condition_title" in req and not (
@@ -155,9 +139,7 @@ def _key_options(req, name, rule, categorical, is_grid):
         and not categorical
         and req.get("marks", rule.get("marks", "line")) == "line"
     ):
-        raise ValueError(
-            "Use overview/detail for performance comparisons or layered for lines."
-        )
+        raise ValueError("Use overview/detail for performance comparisons or layered for lines.")
 
 
 def _limits_and_segments(req, name, rule, categorical, is_grid):
@@ -165,8 +147,7 @@ def _limits_and_segments(req, name, rule, categorical, is_grid):
         if k in req and (not isinstance(req[k], str) or not req[k].strip()):
             raise ValueError(f"Use nonempty text for {k}.")
     if "segment_column" in req and (
-        categorical
-        or req.get("marks", rule.get("marks", "line")) not in ("line", "point_line")
+        categorical or req.get("marks", rule.get("marks", "line")) not in ("line", "point_line")
     ):
         raise ValueError("Only measured curves have model segments.")
     if "y_limits" in req:
@@ -189,10 +170,7 @@ def _radar_axes(req, name, base):
         if (
             not isinstance(req.get("axes"), list)
             or not 3 <= len(req["axes"]) <= 8
-            or any(
-                not isinstance(a, dict) or not {"unit", "name"} <= a.keys()
-                for a in req["axes"]
-            )
+            or any(not isinstance(a, dict) or not {"unit", "name"} <= a.keys() for a in req["axes"])
         ):
             raise ValueError("Declare 3–8 ordered performance axes with name and unit.")
         if req.get("marks", "point") != "point" or any(
@@ -209,9 +187,7 @@ def _radar_axes(req, name, base):
                 "point_labels",
             )
         ):
-            raise ValueError(
-                "Radar uses fixed polar geometry and measured point markers."
-            )
+            raise ValueError("Radar uses fixed polar geometry and measured point markers.")
         base.update(axes=req["axes"], x="radial_x", y="radial_y")
     elif "axes" in req:
         raise ValueError("Performance axes require performance_radar.")
@@ -225,9 +201,7 @@ def _intervals(req, base, categorical):
             or len(set(req["bounds"])) != 2
             or len(req["bounds"]) != 2
         ):
-            raise ValueError(
-                "Supply distinct [low, high] column names for absolute bounds."
-            )
+            raise ValueError("Supply distinct [low, high] column names for absolute bounds.")
         base["bounds"] = req["bounds"]
     if "evidence_for" in req:
         if "bounds" not in req or not isinstance(req["evidence_for"], str):
@@ -241,10 +215,7 @@ def _flags(req, rule, base, categorical, is_grid):
             if req[flag] and (
                 is_grid
                 or (flag == "show_values" and not categorical)
-                or (
-                    flag == "point_labels"
-                    and req.get("marks", rule.get("marks")) != "point"
-                )
+                or (flag == "point_labels" and req.get("marks", rule.get("marks")) != "point")
             ):
                 raise ValueError(f"Unsupported {flag} for these marks.")
             if type(req[flag]) is not bool:

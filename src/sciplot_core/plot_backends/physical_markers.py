@@ -1,4 +1,5 @@
 """Native physical marker outlines and frame-selected measured glyphs."""
+
 from importlib import import_module
 import sys
 from typing import Any
@@ -19,7 +20,7 @@ def physical_marker_radius_mm(mark: dict[str, Any], *, equalarea: bool = True) -
     # A fine path polygonization makes outward rounding of curved outlines
     # smaller than the physical reconciliation tolerance, without weighting a
     # circular outline like a square bounding box.
-    magnify = 100.
+    magnify = 100.0
     if "veusz" not in sys.modules:
         ensure_veusz_runtime_path()
     points = import_module("veusz.utils.points")
@@ -34,13 +35,13 @@ def physical_marker_radius_mm(mark: dict[str, Any], *, equalarea: bool = True) -
     stroke.setMiterLimit(4.0)
     stroke.setWidth(max(width * magnify, 0.1))
     outline = stroke.createStroke(path)
-    radius = 0.
+    radius = 0.0
     for shape in (path, outline):
         for polygon in shape.toSubpathPolygons():
             for index in range(len(polygon)):
                 point = polygon.at(index)
                 radius = max(radius, hypot(point.x(), point.y()))
-    return radius / magnify * PT_MM + .0001
+    return radius / magnify * PT_MM + 0.0001
 
 
 def physical_marker_occurrence(ir: dict[str, Any], view: dict[str, Any]) -> MarkerSelection:

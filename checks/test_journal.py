@@ -31,9 +31,7 @@ def study(tmp_path):
     )
     path = tmp_path / "paper.sciplot"
     tensile = dict(rule_id="tensile_curve", source=str(table), sample_id="A", x=0, y=1)
-    sweep = dict(
-        rule_id="rheology_frequency_sweep", source=str(table), sample_id="A", x=2, y=3
-    )
+    sweep = dict(rule_id="rheology_frequency_sweep", source=str(table), sample_id="A", x=2, y=3)
     service.create(
         dict(
             project_file=path,
@@ -73,9 +71,7 @@ def test_one_sheet_only_plotted_values_and_matching_embedded_panels(tmp_path):
         (2, 6),
     ]
     assert not any(
-        k in str(row)
-        for row in ws.values
-        for k in ("Gap", "Torque", "private.csv", "S4a")
+        k in str(row) for row in ws.values for k in ("Gap", "Torque", "private.csv", "S4a")
     )
     args = root, manuscript.inputs(path)[0], state["publication"], state["embedded"]
     ws["B7"] = 999
@@ -91,9 +87,7 @@ def test_one_sheet_only_plotted_values_and_matching_embedded_panels(tmp_path):
         for key in old.namelist():
             new.writestr(
                 key,
-                old.read(
-                    "xl/media/image2.png" if key == "xl/media/image1.png" else key
-                ),
+                old.read("xl/media/image2.png" if key == "xl/media/image1.png" else key),
             )
     with pytest.raises(ValueError, match="misplaced Fig2b"):
         journal.verify(*args)

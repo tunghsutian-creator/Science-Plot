@@ -25,17 +25,13 @@ def _blocked(root, fig):
     return result["issues"][0]
 
 
-@pytest.mark.parametrize(
-    "rule", ["tensile_curve", "compression_curve", "flexural_curve"]
-)
+@pytest.mark.parametrize("rule", ["tensile_curve", "compression_curve", "flexural_curve"])
 def test_specific_stress_alias_never_becomes_a_different_experiment(tmp_path, rule):
     x, y = "Strain (%)", "Shear stress (Pa)"
     assert handle("-", dict(op="guide", rule_id=rule, x=x, y=y))["need"] == "y"
     assert _blocked(tmp_path, _figure(tmp_path, rule, x, y))["field"] == "y"
     expected = quantity(rule, "stress")
-    assert expected == quantity(rule, "σ") and expected != quantity(
-        rule, "shear_stress"
-    )
+    assert expected == quantity(rule, "σ") and expected != quantity(rule, "shear_stress")
     for label in ("Stress (MPa)", "σ (MPa)"):
         fig = _figure(tmp_path, rule, x, label)
         report = handle("-", dict(op="plan", figures=[fig]))
@@ -51,9 +47,7 @@ def test_specific_stress_alias_never_becomes_a_different_experiment(tmp_path, ru
         ("dma_frequency_sweep", "Frequency / Hz", "|G*| / kPa", dict(y_quantity="e1")),
     ],
 )
-def test_incompatible_controlled_title_is_not_a_generic_column(
-    tmp_path, rule, x, y, options
-):
+def test_incompatible_controlled_title_is_not_a_generic_column(tmp_path, rule, x, y, options):
     assert handle("-", dict(op="guide", rule_id=rule, x=x, y=y))["need"] == "y"
     issue = _blocked(tmp_path, _figure(tmp_path, rule, x, y, **options))
     assert issue["field"] == "y" and "conflicts" in issue["message"]

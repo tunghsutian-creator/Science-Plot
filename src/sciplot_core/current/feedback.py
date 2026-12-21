@@ -128,9 +128,7 @@ def region(pages, watch, box, scene):
     elif box in scene.axes or box in scene.guides:
         key = scene.targets[box]["id"]
         rects = [
-            page["layout"]["text_mm"][key]
-            for page in pages
-            if key in page["layout"]["text_mm"]
+            page["layout"]["text_mm"][key] for page in pages if key in page["layout"]["text_mm"]
         ]
     else:
         raise ValueError("Select watch, an axis, a guide or a box in mm.")

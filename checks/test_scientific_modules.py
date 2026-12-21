@@ -12,9 +12,7 @@ from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_grammar.boxplots import jitter
 from sciplot_core.plot_grammar.mark_geometry import data_coordinates
 
-STYLES = dict(
-    A=dict(color="#113355", marker="circle"), B=dict(color="#773311", marker="square")
-)
+STYLES = dict(A=dict(color="#113355", marker="circle"), B=dict(color="#773311", marker="square"))
 SIZES = {"60x55": 60, "120x55": 120}
 
 
@@ -40,13 +38,9 @@ def test_radar_evidence(tmp_path, size):
     fields = ("Mass", "Force", "Depth")
     axes = [
         dict(name=k, unit=u, scale_min=0, scale_max=10, direction=d + "_is_better")
-        for k, u, d in zip(
-            fields, ["g", "N", "mm"], ["lower", "higher", "higher"], strict=True
-        )
+        for k, u, d in zip(fields, ["g", "N", "mm"], ["lower", "higher", "higher"], strict=True)
     ]
-    panel = dict(
-        name="Fig1a", table="p", rule_id="performance_radar", axes=axes, panel_size=size
-    )
+    panel = dict(name="Fig1a", table="p", rule_id="performance_radar", axes=axes, panel_size=size)
     styles = deepcopy(STYLES)
     styles["B"].update(role="reference", material="Foam type B", group="Foams")
     rows = "Sample,Mass (g),Force (N),Depth (mm)\nA,6,3,8\nB,2,,\n"
@@ -58,9 +52,7 @@ def test_radar_evidence(tmp_path, size):
         "A": [6, 3, 8],
         "B": [2, None, None],
     }
-    assert fig["datasets"]["source:0"]["columns"]["y"]["values"][0] == pytest.approx(
-        0.4
-    )
+    assert fig["datasets"]["source:0"]["columns"]["y"]["values"][0] == pytest.approx(0.4)
     ir = figure.compile_plot(fig)
     plan = drawing_plan(ir)
     if size == "120x55":
@@ -93,9 +85,7 @@ def test_radar_evidence(tmp_path, size):
 
 def test_components_bounds_and_replicates(tmp_path):
     parts = "Sample,Component,Crystal mass fraction (%),Low (%),High (%)\nA,U,4,2,5\nA,V,3,2,7\nB,U,5,3,6\nB,V,3,1,4\n"
-    spec = dict(
-        name="Fig1a", rule_id="crystal_mass_fraction", table="p", components=["V", "U"]
-    )
+    spec = dict(name="Fig1a", rule_id="crystal_mass_fraction", table="p", components=["V", "U"])
     with pytest.raises(ValueError, match="Component"):
         make(tmp_path, {"p": parts.replace("Component", "Parts")}, [spec])
     styles = deepcopy(STYLES)
@@ -144,15 +134,15 @@ def test_components_bounds_and_replicates(tmp_path):
     assert key_text(calls(fs[0])) == ["U", "V"]
     bars = figure.compile_plot(fs[0])["views"][0]["layers"]
     assert [layer["marks"][0]["style"]["border_width_pt"] for layer in bars] == [
-        0.7, 0.7, 0.7, 0.7,
+        0.7,
+        0.7,
+        0.7,
+        0.7,
     ]
     layers = fs[1]["spec"]["views"][0]["layers"]
-    assert all(
-        [m["type"] for m in l0["marks"]] == ["point", "errorbar"] for l0 in layers
-    )
+    assert all([m["type"] for m in l0["marks"]] == ["point", "errorbar"] for l0 in layers)
     assert (
-        layers[0]["marks"][1]["style"]["line_color"]
-        != layers[1]["marks"][1]["style"]["line_color"]
+        layers[0]["marks"][1]["style"]["line_color"] != layers[1]["marks"][1]["style"]["line_color"]
     )
     assert fs[1]["sources"][0]["interval"] == "absolute bounds"
     assert fs[2]["spec"]["views"][0]["axes"][0]["tick_labels"] == ["A", "B"]
@@ -186,9 +176,7 @@ def test_roles_and_positive_log(tmp_path):
     _, (fig,) = make(tmp_path, {"q": data}, [panel], styles)
     assert fig["spec"]["scales"][1]["transform"] == "log"
     layer = fig["spec"]["views"][0]["layers"][1]
-    assert not layer["legend"]["visible"] and [m["type"] for m in layer["marks"]] == [
-        "point"
-    ]
+    assert not layer["legend"]["visible"] and [m["type"] for m in layer["marks"]] == ["point"]
     assert layer["marks"][0]["style"]["marker_color"] == "#949494"
 
 
@@ -208,9 +196,7 @@ def test_box_jitter_review(tmp_path):
         {"f": curve, "b": boxes},
         [
             dict(name="Fig1a", rule_id="flexural_curve", table="f"),
-            dict(
-                name="Fig1b", rule_id="flexural_modulus", table="b", review_with="Fig1a"
-            ),
+            dict(name="Fig1b", rule_id="flexural_modulus", table="b", review_with="Fig1a"),
         ],
     )
     assert fig["sources"][0]["box_review"]["A"]["checked_hash"]
@@ -262,11 +248,7 @@ def calls(fig):
 
 
 def key_text(plan):
-    return [
-        n["settings"]["label"]
-        for n in plan
-        if n["type"] == "label" and "caption" in n["path"]
-    ]
+    return [n["settings"]["label"] for n in plan if n["type"] == "label" and "caption" in n["path"]]
 
 
 def series_styles():
@@ -312,8 +294,7 @@ def test_physical_bar_and_condition_trends(tmp_path):
     assert ys[0] == 0 and 0.21 <= 1 - 15 / ys[1] <= 0.30
     assert ir["views"][0]["axes"][1]["ticks"][-1] == 20 < ys[1]
     assert all(
-        lay["marks"][0]["width_data"] == pytest.approx(0.13)
-        for lay in ir["views"][0]["layers"]
+        lay["marks"][0]["width_data"] == pytest.approx(0.13) for lay in ir["views"][0]["layers"]
     )
     swatches = [n["settings"] for n in calls(bar) if "swatch" in n["path"]]
     assert [s["Fill/color"] for s in swatches] == [
@@ -332,11 +313,7 @@ def test_physical_bar_and_condition_trends(tmp_path):
             color = layers[-2 + j]["marks"][0]["style"]["line_color"]
             for layer in layers[j:4:2]:
                 marker, error = layer["marks"]
-                assert (
-                    marker["style"]["marker_color"]
-                    == error["style"]["line_color"]
-                    == color
-                )
+                assert marker["style"]["marker_color"] == error["style"]["line_color"] == color
         markers = [s["marks"][0]["style"]["marker"] for s in layers[:4]]
         assert (markers[0] == markers[1]) == bool(dx)
         if dx:
@@ -364,17 +341,9 @@ def test_segment_boundaries_and_shared_range(tmp_path):
     )
     _, (fig,) = make(tmp_path, {"q": cells}, [panel])
     assert fig["spec"]["scales"][1]["domain"] == [1, 10]
-    nodes = [
-        n["settings"]
-        for n in calls(fig)
-        if n["type"] == "xy" and n.get("role") == "mark"
-    ]
+    nodes = [n["settings"] for n in calls(fig) if n["type"] == "xy" and n.get("role") == "mark"]
     assert [n["xData"] for n in nodes[:3]] == [[1, 2], [0, 1], [2, 3]]
-    assert (
-        nodes[0]["PlotLine/style"]
-        != nodes[1]["PlotLine/style"]
-        == nodes[2]["PlotLine/style"]
-    )
+    assert nodes[0]["PlotLine/style"] != nodes[1]["PlotLine/style"] == nodes[2]["PlotLine/style"]
     assert "Series" in key_text(calls(fig))
     assert fig["datasets"]["source:0"]["columns"]["x"]["values"] == [0, 1, 2, 3]
     tmp_path = tmp_path / "bad"
@@ -394,9 +363,7 @@ def test_segment_boundaries_and_shared_range(tmp_path):
 def test_layered_lines_and_comparison_keys(tmp_path):
     styles = series_styles()
     rows = "Sample,Condition,Strain (%),Tensile stress (MPa)\n" + "".join(
-        f"{s},{c},0,1\n{s},{c},1,{i + 3}\n"
-        for i, s in enumerate(styles)
-        for c in ("dry", "wet")
+        f"{s},{c},0,1\n{s},{c},1,{i + 3}\n" for i, s in enumerate(styles) for c in ("dry", "wet")
     )
     _, (curve,) = make(
         tmp_path,
@@ -448,9 +415,7 @@ def test_layered_lines_and_comparison_keys(tmp_path):
         assert point["marker"] == "circle" and point["marker_color"] == "#0248bc"
     assert key_text(calls(detail)) == ["This work", "A", "Published", "B dry", "B wet"]
     assert (
-        detail["spec"]["views"][0]["layers"][2]["marks"][0]["style"][
-            "marker_fill_color"
-        ]
+        detail["spec"]["views"][0]["layers"][2]["marks"][0]["style"]["marker_fill_color"]
         == "#e2cfc2"
     )
 
@@ -471,10 +436,7 @@ def test_vgp_arc_length_and_sparse_markers(tmp_path, count):
     )
     ir = figure.compile_plot(fig)
     view = ir["views"][0]
-    assert all(
-        [m["type"] for m in layer["marks"]] == ["line", "point"]
-        for layer in view["layers"]
-    )
+    assert all([m["type"] for m in layer["marks"]] == ["line", "point"] for layer in view["layers"])
     selection = physical_marker_occurrence(ir, view)
     a, b = [selection.indices(layer["marks"][1]["id"]) for layer in view["layers"]]
     assert selection.counts["eligible"] == 2 * count

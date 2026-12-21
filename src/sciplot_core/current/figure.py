@@ -44,9 +44,7 @@ def axis_pair(role, coord, columns, policy, categories, grid):
         limits = grid_extent(grid, columns[0], role, profiles=policy["y"] == "category")
     scale_type = coord["scale"]
     if scale_type == "log" and any(v <= 0 for v in values if v is not None):
-        raise ValueError(
-            f"A log {role} axis requires strictly positive measurements and bounds."
-        )
+        raise ValueError(f"A log {role} axis requires strictly positive measurements and bounds.")
     domain, ticks = numeric_axis(values, dimension=role, transform=scale_type)
     zero = policy.get("zero_" + role, False)
     bounds = {
@@ -56,8 +54,7 @@ def axis_pair(role, coord, columns, policy, categories, grid):
     if limits:
         domain = list(limits)
         bounds = {
-            key: {"mode": "fixed", "value": val}
-            for key, val in zip(bounds, limits, strict=True)
+            key: {"mode": "fixed", "value": val} for key, val in zip(bounds, limits, strict=True)
         }
     scale = {
         "id": "scale:" + role,
@@ -117,15 +114,11 @@ def grid_values(cols, *, profiles=False):
         or (not profiles and len(gx) * len(gy) != len(xs))
         or len(set(zip(xs, ys, strict=True))) != len(xs)
     ):
-        raise ValueError(
-            "Provide exactly one value per grid coordinate, at least 2 by 2."
-        )
+        raise ValueError("Provide exactly one value per grid coordinate, at least 2 by 2.")
     return {"x_values": gx, "y_values": gy}
 
 
-def marks(
-    identifier, options, kind, columns, grid, *, contract, slots=None, position=1
-):
+def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):
     if grid:
         from sciplot_core.policy.visual_identity import field_palette, published_palette
 
@@ -136,9 +129,7 @@ def marks(
         elif caps.ink_aware:
             digest = contract_value("field.default_colors_sha256", contract)
             colors = published_palette(caps.field_palette, digest)
-            palette["field_palette"] = dict(
-                id=caps.field_palette, colors=colors, sha256=digest
-            )
+            palette["field_palette"] = dict(id=caps.field_palette, colors=colors, sha256=digest)
         zs = columns["z"]["values"]
         return [
             {
@@ -181,15 +172,9 @@ def marks(
             {
                 "id": identifier + ":bar",
                 "type": "bar",
-                "style": {
-                    "border_width_pt": contract_value("bar.border_width_pt", contract)
-                },
+                "style": {"border_width_pt": contract_value("bar.border_width_pt", contract)},
                 "baseline": 0.0,
-                **(
-                    {"panel_fraction": fraction}
-                    if capabilities(contract).ink_aware
-                    else {}
-                ),
+                **({"panel_fraction": fraction} if capabilities(contract).ink_aware else {}),
                 "width_data": min(
                     bar["max_slot_fraction"],
                     slots * fraction,
@@ -212,28 +197,18 @@ def marks(
             if "marker_size_pt" not in options:
                 from sciplot_core.rendering_contract.projection import scatter_style
 
-                items[0]["style"].update(
-                    scatter_style(len(columns["x"]["values"]), contract)
-                )
+                items[0]["style"].update(scatter_style(len(columns["x"]["values"]), contract))
     if "y_low" in columns:
         interval = options.get("interval_style", "auto")
         if kind in ("line", "point_line") and (
-            interval == "band"
-            or interval == "auto"
-            and len(columns["y"]["values"]) >= 20
+            interval == "band" or interval == "auto" and len(columns["y"]["values"]) >= 20
         ):
             items.insert(
                 0,
-                dict(
-                    id=identifier + ":band", type="band", style={"border_width_pt": 0.0}
-                ),
+                dict(id=identifier + ":band", type="band", style={"border_width_pt": 0.0}),
             )
             return items
-        style = (
-            {"line_color": catalog()["bar_style"]["error_color"]}
-            if kind == "bar"
-            else {}
-        )
+        style = {"line_color": catalog()["bar_style"]["error_color"]} if kind == "bar" else {}
         error = {"id": identifier + ":error", "type": "errorbar", "style": style}
         if kind == "bar" and capabilities(contract).ink_aware:
             error["auto_contrast"] = True
@@ -259,9 +234,7 @@ def fit(fig, *, auto_columns=False):
             # Keep automatic colour at layer scope. Explicit mark overrides win.
             color = marks_by_type["line"].get("line_color")
             if color is None:
-                color = resolved_style_defaults("line", i, binding=contract)[
-                    "line_color"
-                ]
+                color = resolved_style_defaults("line", i, binding=contract)["line_color"]
             layer["style"]["band"] = {"fill_color": color}
     widths = sorted(
         {
@@ -277,17 +250,13 @@ def fit(fig, *, auto_columns=False):
         }
     )
     prepared, data = drawing(fig, fitting=True)
-    fitted, attempts, warnings = fit_figure_width(
-        prepared, data, widths, auto_columns=auto_columns
-    )
+    fitted, attempts, warnings = fit_figure_width(prepared, data, widths, auto_columns=auto_columns)
     if fitted is None:
         raise ValueError(
             f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
         )
     fitted["views"][0]["layers"] = [
-        item
-        for item in fitted["views"][0]["layers"]
-        if not item["id"].startswith("aux:")
+        item for item in fitted["views"][0]["layers"] if not item["id"].startswith("aux:")
     ]
     fig["spec"] = fitted
     return warnings
@@ -327,8 +296,7 @@ def summary(fig, *, full=False, physical_width=True):
     view = spec["views"][0]
     identity = token(fig)
     axes = [
-        {**axis, "scale": scale}
-        for axis, scale in zip(view["axes"], spec["scales"], strict=True)
+        {**axis, "scale": scale} for axis, scale in zip(view["axes"], spec["scales"], strict=True)
     ]
     layers = []
     widths = {}
@@ -370,9 +338,7 @@ def summary(fig, *, full=False, physical_width=True):
                     for mark in layer["marks"]
                 ],
                 "n": len(cols["x"]["values"]),
-                "columns": {
-                    k: {"label": v["label"], "unit": v["unit"]} for k, v in cols.items()
-                },
+                "columns": {k: {"label": v["label"], "unit": v["unit"]} for k, v in cols.items()},
             }
         )
     return {
@@ -389,11 +355,7 @@ def summary(fig, *, full=False, physical_width=True):
         "width_mm": spec["layout"]["width_mm"],
         "height_mm": spec["layout"].get("height_mm", 55.0),
         "panel_size": panel_size(fig),
-        **(
-            {"reference_lines": fig["reference_lines"]}
-            if "reference_lines" in fig
-            else {}
-        ),
+        **({"reference_lines": fig["reference_lines"]} if "reference_lines" in fig else {}),
         **({"figure_spec": spec, "datasets": render_data(fig)} if full else {}),
     }
 
@@ -479,9 +441,7 @@ def _mark_kind(req, rule, link, cats):
 
 
 def _preferences(doc, req, name, kind, coords, records):
-    key = preferences.scope(
-        name, coords["x"]["quantity"], [s["y_quantity"] for s in records], kind
-    )
+    key = preferences.scope(name, coords["x"]["quantity"], [s["y_quantity"] for s in records], kind)
     req, origin = preferences.resolve(doc, req, key, coords)
     if "marker_every" in req and kind not in {"point", "point_line"}:
         raise ValueError("Marker spacing requires a point mark.")
@@ -541,9 +501,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                 "style": {},
                 "marks": marks(
                     ident,
-                    {**req, "boxes": record["boxes"]}
-                    if link and kind == "box"
-                    else req,
+                    {**req, "boxes": record["boxes"]} if link and kind == "box" else req,
                     {
                         "baseline": "line",
                         "fit": "line",
@@ -574,8 +532,6 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
     return layers
 
 
-
-
 def _linked_mark_geometry(layer, obj, kind, cats, contract):
     if "model_span" in obj:
         layer["model_span"] = obj["model_span"]
@@ -598,9 +554,7 @@ def _linked_guides(req, layers, link, guides, kind, cats, contract):
                 "legend.compact_key_length_mm", contract
             )
     composite = (
-        "parts" in link[0]
-        or link[0].get("connect")
-        or link[0].get("legend_mode") == "layered"
+        "parts" in link[0] or link[0].get("connect") or link[0].get("legend_mode") == "layered"
     )
     for layer, obj in zip(layers, link, strict=True):
         _linked_mark_geometry(layer, obj, kind, cats, contract)
@@ -619,8 +573,7 @@ def _linked_guides(req, layers, link, guides, kind, cats, contract):
             point = layer["marks"][0]["style"]
             stroke = contract_value("specimen.stroke_pt", contract)
             point.update(
-                marker_size_pt=(contract_value("mean.diameter_pt", contract) - stroke)
-                / 2,
+                marker_size_pt=(contract_value("mean.diameter_pt", contract) - stroke) / 2,
                 marker_line_width_pt=stroke,
             )
         if obj.get("mean_marker") is False:
@@ -685,20 +638,14 @@ def build(req, doc, cache, *, link=None):
     if grid and link:
         rule = dict(rule, y="category")
     scales, axes = _figure_axes(req, name, coords, columns, rule, cats, grid, link)
-    layers = _series_layers(
-        req, records, columns, coords, cats, grid, kind, link, contract
-    )
-    guides, stacked = _figure_guides(
-        req, rule, layers, link, grid, kind, cats, contract
-    )
+    layers = _series_layers(req, records, columns, coords, cats, grid, kind, link, contract)
+    guides, stacked = _figure_guides(req, rule, layers, link, grid, kind, cats, contract)
     spec = single_view_figure(
         scales=scales, axes=axes, layers=layers, guides=guides, binding=contract
     )
     if kind == "point" and "line_width_pt" in req:
         if name != "performance_radar" and not (link and link[0].get("connect")):
-            raise ValueError(
-                "A line width requires a connected trend or a radar outline."
-            )
+            raise ValueError("A line width requires a connected trend or a radar outline.")
         spec["theme"]["figure"]["line"] = {"line_width_pt": req["line_width_pt"]}
     spec["publication_spacing"] = True
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"

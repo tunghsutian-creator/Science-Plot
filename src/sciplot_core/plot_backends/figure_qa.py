@@ -15,7 +15,11 @@ from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_backends.managed import NativeCategoryOmission
 from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI
 from sciplot_core.plot_grammar.mark_geometry import (
-    Geometry, Point, mark_data_geometry, polygon_appearance, visible_mark,
+    Geometry,
+    Point,
+    mark_data_geometry,
+    polygon_appearance,
+    visible_mark,
 )
 from sciplot_core.plot_layout.decorations import PT_MM
 from sciplot_core.style_values import physical_size_points
@@ -41,8 +45,9 @@ _PATH_MARKS = {"line", "bar", "band", "errorbar", "boxplot"}
 _NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
-def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
-                          watch: dict[str, list[int]] | None = None) -> dict[str, Any]:
+def native_publication_qa(
+    ir: dict[str, Any], loaded: Any, *, watch: dict[str, list[int]] | None = None
+) -> dict[str, Any]:
     """Optionally reconcile requested zero-based XY samples with the native QA paint pass."""
     from sciplot_core.plot_layout import native_publication_qa as check
 
@@ -51,9 +56,15 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     observations: list[dict[str, Any]] = []
     from collections import Counter
     from .native_primitives import _text
-    expected_labels = {a["id"]: Counter(_text(t) for t in a["tick_labels"])
-                       for view in ir["views"] for a in view["axes"]
-                       if not view["layers"][0].get("facet") and a["decorations_visible"] and a.get("tick_notation") == "labels"}
+
+    expected_labels = {
+        a["id"]: Counter(_text(t) for t in a["tick_labels"])
+        for view in ir["views"]
+        for a in view["axes"]
+        if not view["layers"][0].get("facet")
+        and a["decorations_visible"]
+        and a.get("tick_notation") == "labels"
+    }
     utils: Any = import_module("veusz.utils")
     original = utils.Renderer
     live_renderers: list[Any] = []
@@ -64,23 +75,39 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     for view in ir["views"]:
         if watch and any(layer["id"] in watch for layer in view["layers"]):
             watched_views.add(view["id"])
-        selected = [(layer, mark) for layer in view["layers"] for mark in layer["marks"]
-                    if layer.get("visible", True) and mark["style"].get("marker_density") == "physical"
-                    and visible_mark("point", mark["style"])]
+        selected = [
+            (layer, mark)
+            for layer in view["layers"]
+            for mark in layer["marks"]
+            if layer.get("visible", True)
+            and mark["style"].get("marker_density") == "physical"
+            and visible_mark("point", mark["style"])
+        ]
         if not selected:
             continue
         selection = physical_marker_occurrence(ir, view)
         occurrences[view["id"]] = selection
         for layer, mark in selected:
             path = mark_path(view["id"], layer["id"], mark["id"])
-            physical[path] = (view["id"], [(glyph.x_mm, glyph.y_mm) for glyph in selection.glyphs
-                                            if glyph.representative.mark_id == mark["id"]])
+            physical[path] = (
+                view["id"],
+                [
+                    (glyph.x_mm, glyph.y_mm)
+                    for glyph in selection.glyphs
+                    if glyph.representative.mark_id == mark["id"]
+                ],
+            )
     painted: dict[str, list[tuple[float, float]]] = {}
     records: dict[str, tuple[bool, int | None]] = {}
     original_markers = utils.plotMarkers if physical or watched_views else None
 
-    def observed_markers(painter: QPainter, xs: Iterable[float], ys: Iterable[float],
-                         *args: object, **kwargs: Unpack[_MarkerOptions]) -> object:
+    def observed_markers(
+        painter: QPainter,
+        xs: Iterable[float],
+        ys: Iterable[float],
+        *args: object,
+        **kwargs: Unpack[_MarkerOptions],
+    ) -> object:
         result = original_markers(painter, xs, ys, *args, **kwargs)
         widget = getattr(painter, "widget", None)
         path = widget.path if widget is not None else ""
@@ -94,8 +121,11 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
             clip = kwargs.get("clip")
             factor = 25.4 / dpi
             painted.setdefault(path, []).extend(
-                (float(x) * factor, float(y) * factor) for x, y in zip(xs, ys, strict=True)
-                if clip is None or (clip.left() <= x <= clip.right() and clip.top() <= y <= clip.bottom()))
+                (float(x) * factor, float(y) * factor)
+                for x, y in zip(xs, ys, strict=True)
+                if clip is None
+                or (clip.left() <= x <= clip.right() and clip.top() <= y <= clip.bottom())
+            )
         return result
 
     def factory(*args: Any, **kwargs: Any) -> Any:
@@ -121,14 +151,23 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
             if meta is not None:
                 bounds = live_renderer.getBounds()
                 factor = 25.4 / dpi
-                record: dict[str, Any] = {key: meta[key] for key in ("semantic_id", "role", "view_id", "allowed_bounds_mm") if key in meta}
-                record["bounds_mm"] = [float(bounds[0]) * factor, float(bounds[1]) * factor,
-                                       float(bounds[2] - bounds[0]) * factor, float(bounds[3] - bounds[1]) * factor]
+                record: dict[str, Any] = {
+                    key: meta[key]
+                    for key in ("semantic_id", "role", "view_id", "allowed_bounds_mm")
+                    if key in meta
+                }
+                record["bounds_mm"] = [
+                    float(bounds[0]) * factor,
+                    float(bounds[1]) * factor,
+                    float(bounds[2] - bounds[0]) * factor,
+                    float(bounds[3] - bounds[1]) * factor,
+                ]
                 observations.append(record)
                 if record["semantic_id"] in expected_labels:
                     text = args[4] if len(args) > 4 else kwargs["text"]
                     expected_labels[record["semantic_id"]][text] -= 1
             return result
+
         renderer.render = measured
         return renderer
 
@@ -136,7 +175,9 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
         utils.Renderer = factory
         if original_markers is not None:
             utils.plotMarkers = observed_markers
-        helper = import_module("veusz.document").PaintHelper(loaded, loaded.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi))
+        helper = import_module("veusz.document").PaintHelper(
+            loaded, loaded.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi)
+        )
         loaded.paintTo(helper, 0)
     finally:
         utils.Renderer = original
@@ -146,23 +187,38 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     for axis, counts in expected_labels.items():
         if missing := list(counts.elements()):
             raise NativeCategoryOmission(axis, missing, ir["ir_hash"])
-    expected_ids = sorted({node["semantic_id"] for node in nodes if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node})
+    expected_ids = sorted(
+        {
+            node["semantic_id"]
+            for node in nodes
+            if node["type"] in {"label", "axis", "key", "colorbar"} and "semantic_id" in node
+        }
+    )
     scales = {scale["id"]: scale for scale in ir["scales"]}
     points: list[dict[str, float | str]] = []
     adaptive_counts: dict[str, int] = {}
     for path, (view_id, wanted) in physical.items():
         actual = painted.get(path, [])
         if len(actual) != len(wanted) or any(
-                not isclose(a, b, abs_tol=.12) for observed, predicted in zip(sorted(actual), sorted(wanted), strict=True)
-                for a, b in zip(observed, predicted, strict=True)):
-            raise ValueError("The native painter's physical marker centers do not match the approved occurrence.")
+            not isclose(a, b, abs_tol=0.12)
+            for observed, predicted in zip(sorted(actual), sorted(wanted), strict=True)
+            for a, b in zip(observed, predicted, strict=True)
+        ):
+            raise ValueError(
+                "The native painter's physical marker centers do not match the approved occurrence."
+            )
         adaptive_counts[view_id] = adaptive_counts.get(view_id, 0) + len(actual)
         points.extend({"view_id": view_id, "x_mm": x, "y_mm": y} for x, y in actual)
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     bound = ir.get("rendering_contract") is not None
     from sciplot_core.rendering_contract.registry import capabilities
-    native_marks = _NATIVE_MARKS | {"rule"} if capabilities(ir.get("rendering_contract")).ink_aware else _NATIVE_MARKS
+
+    native_marks = (
+        _NATIVE_MARKS | {"rule"}
+        if capabilities(ir.get("rendering_contract")).ink_aware
+        else _NATIVE_MARKS
+    )
     has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
     for view in ir["views"] if has_targets else ():
         panel = panels[view["id"]]
@@ -170,7 +226,9 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            marks = [mark for mark in layer["marks"] if mark["type"] in native_marks] if bound else []
+            marks = (
+                [mark for mark in layer["marks"] if mark["type"] in native_marks] if bound else []
+            )
             if marks:
                 for mark in marks:
                     kind = mark["type"]
@@ -180,39 +238,66 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
                     if kind == "point" and style.get("marker_density") == "physical":
                         continue  # already checked on the actual painter
                     if kind == "point":
-                        points.extend(_native_marker_centers(ir, view["id"], layer, scales, panel["plot_mm"],
-                                                            style["marker_thin_factor"]))
+                        points.extend(
+                            _native_marker_centers(
+                                ir,
+                                view["id"],
+                                layer,
+                                scales,
+                                panel["plot_mm"],
+                                style["marker_thin_factor"],
+                            )
+                        )
                     else:
                         drawn_marks[mark["id"]] = layer, mark
                 continue
             vertices = _displayed_vertices(ir, layer)
             for x, y in vertices:
                 if x is not None and y is not None:
-                    points.append({"view_id": view["id"], "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
-                                   "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height})
+                    points.append(
+                        {
+                            "view_id": view["id"],
+                            "x_mm": x0 + fraction(x, scales[layer["x_scale"]]) * width,
+                            "y_mm": y0 + (1 - fraction(y, scales[layer["y_scale"]])) * height,
+                        }
+                    )
     geometry, patterned = _native_mark_geometry(ir, nodes, scales, panels, drawn_marks)
-    result: dict[str, Any] = check(ir["layout"], observations, expected_text_ids=expected_ids, data_points=points,
-                                   **({"data_geometry": geometry} if geometry else {}))
+    result: dict[str, Any] = check(
+        ir["layout"],
+        observations,
+        expected_text_ids=expected_ids,
+        data_points=points,
+        **({"data_geometry": geometry} if geometry else {}),
+    )
     from .key_layout import audit_keys
-    audit_keys(ir,nodes,loaded,helper,dpi,result,observations)
+
+    audit_keys(ir, nodes, loaded, helper, dpi, result, observations)
     from .bar_ink import audit_bars
+
     audit_bars(ir, result)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:
         result["physical_markers"] = {}
         for view_id, selection in occurrences.items():
-            shared = [len(glyph.observations) for glyph in selection.glyphs if len(glyph.observations) > 1]
+            shared = [
+                len(glyph.observations) for glyph in selection.glyphs if len(glyph.observations) > 1
+            ]
             result["physical_markers"][view_id] = {
-                "status": "verified", "counts": selection.counts, "adaptive_painted": adaptive_counts[view_id],
-                "coincident_glyphs": len(shared), "coincident_observations": sum(shared),
+                "status": "verified",
+                "counts": selection.counts,
+                "adaptive_painted": adaptive_counts[view_id],
+                "coincident_glyphs": len(shared),
+                "coincident_observations": sum(shared),
                 "unavoidable_collisions": list(selection.collisions),
             }
     if watch is not None:
         from .observed_marks import watched_points
         from .observed_geometry import observe_regions
 
-        result["watched"], result["observed_counts"] = watched_points(ir, watch, occurrences, painted, records)
+        result["watched"], result["observed_counts"] = watched_points(
+            ir, watch, occurrences, painted, records
+        )
         result["regions"] = observe_regions(ir, nodes, helper, dpi, watch, result["watched"])
     result["observations"] = observations
     result["renderer"] = "veusz.native-text-bounds"
@@ -220,18 +305,33 @@ def native_publication_qa(ir: dict[str, Any], loaded: Any, *,
     return result
 
 
-def _native_marker_centers(ir: dict[str, Any], view: str, layer: dict[str, Any], scales: dict[str, Any],
-                           plot: list[float], stride: int) -> Iterator[dict[str, Any]]:
+def _native_marker_centers(
+    ir: dict[str, Any],
+    view: str,
+    layer: dict[str, Any],
+    scales: dict[str, Any],
+    plot: list[float],
+    stride: int,
+) -> Iterator[dict[str, Any]]:
     from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
 
-    for center in paired_marker_centers(coordinates(ir, layer), scales[layer["x_scale"]], scales[layer["y_scale"]],
-                                        plot, stride=stride):
+    for center in paired_marker_centers(
+        coordinates(ir, layer),
+        scales[layer["x_scale"]],
+        scales[layer["y_scale"]],
+        plot,
+        stride=stride,
+    ):
         yield {"view_id": view, "x_mm": center.x_mm, "y_mm": center.y_mm}
 
 
-def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scales: dict[str, Any],
-                          panels: dict[str, Any], drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]],
-                          ) -> tuple[dict[str, list[Geometry]], bool]:
+def _native_mark_geometry(
+    ir: dict[str, Any],
+    nodes: list[dict[str, Any]],
+    scales: dict[str, Any],
+    panels: dict[str, Any],
+    drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+) -> tuple[dict[str, list[Geometry]], bool]:
     """Project lowered shapes and exact native XY operand runs, never the raw centers alone."""
     result: dict[str, list[Geometry]] = {}
     patterned = False
@@ -245,7 +345,7 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
         settings = node["settings"]
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
 
-        stroke_radius = 0.
+        stroke_radius = 0.0
         if node["type"] == "xy":
             if settings.get("PlotLine/style", "solid") != "solid":
                 patterned = True
@@ -263,22 +363,31 @@ def _native_mark_geometry(ir: dict[str, Any], nodes: list[dict[str, Any]], scale
             if mark["type"] == "rule":
                 stroke_radius = physical_size_points(settings["Line/width"]) * PT_MM / 2
             points: tuple[Point, ...] = (
-                (settings["xPos"][0], settings["yPos"][0]), (settings["xPos2"][0], settings["yPos2"][0]))
+                (settings["xPos"][0], settings["yPos"][0]),
+                (settings["xPos2"][0], settings["yPos2"][0]),
+            )
             parts = [Geometry("path", points, identity)]
         else:
             if settings["Fill/transparency"] == 100 and settings["Line/hide"]:
                 continue  # A transparent bar's native polygon has no drawn border.
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
-            parts = ([Geometry("polygon", points, identity)] if mark["type"] == "errorbar"
-                     else polygon_appearance(points, mark))
+            parts = (
+                [Geometry("polygon", points, identity)]
+                if mark["type"] == "errorbar"
+                else polygon_appearance(points, mark)
+            )
 
         for part in parts:
             if settings.get("positioning") == "relative":
                 physical = tuple((px + x * width, py + (1 - y) * height) for x, y in part.points)
             else:
-                physical = tuple((px + fraction(x, x_scale) * width, py + (1 - fraction(y, y_scale)) * height)
-                                 for x, y in part.points)
-            result.setdefault(view, []).append(Geometry(part.kind, physical, identity, stroke_radius=stroke_radius))
+                physical = tuple(
+                    (px + fraction(x, x_scale) * width, py + (1 - fraction(y, y_scale)) * height)
+                    for x, y in part.points
+                )
+            result.setdefault(view, []).append(
+                Geometry(part.kind, physical, identity, stroke_radius=stroke_radius)
+            )
     return result, patterned
 
 
@@ -290,8 +399,15 @@ def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[t
         return chain.from_iterable(zip(curve["x"], curve["y"], strict=True) for curve in curves)
     data = coordinates(ir, layer)
     if "z" in data:
-        return ((x, y) for x, y, z in zip(data["x"], data["y"], data["z"], strict=True) if z is not None)
+        return (
+            (x, y) for x, y, z in zip(data["x"], data["y"], data["z"], strict=True) if z is not None
+        )
     if "y" in data:
         return zip(data["x"], data["y"], strict=True)
     # Validated band-only layers have bounds, not a center curve.
-    return (point for mark in layer["marks"] for geometry in mark_data_geometry(data, mark) for point in geometry.points)
+    return (
+        point
+        for mark in layer["marks"]
+        for geometry in mark_data_geometry(data, mark)
+        for point in geometry.points
+    )

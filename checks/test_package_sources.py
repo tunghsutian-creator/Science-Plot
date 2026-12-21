@@ -9,9 +9,7 @@ import pytest
 
 @pytest.fixture
 def package(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "development")
-    )
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "development"))
     import package_mac
 
     # A checkout parent can have a generated name. A real module can be named build.
@@ -88,9 +86,7 @@ def test_compiler_is_independent_of_host_caches(package, tmp_path, monkeypatch):
     import mac_runtime
 
     base = (
-        Path(sys.base_prefix)
-        / "lib"
-        / f"python{sys.version_info.major}.{sys.version_info.minor}"
+        Path(sys.base_prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}"
     )
     jobs = [
         (base / label, tmp_path / "built" / (label + "c"), label)

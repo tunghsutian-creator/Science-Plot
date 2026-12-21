@@ -53,12 +53,8 @@ def test_sheet_order_labels_and_single_budget(tmp_path):
     for i, name in enumerate(names):
         row, col = divmod(i, 3)
         x, y = col * 242, row * 247
-        assert sheet.pixelColor(x + 96, y + 105).name() == (
-            "#ff0000" if i % 2 == 0 else "#0000ff"
-        )
-        assert any(
-            sheet.pixelColor(x + j, y + 12).lightness() < 150 for j in range(8, 50)
-        ), name
+        assert sheet.pixelColor(x + 96, y + 105).name() == ("#ff0000" if i % 2 == 0 else "#0000ff")
+        assert any(sheet.pixelColor(x + j, y + 12).lightness() < 150 for j in range(8, 50)), name
 
 
 @pytest.mark.parametrize(

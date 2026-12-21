@@ -20,9 +20,7 @@ SWEEP = "rheology_frequency_sweep"
         ("dma_frequency_sweep", "f", "Hz", "E″", "GPa", "E″ (GPa)"),
     ],
 )
-def test_same_binding_with_or_without_spaces(
-    tmp_path, sep, rule, x, xunit, y, yunit, label
-):
+def test_same_binding_with_or_without_spaces(tmp_path, sep, rule, x, xunit, y, yunit, label):
     a, b = x + sep + xunit, y + sep + yunit
     table = tmp_path / "table.csv"
     table.write_text(f"{a},{b}\n1,2\n2,4\n3,8\n", encoding="utf-8")
@@ -71,9 +69,7 @@ def test_conflicts_cannot_be_hidden_by_explicit_fields(tmp_path, rule, x, y, exp
     assert err.value.issues == plan["issues"] and not dest.exists()
 
 
-@pytest.mark.parametrize(
-    "text", ["σ/σ₀", "dW/dlog M", "A/B", "rad/s", "1/nm", "decades/mm"]
-)
+@pytest.mark.parametrize("text", ["σ/σ₀", "dW/dlog M", "A/B", "rad/s", "1/nm", "decades/mm"])
 def test_ratios_and_standalone_units_are_not_split(text):
     assert header(text) == (text, None)
 

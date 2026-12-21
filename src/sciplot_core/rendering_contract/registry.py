@@ -1,4 +1,5 @@
 """Immutable style resources. Only new documents consult the writer selection."""
+
 from __future__ import annotations
 
 import hashlib
@@ -17,8 +18,11 @@ COMPOSITION_CONTRACT_ID = "sciplot-figure-composition-v1"
 
 def content_hash(value: dict[str, Any]) -> str:
     payload = {key: item for key, item in value.items() if key != "content_hash"}
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"),
-                                     ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode()
+    ).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -45,9 +49,17 @@ _V341 = "02c2f7456ee29b1d960b6786206ae29f767fd239ae822f104e365a209f8de37a"
 _COMPOSITION = "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283"
 
 _ARCHIVE = Capabilities(geometry_defaults=_V331)
-_PUBLICATION = replace(_ARCHIVE, publication_bounds=True, radar_label_budget=True, publication_marks=True)
-_MARKS = replace(_PUBLICATION, geometry_defaults=None, sample_fills=True, specimen_shapes=True,
-                 compact_facet_ticks=True, field_palette="viridis")
+_PUBLICATION = replace(
+    _ARCHIVE, publication_bounds=True, radar_label_budget=True, publication_marks=True
+)
+_MARKS = replace(
+    _PUBLICATION,
+    geometry_defaults=None,
+    sample_fills=True,
+    specimen_shapes=True,
+    compact_facet_ticks=True,
+    field_palette="viridis",
+)
 _UNBOUND = Capabilities(field_palette="viridis")
 
 # The original v2 filename is permanently pinned to 3.3.1. Add a new file and
@@ -68,13 +80,20 @@ _WRITERS = {HOUSE_ID: _V341, COMPOSITION_CONTRACT_ID: _COMPOSITION}
 @lru_cache(maxsize=None)
 def _snapshot(contract_id: str, digest: str):
     from jsonschema import Draft202012Validator
+
     resource = _RESOURCES.get((contract_id, digest))
     if resource is None:
-        raise ValueError("Rendering contract content changed: the document requires its pinned version.")
+        raise ValueError(
+            "Rendering contract content changed: the document requires its pinned version."
+        )
     filename, caps = resource
     payload = json.loads(files(__package__).joinpath("styles", filename).read_text())
     Draft202012Validator(rendering_contract_schema()).validate(payload)
-    if payload["contract_id"] != contract_id or payload["content_hash"] != digest or content_hash(payload) != digest:
+    if (
+        payload["contract_id"] != contract_id
+        or payload["content_hash"] != digest
+        or content_hash(payload) != digest
+    ):
         raise ValueError("Rendering contract snapshot identity mismatch.")
     return payload, caps
 
@@ -99,6 +118,7 @@ def writer_binding() -> dict[str, str]:
 
 def _bound(binding):
     from jsonschema import Draft202012Validator
+
     Draft202012Validator(binding_schema()).validate(binding)
     return _snapshot(binding["contract_id"], binding["content_hash"])
 
@@ -119,7 +139,9 @@ def capabilities(binding) -> Capabilities:
 def _value(contract, key):
     entry = contract["properties"][key]
     if entry["status"] == "unspecified":
-        raise ValueError(f"Rendering contract does not specify {key}; provide an explicit override.")
+        raise ValueError(
+            f"Rendering contract does not specify {key}; provide an explicit override."
+        )
     return deepcopy(entry["value"])
 
 
@@ -130,9 +152,16 @@ def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:
 # The 3.3.1 renderer supplied these geometry defaults for older documents
 # that predate the properties. Do not import future writer defaults on replay.
 _EXTRA_GEOMETRY = {
-    "box.max_width_mm", "box.lane_fraction", "box.median_width_pt",
-    "specimen.stroke_pt", "specimen.diameter_pt", "specimen.offset_fraction", "specimen.opacity",
-    "legend.formula_swatch_mm", "legend.formula_pitch_mm", "radar.grid_width_pt",
+    "box.max_width_mm",
+    "box.lane_fraction",
+    "box.median_width_pt",
+    "specimen.stroke_pt",
+    "specimen.diameter_pt",
+    "specimen.offset_fraction",
+    "specimen.opacity",
+    "legend.formula_swatch_mm",
+    "legend.formula_pitch_mm",
+    "radar.grid_width_pt",
 }
 
 
@@ -140,7 +169,11 @@ def render_value(key: str, binding) -> Any:
     if binding is None:
         return _value(_snapshot(HOUSE_ID, _V331)[0], key)
     contract, caps = _bound(binding)
-    if (caps and caps.geometry_defaults and key in _EXTRA_GEOMETRY
-            and key not in contract["properties"]):
+    if (
+        caps
+        and caps.geometry_defaults
+        and key in _EXTRA_GEOMETRY
+        and key not in contract["properties"]
+    ):
         contract = _snapshot(HOUSE_ID, caps.geometry_defaults)[0]
     return _value(contract, key)

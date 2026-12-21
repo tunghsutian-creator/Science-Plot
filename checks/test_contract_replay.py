@@ -15,13 +15,31 @@ def house(digest):
     return {"contract_id": "sciplot-house-style-v2", "content_hash": digest}
 
 
-@pytest.mark.parametrize("digest,count,width,palette", [
-    ("3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9", 89, 1.2, "sciplot_cividis"),
-    ("fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47", 89, 1.2, "sciplot_cividis"),
-    ("cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30", 102, 1, "sciplot_cividis"),
-    ("e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e", 113, 1, "viridis"),
-    ("33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1", 112, 1, "viridis"),
-])
+@pytest.mark.parametrize(
+    "digest,count,width,palette",
+    [
+        (
+            "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9",
+            89,
+            1.2,
+            "sciplot_cividis",
+        ),
+        (
+            "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47",
+            89,
+            1.2,
+            "sciplot_cividis",
+        ),
+        (
+            "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30",
+            102,
+            1,
+            "sciplot_cividis",
+        ),
+        ("e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e", 113, 1, "viridis"),
+        ("33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1", 112, 1, "viridis"),
+    ],
+)
 def test_snapshot_is_self_contained(monkeypatch, digest, count, width, palette):
     monkeypatch.setattr(styles, "_WRITERS", {})
     binding = house(digest)
@@ -40,7 +58,10 @@ def test_snapshot_is_self_contained(monkeypatch, digest, count, width, palette):
 
 
 def test_strict_binding_identity():
-    for wrong in (house("a" * 64), house(styles.contract_binding(styles.COMPOSITION_CONTRACT_ID)["content_hash"])):
+    for wrong in (
+        house("a" * 64),
+        house(styles.contract_binding(styles.COMPOSITION_CONTRACT_ID)["content_hash"]),
+    ):
         with pytest.raises(ValueError, match="pinned version"):
             styles.capabilities(wrong)
     with pytest.raises(ValidationError):
@@ -54,14 +75,34 @@ def test_replay_when_writer_changes(tmp_path, monkeypatch):
         f"{s},{x},{x + 1}\n" for s in STYLES for x in (-2, -1.8, -1, -0.5, 0)
     )
     styles_by_sample = series_styles()
-    _, figures = make(tmp_path, {
-        "field": grid, "data": stats(), "bars": "Sample,Crystal mass fraction (%)\nA,4\nB,8\n",
-    }, [
-        dict(name="Map", rule_id="slope_map", table="field", facet="horizontal", panel_size="180x55"),
-        dict(name="Means", rule_id="impact_metric", table="data", conditions=["dry", "wet"],
-             connect=True, show_values=True, marks="point"),
-        dict(name="Bars", rule_id="crystal_mass_fraction", table="bars"),
-    ], styles_by_sample)
+    _, figures = make(
+        tmp_path,
+        {
+            "field": grid,
+            "data": stats(),
+            "bars": "Sample,Crystal mass fraction (%)\nA,4\nB,8\n",
+        },
+        [
+            dict(
+                name="Map",
+                rule_id="slope_map",
+                table="field",
+                facet="horizontal",
+                panel_size="180x55",
+            ),
+            dict(
+                name="Means",
+                rule_id="impact_metric",
+                table="data",
+                conditions=["dry", "wet"],
+                connect=True,
+                show_values=True,
+                marks="point",
+            ),
+            dict(name="Bars", rule_id="crystal_mass_fraction", table="bars"),
+        ],
+        styles_by_sample,
+    )
 
     def replay(fig):
         style_panel(fig, styles_by_sample)
@@ -96,9 +137,7 @@ def test_verified_bar_records_use_the_bound_schema(tmp_path, monkeypatch, bindin
     files = {"json": "bars.json"}
     record = publication.panel_data(panel, evidence)
     assert "rendered_width_mm" in info["series"][0]["marks"][0]
-    assert ("rendered_width_mm" in record["series"][0]["marks"][0]) == (
-        binding == styles._V341
-    )
+    assert ("rendered_width_mm" in record["series"][0]["marks"][0]) == (binding == styles._V341)
 
     def receipt(data):
         return {"bars.json": sha256(project.encode(data)).hexdigest()}
@@ -107,12 +146,7 @@ def test_verified_bar_records_use_the_bound_schema(tmp_path, monkeypatch, bindin
     extended = dict(record, series=info["series"])
     for version in (record, extended):
         stored = receipt(version)
-        assert (
-            publication.expected_hashes(panel, evidence, files, recorded=stored)
-            == stored
-        )
+        assert publication.expected_hashes(panel, evidence, files, recorded=stored) == stored
     extended["series"][0]["marks"][0]["rendered_width_mm"] += 0.001
     altered = receipt(extended)
-    assert (
-        publication.expected_hashes(panel, evidence, files, recorded=altered) != altered
-    )
+    assert publication.expected_hashes(panel, evidence, files, recorded=altered) != altered

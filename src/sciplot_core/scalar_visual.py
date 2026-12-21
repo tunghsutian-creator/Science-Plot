@@ -56,8 +56,7 @@ def _normalize_opaque_hex_color(value: object) -> str:
     color = str(value).strip()
     if re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", color) is None:
         raise ValueError(
-            "Scalar-field colormap_colors must use #RRGGBB or "
-            "#RRGGBBAA hexadecimal values."
+            "Scalar-field colormap_colors must use #RRGGBB or #RRGGBBAA hexadecimal values."
         )
     alpha = color[7:9] if len(color) == 9 else "FF"
     if alpha.casefold() != "ff":
@@ -78,14 +77,12 @@ def normalize_opaque_colormap_colors(
     source = default_colors if value is None else value
     if not isinstance(source, list | tuple) or len(source) < 2:
         raise ValueError(
-            "Scalar-field colormap_colors must contain at least two "
-            "opaque hexadecimal colors."
+            "Scalar-field colormap_colors must contain at least two opaque hexadecimal colors."
         )
     colors = [_normalize_opaque_hex_color(item) for item in source]
     if len({color[:7].casefold() for color in colors}) < 2:
         raise ValueError(
-            "Scalar-field colormap_colors must contain at least two "
-            "visually distinct colors."
+            "Scalar-field colormap_colors must contain at least two visually distinct colors."
         )
     return colors
 

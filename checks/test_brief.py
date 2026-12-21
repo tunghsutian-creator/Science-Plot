@@ -52,9 +52,7 @@ def test_missing_semantics_are_separate_from_missing_units(tmp_path):
         "y",
     }
     # Bound symbolic selectors on X/Y and explicit quantity declarations are authoritative.
-    chosen = _report(
-        tmp_path, text, x="omega", y=1, y_quantity="g2", x_unit="rad/s", y_unit="kPa"
-    )
+    chosen = _report(tmp_path, text, x="omega", y=1, y_quantity="g2", x_unit="rad/s", y_unit="kPa")
     assert "warnings" not in chosen
     assert chosen["y"]["label"] == "G″ (kPa)"
 
@@ -103,9 +101,7 @@ def test_saved_explicit_and_out_of_scope_are_distinct(tmp_path):
     src.write_text("omega (rad/s),G′ (Pa),G″ (Pa)\n1,8,3\n10,12,6\n")
     path = tmp_path / "old.sciplot"
     req = dict(rule_id=RULE, source=str(src), x=0, y=1)
-    made = service.create(
-        dict(req, project_file=path, line_width_pt=1.25, marker_size_pt=4)
-    )
+    made = service.create(dict(req, project_file=path, line_width_pt=1.25, marker_size_pt=4))
     plan = preferences.remember(
         path,
         dict(
@@ -140,9 +136,7 @@ def test_stored_padding_does_not_cross_log_and_linear_axes(tmp_path):
     )
     key = preferences.scope(req["rule_id"], "time", ["norm"], "line")
     doc = project.new()
-    doc["preferences"] = [
-        dict(scope=key, field="x_padding", value=[0.1, 0.2], transform="log")
-    ]
+    doc["preferences"] = [dict(scope=key, field="x_padding", value=[0.1, 0.2], transform="log")]
     out = brief(build(req, doc, {}), req, doc)
     assert "applied" not in out
     assert out["ignored"] == [
@@ -181,8 +175,6 @@ def test_linked_grid_uses_original_column_indices_and_actual_colorbar(tmp_path):
     out = brief(fig, request, doc)
     assert out["marks"] == "grid" and out["y"]["quantity"] == "category"
     assert [out["bindings"][0][k][0] for k in "xyz"] == [1, 0, 2]
-    assert (
-        out["z"]["label"] == compile_plot(fig)["scalar_grids"]["mark:scalar"]["z_label"]
-    )
+    assert out["z"]["label"] == compile_plot(fig)["scalar_grids"]["mark:scalar"]["z_label"]
     assert out["z"]["quantity"] == "spatial_slope"
     assert "warnings" not in out

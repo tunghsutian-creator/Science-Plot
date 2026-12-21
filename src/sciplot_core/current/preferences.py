@@ -40,9 +40,7 @@ def resolve(doc, req, key, coords):
         allowed.add("line_width_pt")
     requested = AXIS_FIELDS.intersection(req)
     if not requested <= allowed:
-        raise ValueError(
-            f"Axis preferences require a quantitative curve, received {kind}."
-        )
+        raise ValueError(f"Axis preferences require a quantitative curve, received {kind}.")
     if VERTICAL <= requested:
         raise ValueError("Choose one applicable vertical axis policy per curve.")
     replaced = overridden(req)
@@ -65,10 +63,7 @@ def resolve(doc, req, key, coords):
         value = options[field]
         if field not in allowed or type(value) not in (float, int) or not value > 0:
             raise ValueError(f"{field} must be positive and applicable to {kind}.")
-        if (
-            field == "bar_panel_fraction"
-            and value > catalog()["bar_style"]["max_slot_fraction"]
-        ):
+        if field == "bar_panel_fraction" and value > catalog()["bar_style"]["max_slot_fraction"]:
             raise ValueError("Bar fraction exceeds the single-slot limit.")
     return options, list(applied.values())
 
@@ -107,9 +102,7 @@ def record(edit, request):
         or not set(fields) <= supported(kind)
         or len(fields) != len(set(fields))
     ):
-        raise ValueError(
-            f"Select distinct presentation fields from {sorted(supported(kind))}."
-        )
+        raise ValueError(f"Select distinct presentation fields from {sorted(supported(kind))}.")
     key = scope(
         fig["rule_id"],
         layers[0]["mapping_semantics"]["x"],
@@ -133,9 +126,7 @@ def record(edit, request):
                     if "padding" not in bounds or any(
                         bounds[k]["mode"] != "auto" for k in ("minimum", "maximum")
                     ):
-                        raise ValueError(
-                            "Save explicit padding on fully automatic axes only."
-                        )
+                        raise ValueError("Save explicit padding on fully automatic axes only.")
                     value = bounds["padding"]
                     extra["transform"] = scale["transform"]
                 else:
@@ -152,9 +143,18 @@ def record(edit, request):
                     links = [s.get("link", {}) for s in fig["sources"]]
                     slots = len({link["slot"] for link in links if "slot" in link})
                     if not slots:
-                        slots = len({x for d in fig["datasets"].values()
-                                     for x in d["columns"]["x"]["values"] if x is not None})
-                    parts = max((link.get("parts", 1) for link in links if not link.get("stacked")), default=1)
+                        slots = len(
+                            {
+                                x
+                                for d in fig["datasets"].values()
+                                for x in d["columns"]["x"]["values"]
+                                if x is not None
+                            }
+                        )
+                    parts = max(
+                        (link.get("parts", 1) for link in links if not link.get("stacked")),
+                        default=1,
+                    )
                     cap = min(catalog()["bar_style"]["max_slot_fraction"], 0.71 / parts)
                     if not slots or bar["width_data"] >= cap:
                         raise ValueError("Capped bar width is ambiguous. Choose an uncapped panel.")
@@ -168,9 +168,7 @@ def record(edit, request):
                     if m["type"] == mark_type
                 }
                 if len(values) != 1:
-                    raise ValueError(
-                        "Series differ. Do not promote a series exception."
-                    )
+                    raise ValueError("Series differ. Do not promote a series exception.")
                 value = values.pop()
             saved.append(
                 dict(

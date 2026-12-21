@@ -20,7 +20,9 @@ def renderer():
 
 def figure(root, rows, *, scatter=False, edits=()):
     source = root / "sample.csv"
-    header = "Sample,Cell density (cells/cm3)" if scatter else "Temperature (°C),Storage modulus (MPa)"
+    header = (
+        "Sample,Cell density (cells/cm3)" if scatter else "Temperature (°C),Storage modulus (MPa)"
+    )
     source.write_text(f"{header}\n{rows}\n", encoding="utf-8")
     rule = "cell_density" if scatter else "dma_temperature_sweep"
     fig = build(dict(source=str(source), rule_id=rule, x=0, y=1), project.new(), {})
@@ -57,23 +59,31 @@ def test_square_bounds_against_actual_pdf(tmp_path, renderer, manual):
     assert rows["4"]["status"] == "drawn"  # exactly at the limit
     assert rows["5"] == {"status": "clipped"}
     with pymupdf.open(receipt["pdf"]) as pdf:
-        squares = [d["rect"] + (-.4,-.4,.4,.4) for d in pdf[0].get_drawings() if d["type"] == "s"
-                   and d["width"] == pytest.approx(.8) and 2.8 < d["rect"].width < 2.9
-                   and abs(d["rect"].width - d["rect"].height) < .01]
+        squares = [
+            d["rect"] + (-0.4, -0.4, 0.4, 0.4)
+            for d in pdf[0].get_drawings()
+            if d["type"] == "s"
+            and d["width"] == pytest.approx(0.8)
+            and 2.8 < d["rect"].width < 2.9
+            and abs(d["rect"].width - d["rect"].height) < 0.01
+        ]
     assert len(squares) == (3 if manual else 5)
     mm = 25.4 / 72
     first, second = sorted(squares, key=lambda r: r.x0)[:2]
     radius = hypot(first.width, first.height) * mm / 2
     assert rows["0"]["center_mm"] == pytest.approx(
-        [(first.x0 + first.x1) * mm / 2, (first.y0 + first.y1) * mm / 2], abs=.001)
-    assert rows["0"]["radius_bound_mm"] == pytest.approx(radius, abs=.002)
+        [(first.x0 + first.x1) * mm / 2, (first.y0 + first.y1) * mm / 2], abs=0.001
+    )
+    assert rows["0"]["radius_bound_mm"] == pytest.approx(radius, abs=0.002)
     gap = hypot(first.x0 - second.x0, first.y0 - second.y0) * mm - 2 * radius
-    assert rows["0"]["gap_bound_mm"] == pytest.approx(gap, abs=.002)
+    assert rows["0"]["gap_bound_mm"] == pytest.approx(gap, abs=0.002)
 
 
 def test_point_only_and_unverified_paths(tmp_path, renderer):
     ir = figure(tmp_path, "X,1000\nY,3500\nZ,9000", scatter=True)
-    rows = renderer.paint(ir, tmp_path, False, watch={KEY: [1, 8]})["publication_qa"]["watched"][KEY]
+    rows = renderer.paint(ir, tmp_path, False, watch={KEY: [1, 8]})["publication_qa"]["watched"][
+        KEY
+    ]
     assert rows["1"]["status"] == "drawn" and rows["1"]["gap_bound_mm"] > 0
     assert rows["8"] == {"status": "unknown"}
     other = tmp_path / "coincident"
@@ -86,10 +96,22 @@ def test_point_only_and_unverified_paths(tmp_path, renderer):
 
 def test_gap_includes_unrequested_layer_but_does_not_dump_it(tmp_path, renderer):
     source = tmp_path / "two.csv"
-    source.write_text("Temperature (°C),Storage modulus (MPa),Storage modulus (MPa)\n"
-                      "1,5,5\n2,10,10.01\n3,20,18\n4,10,7\n", encoding="utf-8")
-    fig = build(dict(source=str(source), rule_id="dma_temperature_sweep", x=0, marker_every=1,
-                     series=[dict(y=1, label="A"), dict(y=2, label="B")]), project.new(), {})
+    source.write_text(
+        "Temperature (°C),Storage modulus (MPa),Storage modulus (MPa)\n"
+        "1,5,5\n2,10,10.01\n3,20,18\n4,10,7\n",
+        encoding="utf-8",
+    )
+    fig = build(
+        dict(
+            source=str(source),
+            rule_id="dma_temperature_sweep",
+            x=0,
+            marker_every=1,
+            series=[dict(y=1, label="A"), dict(y=2, label="B")],
+        ),
+        project.new(),
+        {},
+    )
     receipt = renderer.paint(compile_plot(fig), tmp_path, False, watch={KEY: [1]})
     watched = receipt["publication_qa"]["watched"]
     assert list(watched) == [KEY] and list(watched[KEY]) == ["1"]

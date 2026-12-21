@@ -13,9 +13,7 @@ def linked(tmp_path):
         "Angular frequency,Storage modulus,Loss modulus\nrad s⁻¹,Pa,Pa\nA,A,A\n1,14,28\n2,19,35\n"
     )
     path = tmp_path / "fig.sciplot"
-    spec = dict(
-        rule_id="rheology_frequency_sweep", table="frequency", samples=["A"], x="omega"
-    )
+    spec = dict(rule_id="rheology_frequency_sweep", table="frequency", samples=["A"], x="omega")
     req = dict(
         project_file=path,
         paper=dict(
@@ -122,16 +120,12 @@ def test_profile_update_does_not_rewrite_data(linked):
         dict(
             mode="plan",
             expected_generation=study["generation"],
-            profiles=[
-                dict(sample_id="A", marker="diamond", color="#125599", label="Blend")
-            ],
+            profiles=[dict(sample_id="A", marker="diamond", color="#125599", label="Blend")],
         ),
     )
     assert len(plan["plots"]) == 2 and before == path.read_bytes()
     bind(path, plan["apply_request"])
-    for old, new in zip(
-        study["figures"], service.inspect(path)["figures"], strict=True
-    ):
+    for old, new in zip(study["figures"], service.inspect(path)["figures"], strict=True):
         assert old["scientific_hash"] == new["scientific_hash"]
         assert new["series"][0]["label"] == "Blend"
         assert new["series"][0]["marks"][1]["style"]["marker"] == "diamond"
@@ -174,9 +168,7 @@ def test_repeat_to_delivery_and_refresh(linked, tmp_path):
     with pytest.raises(ValueError, match="Pa"):
         create()
     assert not new.exists()
-    source.write_text(
-        original.replace("1,14,28", "10,14,28").replace("2,19,35", "1000,19,35")
-    )
+    source.write_text(original.replace("1,14,28", "10,14,28").replace("2,19,35", "1000,19,35"))
     result = create()
     a, b = result["figures"]
     assert a["recipe_origin"]["plot_id"] == ids[0] and a["plot_id"] != ids[0]
@@ -205,24 +197,15 @@ def test_repeat_to_delivery_and_refresh(linked, tmp_path):
     assert (out / "figures/Fig1b.pdf").read_bytes() == (
         tmp_path / "base/figures/Fig1b.pdf"
     ).read_bytes()
+    assert json.loads((out / "data/Fig1a.json").read_text())["recipe_origin"] == a["recipe_origin"]
     assert (
-        json.loads((out / "data/Fig1a.json").read_text())["recipe_origin"]
-        == a["recipe_origin"]
-    )
-    assert (
-        manuscript.run(new, verify=out, manifest_sha256=result["manifest_sha256"])[
-            "verified"
-        ]
-        == 2
+        manuscript.run(new, verify=out, manifest_sha256=result["manifest_sha256"])["verified"] == 2
     )
 
 
 def test_match_exact_insertions_only():
     def cols(xs):
-        return {
-            k: dict(unit="", values=v)
-            for k, v in [("x", xs), ("y", [2 * x for x in xs])]
-        }
+        return {k: dict(unit="", values=v) for k, v in [("x", xs), ("y", [2 * x for x in xs])]}
 
     a, b = cols([5, 4, 2]), cols([6, 5, 4, 3, 2])
     assert revision.differences(a, b)["y"]["examples"] == [[1, None, 12], [4, None, 6]]

@@ -46,16 +46,13 @@ def _region(page, width, box):
     return size, opts
 
 
-def make_view(
-    inputs: list[tuple[str, Path]], output: Path, *, width: int = 720, box=None
-) -> dict:
+def make_view(inputs: list[tuple[str, Path]], output: Path, *, width: int = 720, box=None) -> dict:
     """Render one unlabelled crop or a labelled grid, sharing one width budget."""
     if not 1 <= len(inputs) <= 6 or type(width) is not int or not 128 <= width <= 2048:
         raise ValueError("Provide 1–6 PDFs and width 128–2048 px.")
     labels = [name for name, _ in inputs]
     if not all(
-        isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,23}", s)
-        for s in labels
+        isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,23}", s) for s in labels
     ) or len(set(labels)) != len(labels):
         raise ValueError("Use unique short ASCII labels (1–24 characters).")
 
@@ -68,9 +65,7 @@ def make_view(
         font.setBold(True)
         metrics = QFontMetrics(font)
         minimum = max(128, max(map(metrics.horizontalAdvance, labels)) + 16)
-        columns = min(
-            2 if len(inputs) in (2, 4) else 3, (width + gap) // (minimum + gap)
-        )
+        columns = min(2 if len(inputs) in (2, 4) else 3, (width + gap) // (minimum + gap))
         if not columns:
             raise ValueError("Increase width or shorten the labels.")
     tile = (width + gap) // columns - gap
@@ -90,9 +85,7 @@ def make_view(
 
         height = sum(rows) + gap * (len(rows) - 1)
         if height > 2048:
-            raise ValueError(
-                "Sheet exceeds 2048 px high. Reduce width or split the set."
-            )
+            raise ValueError("Sheet exceeds 2048 px high. Reduce width or split the set.")
         image = QImage(width, height, QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.white)
         painter = QPainter(image)

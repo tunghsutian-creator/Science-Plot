@@ -2,7 +2,8 @@
 
 # Viridis by Smith and van der Walt (CC0), 256 sRGB samples from Matplotlib.
 DEFAULT_SCALAR_FIELD_COLORMAP_ID = "viridis"
-VIRIDIS = tuple("""
+VIRIDIS = tuple(
+    """
 #440154 #440256 #450457 #450559 #46075A #46085C #460A5D #460B5E #470D60 #470E61 #471063 #471164
 #471365 #481467 #481668 #481769 #48186A #481A6C #481B6D #481C6E #481D6F #481F70 #482071 #482173
 #482374 #482475 #482576 #482677 #482878 #482979 #472A7A #472C7A #472D7B #472E7C #472F7D #46307E
@@ -25,7 +26,8 @@ VIRIDIS = tuple("""
 #B8DE29 #BADE28 #BDDF26 #C0DF25 #C2DF23 #C5E021 #C8E020 #CAE11F #CDE11D #D0E11C #D2E21B #D5E21A
 #D8E219 #DAE319 #DDE318 #DFE318 #E2E418 #E5E419 #E7E419 #EAE51A #ECE51B #EFE51C #F1E51D #F4E61E
 #F6E620 #F8E621 #FBE723 #FDE725
-""".split())
+""".split()
+)
 
 SCIPLOT_CIVIDIS = (
     "#00204C",
@@ -39,13 +41,17 @@ SCIPLOT_CIVIDIS = (
     "#FFEA46",
 )
 
+
 # Archive the two historical defaults independently of the editable palette catalog.
 def published_palette(name, expected=None):
     from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
     colors, digest = {
         "viridis": (VIRIDIS, "d31d745eb919adc54c7031e81d0dbeb1ee65d508b7c297c1828c3abde8468a5a"),
-        "sciplot_cividis": (SCIPLOT_CIVIDIS, "9afa60fc919c0590ad01907b3775b22c5e63e6b77a135f4daa45e9a6ca901f9c"),
+        "sciplot_cividis": (
+            SCIPLOT_CIVIDIS,
+            "9afa60fc919c0590ad01907b3775b22c5e63e6b77a135f4daa45e9a6ca901f9c",
+        ),
     }[name]
     if canonical_json_sha256(list(colors)) != (expected or digest):
         raise ValueError("Published palette differs from its pinned color stops.")
@@ -53,7 +59,8 @@ def published_palette(name, expected=None):
 
 
 FIELD_PALETTES = {
-    "viridis": VIRIDIS, "sciplot_cividis": SCIPLOT_CIVIDIS,
+    "viridis": VIRIDIS,
+    "sciplot_cividis": SCIPLOT_CIVIDIS,
     "grayscale": ("#171717", "#EEEEEE"),
     "blue_white_red": ("#2166AC", "#F7F7F7", "#B2182B"),
 }
@@ -67,15 +74,22 @@ def field_palette(value):
     from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
     if isinstance(value, str) and value in FIELD_PALETTES:
-        value = {"id":value, "colors":list(FIELD_PALETTES[value])}
-    elif (not isinstance(value,dict) or not {"id","colors"} <= value.keys()
-          or value.keys()-{"id","colors","reverse"} or type(value.get("reverse",False)) is not bool
-          or not isinstance(value["id"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}",value["id"])
-          or value["id"] in FIELD_PALETTES):
-        raise ValueError("Select field_palette from rules or declare a distinct id and ordered colors.")
+        value = {"id": value, "colors": list(FIELD_PALETTES[value])}
+    elif (
+        not isinstance(value, dict)
+        or not {"id", "colors"} <= value.keys()
+        or value.keys() - {"id", "colors", "reverse"}
+        or type(value.get("reverse", False)) is not bool
+        or not isinstance(value["id"], str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value["id"])
+        or value["id"] in FIELD_PALETTES
+    ):
+        raise ValueError(
+            "Select field_palette from rules or declare a distinct id and ordered colors."
+        )
     colors = normalize_opaque_colormap_colors(value["colors"])
-    if len(colors) > 1024 or any(len(c)!=7 for c in colors):
+    if len(colors) > 1024 or any(len(c) != 7 for c in colors):
         raise ValueError("Use 2–1024 opaque #RRGGBB color stops.")
     if value.get("reverse"):
         colors.reverse()
-    return dict(id=value["id"],colors=colors,sha256=canonical_json_sha256(colors))
+    return dict(id=value["id"], colors=colors, sha256=canonical_json_sha256(colors))

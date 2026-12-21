@@ -66,10 +66,7 @@ def block(fig, region=None):
         else:
             keys = {layer["mapping_semantics"]["xy"[i]] for layer in data_layers(view)}
             expected_unit = fig["spec"]["scales"][i]["unit"]
-        if (
-            keys != {quantity(fig["rule_id"], title)}
-            or canonical_unit(unit or "") != expected_unit
-        ):
+        if keys != {quantity(fig["rule_id"], title)} or canonical_unit(unit or "") != expected_unit:
             raise ValueError("Workbook header must preserve quantity and unit.")
         labels[i] = region[field]
     names = region.get("condition_labels", {})
@@ -77,12 +74,10 @@ def block(fig, region=None):
         not isinstance(v, str) or not v.strip() for v in names.values()
     ):
         raise ValueError("Use an explicit mapping from conditions to worksheet text.")
-    conditions = list(
-        dict.fromkeys(s.get("link", {}).get("condition") for s in sources)
-    )
-    if not set(names) <= set(conditions) or len(
-        set(names.get(c, c) for c in conditions)
-    ) != len(conditions):
+    conditions = list(dict.fromkeys(s.get("link", {}).get("condition") for s in sources))
+    if not set(names) <= set(conditions) or len(set(names.get(c, c) for c in conditions)) != len(
+        conditions
+    ):
         raise ValueError("Keep distinct sample conditions in worksheet headings.")
     layout = region.get("layout", "block")
     if "condition_order" in region:
@@ -93,18 +88,11 @@ def block(fig, region=None):
             or len(order) != len(conditions)
             or set(order) != set(conditions)
         ):
-            raise ValueError(
-                "List each plotted condition once for a by_condition sheet."
-            )
+            raise ValueError("List each plotted condition once for a by_condition sheet.")
         conditions = order
     if layout == "individual":
-        if (
-            not all("boxes" in s and "link" in s for s in sources)
-            or len(conditions) != 1
-        ):
-            raise ValueError(
-                "Individual rows require linked box data for a single condition."
-            )
+        if not all("boxes" in s and "link" in s for s in sources) or len(conditions) != 1:
+            raise ValueError("Individual rows require linked box data for a single condition.")
         yield ["Sample", labels[1]]
         for s in sources:
             for v in fig["datasets"][s["dataset_id"]]["columns"]["y"]["values"]:
@@ -115,21 +103,13 @@ def block(fig, region=None):
         groups = {c: [] for c in conditions}
         for s in sources:
             cols = fig["datasets"][s["dataset_id"]]["columns"]
-            if (
-                "link" not in s
-                or set(cols) != {"x", "y"}
-                or len(cols["y"]["values"]) != 1
-            ):
-                raise ValueError(
-                    "Use by_condition for one point per sample and condition."
-                )
+            if "link" not in s or set(cols) != {"x", "y"} or len(cols["y"]["values"]) != 1:
+                raise ValueError("Use by_condition for one point per sample and condition.")
             groups[s["link"]["condition"]].append(
                 (s["sample_id"], *(cols[k]["values"][0] for k in channels))
             )
         width = 1 + len(channels)
-        yield [
-            v for c in conditions for v in [names.get(c, c), *([None] * len(channels))]
-        ]
+        yield [v for c in conditions for v in [names.get(c, c), *([None] * len(channels))]]
         yield ["Sample", *labels[-len(channels) :]] * len(conditions)
         for row in zip_longest(*groups.values(), fillvalue=(None,) * width):
             yield [value for pair in row for value in pair]
@@ -147,9 +127,7 @@ def block(fig, region=None):
             columns.extend([local[k]["values"] for k in ("x", "z")])
         yield from zip_longest(*columns)
     elif "statistics" in src:
-        records = [
-            s.get("statistics", {}).get(c) for s in sources for c in s["categories"]
-        ]
+        records = [s.get("statistics", {}).get(c) for s in sources for c in s["categories"]]
         if not all(records):
             raise ValueError("Complete the external statistics for every sample.")
         yield [
@@ -183,23 +161,17 @@ def block(fig, region=None):
                 title = s["sample_id"] + (f" {names.get(cond, cond)}" if cond else "")
             elif mode == "id" and len(conditions) == 1:
                 title = s["sample_id"]
-            elif mode == "id, condition" and (
-                cond := s.get("link", {}).get("condition")
-            ):
+            elif mode == "id, condition" and (cond := s.get("link", {}).get("condition")):
                 title = f"{s['sample_id']}, {names.get(cond, cond)}"
             else:
-                raise ValueError(
-                    "Keep sample and condition unambiguous in paired headers."
-                )
+                raise ValueError("Keep sample and condition unambiguous in paired headers.")
             titles.extend([title, None])
             columns.extend([cols[k]["values"] for k in ("x", "y")])
         yield titles
         yield labels * len(data_layers(view))
         yield from zip_longest(*columns)
     else:
-        raise ValueError(
-            "Map a paired curve, a summary, an individual or a by_condition block."
-        )
+        raise ValueError("Map a paired curve, a summary, an individual or a by_condition block.")
 
 
 def equal(a, b):
@@ -221,24 +193,18 @@ def _sheet_values(page, r, c, width, tag, excluded):
                 for v in [tag["heading"], tag["include"], *tag["exclude"]]
             )
         ):
-            raise ValueError(
-                "Declare the row heading, measurement type and excluded row types."
-            )
+            raise ValueError("Declare the row heading, measurement type and excluded row types.")
         width += width // 2
     if r < 1 or c < 1 or c + width - 1 > 16384 or r > 1048576:
         raise ValueError("Invalid worksheet address.")
-    actual = page.iter_rows(
-        min_row=r, min_col=c, max_col=c + width - 1, values_only=True
-    )
+    actual = page.iter_rows(min_row=r, min_col=c, max_col=c + width - 1, values_only=True)
     for index, row in enumerate(actual, r):
         if tag is None:
             yield index, row
             continue
         if index == r:
             if any(x is not None for x in (*row[1::3], *row[2::3])):
-                raise ValueError(
-                    "Tagged sample names must head each group of three columns."
-                )
+                raise ValueError("Tagged sample names must head each group of three columns.")
             yield index, tuple(v for sid in row[::3] for v in (sid, None))
             continue
         kinds = set(row[::3])
@@ -277,8 +243,7 @@ def check(doc, workbook, regions):
             width = len(first)
             tag = region.get("row_kind")
             if tag is not None and (
-                region.get("layout", "block") != "block"
-                or "categories" in fig["sources"][0]
+                region.get("layout", "block") != "block" or "categories" in fig["sources"][0]
             ):
                 raise ValueError("Row type selection requires a paired data block.")
             actual = _sheet_values(book[title], r, c, width, tag, excluded)
@@ -289,9 +254,7 @@ def check(doc, workbook, regions):
                     j = (
                         c + offset
                         if tag is None
-                        else c
-                        + 3 * (offset // 2)
-                        + (offset % 2 if i == r else offset % 2 + 1)
+                        else c + 3 * (offset // 2) + (offset % 2 if i == r else offset % 2 + 1)
                     )
                     if a is not None:
                         count += 1
@@ -315,9 +278,7 @@ def check(doc, workbook, regions):
     finally:
         book.close()
     if issues:
-        error = ValueError(
-            "Workbook differs from mapped project data (first 30 differences)."
-        )
+        error = ValueError("Workbook differs from mapped project data (first 30 differences).")
         error.issues = issues
         raise error
     return dict(
@@ -352,8 +313,6 @@ def audit(path, workbook, mapping):
     return dict(**result, generation=gen, reference_sha256=fingerprint)
 
 
-
-
 def sheet_rows(code, fig):
     yield [code, fig["name"]]
     src = fig["sources"][0]
@@ -386,9 +345,7 @@ def sheet_rows(code, fig):
         return
     from .samples import identities
 
-    for layer, s in zip(
-        data_layers(fig["spec"]["views"][0]), fig["sources"], strict=True
-    ):
+    for layer, s in zip(data_layers(fig["spec"]["views"][0]), fig["sources"], strict=True):
         cols = fig["datasets"][s["dataset_id"]]["columns"]
         keys = [k for k in ("x", "y", "y_low", "y_high", "z") if k in cols]
         yield [layer["label"], s["y_quantity"]]
@@ -555,9 +512,7 @@ def verify_book(path, panels):
                     raise ValueError(f"Unexpected row count in {name} at row {i}.")
                 for j, (a, b) in enumerate(zip_longest(row, actual), 1):
                     if not equal(a, b):
-                        raise ValueError(
-                            f"Workbook mismatch at {name}!{get_column_letter(j)}{i}."
-                        )
+                        raise ValueError(f"Workbook mismatch at {name}!{get_column_letter(j)}{i}.")
                     if a is not None:
                         count += 1
     finally:

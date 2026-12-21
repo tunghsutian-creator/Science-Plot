@@ -32,9 +32,7 @@ def panel_entries(fig):
         origin = data["provenance"]["sources"][0]
         link = src.get("link", {})
         for index, (category, key, via) in enumerate(identities(src), 1):
-            record = src.get("statistics", {}).get(
-                category, src.get("mean_evidence", {})
-            )
+            record = src.get("statistics", {}).get(category, src.get("mean_evidence", {}))
             count = len(cols["x"]["values"])
             if "row_samples" in link:
                 count = cols["y"]["values"].count(index)
@@ -42,11 +40,7 @@ def panel_entries(fig):
                 count = cols["x"]["values"].count(index)
             display = category or layer["label"]
             if link:
-                display = (
-                    view["axes"][1]["tick_labels"][index - 1]
-                    if scalar
-                    else layer["label"]
-                )
+                display = view["axes"][1]["tick_labels"][index - 1] if scalar else layer["label"]
             binding = dict(
                 plot_id=fig["plot_id"],
                 dataset_id=sid,
@@ -74,9 +68,7 @@ def panel_entries(fig):
             if record:
                 binding.update(
                     replicates=len(record["values"]),
-                    statistic=src.get(
-                        "interval", link.get("statistic", "mean ± sample SD")
-                    ),
+                    statistic=src.get("interval", link.get("statistic", "mean ± sample SD")),
                 )
                 if "review_with" in record:
                     binding["review_with"] = record["review_with"]
@@ -110,18 +102,14 @@ def inventory(path, sample_id=None):
     from .external_stats import pending
 
     rows = entries(doc)
-    if sample_id is not None and (
-        not isinstance(sample_id, str) or not sample_id.strip()
-    ):
+    if sample_id is not None and (not isinstance(sample_id, str) or not sample_id.strip()):
         raise ValueError("Supply an exact sample ID.")
     hits = [r for r in rows if sample_id is None or r["sample_id"] == sample_id]
     affected = {}
     downstream = {}
     for item in hits:
         if ref := item.get("review_with"):
-            downstream.setdefault((ref["plot_id"], ref["dataset_id"]), []).append(
-                item["name"]
-            )
+            downstream.setdefault((ref["plot_id"], ref["dataset_id"]), []).append(item["name"])
     for hit in hits:
         if "link" in hit:
             table = hit["link"]["table"]
@@ -193,8 +181,7 @@ def restyle(edit, request):
     plots = []
     for fig in doc["figures"]:
         if not any(
-            "link" in s and any(key in seen for _, key, _ in identities(s))
-            for s in fig["sources"]
+            "link" in s and any(key in seen for _, key, _ in identities(s)) for s in fig["sources"]
         ):
             continue
         old = token(fig)
@@ -207,9 +194,7 @@ def restyle(edit, request):
         kinds = change_kinds(old, new)
         if "source" in kinds:
             raise ValueError("A paper style must not change the measurements.")
-        plots.append(
-            dict(**new, name=fig["name"], change_kinds=kinds, warnings=warnings)
-        )
+        plots.append(dict(**new, name=fig["name"], change_kinds=kinds, warnings=warnings))
     if not plots:
         raise ValueError("No linked figure would change.")
     return dict(plots=plots, changes=edits)
@@ -217,24 +202,15 @@ def restyle(edit, request):
 
 def rebind(edit, request):
     doc = edit.doc
-    available = {
-        (e["plot_id"], e["dataset_id"], e["category"]): e for e in entries(doc)
-    }
+    available = {(e["plot_id"], e["dataset_id"], e["category"]): e for e in entries(doc)}
     changed, edits = {}, []
     for b in request["bindings"]:
         only_keys(b, {"plot_id", "dataset_id", "category", "sample_id"})
         pid, sid, cat = b["plot_id"], b["dataset_id"], b.get("category")
         entry = available.pop((pid, sid, cat), None)
         value = b["sample_id"]
-        if (
-            not entry
-            or not isinstance(value, str)
-            or not value
-            or value.strip() != value
-        ):
-            raise ValueError(
-                "Choose each existing entry once and give it a nonempty ID."
-            )
+        if not entry or not isinstance(value, str) or not value or value.strip() != value:
+            raise ValueError("Choose each existing entry once and give it a nonempty ID.")
         if "link" in entry:
             raise ValueError("Linked identities are bound to the sample row.")
         if entry["confirmed"] and entry["sample_id"] == value:
@@ -251,8 +227,6 @@ def rebind(edit, request):
         for src in fig["sources"]:
             counts = Counter(key for _, key, _ in identities(src))
             if any(n > 1 for n in counts.values()):
-                raise ValueError(
-                    "Distinct categories in the same table require distinct IDs."
-                )
+                raise ValueError("Distinct categories in the same table require distinct IDs.")
         edit.touch(fig)
     return {"changes": edits, "plots": [token(f) for f in changed.values()]}

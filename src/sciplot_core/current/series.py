@@ -31,14 +31,10 @@ def slots(records, links, columns, cats, kind):
         j = keys.index(link.get("component", link["condition"]))
         stack = "component" in link and "bounds" not in link
         if stack and ("y_low" in col or kind != "bar"):
-            raise ValueError(
-                "Stack components require single bars, or explicit absolute bounds."
-            )
+            raise ValueError("Stack components require single bars, or explicit absolute bounds.")
         step = min(0.76 / len(keys), 0.08 * len(samples))
         if kind == "point":
-            step = (
-                0.10 if link.get("show_values") else 0 if link.get("connect") else 0.055
-            )
+            step = 0.10 if link.get("show_values") else 0 if link.get("connect") else 0.055
         link.update(slot=i, part=j, parts=len(keys), stacked=stack)
         col["x"]["values"] = [i if stack else i + step * (j - (len(keys) - 1) / 2)]
     return samples
@@ -47,9 +43,7 @@ def slots(records, links, columns, cats, kind):
 def style_parts(link, color, contract, publication_marks):
     if link.get("stacked") or "component" in link:
         strength = contract_value("bar.stack_tint", contract) if publication_marks else 0.5
-        return tint(
-            color, strength * link.get("part", 0) / max(1, link.get("parts", 1) - 1)
-        )
+        return tint(color, strength * link.get("part", 0) / max(1, link.get("parts", 1) - 1))
     return color
 
 
@@ -68,9 +62,7 @@ def drawing(fig, *, fitting=False):
     def auxiliary(layer, kind, x, y, **style):
         key = f"aux:{len(layers)}"
         cols = {
-            k: dict(
-                label=k, unit=data[layer["dataset_id"]]["columns"][k]["unit"], values=v
-            )
+            k: dict(label=k, unit=data[layer["dataset_id"]]["columns"][k]["unit"], values=v)
             for k, v in (("x", x), ("y", y))
         }
         data[key] = dict(
@@ -78,10 +70,7 @@ def drawing(fig, *, fitting=False):
             columns=cols,
             provenance=deepcopy(data[layer["dataset_id"]]["provenance"]),
         )
-        base = {
-            k: layer[k]
-            for k in ("mapping_semantics", "x_scale", "y_scale", "style", "label")
-        }
+        base = {k: layer[k] for k in ("mapping_semantics", "x_scale", "y_scale", "style", "label")}
         layers.append(
             dict(
                 base,
@@ -125,9 +114,7 @@ def drawing(fig, *, fitting=False):
             paths.setdefault((link["condition"], color), []).append((x[0], y[0]))
         if link.get("show_values"):
             if "statistics" not in src:
-                raise ValueError(
-                    "Specimen points require mean, sd and individual value records."
-                )
+                raise ValueError("Specimen points require mean, sd and individual value records.")
             v = src["statistics"][src["sample_id"]]["values"]
             xx = [x[0]] * len(v)
             point = layer["marks"][0]["style"]
@@ -135,10 +122,15 @@ def drawing(fig, *, fitting=False):
             style = specimen_style(contract)
             color = point.get("marker_color", "#555555")
             if capabilities(contract).specimen_shapes and link.get("connect"):
-                style.update(marker=point["marker"], marker_opacity=1.0,
-                             marker_color=tint(color, contract_value("specimen.tint", contract)))
+                style.update(
+                    marker=point["marker"],
+                    marker_opacity=1.0,
+                    marker_color=tint(color, contract_value("specimen.tint", contract)),
+                )
             else:
-                style.update(marker_color=color, marker_opacity=render_value("specimen.opacity", contract))
+                style.update(
+                    marker_color=color, marker_opacity=render_value("specimen.opacity", contract)
+                )
             auxiliary(
                 layer,
                 "point",

@@ -12,8 +12,6 @@ def veusz_worker_environment():
     env["SCIPLOT_VEUSZ_ROOT"] = str(VEUSZ_ROOT)
     source = str(Path(__file__).resolve().parents[1])
     env["PYTHONPATH"] = os.pathsep.join(
-        dict.fromkeys(
-            [source, *filter(None, env.get("PYTHONPATH", "").split(os.pathsep))]
-        )
+        dict.fromkeys([source, *filter(None, env.get("PYTHONPATH", "").split(os.pathsep))])
     )
     return env

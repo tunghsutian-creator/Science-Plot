@@ -56,9 +56,7 @@ def test_pinned_and_legacy_reports(reference):
     for pin in ({}, {"reference_sha256": digest}):
         mapping = dict(regions=item["regions"], **pin)
         audit = submission.audit(path, workbook, mapping)
-        assert audit == dict(
-            **counts, generation=project.read(path)[1], reference_sha256=digest
-        )
+        assert audit == dict(**counts, generation=project.read(path)[1], reference_sha256=digest)
         assert reports(path, {**item, **pin}) == [
             dict(
                 **counts,
@@ -83,9 +81,7 @@ def test_invalid_or_incorrect_digest(reference, pin):
         reports(path, dict(item, reference_sha256=pin))
 
 
-@pytest.mark.parametrize(
-    "missing", [("reference",), ("regions",), ("reference", "regions")]
-)
+@pytest.mark.parametrize("missing", [("reference",), ("regions",), ("reference", "regions")])
 def test_pin_requires_workbook_and_regions(reference, missing):
     path, _, item, digest = reference
     for key in missing:
@@ -106,9 +102,7 @@ def test_workbook_change_during_check_is_not_signed(reference, monkeypatch):
 
     monkeypatch.setattr(submission, "check", changed)
     with pytest.raises(project.Conflict, match="during comparison"):
-        submission.audit(
-            path, workbook, dict(regions=item["regions"], reference_sha256=digest)
-        )
+        submission.audit(path, workbook, dict(regions=item["regions"], reference_sha256=digest))
 
 
 def test_omitted_rows_are_visible_from_first_proof(reference):
@@ -127,9 +121,7 @@ def test_omitted_rows_are_visible_from_first_proof(reference):
     for folder in (first, revised):
         with pymupdf.open(folder / "proof.pdf") as proof:
             for page in proof:
-                assert "1 reference row not compared" in " ".join(
-                    page.get_text().split()
-                )
+                assert "1 reference row not compared" in " ".join(page.get_text().split())
         with pymupdf.open(folder / "figures/Fig1a.pdf") as panel:
             assert "not compared" not in panel[0].get_text()
     with workbook.open("ab") as f:

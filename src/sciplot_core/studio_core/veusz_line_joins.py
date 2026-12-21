@@ -22,11 +22,16 @@ def ensure_veusz_line_joins() -> None:
 
     def initialize(line: Any, *args: Any, **kwargs: Any) -> None:
         original_init(line, *args, **kwargs)
-        line.add(setting.Choice(
-            "joinStyle", ["bevel", "round"], "bevel",
-            descr="Connection shape between line segments",
-            usertext="Line join", formatting=True,
-        ))
+        line.add(
+            setting.Choice(
+                "joinStyle",
+                ["bevel", "round"],
+                "bevel",
+                descr="Connection shape between line segments",
+                usertext="Line join",
+                formatting=True,
+            )
+        )
 
     def make_pen(line: Any, painter: Any) -> Any:
         pen = original_pen(line, painter)

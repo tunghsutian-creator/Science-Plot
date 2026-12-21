@@ -134,8 +134,7 @@ def check_and_replace(stage, dest, sha):
     if (
         not (dest / "skill/scripts/sciplot").is_file()
         or not (dest / "INSTALL.json").is_file()
-        or json.loads((dest / "INSTALL.json").read_bytes()).get("sha256")
-        != package_sha256(dest)
+        or json.loads((dest / "INSTALL.json").read_bytes()).get("sha256") != package_sha256(dest)
     ):
         raise ValueError("Refusing to replace an unrelated directory.")
     # Atomic exchange. The old, verified candidate now occupies the temporary slot.
@@ -164,13 +163,9 @@ def archive(stage, path, sources):
                     or relative.parts[0] == "skill"
                 ):
                     if pending.pop(relative, None) != sha256(data).digest():
-                        raise RuntimeError(
-                            f"Unexpected or changed package source: {relative}"
-                        )
+                        raise RuntimeError(f"Unexpected or changed package source: {relative}")
                 item = ZipInfo("SciPlot/" + relative.as_posix())
-                item.external_attr = (
-                    0o100755 if file.stat().st_mode & 0o111 else 0o100644
-                ) << 16
+                item.external_attr = (0o100755 if file.stat().st_mode & 0o111 else 0o100644) << 16
                 item.compress_type = ZIP_DEFLATED
                 bundle.writestr(item, data)
     if pending:

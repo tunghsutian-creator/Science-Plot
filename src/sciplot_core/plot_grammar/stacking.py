@@ -6,7 +6,6 @@ import math
 import sys
 
 
-
 def _finite_values(values: tuple[float, ...]) -> list[float]:
     return [float(value) for value in values if math.isfinite(value)]
 
@@ -63,8 +62,7 @@ def stack_display_responses(
         finite = _finite_values(response)
         q01 = _quantile(finite, 0.01) if finite else 0.0
         shifted = tuple(
-            y_value - q01 if math.isfinite(y_value) else y_value
-            for y_value in response
+            y_value - q01 if math.isfinite(y_value) else y_value for y_value in response
         )
         shifted_finite = _finite_values(shifted)
         lower_guards.append(max(0.0, -min(shifted_finite)) if shifted_finite else 0.0)
@@ -77,16 +75,9 @@ def stack_display_responses(
     min_gap = 0.25 * peak
     padding = 0.10 * peak
     lower_guard = max(lower_guards) if lower_guards else 0.0
-    required_span = (
-        series_count * peak
-        + (series_count - 1) * min_gap
-        + 2.0 * padding
-        + lower_guard
-    )
+    required_span = series_count * peak + (series_count - 1) * min_gap + 2.0 * padding + lower_guard
     y_span = _nice_ceiling(required_span)
-    gap = (y_span - series_count * peak - 2.0 * padding - lower_guard) / max(
-        series_count - 1, 1
-    )
+    gap = (y_span - series_count * peak - 2.0 * padding - lower_guard) / max(series_count - 1, 1)
     step = peak + max(gap, min_gap)
     floor = padding + lower_guard
 

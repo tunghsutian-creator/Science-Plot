@@ -36,18 +36,12 @@ def report(path, doc, generation, figures, *, full=False):
     entries = [summary(fig, full=full) for fig in figures]
     single = entries[0] if len(entries) == 1 else {}
     if single and full:
-        entries = [
-            {k: v for k, v in single.items() if k not in {"datasets", "figure_spec"}}
-        ]
+        entries = [{k: v for k, v in single.items() if k not in {"datasets", "figure_spec"}}]
     return {
         "project_file": str(project.project_path(path)),
         "project_id": doc["project_id"],
         "generation": generation,
-        **(
-            {"paper": doc["paper"], "preflight": preflight(doc)}
-            if "paper" in doc
-            else {}
-        ),
+        **({"paper": doc["paper"], "preflight": preflight(doc)} if "paper" in doc else {}),
         "statistics_pending": external_stats.pending(doc),
         "preferences": doc.get("preferences", []),
         "figure_count": len(doc["figures"]),
@@ -78,9 +72,7 @@ def inspect(path, plot_id=None, *, full=False, index=False):
                 **{k: f[k] for k in ("plot_id", "revision", "name", "rule_id")},
                 "series_count": len(f["sources"]),
                 "axes": [axis["label"] for axis in f["spec"]["views"][0]["axes"]],
-                "tables": sorted(
-                    {s["link"]["table"] for s in f["sources"] if "link" in s}
-                ),
+                "tables": sorted({s["link"]["table"] for s in f["sources"] if "link" in s}),
             }
             for f in figs
         ],
@@ -107,8 +99,7 @@ def assemble(doc, request, figures, origin=None, review=None):
         if not isinstance(tables, dict) or not tables:
             raise ValueError("Supply named source tables.")
         if "paper" in doc and (
-            styles != doc["paper"]["samples"]
-            or config.get("units", {}) != doc["paper"]["units"]
+            styles != doc["paper"]["samples"] or config.get("units", {}) != doc["paper"]["units"]
         ):
             raise ValueError("Use the existing paper sample profiles.")
         doc.setdefault("paper", {"samples": styles, "units": config.get("units", {})})
@@ -152,9 +143,7 @@ def assemble(doc, request, figures, origin=None, review=None):
             review.error(exc)
     if review and review.issues:
         return added, [], cache
-    if set(tables) != {
-        s["link"]["table"] for f in added for s in f["sources"] if "link" in s
-    }:
+    if set(tables) != {s["link"]["table"] for f in added for s in f["sources"] if "link" in s}:
         raise ValueError("Reference each declared table.")
     doc["figures"].extend(added)
     from .records import coverage
@@ -172,9 +161,7 @@ def create(request):
 
     request = dict(request)
     publish_to = (
-        destination(request.pop("publish_to"), portable=True)
-        if "publish_to" in request
-        else None
+        destination(request.pop("publish_to"), portable=True) if "publish_to" in request else None
     )
     origin, baseline, guards = None, None, {}
     if "repeat" in request:
@@ -198,9 +185,7 @@ def create(request):
         figures = [opts]
     if not isinstance(figures, list) or not figures:
         raise ValueError("Provide one or more prepared figures.")
-    if ("project_file" in request) == (
-        "append_to" in request or publish_to is not None
-    ):
+    if ("project_file" in request) == ("append_to" in request or publish_to is not None):
         raise ValueError(
             "Supply either project_file for a new file or append_to for an existing file, or publish_to for a release."
         )
@@ -215,15 +200,9 @@ def create(request):
                 "Reopen the target project and supply its current expected_generation."
             )
     else:
-        path = (
-            None
-            if publish_to
-            else writable(project.project_path(request["project_file"]))
-        )
+        path = None if publish_to else writable(project.project_path(request["project_file"]))
         if expected is not None or (path and path.exists()):
-            raise project.Conflict(
-                "Use a new .sciplot path or append with the current generation."
-            )
+            raise project.Conflict("Use a new .sciplot path or append with the current generation.")
         doc = project.new()
     if origin:
         guards[origin["file"]] = origin["generation"]
@@ -242,9 +221,7 @@ def create(request):
         from .manuscript import release
 
         result = release(doc, project.digest(doc), publish_to, guards, baseline)
-        return dict(
-            **result, figure_count=len(doc["figures"]), unselected_records=unused
-        )
+        return dict(**result, figure_count=len(doc["figures"]), unselected_records=unused)
     generation = project.save(path, doc, expected)
     return {**report(path, doc, generation, added), "unselected_records": unused}
 
@@ -300,15 +277,13 @@ def edit_target(fig, change):
             if scale["domain_rule"].get("require_extent"):
                 raise ValueError(
                     "Set phase_range_deg to auto before a single-bound override."
-                    if scale["quantity"] == "phase" else
-                    f"Fixed {scale['dimension']}_limits protect the measurement range. Change the paired limits together."
+                    if scale["quantity"] == "phase"
+                    else f"Fixed {scale['dimension']}_limits protect the measurement range. Change the paired limits together."
                 )
             if value != "auto" and type(value) not in (float, int):
                 raise ValueError("An endpoint must be numeric or auto.")
             scale["domain_rule"][prop] = (
-                {"mode": "auto"}
-                if value == "auto"
-                else {"mode": "fixed", "value": value}
+                {"mode": "auto"} if value == "auto" else {"mode": "fixed", "value": value}
             )
             return
     for guide in spec["guides"]:
@@ -325,9 +300,7 @@ def edit_target(fig, change):
                     if key == "marker_thin_factor":
                         mark["style"].pop("marker_density", None)
                         if value == "auto":
-                            mark["style"].update(
-                                marker_density="physical", marker_thin_factor=1
-                            )
+                            mark["style"].update(marker_density="physical", marker_thin_factor=1)
                             return
                     if kind == "errorbar" and key == "line_color":
                         mark.pop("auto_contrast", None)
@@ -349,14 +322,11 @@ def replace_measurements(fig, doc, options, cache):
     for scale in fig["spec"]["scales"]:
         coord = axes[scale["dimension"]]
         if any(
-            scale.get(key) != coord.get(key)
-            for key in ("quantity", "unit", "quantity_members")
+            scale.get(key) != coord.get(key) for key in ("quantity", "unit", "quantity_members")
         ):
             raise ValueError("A replacement must preserve axis quantities and units.")
     for layer, old, new in zip(data_layers(view), fig["sources"], records, strict=True):
-        if any(
-            old.get(k) != new.get(k) for k in ("sample", "categories", "y_quantity")
-        ):
+        if any(old.get(k) != new.get(k) for k in ("sample", "categories", "y_quantity")):
             raise ValueError(
                 "Keep the same sample IDs, order and quantities. Use label to identify each input."
             )
@@ -378,9 +348,7 @@ def replace_measurements(fig, doc, options, cache):
             previous = fig["datasets"][layer["dataset_id"]]["columns"]["z"]
             replacement = data[new["dataset_id"]]["columns"]["z"]
             if any(previous[k] != replacement[k] for k in ("unit", "label")):
-                raise ValueError(
-                    "Replacement must preserve the scalar field quantity and unit."
-                )
+                raise ValueError("Replacement must preserve the scalar field quantity and unit.")
         for mark in layer["marks"]:
             if mark["type"] == "scalar_grid" and mark["automatic_color_range"]:
                 values = replacement["values"]
@@ -405,8 +373,7 @@ def edit_figure(edit, request):
     single = {"target_id", "property", "value"}
     only_keys(
         request,
-        {"plot_id", "base_revision", "expected_revision", "changes", "prepared"}
-        | single,
+        {"plot_id", "base_revision", "expected_revision", "changes", "prepared"} | single,
     )
     fig = project.select(doc, request["plot_id"])
     token = revision_token(fig)
@@ -424,9 +391,7 @@ def edit_figure(edit, request):
 
         old = fig["datasets"]
         if single & request.keys() or "changes" in request:
-            raise ValueError(
-                "Review the replacement data separately from display edits."
-            )
+            raise ValueError("Review the replacement data separately from display edits.")
         if any("link" in src for src in fig["sources"]):
             raise ValueError("Refresh the linked table as a unit.")
         replace_measurements(fig, doc, request["prepared"], edit.cache)
@@ -438,9 +403,7 @@ def edit_figure(edit, request):
         if "changes" in request and single & request.keys():
             raise ValueError("Choose a single edit or a list of changes.")
         changes = (
-            request.get("changes")
-            if "changes" in request
-            else [{k: request[k] for k in single}]
+            request.get("changes") if "changes" in request else [{k: request[k] for k in single}]
         )
         if not isinstance(changes, list) or not changes:
             raise ValueError("Specify an edit.")
@@ -482,9 +445,10 @@ def export(
     fig = project.select(doc, plot_id)
     preflight(doc)
     external_stats.require_current(doc, [fig])
-    if (
-        revision is not None and revision != fig["revision"]
-    ) or expected_generation not in {None, gen}:
+    if (revision is not None and revision != fig["revision"]) or expected_generation not in {
+        None,
+        gen,
+    }:
         raise project.Conflict("The requested revision is not current.")
     with publish(output_dir, guards, kind="export") as (
         dest,

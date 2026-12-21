@@ -10,11 +10,7 @@ import pytest
 from sciplot_core.current import manuscript, project, service
 from sciplot_core.current.snapshot import DeliveryError, PROJECT_FILE
 
-CLI = Path(
-    os.environ.get(
-        "SCIPLOT_TEST_COMMAND", Path(__file__).resolve().parents[1] / "sciplot"
-    )
-)
+CLI = Path(os.environ.get("SCIPLOT_TEST_COMMAND", Path(__file__).resolve().parents[1] / "sciplot"))
 
 
 def command(root, *args, request=None, failure=None):
@@ -120,10 +116,7 @@ def test_portable_lifecycle_without_checkout_or_original_inputs(tmp_path):
         )
     second = tmp_path / "second"
     plan = command(tmp_path, "revise", moved, "--publish-to", second, request=request)
-    assert (
-        plan["delivery"]["reused"] == ["Fig1b"]
-        and PROJECT_FILE in plan["delivery"]["shared"]
-    )
+    assert plan["delivery"]["reused"] == ["Fig1b"] and PROJECT_FILE in plan["delivery"]["shared"]
     assert not second.exists()
     sealed = plan["apply_request"]
     command(
@@ -139,9 +132,7 @@ def test_portable_lifecycle_without_checkout_or_original_inputs(tmp_path):
     assert created["actions"] == dict(Fig1a="presentation", Fig1b="reused")
     assert hashes(moved) == prepared
     final = hashes(second)
-    replay = command(
-        tmp_path, "revise", moved, request=sealed, failure="project_conflict"
-    )
+    replay = command(tmp_path, "revise", moved, request=sealed, failure="project_conflict")
     assert (
         replay["state"] == "already_current"
         and replay["manifest_sha256"] == created["manifest_sha256"]
@@ -160,9 +151,7 @@ def test_portable_lifecycle_without_checkout_or_original_inputs(tmp_path):
     assert error["issues"] == [dict(file="data/Fig1a.csv", issue="file_mismatch")]
     csv.write_bytes(old)
     moved.rename(tmp_path / "outside")
-    verified = command(
-        tmp_path, "verify", second, "--manifest-sha256", created["manifest_sha256"]
-    )
+    verified = command(tmp_path, "verify", second, "--manifest-sha256", created["manifest_sha256"])
     assert verified["verified"] == 2 and verified["manifest_pinned"] is True
     assert verified["producer"] == created["producer"] and hashes(second) == final
     assert not list(tmp_path.glob(".sciplot-*"))
@@ -174,9 +163,7 @@ def test_append_isolated_and_loose_file_coexist(tmp_path):
     state = service.create(dict(series, project_file=loose, name="Fig1a"))
     before = loose.read_bytes()
     draft = tmp_path / "draft"
-    packaged = manuscript.run(
-        loose, publish_to=draft, expected_generation=state["generation"]
-    )
+    packaged = manuscript.run(loose, publish_to=draft, expected_generation=state["generation"])
     assert (draft / PROJECT_FILE).read_bytes() == before
     again = service.create(
         dict(
@@ -197,9 +184,7 @@ def test_append_isolated_and_loose_file_coexist(tmp_path):
 @pytest.mark.parametrize("failure", ["abort", "tamper", "occupied", "concurrent"])
 def test_no_partial_or_crossed_publication(tmp_path, monkeypatch, failure):
     src = tmp_path / "base.sciplot"
-    initial = service.create(
-        dict(source_data(tmp_path), name="Fig1a", project_file=src)
-    )
+    initial = service.create(dict(source_data(tmp_path), name="Fig1a", project_file=src))
     target = tmp_path / "out"
     original = src.read_bytes()
     first = manuscript.journal.write
@@ -235,14 +220,10 @@ def test_no_partial_or_crossed_publication(tmp_path, monkeypatch, failure):
         concurrent=project.Conflict,
     )[failure]
     with pytest.raises(error):
-        manuscript.run(
-            src, publish_to=target, expected_generation=initial["generation"]
-        )
+        manuscript.run(src, publish_to=target, expected_generation=initial["generation"])
     assert (src.read_bytes() == original) == (failure != "concurrent")
     if failure == "occupied":
-        assert (target / "other").read_text() == "not ours" and len(
-            list(target.iterdir())
-        ) == 1
+        assert (target / "other").read_text() == "not ours" and len(list(target.iterdir())) == 1
     else:
         assert not target.exists()
     assert not list(tmp_path.glob(".sciplot-*"))
@@ -305,9 +286,7 @@ def test_first_revision_lists_outputs_and_preserves_custom_handoffs(tmp_path):
     plan = command(tmp_path, "revise", path, "--publish-to", first, request=req)
     delivery = plan["delivery"]
     assert delivery["baseline_sha256"] is None and not delivery["reused"]
-    assert [(e["panel"], e["action"]) for e in delivery["affected"]] == [
-        ("Fig1a", "added")
-    ]
+    assert [(e["panel"], e["action"]) for e in delivery["affected"]] == [("Fig1a", "added")]
     assert not first.exists()
     reply = command(tmp_path, "revise", path, request=plan["apply_request"])
     assert reply["verified"] == 1 and reply["actions"] == {"Fig1a": "added"}

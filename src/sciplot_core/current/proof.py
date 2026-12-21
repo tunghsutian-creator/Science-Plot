@@ -12,15 +12,11 @@ def differences(base, stage, code, writer=None, *, routes=None):
     from .delivery_index import _text
     from sciplot_core.foundation.strict_json import decode_json
 
-    a, b = (
-        decode_json((p / "data" / (code + ".json")).read_bytes()) for p in (base, stage)
-    )
+    a, b = (decode_json((p / "data" / (code + ".json")).read_bytes()) for p in (base, stage))
     count = 0
     rows = []
 
-    def note(
-        sample, field, old, new, index=None, unit=None, *, source=None, display=None
-    ):
+    def note(sample, field, old, new, index=None, unit=None, *, source=None, display=None):
         nonlocal count
         count += 1
         if writer is not None:
@@ -63,9 +59,7 @@ def differences(base, stage, code, writer=None, *, routes=None):
         bounds = scale["domain_rule"]
         if "padding" in bounds:
             return "padding " + str(bounds["padding"])
-        return [
-            bounds[k].get("value", bounds[k]["mode"]) for k in ("minimum", "maximum")
-        ]
+        return [bounds[k].get("value", bounds[k]["mode"]) for k in ("minimum", "maximum")]
 
     def endpoints(scale):
         return " to ".join(format(v, ".5g") for v in scale["domain"])
@@ -77,9 +71,7 @@ def differences(base, stage, code, writer=None, *, routes=None):
         if left["domain"] != right["domain"]:
             note(
                 old["id"],
-                "auto range"
-                if left["domain_rule"] == right["domain_rule"]
-                else "range",
+                "auto range" if left["domain_rule"] == right["domain_rule"] else "range",
                 endpoints(left),
                 endpoints(right),
             )
@@ -127,13 +119,9 @@ def differences(base, stage, code, writer=None, *, routes=None):
             old_hash = prior.get("statistics", {}).get(category, {}).get("checked_hash")
             new_hash = src.get("statistics", {}).get(category, {}).get("checked_hash")
             if old_hash != new_hash:
-                review = (
-                    src.get("statistics", {}).get(category, {}).get("review_with", {})
-                )
+                review = src.get("statistics", {}).get(category, {}).get("review_with", {})
                 upstream = src.get("link", {}).get("review_panel", "trace")
-                target, page = (routes or {}).get(
-                    review.get("plot_id"), (upstream, None)
-                )
+                target, page = (routes or {}).get(review.get("plot_id"), (upstream, None))
                 change(
                     label,
                     f"Review of {target}",
@@ -179,8 +167,7 @@ def panel_image(root, code, width, height, *, exact=False):
     doc = QPdfDocument(None)
     try:
         if (
-            doc.load(str(root / "figures" / (code + ".pdf")))
-            != QPdfDocument.Error.None_
+            doc.load(str(root / "figures" / (code + ".pdf"))) != QPdfDocument.Error.None_
             or doc.pageCount() != 1
         ):
             raise ValueError(f"Invalid panel PDF for {code}.")
@@ -228,9 +215,7 @@ def proof(stage, records, base, writer=None, *, references=()):
         w, h = image.width() // 2, image.height() // 2
         p.drawImage(QRect(x + (width - w) // 2, y + (height - h) // 2, w, h), image)
 
-    excluded = sum(
-        sum(report.get("excluded_rows", {}).values()) for report in references
-    )
+    excluded = sum(sum(report.get("excluded_rows", {}).values()) for report in references)
 
     def header(title, num):
         if num > 1 and not pdf.newPage():
@@ -263,19 +248,14 @@ def proof(stage, records, base, writer=None, *, references=()):
     page = 0
     try:
         changed = [
-            code
-            for code, item in records.items()
-            if item["action"] not in ("added", "reused")
+            code for code, item in records.items() if item["action"] not in ("added", "reused")
         ]
         cover = bool(changed) and len(records) > 6
         first = int(cover) + (len(records) + 5) // 6 + 1
         pages = {code: first + i for i, code in enumerate(changed)}
-        routes = {
-            records[code]["token"]["plot_id"]: (code, pages[code]) for code in changed
-        }
+        routes = {records[code]["token"]["plot_id"]: (code, pages[code]) for code in changed}
         comparisons = {
-            code: differences(base, stage, code, writer, routes=routes)
-            for code in changed
+            code: differences(base, stage, code, writer, routes=routes) for code in changed
         }
         added = sum(item["action"] == "added" for item in records.values())
         change_colour = "#006C60"
@@ -370,15 +350,11 @@ def proof(stage, records, base, writer=None, *, references=()):
                 else "NO LISTED FIELD DIFFERENCES    /    CHECK SOURCE METADATA AND LAYOUT"
             )
             text(22, 870, 1020, title, 10, blue, True)
-            for i, row in enumerate(
-                [["Series", "Field", "Previous", "Current"], *rows]
-            ):
+            for i, row in enumerate([["Series", "Field", "Previous", "Current"], *rows]):
                 y = 930 + i * 59
                 if i % 2 == 0:
                     p.fillRect(20, y, 1048, 56, QColor("#E9F2F7"))
-                for x, w, value in zip(
-                    [36, 270, 565, 825], [220, 282, 245, 235], row, strict=True
-                ):
+                for x, w, value in zip([36, 270, 565, 825], [220, 282, 245, 235], row, strict=True):
                     text(
                         x,
                         y + 14,
@@ -392,11 +368,7 @@ def proof(stage, records, base, writer=None, *, references=()):
                 22,
                 1395,
                 1020,
-                "internal/trace.xlsx   /   "
-                + code
-                + "      ·      data/"
-                + code
-                + ".csv",
+                "internal/trace.xlsx   /   " + code + "      ·      data/" + code + ".csv",
                 11,
                 blue,
             )

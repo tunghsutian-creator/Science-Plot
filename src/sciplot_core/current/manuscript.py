@@ -55,9 +55,7 @@ def inputs(request, expected_generation=None):
     else:
         files = {}
         if expected_generation is not None:
-            raise ValueError(
-                "For a release request pin expected_generation in each project entry."
-            )
+            raise ValueError("For a release request pin expected_generation in each project entry.")
         path = path.resolve(strict=True)
         raw = path.read_bytes()
         config = decode_json(raw)
@@ -94,9 +92,7 @@ def inputs(request, expected_generation=None):
         if doc["project_id"] != item["project_id"] or doc["project_id"] in owners:
             raise ValueError("Select each project once and pin its project_id.")
         if item.get("expected_generation", gen) != gen:
-            raise project.Conflict(
-                "Reopen the project before publishing.", generation=gen
-            )
+            raise project.Conflict("Reopen the project before publishing.", generation=gen)
         owners.add(doc["project_id"])
         preflight(doc)
         for key, value in doc.get("paper", {}).get("units", {}).items():
@@ -109,12 +105,8 @@ def inputs(request, expected_generation=None):
         require_current(doc, chosen.values())
         if {"reference", "reference_sha256", "regions"}.intersection(item):
             if not {"reference", "regions"} <= item.keys():
-                raise ValueError(
-                    "Supply the reference workbook and its regions together."
-                )
-            mapped = {
-                submission.resolve_region(doc, r)["plot_id"] for r in item["regions"]
-            }
+                raise ValueError("Supply the reference workbook and its regions together.")
+            mapped = {submission.resolve_region(doc, r)["plot_id"] for r in item["regions"]}
             if not mapped <= set(selected.values()):
                 raise ValueError("Reference checks must identify selected panels.")
             ref = (path.parent / item["reference"]).resolve(strict=True)
@@ -127,17 +119,13 @@ def inputs(request, expected_generation=None):
                     sha256=fingerprint,
                     regions=item["regions"],
                     compared=[code for code, pid in selected.items() if pid in mapped],
-                    not_mapped=[
-                        code for code, pid in selected.items() if pid not in mapped
-                    ],
+                    not_mapped=[code for code, pid in selected.items() if pid not in mapped],
                     **report,
                 )
             )
         for code, fig in chosen.items():
             pid = fig["plot_id"]
-            if panel_code(code) in seen or any(
-                v.figure["plot_id"] == pid for v in panels.values()
-            ):
+            if panel_code(code) in seen or any(v.figure["plot_id"] == pid for v in panels.values()):
                 raise ValueError("Use distinct paper panel codes and plot IDs.")
             seen.add(code.lower())
             for src in fig["sources"]:
@@ -146,23 +134,16 @@ def inputs(request, expected_generation=None):
                 for _, sid, _ in identities(src):
                     style = doc["paper"]["samples"][sid]
                     condition = src["link"]["condition"]
-                    paint = (
-                        style["conditions"][condition] if condition else style["color"]
-                    )
+                    paint = style["conditions"][condition] if condition else style["color"]
                     label = style.get("label", sid)
                     if (
-                        names.setdefault(sid, (label, style["marker"]))
-                        != (label, style["marker"])
+                        names.setdefault(sid, (label, style["marker"])) != (label, style["marker"])
                         or labels.setdefault(label, sid) != sid
                     ):
-                        raise ValueError(
-                            f"{code}: inconsistent sample identity for {sid}."
-                        )
+                        raise ValueError(f"{code}: inconsistent sample identity for {sid}.")
                     display = (label, paint.lower(), style["marker"])
                     if profiles.setdefault((sid, condition), display) != display:
-                        raise ValueError(
-                            f"{code}: inconsistent linked style for {sid}."
-                        )
+                        raise ValueError(f"{code}: inconsistent linked style for {sid}.")
             panels[code] = Panel.capture(doc, gen, fig)
     if not panels:
         raise ValueError("Select at least one panel.")
@@ -186,16 +167,11 @@ def inputs(request, expected_generation=None):
             _, color, marker = profiles[sid, None]
             for mark in layer["marks"]:
                 style = mark["style"]
-                if (
-                    mark["type"] == "line" and style["line_color"].lower() != color
-                ) or (
+                if (mark["type"] == "line" and style["line_color"].lower() != color) or (
                     mark["type"] == "point"
-                    and (style["marker_color"].lower(), style["marker"])
-                    != (color, marker)
+                    and (style["marker_color"].lower(), style["marker"]) != (color, marker)
                 ):
-                    raise ValueError(
-                        f"{code}: {sid} disagrees with the linked paper style."
-                    )
+                    raise ValueError(f"{code}: {sid} disagrees with the linked paper style.")
     return (
         panels,
         files,
@@ -210,11 +186,7 @@ def hashes(root):
     for file in root.rglob("*"):
         if file.is_symlink():
             raise ValueError("Links are not allowed inside the release.")
-        if (
-            file.is_file()
-            and file != root / "manifest.json"
-            and file.name != ".DS_Store"
-        ):
+        if file.is_file() and file != root / "manifest.json" and file.name != ".DS_Store":
             result[file.relative_to(root).as_posix()] = file_sha256(file)
     return result
 
@@ -239,11 +211,7 @@ def receipt(root, digest):
 
 
 def verify_data(root, state, panels, reports, tiff, publication):
-    if (
-        list(panels) != state["order"]
-        or reports != state["references"]
-        or tiff != state["tiff"]
-    ):
+    if list(panels) != state["order"] or reports != state["references"] or tiff != state["tiff"]:
         raise ValueError("Panel selection, output options or reference checks changed.")
     if "snapshot" in state:
         if any(
@@ -281,9 +249,7 @@ def verify_data(root, state, panels, reports, tiff, publication):
     feedback = {}
     for code, item in state["panels"].items():
         evidence = item["evidence"]
-        notes = {
-            k: evidence[k] for k in ("warnings", "marker_counts") if evidence.get(k)
-        }
+        notes = {k: evidence[k] for k in ("warnings", "marker_counts") if evidence.get(k)}
         if notes:
             feedback[code] = notes
     return dict(
@@ -321,9 +287,7 @@ def _action(panel, code, prior, base, tiff):
     kinds = change_kinds(old["token"], panel.identity()["token"])
     if not kinds:
         return (
-            "reissued"
-            if prior["tiff"] != tiff or old["name"] != panel.figure["name"]
-            else "reused"
+            "reissued" if prior["tiff"] != tiff or old["name"] != panel.figure["name"] else "reused"
         )
     if kinds == ["source"] and _review_only(base, code, panel.figure):
         return "reviewed"
@@ -338,9 +302,7 @@ def _baseline(directory, digest, panels, *, portable):
             "Panel omitted or renamed. Review the selection before starting a new baseline."
         )
     if portable and (
-        prior["tiff"]
-        or prior["references"]
-        or (prior.get("publication") or {}).get("titles")
+        prior["tiff"] or prior["references"] or (prior.get("publication") or {}).get("titles")
     ):
         raise ValueError(
             "This baseline has TIFFs, reference checks or custom headings. "
@@ -364,18 +326,14 @@ def preview(doc, gen, baseline, blocked, *, portable=False):
     if baseline is not None:
         only_keys(baseline, {"directory", "manifest_sha256"})
         digest = baseline["manifest_sha256"]
-        prior, base = _baseline(
-            baseline["directory"], digest, panels, portable=portable
-        )
+        prior, base = _baseline(baseline["directory"], digest, panels, portable=portable)
         tiff = prior["tiff"]
     referenced = {
         code
         for report in (prior or {}).get("references", ())
         for code in report.get("compared", ())
     }
-    sheets = {
-        code: title for title, codes in publication["sheets"].items() for code in codes
-    }
+    sheets = {code: title for title, codes in publication["sheets"].items() for code in codes}
     affected, reused = [], []
     for code, panel in panels.items():
         action = _action(panel, code, prior, base, tiff)
@@ -445,9 +403,7 @@ def check_replay(path, request, baseline):
 def verify_release(path, manifest_sha256=None):
     source, doc, gen, baseline = open_source(path)
     if not baseline:
-        raise ValueError(
-            "Select a portable release or specify --delivery for a selection."
-        )
+        raise ValueError("Select a portable release or specify --delivery for a selection.")
     root = Path(baseline["directory"])
     digest = baseline["manifest_sha256"]
     if manifest_sha256 is not None and manifest_sha256 != digest:
@@ -521,9 +477,7 @@ def run(
         if embedded_project:
             saved = project.save(stage / PROJECT_FILE, request.doc)
             if saved != request.generation:
-                raise project.Conflict(
-                    "The staged project differs from the approved result."
-                )
+                raise project.Conflict("The staged project differs from the approved result.")
         (stage / "figures").mkdir()
         (stage / "data").mkdir()
         for code, panel in panels.items():
@@ -563,18 +517,14 @@ def run(
                         p["action"],
                         name,
                         f"data/{code}.csv",
-                        prior["files"][name]
-                        if prior and code in prior["panels"]
-                        else "",
+                        prior["files"][name] if prior and code in prior["panels"] else "",
                         p["evidence"]["pdf_sha256"],
                     ]
                 )
         from .proof import proof
 
         if since:
-            with (stage / "review.csv").open(
-                "w", newline="", encoding="utf-8-sig"
-            ) as stream:
+            with (stage / "review.csv").open("w", newline="", encoding="utf-8-sig") as stream:
                 review = csv.writer(stream)
                 review.writerow(
                     [
@@ -606,9 +556,7 @@ def run(
         )
         if embedded_project:
             if project.read(stage / PROJECT_FILE)[1] != request.generation:
-                raise DeliveryError(
-                    [dict(file=PROJECT_FILE, issue="snapshot_mismatch")]
-                )
+                raise DeliveryError([dict(file=PROJECT_FILE, issue="snapshot_mismatch")])
             state["snapshot"] = request.identity
             state["producer"] = build
         checked = verify_data(stage, state, panels, reports, tiff, publication)

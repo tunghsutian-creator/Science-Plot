@@ -32,17 +32,13 @@ def test_bound_title_guards_creation_and_edit(tmp_path, value):
     path, req = make(tmp_path, y="g1")
     before = path.read_bytes()
     with pytest.raises(ValueError, match="Axis"):
-        service.intent(
-            path, dict(req, target_id="axis:y", property="label", value=value)
-        )
+        service.intent(path, dict(req, target_id="axis:y", property="label", value=value))
     assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("error", ["unit", "quantity", "duplicate"])
 def test_export_rechecks_old_saved_labels(tmp_path, error):
-    path, req = make(
-        tmp_path, series=[dict(y="g1", label="A"), dict(y="g2", label="B")]
-    )
+    path, req = make(tmp_path, series=[dict(y="g1", label="A"), dict(y="g2", label="B")])
     doc, gen = project.read(path)
     view = doc["figures"][0]["spec"]["views"][0]
     if error == "duplicate":
@@ -59,15 +55,11 @@ def test_export_rechecks_old_saved_labels(tmp_path, error):
 
 
 def test_grouped_series_keep_identity(tmp_path):
-    path, req = make(
-        tmp_path, series=[dict(y="g1", label="A"), dict(y="g2", label="B")]
-    )
+    path, req = make(tmp_path, series=[dict(y="g1", label="A"), dict(y="g2", label="B")])
     before = service.inspect(path)
 
     def rename(i, value):
-        return dict(
-            target_id=f"layer:response:{i}", property="legend.label", value=value
-        )
+        return dict(target_id=f"layer:response:{i}", property="legend.label", value=value)
 
     for changes in [
         [rename(0, " B ")],
@@ -78,9 +70,7 @@ def test_grouped_series_keep_identity(tmp_path):
         with pytest.raises(ValueError, match="distinct|Legend"):
             service.intent(path, dict(req, changes=changes))
     names = ["Group A G′", "Group A G″"]
-    plan = service.intent(
-        path, dict(req, changes=[rename(i, n) for i, n in enumerate(names)])
-    )
+    plan = service.intent(path, dict(req, changes=[rename(i, n) for i, n in enumerate(names)]))
     after = service.intent(path, plan["apply_request"])
     assert after["sources"] == before["sources"]
     assert after["scientific_hash"] == before["scientific_hash"]
@@ -142,13 +132,12 @@ def test_default_bar_pdf(tmp_path):
     assert not result["warnings"]
     with pymupdf.open(result["pdf"]) as doc:
         shapes = [
-            s
-            for s in doc[0].get_drawings()
-            if s["rect"].height > 10 and 4 < s["rect"].width < 30
+            s for s in doc[0].get_drawings() if s["rect"].height > 10 and 4 < s["rect"].width < 30
         ]
         assert len(shapes) == 4
         assert all(
-            s["type"] == "fs" and s["width"] == pytest.approx(.7)
+            s["type"] == "fs"
+            and s["width"] == pytest.approx(0.7)
             and (s["rect"].width + s["width"]) * 25.4 / 72 == pytest.approx(2.70, abs=0.02)
             for s in shapes
         )
@@ -177,8 +166,6 @@ def test_mpa_to_gpa_requires_prepared_values(tmp_path):
 def test_dense_categories_retain_gaps(tmp_path):
     src = tmp_path / "dense.csv"
     src.write_text("Sample,Value\n" + "".join(f"{i},{i + 1}\n" for i in range(10)))
-    path, _ = make(
-        tmp_path, source=str(src), rule_id="categorical", x="Sample", y="Value"
-    )
+    path, _ = make(tmp_path, source=str(src), rule_id="categorical", x="Sample", y="Value")
     bar = service.inspect(path)["series"][0]["marks"][0]
     assert bar["width_data"] <= 0.4 and bar["style"]["border_width_pt"] == 0.7

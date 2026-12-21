@@ -3,6 +3,7 @@
 Physical marker, glyph and error-cap sizes belong to layout. A rule's domain
 spanning direction has no independent extent and cannot bootstrap an auto axis.
 """
+
 from collections.abc import Iterator
 from dataclasses import dataclass
 import math
@@ -20,7 +21,7 @@ class Geometry:
     points: tuple[Point, ...]
     mark_id: str | None = None
     run_index: int = 0
-    stroke_radius: float = 0.
+    stroke_radius: float = 0.0
 
 
 def _runs(rows: Any) -> Iterator[list[Any]]:
@@ -58,13 +59,17 @@ def fraction(value: float, scale: dict[str, Any]) -> float:
     return float(1 - result if scale["direction"] == "descending" else result)
 
 
-def error_caps(points: tuple[Point, ...], cap_width_pt: float, plot_width_mm: float) -> tuple[tuple[Point, Point], ...]:
+def error_caps(
+    points: tuple[Point, ...], cap_width_pt: float, plot_width_mm: float
+) -> tuple[tuple[Point, Point], ...]:
     """The same normalized cap segments used by the native line primitive."""
     half_cap = cap_width_pt * 25.4 / 72 / plot_width_mm / 2
     return tuple(((x - half_cap, y), (x + half_cap, y)) for x, y in points)
 
 
-def polygon_borders(points: tuple[Point, ...], mark: dict[str, Any]) -> tuple[tuple[Point, ...], ...]:
+def polygon_borders(
+    points: tuple[Point, ...], mark: dict[str, Any]
+) -> tuple[tuple[Point, ...], ...]:
     if mark["type"] == "bar" and mark["style"].get("baseline_border_visible") is False:
         # Keep the lowered native draw order, excluding the baseline edge.
         return tuple((points[left], points[right]) for left, right in ((0, 3), (1, 2), (3, 2)))
@@ -86,27 +91,38 @@ def visible_mark(kind: str, style: dict[str, Any]) -> bool:
     return bool(round((1 - style.get("line_opacity", 1)) * 100) < 100)
 
 
-def data_coordinates(datasets: dict[str, dict[str, Any]], layer: dict[str, Any]) -> dict[str, list[Any]]:
+def data_coordinates(
+    datasets: dict[str, dict[str, Any]], layer: dict[str, Any]
+) -> dict[str, list[Any]]:
     columns = datasets[layer["dataset_id"]]["columns"]
     data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
-    if width := next((m["width_data"] for m in layer["marks"] if m["type"]=="boxplot"),None):
+    if width := next((m["width_data"] for m in layer["marks"] if m["type"] == "boxplot"), None):
         from .boxplots import jitter
-        values = [v for ds in datasets.values() for v in ds["columns"].get("y", {}).get("values", ()) if v is not None]
-        data["x"] = jitter(data["x"], width, data["y"], span=max(values)-min(values) if values else None)
+
+        values = [
+            v
+            for ds in datasets.values()
+            for v in ds["columns"].get("y", {}).get("values", ())
+            if v is not None
+        ]
+        data["x"] = jitter(
+            data["x"], width, data["y"], span=max(values) - min(values) if values else None
+        )
     return data
 
 
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
-    data=data_coordinates(ir["datasets"],layer)
-    if layer.get("specimens") or any(m["type"]=="boxplot" for m in layer["marks"]):
+    data = data_coordinates(ir["datasets"], layer)
+    if layer.get("specimens") or any(m["type"] == "boxplot" for m in layer["marks"]):
         from sciplot_core.plot_grammar.boxplots import specimen_positions
-        data["x"]=specimen_positions(ir,layer,data["y"])
+
+        data["x"] = specimen_positions(ir, layer, data["y"])
     return data
 
 
-
-def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
-                       display: dict[str, Any] | None = None) -> list[Geometry]:
+def mark_data_geometry(
+    data: dict[str, list[Any]], mark: dict[str, Any], *, display: dict[str, Any] | None = None
+) -> list[Geometry]:
     """The one data-primitive writer for viewport projection and native adapters.
 
     Error bars and rules intentionally retain the historical paired-presence
@@ -123,38 +139,65 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
     if kind == "band":
         for run in _runs(zip(data["x"], data["y_low"], data["y_high"], strict=True)):
             if len(run) >= 2:
-                result.append(Geometry("polygon", tuple((x, low) for x, low, _ in run)
-                                       + tuple((x, high) for x, _, high in reversed(run)), mark.get("id")))
+                result.append(
+                    Geometry(
+                        "polygon",
+                        tuple((x, low) for x, low, _ in run)
+                        + tuple((x, high) for x, _, high in reversed(run)),
+                        mark.get("id"),
+                    )
+                )
     elif kind == "boxplot":
         from .boxplots import box_summary
 
         box = box_summary(mark)
         center, half = mark["position"], mark["width_data"] / 2
-        rectangle = ((center-half, box.q1), (center+half, box.q1),
-                     (center+half, box.q3), (center-half, box.q3))
+        rectangle = (
+            (center - half, box.q1),
+            (center + half, box.q1),
+            (center + half, box.q3),
+            (center - half, box.q3),
+        )
         result.extend(polygon_appearance(rectangle, mark))
-        paths = [((center, box.whisker_low), (center, box.q1)),
-                 ((center, box.q3), (center, box.whisker_high)),
-                 ((center-half, box.median), (center+half, box.median))]
-        paths.extend(((center-half/2, y), (center+half/2, y)) for y in (box.whisker_low, box.whisker_high))
+        paths = [
+            ((center, box.whisker_low), (center, box.q1)),
+            ((center, box.q3), (center, box.whisker_high)),
+            ((center - half, box.median), (center + half, box.median)),
+        ]
+        paths.extend(
+            ((center - half / 2, y), (center + half / 2, y))
+            for y in (box.whisker_low, box.whisker_high)
+        )
         result.extend(Geometry("path", path, mark.get("id")) for path in paths)
     elif kind == "line":
         x, y = data["x"], data["y"]
         if display is not None:
             x, y = display["x"], display["y"]
-        result.extend(Geometry("path", tuple(run), mark.get("id")) for run in _runs(zip(x, y, strict=True)) if len(run) >= 2)
+        result.extend(
+            Geometry("path", tuple(run), mark.get("id"))
+            for run in _runs(zip(x, y, strict=True))
+            if len(run) >= 2
+        )
     elif kind == "point":
         # Only presentation can select a painted subset; every paired mark is
         # still part of the measured plot extent and keeps its finite-run offset.
-        result.extend(Geometry("point", ((x, y),), mark.get("id"),offset)
-                      for _,offset,_,x,y in measured_pair_runs(data))
+        result.extend(
+            Geometry("point", ((x, y),), mark.get("id"), offset)
+            for _, offset, _, x, y in measured_pair_runs(data)
+        )
     else:
         for index, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
             if x is None or y is None:
                 continue
             if kind == "bar":
                 half, baseline = mark["width_data"] / 2, mark["baseline"]
-                result.append(Geometry("polygon", ((x-half, baseline), (x+half, baseline), (x+half, y), (x-half, y)), mark.get("id")))
+                result.append(
+                    Geometry(
+                        "polygon",
+                        ((x - half, baseline), (x + half, baseline), (x + half, y), (x - half, y)),
+                        mark.get("id"),
+                    )
+                )
             elif kind == "errorbar":
                 low, high = data["y_low"][index], data["y_high"][index]
                 if low is not None and high is not None:
@@ -166,12 +209,22 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
     return result
 
 
-def layer_geometry(layer: dict[str, Any], datasets: dict[str, dict[str, Any]], *,
-                   display_curves: dict[str, Any] | None = None) -> list[Geometry]:
+def layer_geometry(
+    layer: dict[str, Any],
+    datasets: dict[str, dict[str, Any]],
+    *,
+    display_curves: dict[str, Any] | None = None,
+) -> list[Geometry]:
     data = data_coordinates(datasets, layer)
-    return [item for mark in layer["marks"] for item in mark_data_geometry(
-        data, mark, display=(display_curves or {}).get(mark["id"], {}).get("curve"),
-    )]
+    return [
+        item
+        for mark in layer["marks"]
+        for item in mark_data_geometry(
+            data,
+            mark,
+            display=(display_curves or {}).get(mark["id"], {}).get("curve"),
+        )
+    ]
 
 
 def extent_values(geometry: list[Geometry], dimension: str) -> list[float]:
@@ -186,7 +239,9 @@ def _in_polygon(point: Point, polygon: tuple[Point, ...]) -> bool:
     previous = polygon[-1]
     for current in polygon:
         if (current[1] > y) != (previous[1] > y):
-            crossing = current[0] + (y-current[1]) * (previous[0]-current[0]) / (previous[1]-current[1])
+            crossing = current[0] + (y - current[1]) * (previous[0] - current[0]) / (
+                previous[1] - current[1]
+            )
             if x < crossing:
                 inside = not inside
         previous = current
@@ -203,21 +258,24 @@ def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
         # Compare the uncut centerline to the already graph-clipped target.
         # Reject cheap segment bounds first; retain ink bleeding in at a clip edge.
         return any(
-            max(a[0], b[0]) >= x0 - radius and min(a[0], b[0]) <= x1 + radius
-            and max(a[1], b[1]) >= y0 - radius and min(a[1], b[1]) <= y1 + radius
+            max(a[0], b[0]) >= x0 - radius
+            and min(a[0], b[0]) <= x1 + radius
+            and max(a[1], b[1]) >= y0 - radius
+            and min(a[1], b[1]) <= y1 + radius
             and segment_box_distance(a, b, box) <= radius
             for a, b in zip(points, points[1:], strict=False)
         )
     if any(clip_segment(a, b, box) is not None for a, b in zip(points, points[1:], strict=False)):
         return True
     return item.kind == "polygon" and (
-        clip_segment(points[-1], points[0], box) is not None or any(_in_polygon(point, points) for point in
-            ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
+        clip_segment(points[-1], points[0], box) is not None
+        or any(_in_polygon(point, points) for point in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
     )
 
 
 def window_intersects(item: Geometry, x_scale: dict[str, Any], y_scale: dict[str, Any]) -> bool:
     """Intersect the geometry after the same axis transform as native drawing."""
+
     def coordinate(value: float, scale: dict[str, Any]) -> float:
         return math.log10(value) if scale["transform"] == "log" else value
 

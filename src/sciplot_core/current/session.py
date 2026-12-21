@@ -32,11 +32,7 @@ class Session:
     def _register(self, table, value):
         while True:
             alias = token_urlsafe(6)
-            if (
-                alias not in self.refs
-                and alias not in self.proofs
-                and alias not in self.plans
-            ):
+            if alias not in self.refs and alias not in self.proofs and alias not in self.plans:
                 table[alias] = value
                 return alias
 
@@ -49,9 +45,7 @@ class Session:
         new = {f["plot_id"]: reference(path, gen, f) for f in after["figures"]}
         if latest not in new.values():
             raise project.Conflict("Reopen the saved project. Its generation changed.")
-        moved = {
-            reference(original, old_gen, f): new[f["plot_id"]] for f in doc["figures"]
-        }
+        moved = {reference(original, old_gen, f): new[f["plot_id"]] for f in doc["figures"]}
         for alias, (_, old) in self.refs.items():
             if old not in moved:
                 continue
@@ -78,17 +72,12 @@ class Session:
             or req.get("op") == "open"
             and "panel" in req
         ) and any(
-            isinstance(req.get(k), str) and req[k] in self.archived
-            for k in ("ref", "proof")
+            isinstance(req.get(k), str) and req[k] in self.archived for k in ("ref", "proof")
         ):
-            raise project.Conflict(
-                "Use the latest saved panel or reopen the current project."
-            )
+            raise project.Conflict("Use the latest saved panel or reopen the current project.")
         if "plan" in req:
             if req.get("op") != "draw" or set(req) != {"op", "plan", "out"}:
-                raise ValueError(
-                    "Supply only draw, plan and out. Replan to change inputs."
-                )
+                raise ValueError("Supply only draw, plan and out. Replan to change inputs.")
             key = req["plan"]
             if not isinstance(key, str) or key not in self.plans:
                 raise ValueError("Unknown session plan. Repeat the plan.")
@@ -100,9 +89,7 @@ class Session:
             path, req["ref"] = self.refs[req["ref"]]
         elif "proof" in req:
             if "dir" in req:
-                raise ValueError(
-                    "A stream proof already identifies its trial directory."
-                )
+                raise ValueError("A stream proof already identifies its trial directory.")
             if not isinstance(req["proof"], str) or req["proof"] not in self.proofs:
                 raise ValueError("Unknown session proof. Repeat the trial.")
             path, req["proof"], req["dir"] = self.proofs[req["proof"]]
@@ -111,9 +98,7 @@ class Session:
             before = open_source(path)
         reply = handle(path, req, renderer=self.renderer)
         if "plan" in reply:
-            reply["plan"] = self._register(
-                self.plans, (deepcopy(req), reply["plan"], path)
-            )
+            reply["plan"] = self._register(self.plans, (deepcopy(req), reply["plan"], path))
         if editing or req["op"] in {"draw", "create"}:
             if "project" in reply:
                 path = Path(req.get("out", ".")).expanduser() / reply["project"]
@@ -132,7 +117,5 @@ class Session:
                 else self._register(self.refs, (path, reply["ref"]))
             )
         if "proof" in reply:
-            reply["proof"] = self._register(
-                self.proofs, (path, reply["proof"], req["out"])
-            )
+            reply["proof"] = self._register(self.proofs, (path, reply["proof"], req["out"]))
         return reply

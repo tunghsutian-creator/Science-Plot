@@ -5,21 +5,38 @@ from typing import Any
 from sciplot_core.rendering_contract.registry import capabilities
 from sciplot_core.rendering_contract.registry import render_value
 
-from sciplot_core.plot_backends.native_primitives import dataset_name, display_dataset_name, native_name, number_unit, _text
+from sciplot_core.plot_backends.native_primitives import (
+    dataset_name,
+    display_dataset_name,
+    native_name,
+    number_unit,
+    _text,
+)
 from sciplot_core.style_values import marker_transparency, normalize_line_style
-from sciplot_core.plot_grammar.mark_geometry import coordinates as coordinates, error_caps, fraction as fraction, mark_data_geometry, polygon_borders
+from sciplot_core.plot_grammar.mark_geometry import (
+    coordinates as coordinates,
+    error_caps,
+    fraction as fraction,
+    mark_data_geometry,
+    polygon_borders,
+)
 
 
 def marker_settings(style):
     """One equal-area glyph for measured points and both kinds of key."""
     transparency = marker_transparency(style.get("marker_opacity", 1))
-    return {"marker": style["marker"], "MarkerFill/newMarkerSizes": True,
-            "markerSize": number_unit(style["marker_size_pt"], "pt"),
-            "MarkerLine/hide": False, "MarkerFill/hide": False,
-            "MarkerLine/color": style["marker_color"],
-            "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
-            "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
-            "MarkerFill/transparency": transparency, "MarkerLine/transparency": transparency}
+    return {
+        "marker": style["marker"],
+        "MarkerFill/newMarkerSizes": True,
+        "markerSize": number_unit(style["marker_size_pt"], "pt"),
+        "MarkerLine/hide": False,
+        "MarkerFill/hide": False,
+        "MarkerLine/color": style["marker_color"],
+        "MarkerFill/color": style.get("marker_fill_color", style["marker_color"]),
+        "MarkerLine/width": number_unit(style["marker_line_width_pt"], "pt"),
+        "MarkerFill/transparency": transparency,
+        "MarkerLine/transparency": transparency,
+    }
 
 
 def graph_path(view_id: str) -> str:
@@ -37,16 +54,22 @@ def mark_path(view_id: str, layer_id: str, mark_id: str) -> str:
 def _inset_bar(points, mark, scales, frame):
     """Inset the stroke centre in physical space. The stack seam stays put."""
     half = mark["style"]["border_width_pt"] * 25.4 / 144
+
     def inset(a, b, scale, mm, both=True):
         distance = mm * abs(fraction(a, scale) - fraction(b, scale))
         t = min(0.5 if both else 1, half / distance) if distance else 0
+
         def along(u, v):
-            return u * (v/u)**t if scale["transform"] == "log" else u + (v-u)*t
-        return along(a,b), along(b,a) if both else b
+            return u * (v / u) ** t if scale["transform"] == "log" else u + (v - u) * t
+
+        return along(a, b), along(b, a) if both else b
+
     (left, base), _, (right, tip), _ = points
     left, right = inset(left, right, scales[0], frame[2])
-    tip, base = inset(tip, base, scales[1], frame[3], mark["style"].get("baseline_border_visible", True))
-    return ((left,base), (right,base), (right,tip), (left,tip))
+    tip, base = inset(
+        tip, base, scales[1], frame[3], mark["style"].get("baseline_border_visible", True)
+    )
+    return ((left, base), (right, base), (right, tip), (left, tip))
 
 
 def _bar_path(points, mark, scales, frame, radius, layer):
@@ -69,17 +92,20 @@ def _bar_path(points, mark, scales, frame, radius, layer):
         return ((a, b), (u, b), (u, v), (a, v))
 
     def along(lo, hi, f, scale):
-        return (
-            lo * (hi / lo) ** f if scale["transform"] == "log" else lo + (hi - lo) * f
-        )
+        return lo * (hi / lo) ** f if scale["transform"] == "log" else lo + (hi - lo) * f
 
-    arc = [(1 - cos(i*pi/10), 1 - sin(i*pi/10)) for i in range(6)]
-    return ((a, b), (u, b),
-            *((along(u, a, dx*r/w, sx), along(v, b, dy*r/h, sy)) for dx,dy in arc),
-            *((along(a, u, dx*r/w, sx), along(v, b, dy*r/h, sy)) for dx,dy in reversed(arc)))
+    arc = [(1 - cos(i * pi / 10), 1 - sin(i * pi / 10)) for i in range(6)]
+    return (
+        (a, b),
+        (u, b),
+        *((along(u, a, dx * r / w, sx), along(v, b, dy * r / h, sy)) for dx, dy in arc),
+        *((along(a, u, dx * r / w, sx), along(v, b, dy * r / h, sy)) for dx, dy in reversed(arc)),
+    )
 
 
-def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
+def mark_geometry(
+    ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
     if kind == "point" and mark["style"].get("marker_density") == "physical":
@@ -87,17 +113,43 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
     if kind == "line" and "model_span" in layer:
         data = coordinates(ir, layer)
         start, stop = layer["model_span"]
-        parts = [(start, stop, "solid"), (0, start + 1, "dashed"), (stop - 1, len(data["x"]), "dashed")]
-        return [{"xData": data["x"][i:j], "yData": data["y"][i:j], "PlotLine/style": normalize_line_style(style)}
-                for i, j, style in parts if j - i >= 2]
+        parts = [
+            (start, stop, "solid"),
+            (0, start + 1, "dashed"),
+            (stop - 1, len(data["x"]), "dashed"),
+        ]
+        return [
+            {
+                "xData": data["x"][i:j],
+                "yData": data["y"][i:j],
+                "PlotLine/style": normalize_line_style(style),
+            }
+            for i, j, style in parts
+            if j - i >= 2
+        ]
     if kind == "line" and mark["id"] in ir.get("display_curves", {}):
-        return [{"xData": display_dataset_name(mark["id"], "x"), "yData": display_dataset_name(mark["id"], "y")}]
-    if kind == "point" and (layer.get("specimens") or any(m["type"]=="boxplot" for m in layer["marks"])):
-        return [{"xData": coordinates(ir,layer)["x"],
-                 "yData": dataset_name(layer["dataset_id"],layer["mappings"]["y"])}]
+        return [
+            {
+                "xData": display_dataset_name(mark["id"], "x"),
+                "yData": display_dataset_name(mark["id"], "y"),
+            }
+        ]
+    if kind == "point" and (
+        layer.get("specimens") or any(m["type"] == "boxplot" for m in layer["marks"])
+    ):
+        return [
+            {
+                "xData": coordinates(ir, layer)["x"],
+                "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"]),
+            }
+        ]
     if kind in {"line", "point"}:
-        return [{"xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
-                 "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"])}]
+        return [
+            {
+                "xData": dataset_name(layer["dataset_id"], layer["mappings"]["x"]),
+                "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"]),
+            }
+        ]
     data = coordinates(ir, layer)
     scales = {scale["id"]: scale for scale in ir["scales"]}
     x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
@@ -107,14 +159,28 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
         box = box_summary(mark)
         low, high = x_scale["domain"]
         # A single native artist uses half the plot width as its reference slot.
-        body = {"calculate": False, "direction": "vertical", "posn": [mark["position"]],
-                 "fillfraction": 2 * mark["width_data"] / (high - low), "median": [box.median],
-                 "mean": [box.mean], "boxmin": [box.q1], "boxmax": [box.q3],
-                 "whiskermin": [box.whisker_low], "whiskermax": [box.whisker_high], "Whisker/hide": True}
+        body = {
+            "calculate": False,
+            "direction": "vertical",
+            "posn": [mark["position"]],
+            "fillfraction": 2 * mark["width_data"] / (high - low),
+            "median": [box.median],
+            "mean": [box.mean],
+            "boxmin": [box.q1],
+            "boxmax": [box.q3],
+            "whiskermin": [box.whisker_low],
+            "whiskermax": [box.whisker_high],
+            "Whisker/hide": True,
+        }
         # Native whiskers cross the whole box. Draw the five sealed strokes separately.
-        return [body, *(dict(xPos=[x], yPos=[y], xPos2=[u], yPos2=[v])
-                        for item in mark_data_geometry(data, mark)[-5:]
-                        for (x, y), (u, v) in [item.points])]
+        return [
+            body,
+            *(
+                dict(xPos=[x], yPos=[y], xPos2=[u], yPos2=[v])
+                for item in mark_data_geometry(data, mark)[-5:]
+                for (x, y), (u, v) in [item.points]
+            ),
+        ]
     result: list[dict[str, Any]] = []
     binding = ir.get("rendering_contract")
     guarded = capabilities(binding).ink_aware
@@ -123,6 +189,7 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
         frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
         if guarded:
             from .bar_ink import contrasting_ink, clipped_strokes, thin_face
+
             if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
                 return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
     for item in mark_data_geometry(data, mark):
@@ -134,15 +201,28 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
             else:
                 mark_for_path = mark
             if kind == "bar" and (guarded or mark["style"]["border_width_pt"] > 0):
-                if capabilities(binding).physical_layout and mark["style"].get("baseline_border_visible", True):
-                    points = _bar_path(points, mark_for_path, (x_scale,y_scale), frame, render_value("bar.radius_mm", binding), layer)
+                if capabilities(binding).physical_layout and mark["style"].get(
+                    "baseline_border_visible", True
+                ):
+                    points = _bar_path(
+                        points,
+                        mark_for_path,
+                        (x_scale, y_scale),
+                        frame,
+                        render_value("bar.radius_mm", binding),
+                        layer,
+                    )
                     if layer.get("stack_inner") and mark_for_path["style"]["border_width_pt"] > 0:
-                        for i,j in ((0,1),(0,3),(1,2)):
-                            (x1,y1),(x2,y2) = points[i],points[j]
-                            result.append(dict(xPos=[x1],yPos=[y1],xPos2=[x2],yPos2=[y2]))
+                        for i, j in ((0, 1), (0, 3), (1, 2)):
+                            (x1, y1), (x2, y2) = points[i], points[j]
+                            result.append(dict(xPos=[x1], yPos=[y1], xPos2=[x2], yPos2=[y2]))
                 else:
                     points = _inset_bar(points, mark, (x_scale, y_scale), frame)
-            if kind == "bar" and mark["style"].get("baseline_border_visible") is False and mark["style"]["border_width_pt"] > 0:
+            if (
+                kind == "bar"
+                and mark["style"].get("baseline_border_visible") is False
+                and mark["style"]["border_width_pt"] > 0
+            ):
                 # Separate three-sided outlines preserve the absence of a baseline
                 # stroke. Put them before the fill for native reverse paint order.
                 for (x1, y1), (x2, y2) in polygon_borders(points, mark):
@@ -154,16 +234,38 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
             panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
             fx = fraction(x, x_scale)
             endpoints = ((fx, fraction(low, y_scale)), (fx, fraction(high, y_scale)))
-            for (x1, y1), (x2, y2) in error_caps(endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][2]):
-                result.append({"positioning": "relative", "xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
+            for (x1, y1), (x2, y2) in error_caps(
+                endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][2]
+            ):
+                result.append(
+                    {
+                        "positioning": "relative",
+                        "xPos": [x1],
+                        "yPos": [y1],
+                        "xPos2": [x2],
+                        "yPos2": [y2],
+                    }
+                )
         elif kind == "rule":
             x, y = item.points[0]
             if mark["orientation"] == "vertical":
-                result.append({"xPos": [x], "yPos": [y_scale["domain"][0]],
-                               "xPos2": [x], "yPos2": [y_scale["domain"][1]]})
+                result.append(
+                    {
+                        "xPos": [x],
+                        "yPos": [y_scale["domain"][0]],
+                        "xPos2": [x],
+                        "yPos2": [y_scale["domain"][1]],
+                    }
+                )
             else:
-                result.append({"xPos": [x_scale["domain"][0]], "yPos": [y],
-                               "xPos2": [x_scale["domain"][1]], "yPos2": [y]})
+                result.append(
+                    {
+                        "xPos": [x_scale["domain"][0]],
+                        "yPos": [y],
+                        "xPos2": [x_scale["domain"][1]],
+                        "yPos2": [y],
+                    }
+                )
         elif kind == "text":
             x, y = item.points[0]
             result.append({"xPos": [x], "yPos": [y]})
@@ -171,8 +273,11 @@ def mark_geometry(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any
 
 
 def line_settings(style: dict[str, Any], prefix: str = "Line") -> dict[str, Any]:
-    result = {f"{prefix}/color": style["line_color"],
-              f"{prefix}/width": number_unit(style["line_width_pt"], "pt"), f"{prefix}/hide": False}
+    result = {
+        f"{prefix}/color": style["line_color"],
+        f"{prefix}/width": number_unit(style["line_width_pt"], "pt"),
+        f"{prefix}/hide": False,
+    }
     if "line_style" in style:
         result[f"{prefix}/style"] = normalize_line_style(style["line_style"])
     if "line_opacity" in style:
@@ -185,51 +290,115 @@ def line_settings(style: dict[str, Any], prefix: str = "Line") -> dict[str, Any]
 
 
 def text_settings(text: str, style: dict[str, Any]) -> dict[str, Any]:
-    return {"label": _text(text), "Text/font": style["font_family"],
-            "Text/size": number_unit(style["font_size_pt"], "pt"), "Text/color": style["color"],
-            "Text/hide": False, **({"Text/bold": style["font_weight"] == "bold"} if "font_weight" in style else {}), "alignHorz": style["align_h"].replace("center", "centre"),
-            "alignVert": style["align_v"].replace("center", "centre"), "margin": "0pt",
-            "Border/hide": True, "Background/hide": True, "clip": False}
+    return {
+        "label": _text(text),
+        "Text/font": style["font_family"],
+        "Text/size": number_unit(style["font_size_pt"], "pt"),
+        "Text/color": style["color"],
+        "Text/hide": False,
+        **({"Text/bold": style["font_weight"] == "bold"} if "font_weight" in style else {}),
+        "alignHorz": style["align_h"].replace("center", "centre"),
+        "alignVert": style["align_v"].replace("center", "centre"),
+        "margin": "0pt",
+        "Border/hide": True,
+        "Background/hide": True,
+        "clip": False,
+    }
 
 
-def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]) -> list[dict[str, Any]]:
+def mark_nodes(
+    ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]
+) -> list[dict[str, Any]]:
     kind, style = mark["type"], mark["style"]
-    base: dict[str, Any] = {"hide": not layer.get("visible", True), "xAxis": scale_name(layer["x_scale"]),
-                            "yAxis": scale_name(layer["y_scale"])}
+    base: dict[str, Any] = {
+        "hide": not layer.get("visible", True),
+        "xAxis": scale_name(layer["x_scale"]),
+        "yAxis": scale_name(layer["y_scale"]),
+    }
     if kind == "scalar_grid":
         from sciplot_core.plot_backends.scalar_grid import scalar_nodes
 
-        return scalar_nodes(ir, view, mark, mark_path(view["id"], layer["id"], mark["id"]),
-                            x_axis=base["xAxis"], y_axis=base["yAxis"])
-    native_type = {"line": "xy", "point": "xy", "bar": "polygon", "band": "polygon",
-                   "rule": "line", "errorbar": "line", "text": "label", "boxplot": "boxplot"}[kind]
+        return scalar_nodes(
+            ir,
+            view,
+            mark,
+            mark_path(view["id"], layer["id"], mark["id"]),
+            x_axis=base["xAxis"],
+            y_axis=base["yAxis"],
+        )
+    native_type = {
+        "line": "xy",
+        "point": "xy",
+        "bar": "polygon",
+        "band": "polygon",
+        "rule": "line",
+        "errorbar": "line",
+        "text": "label",
+        "boxplot": "boxplot",
+    }[kind]
     if kind in {"line", "point"}:
-        base.update({"key": "", "PlotLine/hide": kind != "line", "marker": "none",
-                     "MarkerLine/hide": True, "MarkerFill/hide": True, "ErrorBarLine/hide": True,
-                     "FillAbove/hide": True, "FillBelow/hide": True})
+        base.update(
+            {
+                "key": "",
+                "PlotLine/hide": kind != "line",
+                "marker": "none",
+                "MarkerLine/hide": True,
+                "MarkerFill/hide": True,
+                "ErrorBarLine/hide": True,
+                "FillAbove/hide": True,
+                "FillBelow/hide": True,
+            }
+        )
         if kind == "line":
             base.update(line_settings(style, "PlotLine"))
         else:
             base.update(marker_settings(style))
-            base["thinfactor"] = 1 if style.get("marker_density") == "physical" else style.get("marker_thin_factor",1)
+            base["thinfactor"] = (
+                1
+                if style.get("marker_density") == "physical"
+                else style.get("marker_thin_factor", 1)
+            )
     elif kind == "boxplot":
-        base.update({"Fill/color": style["fill_color"], "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
-                     "Fill/hide": False, "Border/color": style["border_color"],
-                     "Border/width": number_unit(style["border_width_pt"], "pt"),
-                     "Border/hide": style["border_width_pt"] == 0,
-                     "Whisker/color": style["line_color"], "Whisker/width": number_unit(style["line_width_pt"], "pt"),
-                     "Whisker/hide": False, "meanmarker": "none", "outliersmarker": "none",
-                     "MarkersLine/hide": True, "MarkersFill/hide": True})
+        base.update(
+            {
+                "Fill/color": style["fill_color"],
+                "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
+                "Fill/hide": False,
+                "Border/color": style["border_color"],
+                "Border/width": number_unit(style["border_width_pt"], "pt"),
+                "Border/hide": style["border_width_pt"] == 0,
+                "Whisker/color": style["line_color"],
+                "Whisker/width": number_unit(style["line_width_pt"], "pt"),
+                "Whisker/hide": False,
+                "meanmarker": "none",
+                "outliersmarker": "none",
+                "MarkersLine/hide": True,
+                "MarkersFill/hide": True,
+            }
+        )
     else:
         base["positioning"] = "axes"
         if kind in {"bar", "band"}:
-            base.update({"Fill/color": style["fill_color"], "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
-                         "Fill/hide": False, "Line/color": style["border_color"],
-                         "Line/width": number_unit(style["border_width_pt"], "pt"),
-                         "Line/hide": style["border_width_pt"] == 0})
+            base.update(
+                {
+                    "Fill/color": style["fill_color"],
+                    "Fill/transparency": round((1 - style["fill_opacity"]) * 100),
+                    "Fill/hide": False,
+                    "Line/color": style["border_color"],
+                    "Line/width": number_unit(style["border_width_pt"], "pt"),
+                    "Line/hide": style["border_width_pt"] == 0,
+                }
+            )
         elif kind in {"rule", "errorbar"}:
-            base.update({"mode": "point-to-point", "clip": True, "arrowleft": "none", "arrowright": "none",
-                         **line_settings(style)})
+            base.update(
+                {
+                    "mode": "point-to-point",
+                    "clip": True,
+                    "arrowleft": "none",
+                    "arrowright": "none",
+                    **line_settings(style),
+                }
+            )
         else:
             base.update(text_settings(mark["text"], style))
     path = mark_path(view["id"], layer["id"], mark["id"])
@@ -238,25 +407,66 @@ def mark_nodes(ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], 
         settings, node_type = {**base, **geometry}, native_type
         if kind == "errorbar" and "Fill/color" in geometry:
             node_type = "polygon"
-            settings = {"xAxis": base["xAxis"], "yAxis": base["yAxis"], "Fill/hide": False,
-                        "Line/hide": True, "Fill/transparency": 0, **geometry}
+            settings = {
+                "xAxis": base["xAxis"],
+                "yAxis": base["yAxis"],
+                "Fill/hide": False,
+                "Line/hide": True,
+                "Fill/transparency": 0,
+                **geometry,
+            }
         if kind == "boxplot" and index:
             node_type = "line"
-            settings = {"positioning": "axes", "mode": "point-to-point", "clip": True,
-                        "xAxis": base["xAxis"], "yAxis": base["yAxis"], **line_settings(style), **geometry}
+            settings = {
+                "positioning": "axes",
+                "mode": "point-to-point",
+                "clip": True,
+                "xAxis": base["xAxis"],
+                "yAxis": base["yAxis"],
+                **line_settings(style),
+                **geometry,
+            }
             if index == 3:  # median, after the two stems
-                settings["Line/width"] = number_unit(render_value("box.median_width_pt", ir.get("rendering_contract")), "pt")
-        if kind == "bar" and (layer.get("stack_inner") or style.get("baseline_border_visible") is False):
+                settings["Line/width"] = number_unit(
+                    render_value("box.median_width_pt", ir.get("rendering_contract")), "pt"
+                )
+        if kind == "bar" and (
+            layer.get("stack_inner") or style.get("baseline_border_visible") is False
+        ):
             if "xPos2" in geometry:
                 node_type = "line"
-                settings = {"hide": False, "positioning": "axes", "xAxis": base["xAxis"], "yAxis": base["yAxis"],
-                    "mode": "point-to-point", "clip": True, "arrowleft": "none", "arrowright": "none", "Fill/hide": True,
-                    **line_settings({"line_color": style["border_color"], "line_width_pt": style["border_width_pt"]}), **geometry}
+                settings = {
+                    "hide": False,
+                    "positioning": "axes",
+                    "xAxis": base["xAxis"],
+                    "yAxis": base["yAxis"],
+                    "mode": "point-to-point",
+                    "clip": True,
+                    "arrowleft": "none",
+                    "arrowright": "none",
+                    "Fill/hide": True,
+                    **line_settings(
+                        {
+                            "line_color": style["border_color"],
+                            "line_width_pt": style["border_width_pt"],
+                        }
+                    ),
+                    **geometry,
+                }
             else:
                 settings["Line/hide"] = True
-        settings["hide"] = not layer.get("visible", True) or (kind == "point" and style.get("marker_opacity") == 0)
-        nodes.append({"type": node_type, "path": path if index == 0 else f"{path}_{index}",
-                      "settings": settings, "semantic_id": mark["id"], "view_id": view["id"],
-                      "role": "annotation" if kind == "text" else "mark"})
+        settings["hide"] = not layer.get("visible", True) or (
+            kind == "point" and style.get("marker_opacity") == 0
+        )
+        nodes.append(
+            {
+                "type": node_type,
+                "path": path if index == 0 else f"{path}_{index}",
+                "settings": settings,
+                "semantic_id": mark["id"],
+                "view_id": view["id"],
+                "role": "annotation" if kind == "text" else "mark",
+            }
+        )
     # Veusz paints the last child first. Keep the opaque box behind its median.
     return nodes[1:] + nodes[:1] if kind == "boxplot" else nodes

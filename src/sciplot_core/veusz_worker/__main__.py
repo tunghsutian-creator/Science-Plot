@@ -27,8 +27,9 @@ def main():
                 )
                 status = b"+"
             except NativeCategoryOmission as exc:
-                result = dict(kind=exc.reason_code, axis=exc.axis, missing=exc.missing,
-                              ir_hash=exc.ir_hash)
+                result = dict(
+                    kind=exc.reason_code, axis=exc.axis, missing=exc.missing, ir_hash=exc.ir_hash
+                )
                 status = b"-"
             with (folder / "receipt.json").open("xb") as stream:
                 stream.write(encode_json_line(result))

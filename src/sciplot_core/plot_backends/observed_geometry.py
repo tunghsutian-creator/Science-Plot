@@ -14,9 +14,7 @@ def _target(ir, view, layer, mark, index, nodes, point):
             return dict(status=point["status"])
         x, y = point["center_mm"]
         r = point["radius_bound_mm"]
-        return dict(
-            status="inside", box_mm=[round(v, 4) for v in (x - r, y - r, 2 * r, 2 * r)]
-        )
+        return dict(status="inside", box_mm=[round(v, 4) for v in (x - r, y - r, 2 * r, 2 * r)])
     from .area_targets import area_target
 
     return area_target(ir, view, layer, mark, index, nodes)
@@ -32,16 +30,10 @@ def observe_regions(ir, nodes, helper, dpi, watch, points):
     ]
     # Scalar grids are single-layer figures. Attach identities to local copies
     # of their image nodes without changing the scientific IR or paint order.
-    grids = [
-        m["id"]
-        for _, layer in watched
-        for m in layer["marks"]
-        if m["type"] == "scalar_grid"
-    ]
+    grids = [m["id"] for _, layer in watched for m in layer["marks"] if m["type"] == "scalar_grid"]
     if len(grids) == 1:
         nodes = [
-            dict(node, semantic_id=grids[0]) if node["type"] == "image" else node
-            for node in nodes
+            dict(node, semantic_id=grids[0]) if node["type"] == "image" else node for node in nodes
         ]
     ink = Ink(helper, nodes, dpi)
     by_mark = defaultdict(list)
@@ -67,18 +59,16 @@ def observe_regions(ir, nodes, helper, dpi, watch, points):
             rows = parts.setdefault(kind, {})
             for i in watch[key]:
                 if kind == "boxplot":
-                    xs = ir["datasets"][layer["dataset_id"]]["columns"][
-                        layer["mappings"]["x"]
-                    ]["values"]
+                    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]][
+                        "values"
+                    ]
                     if i >= len(xs) or xs[i] != mark["position"]:
                         continue
                 if str(i) in rows:
                     rows[str(i)] = {"status": "unknown"}
                     continue
                 mid = mark["id"]
-                data = _target(
-                    ir, view, layer, mark, i, by_mark[mid], points[key][str(i)]
-                )
+                data = _target(ir, view, layer, mark, i, by_mark[mid], points[key][str(i)])
                 paths = data.pop("paths", None)
                 if "box_mm" in data and (
                     data["status"] in ("inside", "partial") or "edge_mm" in data

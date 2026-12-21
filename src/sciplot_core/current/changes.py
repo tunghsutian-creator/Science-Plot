@@ -78,14 +78,10 @@ def _edited_fields(result):
                 )
     for field in ("height_mm", "reference_lines"):
         if before.get(field) != after.get(field):
-            changed.append(
-                dict(target_id=field, before=before.get(field), after=after.get(field))
-            )
+            changed.append(dict(target_id=field, before=before.get(field), after=after.get(field)))
     if before["width_mm"] != after["width_mm"]:
         changed.append(
-            dict(
-                target_id="width_mm", before=before["width_mm"], after=after["width_mm"]
-            )
+            dict(target_id="width_mm", before=before["width_mm"], after=after["width_mm"])
         )
     return changed
 
@@ -106,9 +102,7 @@ def _batch(edit, body):
             op = step.pop("op", None)
             if "refresh" in step:
                 if refreshed:
-                    raise ValueError(
-                        "Group all table replacements in one refresh step."
-                    )
+                    raise ValueError("Group all table replacements in one refresh step.")
                 refreshed = True
             result = _step(edit, op, step)
         except (ValueError, KeyError, TypeError, OSError) as exc:
@@ -195,24 +189,17 @@ def run(op, path, request):
         if request.get("planned_hash") != _seal(op, path, sealed):
             raise project.Conflict("Plan or target changed. Review a fresh plan.")
     if (
-        request.get("expected_generation", gen if plan and op == "intent" else None)
-        != gen
+        request.get("expected_generation", gen if plan and op == "intent" else None) != gen
         or request.get("expected_project_id", doc["project_id"] if plan else None)
         != doc["project_id"]
     ):
-        if (
-            not plan
-            and "publish_to" not in request
-            and request["proposed_generation"] == gen
-        ):
+        if not plan and "publish_to" not in request and request["proposed_generation"] == gen:
             raise project.Conflict(
                 "The project already matches the planned result. No write was made.",
                 generation=gen,
                 state="already_current",
             )
-        raise project.Conflict(
-            "Project changed. Reopen it and plan again.", generation=gen
-        )
+        raise project.Conflict("Project changed. Reopen it and plan again.", generation=gen)
     body = {k: v for k, v in request.items() if k not in ENVELOPE}
     if op == "intent" and plan and "expected_revision" not in body:
         body["expected_revision"] = token(project.select(doc, body["plot_id"]))
@@ -221,9 +208,7 @@ def run(op, path, request):
     if op == "revise" and "publish_to" in body:
         if attached:
             if baseline is not None and baseline != attached:
-                raise project.Conflict(
-                    "The attached baseline changed. Review a fresh plan."
-                )
+                raise project.Conflict("The attached baseline changed. Review a fresh plan.")
             baseline = attached
         target = body.pop("publish_to")
         try:

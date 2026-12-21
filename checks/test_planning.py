@@ -26,9 +26,7 @@ def test_guide_from_headers_can_drive_authoring(sweep):
     fig = dict(answer["template"], source=sweep["source"])
     plan = handle("-", dict(op="plan", figures=[fig]))
     (fact,) = plan["figures"]
-    assert [answer[k] for k in ("x", "y", "marks")] == [
-        fact[k] for k in ("x", "y", "marks")
-    ]
+    assert [answer[k] for k in ("x", "y", "marks")] == [fact[k] for k in ("x", "y", "marks")]
     assert fact["bindings"][0]["x"] == [1, "Frequency / Hz"]
     assert answer["y"]["label"] == "G″ (kPa)"
     assert "template" not in handle("-", dict(op="guide", rule_id=RULE))
@@ -77,9 +75,7 @@ def test_plan_declares_and_pins_saved_phase_limit(tmp_path):
     source.write_text("omega (rad/s),phase (°)\n1,15\n10,80\n")
     fig = dict(rule_id=RULE, source=str(source), x=0, y=1)
     path = tmp_path / "style.sciplot"
-    created = service.create(
-        dict(project_file=path, figures=[dict(fig, phase_range_deg=[0, 90])])
-    )
+    created = service.create(dict(project_file=path, figures=[dict(fig, phase_range_deg=[0, 90])]))
     from sciplot_core.current.preferences import remember
 
     policy = remember(
@@ -98,9 +94,7 @@ def test_plan_declares_and_pins_saved_phase_limit(tmp_path):
     (issue,) = handle(path, dict(op="plan", figures=[fig]))["issues"]
     assert issue["origin"] == "preference" and issue["value"] == [0, 90]
     assert issue["field"] == "phase_range_deg"
-    assert handle(path, dict(op="plan", figures=[dict(fig, phase_range_deg="auto")]))[
-        "ready"
-    ]
+    assert handle(path, dict(op="plan", figures=[dict(fig, phase_range_deg="auto")]))["ready"]
 
 
 @pytest.mark.parametrize("change", ["source", "request", "script", "reference"])
@@ -176,16 +170,12 @@ def test_typed_columns_beat_generic_placeholders(tmp_path):
 
 def test_adjust_once_and_check_the_actual_result(tmp_path, sweep):
     session = Session("-")
-    made = session.request(
-        dict(op="draw", figures=[sweep], out=str(tmp_path / "drawn"))
-    )
+    made = session.request(dict(op="draw", figures=[sweep], out=str(tmp_path / "drawn")))
     saved = tmp_path / "drawn" / made["project"]
     first = saved.read_bytes()
     before = service.inspect(saved)
     Path(sweep["source"]).unlink()
-    req = dict(
-        op="adjust", ref=made["ref"], out=str(tmp_path / "edited"), watch={"s1": [10]}
-    )
+    req = dict(op="adjust", ref=made["ref"], out=str(tmp_path / "edited"), watch={"s1": [10]})
     with pytest.raises(ValueError):
         session.request(dict(req, edits={"y.label": "G′ (kPa)"}))
     assert not (tmp_path / "edited").exists()

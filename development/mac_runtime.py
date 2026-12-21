@@ -90,9 +90,7 @@ def dependencies(*files):
     if result.keys() != set(files):
         raise ValueError("Cannot account for every Mach-O file.")
     # The LC_ID_DYLIB install name identifies the library, it is not a dependency.
-    identities = check_output(
-        ["/usr/bin/otool", "-arch", "arm64", "-D", *files], text=True
-    )
+    identities = check_output(["/usr/bin/otool", "-arch", "arm64", "-D", *files], text=True)
     for line in identities.splitlines():
         if line.endswith(":"):
             current = Path(line.removesuffix(":").removesuffix(" (architecture arm64)"))
@@ -187,9 +185,7 @@ def image_libraries(dist):
             needed.add(path)
             for ref in graph[path]:
                 if ref.startswith("@loader_path/"):
-                    pending.append(
-                        (path.parent / ref.removeprefix("@loader_path/")).resolve()
-                    )
+                    pending.append((path.parent / ref.removeprefix("@loader_path/")).resolve())
     return needed
 
 
@@ -205,8 +201,7 @@ def modules(dest):
             info = part.parts[0].endswith(".dist-info")
             if info:
                 license_file = any(
-                    s.lower().startswith(("licen", "copying", "notice"))
-                    for s in part.parts[1:]
+                    s.lower().startswith(("licen", "copying", "notice")) for s in part.parts[1:]
                 )
                 if not license_file and part.name != "METADATA":
                     continue
@@ -223,18 +218,12 @@ def modules(dest):
                 ".pth",
             }:
                 continue
-            if (
-                images
-                and part.suffix in {".so", ".dylib"}
-                and dist.locate_file(part) not in images
-            ):
+            if images and part.suffix in {".so", ".dylib"} and dist.locate_file(part) not in images:
                 continue
             if ".." in part.parts or part.is_absolute():
                 raise ValueError(f"Unexpected package member: {part}")
             if part.suffix == ".py" and name != "PyQt6":
-                jobs.append(
-                    (dist.locate_file(part), (dest / part).with_suffix(".pyc"), key)
-                )
+                jobs.append((dist.locate_file(part), (dest / part).with_suffix(".pyc"), key))
             else:
                 copy(dist.locate_file(part), dest / part)
         if not licenses:
@@ -285,18 +274,14 @@ def bundle(stage):
     files = programs + [
         f
         for f in stage.rglob("*")
-        if f.suffix in {".so", ".dylib"}
-        or f.parent.name == "A"
-        and f.name.startswith("Qt")
+        if f.suffix in {".so", ".dylib"} or f.parent.name == "A" and f.name.startswith("Qt")
     ]
     for f, refs in dependencies(*files).items():
         for ref in refs:
             if ref.startswith(("/usr/lib/", "/System/Library/")):
                 continue
             if ref.startswith("@loader_path/"):
-                resolved = (f.parent / ref.removeprefix("@loader_path/")).resolve(
-                    strict=True
-                )
+                resolved = (f.parent / ref.removeprefix("@loader_path/")).resolve(strict=True)
                 if resolved.is_relative_to(stage) and resolved.is_file():
                     continue
             if ref.startswith("@rpath/"):

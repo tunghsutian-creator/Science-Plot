@@ -1,4 +1,5 @@
 """Renderer-independent complete segment/rectangle geometry in physical units."""
+
 from __future__ import annotations
 
 import math
@@ -9,8 +10,12 @@ Point = tuple[float, float]
 def clip_segment(a: Point, b: Point, box: list[float]) -> tuple[Point, Point] | None:
     low, high = 0.0, 1.0
     dx, dy = b[0] - a[0], b[1] - a[1]
-    for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]),
-                 (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
+    for p, q in (
+        (-dx, a[0] - box[0]),
+        (dx, box[2] - a[0]),
+        (-dy, a[1] - box[1]),
+        (dy, box[3] - a[1]),
+    ):
         if p == 0:
             if q < 0:
                 return None
@@ -24,8 +29,9 @@ def clip_segment(a: Point, b: Point, box: list[float]) -> tuple[Point, Point] | 
 
 
 def point_box_distance(point: Point, box: list[float]) -> float:
-    return math.hypot(max(box[0] - point[0], 0, point[0] - box[2]),
-                      max(box[1] - point[1], 0, point[1] - box[3]))
+    return math.hypot(
+        max(box[0] - point[0], 0, point[0] - box[2]), max(box[1] - point[1], 0, point[1] - box[3])
+    )
 
 
 def segment_box_distance(a: Point, b: Point, box: list[float]) -> float:
@@ -42,5 +48,12 @@ def segment_box_distance(a: Point, b: Point, box: list[float]) -> float:
 
 def rectangle_distance(a: list[float], b: list[float]) -> float:
     corners = [(a[0], a[1]), (a[2], a[1]), (a[2], a[3]), (a[0], a[3])]
-    return min([point_box_distance((b[0], b[1]), a),
-        *[segment_box_distance(corners[index], corners[(index+1) % 4], b) for index in range(4)]])
+    return min(
+        [
+            point_box_distance((b[0], b[1]), a),
+            *[
+                segment_box_distance(corners[index], corners[(index + 1) % 4], b)
+                for index in range(4)
+            ],
+        ]
+    )

@@ -42,14 +42,10 @@ class Review:
     def error(self, exc, **fields):
         code = getattr(exc, "reason_code", None) or "invalid_figure"
         fields.update(getattr(exc, "axis_policy", {}))
-        self.issues.append(
-            dict(self.panel, code=code, message=str(exc)[:280], **fields)
-        )
+        self.issues.append(dict(self.panel, code=code, message=str(exc)[:280], **fields))
 
     def reject(self):
-        error = ValueError(
-            "Resolve the reported issues before drawing. No output installed."
-        )
+        error = ValueError("Resolve the reported issues before drawing. No output installed.")
         error.reason_code = "drawing_blocked"
         error.issues = self.issues
         raise error
@@ -123,9 +119,7 @@ class Review:
                 if key is None:
                     allowed = set(rule.get(role + "_options", [rule[role]])) | {role}
                     found = [
-                        j
-                        for j, h in enumerate(names)
-                        if quantity(name, header(h)[0]) in allowed
+                        j for j, h in enumerate(names) if quantity(name, header(h)[0]) in allowed
                     ]
                     if len(found) > 1:
                         self.issues.append(
@@ -154,10 +148,8 @@ class Review:
                     if (
                         len(rule.get(role + "_options", [])) > 1
                         and quantity(name, title) not in catalog()["axes"]
-                        and quantity(name, title.partition("/")[0])
-                        not in catalog()["axes"]
-                        and bound_options(item, name, opts, role, title).get(field)
-                        is None
+                        and quantity(name, title.partition("/")[0]) not in catalog()["axes"]
+                        and bound_options(item, name, opts, role, title).get(field) is None
                     ):
                         missing.setdefault(field, []).append(i)
                         continue
@@ -170,9 +162,7 @@ class Review:
                 except ValueError as exc:
                     self.error(exc, field=role, **location)
                     continue
-                if role + "_label" not in item or (
-                    role == "y" and len(item.get("series", [])) > 1
-                ):
+                if role + "_label" not in item or (role == "y" and len(item.get("series", [])) > 1):
                     continue
                 try:
                     _check_axis(
@@ -181,17 +171,13 @@ class Review:
                         dict(id="axis:" + role, label=axis["label"]),
                     )
                 except ValueError as exc:
-                    expected = catalog()["axes"].get(axis["quantity"], [title])[
-                        0
-                    ] + unit_suffix(axis["unit"])
-                    self.error(
-                        exc, field=role + "_label", expected=expected, **location
+                    expected = catalog()["axes"].get(axis["quantity"], [title])[0] + unit_suffix(
+                        axis["unit"]
                     )
+                    self.error(exc, field=role + "_label", expected=expected, **location)
         for field, bindings in missing.items():
             self.issues.append(
-                dict(
-                    self.panel, code="quantity_assumed", field=field, bindings=bindings
-                )
+                dict(self.panel, code="quantity_assumed", field=field, bindings=bindings)
             )
         return len(self.issues) != before
 
@@ -201,9 +187,7 @@ class Review:
         fact = dict(name=figure["name"], **brief(figure, item, doc))
         if "rule_id" not in original:
             fact["rule_from"] = "headers"
-        missing = [
-            w for w in fact.get("warnings", []) if w["code"] == "quantity_assumed"
-        ]
+        missing = [w for w in fact.get("warnings", []) if w["code"] == "quantity_assumed"]
         if missing:
             for row in missing:
                 self.issues.append(dict(self.panel, field=row["need"], **row))
@@ -253,9 +237,7 @@ def _draw(req, review, doc, guards, baseline, renderer):
         stage,
         renderer,
     ):
-        for i, (fig, fact) in enumerate(
-            zip(doc["figures"], review.facts, strict=True), 1
-        ):
+        for i, (fig, fact) in enumerate(zip(doc["figures"], review.facts, strict=True), 1):
             review.start(i, fig)
             watch, values, view = review.observations[i - 1]
             pdf = f"{i:02}.pdf"
@@ -279,9 +261,7 @@ def _draw(req, review, doc, guards, baseline, renderer):
             if watch:
                 observed = feedback.facts(panel, report, watch)
                 observed.pop("warnings", None)  # Already reported on the panel.
-                row["observed"] = dict(
-                    samples=values, **panel.channels(watch), **observed
-                )
+                row["observed"] = dict(samples=values, **panel.channels(watch), **observed)
             if "repair" in report:
                 row["repair"] = report["repair"]
             warnings = fact.get("warnings", []) + report["warnings"]

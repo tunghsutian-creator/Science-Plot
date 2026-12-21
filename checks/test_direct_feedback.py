@@ -56,18 +56,14 @@ def test_discovery_can_use_complete_units_row_and_detect_stale_values(tmp_path):
 
 def test_only_unique_experiments_are_issued_a_plan(tmp_path):
     fig = curve(tmp_path)
-    r = handle(
-        "-", dict(op="plan", figures=[dict(source=fig["source"]), dict(fig, y=3)])
-    )
+    r = handle("-", dict(op="plan", figures=[dict(source=fig["source"]), dict(fig, y=3)]))
     assert not r["ready"] and "plan" not in r
     first, second = r["issues"]
     assert first["count"] == 4 and first["fields"] == ["x", "y"]
     assert second["field"] == "rule_id" and second["headers"]["y"] == "tan δ (1)"
 
 
-def test_first_draw_observes_only_requested_panels_and_never_rerenders(
-    tmp_path, monkeypatch
-):
+def test_first_draw_observes_only_requested_panels_and_never_rerenders(tmp_path, monkeypatch):
     fig = dict(curve(tmp_path), rule_id=RULE, name="same")
     single = dict(fig, watch={"s1": [10]}, preview={"box": "watch", "width": 234})
     spec = [single, dict(fig, y=1)]
@@ -155,9 +151,7 @@ def test_unresolvable_checks_block_before_paint(tmp_path, monkeypatch):
         dict(fig, watch={"s1": [1]}, preview={"box": "s1.errorbar"}),
     ]
     check = handle("-", dict(op="plan", figures=rows))
-    assert not check["ready"] and [x["panel"] for x in check["issues"]] == list(
-        range(2, 8)
-    )
+    assert not check["ready"] and [x["panel"] for x in check["issues"]] == list(range(2, 8))
     with pytest.raises(ValueError) as caught:
         handle("-", dict(op="draw", figures=rows, out=str(tmp_path / "no")))
     assert caught.value.issues == check["issues"] and not (tmp_path / "no").exists()
@@ -180,9 +174,7 @@ def test_plan_stamp_also_pins_the_selected_ink(tmp_path):
 
 def test_automatic_width_change_uses_only_final_mark_locations(tmp_path):
     table = tmp_path / "bar.csv"
-    table.write_text(
-        "Sample,Value (MPa)\n" + "".join(f"MWW{i},{i + 2}\n" for i in range(1, 6))
-    )
+    table.write_text("Sample,Value (MPa)\n" + "".join(f"MWW{i},{i + 2}\n" for i in range(1, 6)))
     fig = dict(
         source=str(table),
         x=0,

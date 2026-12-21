@@ -54,9 +54,7 @@ def roundtrip(folder):
         other.append(row)
     workbook.save(xlsx)
     script = folder / "preprocess.py"
-    script.write_text(
-        'raise RuntimeError("The plotter must never execute the attached script.")\n'
-    )
+    script.write_text('raise RuntimeError("The plotter must never execute the attached script.")\n')
     request = {
         "project_file": p.name,
         "script": script.name,
@@ -133,16 +131,12 @@ def roundtrip(folder):
     assert p.read_bytes() == previous
     changes.write_text(json.dumps(planned["apply_request"]))
     saved = run(folder, "plot", "intent", p, "--request", changes)
-    assert (
-        saved["revision"] == 1 and saved["scientific_hash"] == opened["scientific_hash"]
-    )
+    assert saved["revision"] == 1 and saved["scientific_hash"] == opened["scientific_hash"]
     assert saved["presentation_hash"] != opened["presentation_hash"]
     assert saved["series"][0]["marks"][0]["style"]["line_width_pt"] == 0.85
     now = p.read_bytes()
     assert (
-        run(folder, "plot", "intent", p, "--request", changes, good=False)[
-            "reason_code"
-        ]
+        run(folder, "plot", "intent", p, "--request", changes, good=False)["reason_code"]
         == "project_conflict"
     )
     after = run(folder, "plot", "open", p, "--scope", "summary")
@@ -288,12 +282,8 @@ def revision_roundtrip(folder):
     before = opened(a)
     unchanged = opened(c)["revision_token"]
     saved = study.read_bytes()
-    curve = write(
-        "updated.csv", "Strain (%),Blend (MPa)\n0,0\n1,10\n2,20\n3,25\n4,19\n"
-    )
-    bars = write(
-        "updated-bars.csv", "Sample,Strength,Low,High\nE0,13,12,14\nE2,25,23,27\n"
-    )
+    curve = write("updated.csv", "Strain (%),Blend (MPa)\n0,0\n1,10\n2,20\n3,25\n4,19\n")
+    bars = write("updated-bars.csv", "Sample,Strength,Low,High\nE0,13,12,14\nE2,25,23,27\n")
     updates = [
         dict(
             plot_id=a,
@@ -303,9 +293,7 @@ def revision_roundtrip(folder):
         dict(
             plot_id=b,
             dataset_id="source:0",
-            prepared=dict(
-                source=bars, x="Sample", y="Strength", low="Low", high="High"
-            ),
+            prepared=dict(source=bars, x="Sample", y="Strength", low="Low", high="High"),
         ),
     ]
 
@@ -334,13 +322,9 @@ def revision_roundtrip(folder):
         (folder / name).unlink()
     after = opened(a)
     assert before["datasets"]["source:0"] == after["datasets"]["source:0"]
+    assert before["figure_spec"]["views"][0]["layers"] == after["figure_spec"]["views"][0]["layers"]
     assert (
-        before["figure_spec"]["views"][0]["layers"]
-        == after["figure_spec"]["views"][0]["layers"]
-    )
-    assert (
-        after["sources"][0]["script"] == before["script"]
-        and after["sources"][1]["script"] is None
+        after["sources"][0]["script"] == before["script"] and after["sources"][1]["script"] is None
     )
     assert after["datasets"]["source:1"]["columns"]["y"]["values"] == [
         0,
@@ -367,26 +351,15 @@ def revision_roundtrip(folder):
             revised["generation"],
         )
         active = opened(pid)
-        assert (
-            not r["warnings"]
-            and r["publication_qa"] == r["scientific_audit"] == "passed"
-        )
+        assert not r["warnings"] and r["publication_qa"] == r["scientific_audit"] == "passed"
         data = json.loads((folder / output / "figure.data.json").read_text())
-        assert (
-            data["datasets"] == active["datasets"]
-            and data["sources"] == active["sources"]
-        )
+        assert data["datasets"] == active["datasets"] and data["sources"] == active["sources"]
         assert data["scientific_hash"] == active["scientific_hash"]
         assert data["pdf_sha256"] == sha256(Path(r["pdf"]).read_bytes()).hexdigest()
-        assert (
-            data["tiff_300_sha256"] == sha256(Path(r["tiff"]).read_bytes()).hexdigest()
-        )
+        assert data["tiff_300_sha256"] == sha256(Path(r["tiff"]).read_bytes()).hexdigest()
         with pymupdf.open(r["pdf"]) as pdf:
             text = pdf[0].get_text()
-            assert all(
-                s in text
-                for s in (["Control", "Modified"] if pid == a else ["E0", "E2"])
-            )
+            assert all(s in text for s in (["Control", "Modified"] if pid == a else ["E0", "E2"]))
     return revised
 
 
@@ -438,9 +411,7 @@ def paper_roundtrip(folder):
         "expected_generation": prior["generation"],
         "name": "Impact",
     }
-    (folder / "impact.csv").write_bytes(
-        (ROOT / "checks/data/prepared/impact.csv").read_bytes()
-    )
+    (folder / "impact.csv").write_bytes((ROOT / "checks/data/prepared/impact.csv").read_bytes())
     (folder / "add.json").write_text(json.dumps(request))
     extra = run(folder, "task", "create", "--request", "add.json")
     (folder / "impact.csv").unlink()
@@ -453,16 +424,11 @@ def paper_roundtrip(folder):
     ]
     plan = call(
         "bind",
-        request=dict(
-            mode="plan", expected_generation=listing["generation"], bindings=bindings
-        ),
+        request=dict(mode="plan", expected_generation=listing["generation"], bindings=bindings),
     )
     bound = call("bind", request=plan["apply_request"])
     after = full(c)
-    assert (
-        before["figure_spec"] == after["figure_spec"]
-        and before["datasets"] == after["datasets"]
-    )
+    assert before["figure_spec"] == after["figure_spec"] and before["datasets"] == after["datasets"]
     found = call("impact", "--sample-id", "E2")
     assert [m["plot_id"] for m in found["matches"]] == [a, b, d]
     assert [m["plot_id"] for m in found["also_named"]] == [c]
@@ -507,9 +473,7 @@ def paper_roundtrip(folder):
         dict(
             plot_id=b,
             dataset_id="source:0",
-            prepared=dict(
-                source=summary, x="Sample", y="Strength", low="Low", high="High"
-            ),
+            prepared=dict(source=summary, x="Sample", y="Strength", low="Low", high="High"),
         ),
         dict(
             plot_id=d,
@@ -528,10 +492,7 @@ def paper_roundtrip(folder):
     assert "outside" in call("revise", request=req, good=False)["message"]
     updates[2]["prepared"]["box"] = box
     changed = call("revise", request=req)
-    assert (
-        changed["changes"][2]["category_after"]["points"] == 6
-        and study.read_bytes() == baseline
-    )
+    assert changed["changes"][2]["category_after"]["points"] == 6 and study.read_bytes() == baseline
     saved = call("revise", request=changed["apply_request"])
     assert full(c)["revision_token"] == after["revision_token"]
     for file in (replicates, summary, src):
@@ -586,9 +547,7 @@ def paper_roundtrip(folder):
             == payload["pdf_sha256"]
         )
         rows = list(
-            csv.DictReader(
-                (directory / "values.csv").read_text(encoding="utf-8-sig").splitlines()
-            )
+            csv.DictReader((directory / "values.csv").read_text(encoding="utf-8-sig").splitlines())
         )
         assert [float(r["y"]) for r in rows if r["sample_id"] == "E2"] == [
             [0, 13, 22, 30, 26],
@@ -689,9 +648,7 @@ def test_simultaneous_transactions_and_replay(tmp_path):
     )
     run(tmp_path, "create", "--request", request)
     index = run(tmp_path, "open", project, "--scope", "index")
-    assert len(index["figures"]) == 2 and all(
-        "sources" not in v for v in index["figures"]
-    )
+    assert len(index["figures"]) == 2 and all("sources" not in v for v in index["figures"])
     assert (
         run(tmp_path, "open", project, "--scope", "xyz", good=False)["reason_code"]
         == "invalid_arguments"
@@ -746,7 +703,5 @@ def test_simultaneous_transactions_and_replay(tmp_path):
     snapshot = project.read_bytes()
     replay = apply(proposals[winner])
     assert not replay["ok"] and replay["state"] == "already_current"
-    assert (
-        replay["generation"] == doc["generation"] and project.read_bytes() == snapshot
-    )
+    assert replay["generation"] == doc["generation"] and project.read_bytes() == snapshot
     assert not list(tmp_path.glob(".sciplot-*"))

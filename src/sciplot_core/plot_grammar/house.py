@@ -1,9 +1,15 @@
 """Pinned house style resolution and trace; historical unbound revisions stay stable."""
+
 from copy import deepcopy
 import math
 from typing import Any
 
-from sciplot_core.rendering_contract import contract_value, require_binding, resolved_style_defaults, resolved_style_provenance
+from sciplot_core.rendering_contract import (
+    contract_value,
+    require_binding,
+    resolved_style_defaults,
+    resolved_style_provenance,
+)
 from sciplot_core.plot_document.errors import fail
 from .styles import resolve_style
 
@@ -17,16 +23,35 @@ class StyleResolver:
             self.snapshot = require_binding(self.binding)
             self.trace["rendering:algorithm_binding"] = {
                 "algorithm_id": self.snapshot["properties"]["axis.log_minor_algorithm"]["value"],
-                "rendering_contract": self.binding, "source": "current house minor-tick contract"}
+                "rendering_contract": self.binding,
+                "source": "current house minor-tick contract",
+            }
 
-    def resolve(self, identity: str, kind: str, scopes: list[dict[str, Any]], override: dict[str, Any],
-                *, index: int = 0, scope_names: list[str] | None = None) -> dict[str, Any]:
+    def resolve(
+        self,
+        identity: str,
+        kind: str,
+        scopes: list[dict[str, Any]],
+        override: dict[str, Any],
+        *,
+        index: int = 0,
+        scope_names: list[str] | None = None,
+    ) -> dict[str, Any]:
         if self.binding is None:
             return resolve_style(kind, scopes, override)
         result = deepcopy(resolved_style_defaults(kind, series_index=index, binding=self.binding))
-        trace = {key: {**record, "source": "RenderingStyleContract"}
-                 for key, record in resolved_style_provenance(kind, series_index=index, binding=self.binding).items()}
-        names = scope_names or ["project theme", "figure override", "view override", "layer override"]
+        trace = {
+            key: {**record, "source": "RenderingStyleContract"}
+            for key, record in resolved_style_provenance(
+                kind, series_index=index, binding=self.binding
+            ).items()
+        }
+        names = scope_names or [
+            "project theme",
+            "figure override",
+            "view override",
+            "layer override",
+        ]
         for number, scope in enumerate(scopes):
             for key, value in scope.get(kind, {}).items():
                 result[key] = deepcopy(value)
@@ -46,12 +71,18 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
     if "rendering_contract" not in spec:
         return spec["layout"], None
     binding = spec["rendering_contract"]
+
     def value(key: str) -> Any:
         return contract_value(key, binding=binding)
+
     multi = spec["composition"]["kind"] != "single"
     if multi and "composition_policy" not in spec:
-        fail("figure_composition_policy_missing", "Multi-panel house figures require a separate composition policy.",
-             "/composition_policy", "policy_identity")
+        fail(
+            "figure_composition_policy_missing",
+            "Multi-panel house figures require a separate composition policy.",
+            "/composition_policy",
+            "policy_identity",
+        )
     width, height = float(value("canvas.width_mm")), float(value("canvas.height_mm"))
     gap_x = gap_y = 0.0
     if multi:
@@ -61,50 +92,101 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
     # Every supplied number is an explicit layout override. Omission uses the
     # pinned house panel, never an unrecorded beautification heuristic.
     rows, columns = spec["composition"]["rows"], spec["composition"]["columns"]
-    defaults: dict[str, Any] = {"width_mm": columns * width + (columns - 1) * gap_x,
+    defaults: dict[str, Any] = {
+        "width_mm": columns * width + (columns - 1) * gap_x,
         "height_mm": rows * height + (rows - 1) * gap_y,
-        "gap_x_mm": gap_x, "gap_y_mm": gap_y,
+        "gap_x_mm": gap_x,
+        "gap_y_mm": gap_y,
         "outer_margins_mm": {side: 0.0 for side in ("left", "right", "top", "bottom")},
-        "panel_min_height_mm": height, "panel_label_height_mm": 0.0}
+        "panel_min_height_mm": height,
+        "panel_label_height_mm": 0.0,
+    }
     defaults.update(deepcopy(spec["layout"]))
-    margins = {side: float(value("frame." + side + "_mm")) for side in ("left", "right", "top", "bottom")}
+    margins = {
+        side: float(value("frame." + side + "_mm")) for side in ("left", "right", "top", "bottom")
+    }
     return defaults, margins
 
 
-def axis_flow(axis: dict[str, Any], scale: dict[str, Any], resolver: StyleResolver, *, explicit_labels: bool = False) -> None:
+def axis_flow(
+    axis: dict[str, Any],
+    scale: dict[str, Any],
+    resolver: StyleResolver,
+    *,
+    explicit_labels: bool = False,
+) -> None:
     assert resolver.binding is not None
     major_ticks = tuple(axis["ticks"])
     from sciplot_core.rendering_contract.current_ticks import log_minor_ticks
 
-    minors = log_minor_ticks(*scale["domain"], scale=scale["transform"], major_ticks=major_ticks,
-                             multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)))
+    minors = log_minor_ticks(
+        *scale["domain"],
+        scale=scale["transform"],
+        major_ticks=major_ticks,
+        multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)),
+    )
     from sciplot_core.rendering_contract.registry import capabilities
+
     physical = capabilities(resolver.binding).physical_layout
     if physical and scale["transform"] == "linear" and not explicit_labels:
-        minors = [(x+y)/2 for x,y in zip(major_ticks,major_ticks[1:],strict=False)]
+        minors = [(x + y) / 2 for x, y in zip(major_ticks, major_ticks[1:], strict=False)]
     if physical and not major_ticks:
         minors = []
     elif physical and scale["transform"] == "log":
-        minors = [t for t in minors if 10.**math.floor(math.log10(t)) >= major_ticks[0]
-                  and 10.**(1+math.floor(math.log10(t))) <= major_ticks[-1]]
+        minors = [
+            t
+            for t in minors
+            if 10.0 ** math.floor(math.log10(t)) >= major_ticks[0]
+            and 10.0 ** (1 + math.floor(math.log10(t))) <= major_ticks[-1]
+        ]
     if physical and not minors:
         axis["style"]["minor_ticks_visible"] = False
-    decades = scale["transform"]=="log" and all(
-        value>0 and math.isclose(math.log10(value),round(math.log10(value)),abs_tol=1e-10)
-        for value in major_ticks)
-    axis.update(text_layout="axis-metric-flow", tick_notation=axis["style"].get(
-        "tick_notation", "power10" if decades or (physical and scale["transform"]=="log" and all(len(f"{t:.3g}") <= 6 and math.isclose(float(f"{t:.3g}"), t) for t in major_ticks)) else "general"), minor_ticks=minors)
+    decades = scale["transform"] == "log" and all(
+        value > 0 and math.isclose(math.log10(value), round(math.log10(value)), abs_tol=1e-10)
+        for value in major_ticks
+    )
+    axis.update(
+        text_layout="axis-metric-flow",
+        tick_notation=axis["style"].get(
+            "tick_notation",
+            "power10"
+            if decades
+            or (
+                physical
+                and scale["transform"] == "log"
+                and all(
+                    len(f"{t:.3g}") <= 6 and math.isclose(float(f"{t:.3g}"), t) for t in major_ticks
+                )
+            )
+            else "general",
+        ),
+        minor_ticks=minors,
+    )
     if explicit_labels:
         axis["tick_notation"] = "labels"
-        resolver.trace[axis["id"] + ":tick_labels"] = {"value": axis["tick_labels"], "source": "object override"}
+        resolver.trace[axis["id"] + ":tick_labels"] = {
+            "value": axis["tick_labels"],
+            "source": "object override",
+        }
     if "label_runs" in axis:
-        resolver.trace[axis["id"] + ":label_runs"] = {"value": axis["label_runs"], "source": "object override"}
+        resolver.trace[axis["id"] + ":label_runs"] = {
+            "value": axis["label_runs"],
+            "source": "object override",
+        }
     trace = resolver.trace[axis["id"]]["minor_tick_count"]
     if scale["transform"] == "log" and trace["source"] == "RenderingStyleContract":
-        axis["style"]["minor_tick_count"] = int(contract_value("axis.log_minor_tick_count", resolver.binding))
-        trace.update(resolver.snapshot["properties"]["axis.log_minor_tick_count"], contract_property="axis.log_minor_tick_count")
+        axis["style"]["minor_tick_count"] = int(
+            contract_value("axis.log_minor_tick_count", resolver.binding)
+        )
+        trace.update(
+            resolver.snapshot["properties"]["axis.log_minor_tick_count"],
+            contract_property="axis.log_minor_tick_count",
+        )
     resolver.trace[axis["id"] + ":tick_policy"] = {
-        "tick_notation": axis["tick_notation"], "minor_ticks": axis["minor_ticks"],
-        "source": resolver.trace[axis["id"]].get("tick_notation", {}).get("source", "scale notation policy"),
+        "tick_notation": axis["tick_notation"],
+        "minor_ticks": axis["minor_ticks"],
+        "source": resolver.trace[axis["id"]]
+        .get("tick_notation", {})
+        .get("source", "scale notation policy"),
         "algorithm_binding": resolver.trace["rendering:algorithm_binding"],
     }

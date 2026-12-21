@@ -6,9 +6,7 @@ from sciplot_core._paths import VEUSZ_ROOT
 
 def ensure_veusz_runtime_path():
     if not (VEUSZ_ROOT / "veusz" / "document").is_dir():
-        raise RuntimeError(
-            "Select an installed Veusz runtime using SCIPLOT_VEUSZ_ROOT."
-        )
+        raise RuntimeError("Select an installed Veusz runtime using SCIPLOT_VEUSZ_ROOT.")
     if str(VEUSZ_ROOT) not in sys.path:
         sys.path.insert(0, str(VEUSZ_ROOT))
 

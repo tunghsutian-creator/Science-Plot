@@ -34,9 +34,7 @@ def register(study, req):
                         or not isinstance(outputs, list)
                         or not outputs
                     ):
-                        raise ValueError(
-                            "Declare registered inputs and prepared outputs."
-                        )
+                        raise ValueError("Declare registered inputs and prepared outputs.")
                     paths = [study.path(p, "prepared", exists=False) for p in outputs]
                     data.update(
                         inputs=inputs,
@@ -48,9 +46,7 @@ def register(study, req):
 
 
 def table_key(src):
-    return src.get("link", {}).get(
-        "table", src.get("relative_path", "prepared/" + src["file"])
-    )
+    return src.get("link", {}).get("table", src.get("relative_path", "prepared/" + src["file"]))
 
 
 def tables(doc, paths):
@@ -62,13 +58,9 @@ def tables(doc, paths):
             origin = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
             named = doc.get("paper", {}).get("tables", {})
             if "link" not in src and key in named:
-                raise ValueError(
-                    "A table ID collides with an independent prepared path."
-                )
+                raise ValueError("A table ID collides with an independent prepared path.")
             path = src.get("relative_path") or paths.get(key, "prepared/" + src["file"])
-            item = dict(
-                path=path, sha256=named.get(key, {}).get("sha256", origin["sha256"])
-            )
+            item = dict(path=path, sha256=named.get(key, {}).get("sha256", origin["sha256"]))
             if result.setdefault(key, item) != item:
                 raise ValueError(f"Use one prepared snapshot per table: {key}")
     return result
@@ -83,13 +75,9 @@ def graph(state, doc):
         rows = list(samples.panel_entries(f))
         keys = {table_key(s) for s in f["sources"]}
         files = {bound[k]["path"] for k in keys}
-        scripts = {
-            k for k, v in state["scripts"].items() if files.intersection(v["outputs"])
-        }
+        scripts = {k for k, v in state["scripts"].items() if files.intersection(v["outputs"])}
         raw = {name for key in scripts for name in state["scripts"][key]["inputs"]}
-        reviews = {
-            by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r
-        }
+        reviews = {by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r}
         colors = {}
         for row in rows:
             sid = row["sample_id"]
@@ -118,8 +106,7 @@ def impact(state, links, req):
     scripts = {
         name
         for name, data in state["scripts"].items()
-        if (key == "raw_id" and target in data["inputs"])
-        or (key == "script_id" and name == target)
+        if (key == "raw_id" and target in data["inputs"]) or (key == "script_id" and name == target)
     }
     paths = {p for name in scripts for p in state["scripts"][name]["outputs"]}
     if key == "table":
@@ -136,9 +123,7 @@ def impact(state, links, req):
         affected = {k for name in direct for k in links["panels"][name]["tables"]}
         paths = {links["tables"][k]["path"] for k in affected}
     review = {
-        name
-        for name, data in links["panels"].items()
-        if direct.intersection(data["reviews"])
+        name for name, data in links["panels"].items() if direct.intersection(data["reviews"])
     }
     return dict(
         affected_scripts=sorted(scripts),

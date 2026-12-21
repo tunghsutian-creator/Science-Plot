@@ -56,18 +56,14 @@ def _owner(path):
 
 def writable(path):
     if _owner(path):
-        raise ValueError(
-            "Keep a released copy intact. Select a fresh --publish-to directory."
-        )
+        raise ValueError("Keep a released copy intact. Select a fresh --publish-to directory.")
     return path
 
 
 def source_guards(path, generation, release):
     guards = {path: generation}
     if release:
-        guards[Path(release["directory"]) / "manifest.json"] = release[
-            "manifest_sha256"
-        ]
+        guards[Path(release["directory"]) / "manifest.json"] = release["manifest_sha256"]
     return guards
 
 
@@ -88,12 +84,8 @@ def open_source(value):
     state, digest = read_manifest(root)
     if path != root / PROJECT_FILE or path.parent.is_symlink() or path.is_symlink():
         raise ValueError("Use the original internal project without links.")
-    if state.get("format") != "sciplot-manuscript-3" or not isinstance(
-        state.get("snapshot"), dict
-    ):
-        raise ValueError(
-            "This delivery has no embedded project. Open the separate .sciplot file."
-        )
+    if state.get("format") != "sciplot-manuscript-3" or not isinstance(state.get("snapshot"), dict):
+        raise ValueError("This delivery has no embedded project. Open the separate .sciplot file.")
     doc, gen = project.read(path)
     identity = state["snapshot"]
     if (

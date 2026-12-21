@@ -11,8 +11,7 @@ def validate_statistics(item):
         not isinstance(values, list)
         or len(values) < 2
         or not all(
-            type(v) in (int, float) and isfinite(v)
-            for v in [*values, item["mean"], item["sd"]]
+            type(v) in (int, float) and isfinite(v) for v in [*values, item["mean"], item["sd"]]
         )
         or item["sd"] < 0
     ):
@@ -55,9 +54,7 @@ def statistic_changes(old, new, category, unit):
         return src.get("statistics", {}).get(category, src.get("mean_evidence", {}))
 
     left, right = evidence(old), evidence(new)
-    for i, (a, b) in enumerate(
-        zip_longest(left.get("values", []), right.get("values", [])), 1
-    ):
+    for i, (a, b) in enumerate(zip_longest(left.get("values", []), right.get("values", [])), 1):
         if a != b:
             yield "replicates", i, a, b, unit
     for field in ("mean", "sd"):
@@ -88,6 +85,4 @@ def grid_row(cols, slot):
         (i for i, y in enumerate(cols["y"]["values"]) if y == slot),
         key=cols["x"]["values"].__getitem__,
     )
-    return {
-        k: {**c, "values": [c["values"][i] for i in indices]} for k, c in cols.items()
-    }
+    return {k: {**c, "values": [c["values"][i] for i in indices]} for k, c in cols.items()}

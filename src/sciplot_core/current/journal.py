@@ -23,9 +23,7 @@ PUBLIC = "source-data.xlsx"
 INTERNAL = "internal/trace.xlsx"
 PREVIEW_SCALE = 4
 MAIN = re.compile(r"fig(?:ure)?[-_]?([1-9][0-9]{0,5})(?:[-_]?([a-z]))?", re.I)
-SUPPLEMENT = re.compile(
-    r"(?:fig(?:ure)?[-_]?)?si?[-_]?[1-9][0-9]*(?:[-_]?[a-z])?", re.I
-)
+SUPPLEMENT = re.compile(r"(?:fig(?:ure)?[-_]?)?si?[-_]?[1-9][0-9]*(?:[-_]?[a-z])?", re.I)
 
 
 _PRIVATE = re.compile(
@@ -82,9 +80,7 @@ def scope(codes, titles=None):
             for v in titles.values()
         )
     ):
-        raise ValueError(
-            "Use short, explicit publication titles for selected main panels only."
-        )
+        raise ValueError("Use short, explicit publication titles for selected main panels only.")
     return dict(
         file=PUBLIC if sheets else None,
         sheets=sheets,
@@ -104,9 +100,7 @@ def _block(fig):
     cols = [fig["datasets"][s["dataset_id"]]["columns"] for s in sources]
     if "radar_values" in first:
         return 1, "Performance", list(submission.block(fig))
-    if fig["rule_id"] == "performance_comparison" and "material" in first.get(
-        "link", {}
-    ):
+    if fig["rule_id"] == "performance_comparison" and "material" in first.get("link", {}):
         rows = [["Sample", "Material", x, y]]
         for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
             rows.extend(
@@ -135,9 +129,7 @@ def _block(fig):
     # A category index is a drawing coordinate, not a measured X value.
     if categorical:
         labels = axes[0]["tick_labels"]
-        summary = all(
-            s.get("statistics", {}).keys() == set(s["categories"]) for s in sources
-        )
+        summary = all(s.get("statistics", {}).keys() == set(s["categories"]) for s in sources)
         bounds = any("y_low" in c for c in cols)
         if bounds and not all({"y_low", "y_high"} <= c.keys() for c in cols):
             raise ValueError("Cannot mix interval and single measurements in a column.")
@@ -211,17 +203,12 @@ def _layout(title, codes, panels, titles):
         rows.extend(table)
         for other, entry in panels.items():
             s = entry.figure["sources"][0]
-            if (
-                SUPPLEMENT.fullmatch(other)
-                and s.get("link", {}).get("evidence_for") == code
-            ):
+            if SUPPLEMENT.fullmatch(other) and s.get("link", {}).get("evidence_for") == code:
                 if (
                     entry.figure["rule_id"] != fig["rule_id"]
                     or s.get("interval") != "absolute bounds"
                 ):
-                    raise ValueError(
-                        "Evidence requires matching rules and absolute bounds."
-                    )
+                    raise ValueError("Evidence requires matching rules and absolute bounds.")
                 rows.append([other + " · Absolute bounds"])
                 headers.add(len(rows) + 1)
                 rows.extend(_block(entry.figure)[2])
@@ -262,9 +249,7 @@ def write(root, panels, plan, *, preview=None):
     wrap = Alignment(wrap_text=True, vertical="center")
     images = {}
     for title, codes in plan["sheets"].items():
-        rows, width, anchors, links, groups, headers = _layout(
-            title, codes, panels, plan["titles"]
-        )
+        rows, width, anchors, links, groups, headers = _layout(title, codes, panels, plan["titles"])
         ws = book.create_sheet(title)
         ws.sheet_view.showGridLines = False
         ws.sheet_view.zoomScale = 85
@@ -297,19 +282,13 @@ def write(root, panels, plan, *, preview=None):
                 starts = [j for j, v in enumerate(row, 1) if v is not None]
                 for a, b in zip(starts, starts[1:] + [len(row) + 1], strict=True):
                     if b > a + 1:
-                        ws.merge_cells(
-                            start_row=n, start_column=a, end_row=n, end_column=b - 1
-                        )
+                        ws.merge_cells(start_row=n, start_column=a, end_row=n, end_column=b - 1)
                 ws.row_dimensions[n].height = 27
             if n in headers:
                 ws.row_dimensions[n].height = 35
         for code, (r, c, start) in anchors.items():
-            ws.merge_cells(
-                start_row=r - 1, start_column=c, end_row=r - 1, end_column=c + 1
-            )
-            ws.merge_cells(
-                start_row=start, start_column=1, end_row=start, end_column=width
-            )
+            ws.merge_cells(start_row=r - 1, start_column=c, end_row=r - 1, end_column=c + 1)
+            ws.merge_cells(start_row=start, start_column=1, end_row=start, end_column=width)
             ws.row_dimensions[r - 1].height = 39
             ws.row_dimensions[r].height = 155
             ws.row_dimensions[start].height = 28
@@ -359,9 +338,7 @@ def verify(root, panels, plan, images):
                         raise ValueError(
                             f"Unexpected formula or link at {title}!{cell.coordinate}."
                         )
-                    if not submission.equal(
-                        v, cell.value if cell is not None else None
-                    ):
+                    if not submission.equal(v, cell.value if cell is not None else None):
                         raise ValueError(
                             f"Submission mismatch at {title}!{get_column_letter(j)}{n}."
                         )
@@ -381,9 +358,7 @@ def verify(root, panels, plan, images):
                     or size.cy != pixels_to_EMU(image.height / PREVIEW_SCALE)
                 ):
                     raise ValueError(f"Invalid image geometry in {title}.")
-                embedded[origin.row + 1, origin.col + 1] = sha256(
-                    image._data()
-                ).hexdigest()
+                embedded[origin.row + 1, origin.col + 1] = sha256(image._data()).hexdigest()
             if len(ws._images) != len(anchors):
                 raise ValueError(f"Unexpected image count in {title}.")
             for code, (r, c, start) in anchors.items():

@@ -32,10 +32,7 @@ SHORT = {
 
 def index(figures):
     names = Counter(f["name"] for f in figures)
-    return [
-        f["name"] if names[f["name"]] == 1 else [f["name"], f["plot_id"]]
-        for f in figures
-    ]
+    return [f["name"] if names[f["name"]] == 1 else [f["name"], f["plot_id"]] for f in figures]
 
 
 def observed_layout(ir, qa):
@@ -62,7 +59,7 @@ def observed_layout(ir, qa):
         page_mm=[layout["width_mm"], layout["height_mm"]],
         plot_mm=panel["plot_mm"],
         text_mm=labels,
-        legend_clearance=qa.get("legend_clearance",{}),
+        legend_clearance=qa.get("legend_clearance", {}),
         locations={
             g["id"]: g["location"]
             for g in ir["guides"]
@@ -190,22 +187,14 @@ class Panel:
             prop = SHORT.get(field, field)
             if alias == "panel":
                 value = (
-                    panel_size(self.fig)
-                    if field == "size"
-                    else self.fig.get("reference_lines", [])
+                    panel_size(self.fig) if field == "size" else self.fig.get("reference_lines", [])
                 )
             elif prop in STYLES:
                 if not styled:
-                    styled = {
-                        v["id"]: v for v in compile_plot(self.fig)["views"][0]["layers"]
-                    }
+                    styled = {v["id"]: v for v in compile_plot(self.fig)["views"][0]["layers"]}
                 kind, attr = STYLES[prop]
                 mark = next(
-                    (
-                        m
-                        for m in styled.get(target["id"], {}).get("marks", [])
-                        if m["type"] == kind
-                    ),
+                    (m for m in styled.get(target["id"], {}).get("marks", []) if m["type"] == kind),
                     None,
                 )
                 if not mark:
@@ -260,9 +249,7 @@ class Panel:
             for item in items:
                 if type(item) in (int, float):
                     if xs.count(item) != 1:
-                        raise ValueError(
-                            f"{alias}: x={item} absent or repeated. Use {{i:index}}."
-                        )
+                        raise ValueError(f"{alias}: x={item} absent or repeated. Use {{i:index}}.")
                     i = xs.index(item)
                 elif (
                     isinstance(item, dict)
@@ -278,9 +265,7 @@ class Panel:
                 rows.append(i)
             indices[layer["id"]] = rows
             ys = cols.get("y", {}).get("values")
-            values[alias] = [
-                [i, xs[i], ys[i] if ys is not None else None] for i in rows
-            ]
+            values[alias] = [[i, xs[i], ys[i] if ys is not None else None] for i in rows]
         return indices, values
 
     def channels(self, indices):
@@ -310,9 +295,7 @@ class Scene(Panel):
         if ref is not None:
             matches = [f for f in figures if reference(path, self.gen, f) == ref]
             if len(matches) != 1:
-                raise project.Conflict(
-                    "Reopen the panel. Source or generation changed."
-                )
+                raise project.Conflict("Reopen the panel. Source or generation changed.")
         if ref is None or panel is not None:
             matches = [f for f in figures if panel in (f["name"], f["plot_id"])]
             if len(matches) != 1:

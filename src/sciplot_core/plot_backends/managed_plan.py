@@ -1,10 +1,11 @@
 """Bind the supplied FigureSpec datasets and drawing plan exactly once."""
+
 from typing import Any
 
 from .native_primitives import native_datasets
 from .figure_plan import drawing_plan, validate_figure_capabilities as validate_capabilities
 
-__all__ = ["validate_capabilities","apply_plan","native_datasets"]
+__all__ = ["validate_capabilities", "apply_plan", "native_datasets"]
 
 
 def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
@@ -26,9 +27,11 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
             try:
                 interface.Set(setting, value)
             except Exception as exc:
-                raise ValueError(f"Unsupported managed native setting {path}/{setting}: {value!r}") from exc
+                raise ValueError(
+                    f"Unsupported managed native setting {path}/{setting}: {value!r}"
+                ) from exc
 
-    if any(n["type"]=="key" for n in nodes):
+    if any(n["type"] == "key" for n in nodes):
         from .house_guides import fit_scored_keys
 
         fit_scored_keys(interface, ir, nodes)

@@ -85,9 +85,7 @@ def referenced_scripts(figures):
 
 def unpack(blob):
     if not blob.startswith(MAGIC):
-        raise ValueError(
-            "Unsupported project. Create a current .sciplot from prepared data."
-        )
+        raise ValueError("Unsupported project. Create a current .sciplot from prepared data.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
     reader = zlib.decompressobj()
@@ -105,8 +103,7 @@ def unpack(blob):
     project = decode_json(raw)
     if (
         not isinstance(project, dict)
-        or set(project) - {"paper", "preferences"}
-        != {"project_id", "figures", "scripts"}
+        or set(project) - {"paper", "preferences"} != {"project_id", "figures", "scripts"}
         or not isinstance(project["figures"], list)
         or not project["figures"]
         or not isinstance(project["scripts"], dict)
@@ -167,14 +164,10 @@ def unpack(blob):
 
 def read(path):
     path = project_path(path)
-    with os.fdopen(
-        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
-    ) as stream:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES + 1024 * 1024:
-            raise ValueError(
-                "Expected a regular SciPlot project within the size limit."
-            )
+            raise ValueError("Expected a regular SciPlot project within the size limit.")
         return unpack(stream.read(info.st_size + 1))
 
 
@@ -212,10 +205,7 @@ def save(path, project, expected=None, *, install=None):
                     ) from e
             else:
                 original, current = read(path)
-                if (
-                    current != expected
-                    or original["project_id"] != project["project_id"]
-                ):
+                if current != expected or original["project_id"] != project["project_id"]:
                     raise Conflict(
                         "Project changed. Reopen it and review the current figure.",
                         generation=current,

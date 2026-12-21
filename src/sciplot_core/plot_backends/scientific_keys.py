@@ -94,9 +94,7 @@ class _PanelKeys:
         self.layers = [s for s in self.view["layers"] if s.get("visible", True)]
         self.wide = self.width >= 120
 
-        guide = next(
-            (g for g in self.ir["guides"] if g.get("view_id") == self.view["id"]), None
-        )
+        guide = next((g for g in self.ir["guides"] if g.get("view_id") == self.view["id"]), None)
         self.legend = guide["style"] if guide else self.view["panel_label_style"]
         self.size = self.legend["font_size_pt"]
         visible = guide and guide["visible"]
@@ -106,9 +104,7 @@ class _PanelKeys:
         self.scales = {s["id"]: s for s in self.ir["scales"]}
 
         self.keys, self.groups, self.overview, self.formulas = {}, {}, {}, {}
-        for layer in (
-            sorted(self.layers, key=lambda s: s.get("key_rank", 0)) if visible else ()
-        ):
+        for layer in sorted(self.layers, key=lambda s: s.get("key_rank", 0)) if visible else ():
             if "condition_key" in layer:
                 self.keys.setdefault(layer["condition_key"], []).append(layer)
                 if "sample_key" in layer:
@@ -118,9 +114,7 @@ class _PanelKeys:
             if "key_group" in layer:
                 group = self.groups.setdefault(layer["key_group"], {})
                 group.setdefault(layer.get("sample_key", layer["label"]), layer)
-        self.polar = (
-            self.frame and self.wide and self.groups and self.layers[0].get("spokes")
-        )
+        self.polar = self.frame and self.wide and self.groups and self.layers[0].get("spokes")
         self.reserved = None
         self.group_width = 0
 
@@ -143,9 +137,7 @@ class _PanelKeys:
                 self.layout,
                 role=role,
                 view_id=self.view["id"],
-                allowed=self.panel["plot_mm"]
-                if role == "annotation"
-                else self.panel["cell_mm"],
+                allowed=self.panel["plot_mm"] if role == "annotation" else self.panel["cell_mm"],
             )
         )
 
@@ -185,8 +177,7 @@ class _PanelKeys:
                 m["style"]
                 for series in self.layers
                 for m in series["marks"]
-                if m["type"] == "line"
-                and m["style"]["line_color"] == style["marker_color"]
+                if m["type"] == "line" and m["style"]["line_color"] == style["marker_color"]
             )
             self.stroke(x - 2.6, y, 5.2, style["marker_color"], line["line_width_pt"])
 
@@ -242,9 +233,7 @@ class _PanelKeys:
 
     def _inside(self, w):
         leading = (
-            next(iter(self.keys.values()))[0]
-            if self.keys
-            else next(iter(self.overview.values()))
+            next(iter(self.keys.values()))[0] if self.keys else next(iter(self.overview.values()))
         )
         kind = leading["marks"][0]["type"]
         if kind == "bar" and any(
@@ -260,9 +249,7 @@ class _PanelKeys:
             )
             self.row = max(
                 self.row,
-                render_value(
-                    "legend.formula_pitch_mm", self.ir.get("rendering_contract")
-                ),
+                render_value("legend.formula_pitch_mm", self.ir.get("rendering_contract")),
             )
 
         widths = [dx + 1 + advance(k, self.legend) for k in entries]
@@ -270,16 +257,12 @@ class _PanelKeys:
         capacity = w - 4.5
         pair = bool(self.formulas and len(entries) == 2 and sum(widths) + 2 <= capacity)
         per, fw = self._formula_rows(capacity)
-        kw = max(
-            sum(widths) + 2 if pair else max(widths), fw, advance(title, self.legend)
-        )
+        kw = max(sum(widths) + 2 if pair else max(widths), fw, advance(title, self.legend))
         kh = self.row * (
             (1 if pair else len(entries)) + ceil(len(self.formulas) / per) + bool(title)
         )
         preferred = "bottom-right" if self.formulas else "top-left"
-        self.reserved = Ink(self.ir, self.view, self.panel["plot_mm"]).place(
-            kw, kh, preferred
-        )
+        self.reserved = Ink(self.ir, self.view, self.panel["plot_mm"]).place(kw, kh, preferred)
         x0, y0, _, _ = self.reserved
         first_node = len(self.page)
         cy = y0 + self.row / 2
@@ -367,11 +350,7 @@ class _PanelKeys:
             y += dy
             for i, (label, layer) in enumerate(items.items()):
                 a, b = x + (i % columns) * column, y + (i // columns) * dy
-                if (
-                    self.frame
-                    and reserve
-                    and advance(label, self.legend) + label_x > column
-                ):
+                if self.frame and reserve and advance(label, self.legend) + label_x > column:
                     raise ValueError(
                         f"Legend entry {label!r} exceeds the fixed column. Shorten the label."
                     )
@@ -412,9 +391,7 @@ class _PanelKeys:
                         "Radar outer values exceed their slot. Shorten units or use 120x55."
                     )
                 if self.polar and len(spokes) == 5 and not x and len(lines) > 2:
-                    raise ValueError(
-                        "Shorten the top axis name to fit its fixed radar label slot."
-                    )
+                    raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
             self.text(tick, tx, b - y * 2.15, align, role="tick_label")
             lw = max(advance(line, self.legend) for line in lines)
             u = max(
@@ -442,9 +419,7 @@ class _PanelKeys:
                     0.6 + lw / 2,
                     min(
                         u,
-                        reserve[0] - 2 - lw / 2
-                        if self.groups
-                        else self.width - 1 - lw / 2,
+                        reserve[0] - 2 - lw / 2 if self.groups else self.width - 1 - lw / 2,
                     ),
                 )
                 end = north if not x else side if y > 0 else south
@@ -481,9 +456,7 @@ class _PanelKeys:
 
         points, segments = self._caption_geometry()
         occupied = [(x, y) for x, y, _ in points]
-        label_ink = (
-            Ink(self.ir, self.view, self.panel["plot_mm"]) if self.frame else None
-        )
+        label_ink = Ink(self.ir, self.view, self.panel["plot_mm"]) if self.frame else None
         label_boxes = [self.reserved] if self.reserved else []
         labeled = set()
         for x, y, label in sorted(points, key=lambda point: point[1]):
@@ -535,20 +508,12 @@ class _PanelKeys:
                         and py + 1.3 <= v <= py + h - 1.3
                         and not (
                             self.reserved
-                            and self.reserved[0] - 2
-                            < u
-                            < self.reserved[0] + self.reserved[2] + 2
-                            and self.reserved[1] - 1
-                            < v
-                            < self.reserved[1] + self.reserved[3] + 1
+                            and self.reserved[0] - 2 < u < self.reserved[0] + self.reserved[2] + 2
+                            and self.reserved[1] - 1 < v < self.reserved[1] + self.reserved[3] + 1
                         )
+                        and all(abs(u - a) > 3.2 or abs(v - b) > 2.4 for a, b in occupied)
                         and all(
-                            abs(u - a) > 3.2 or abs(v - b) > 2.4 for a, b in occupied
-                        )
-                        and all(
-                            segment_box_distance(
-                                a, b, [u - 1.35, v - 1.12, u + 1.35, v + 1.12]
-                            )
+                            segment_box_distance(a, b, [u - 1.35, v - 1.12, u + 1.35, v + 1.12])
                             > 0.2
                             for a, b in segments
                         )

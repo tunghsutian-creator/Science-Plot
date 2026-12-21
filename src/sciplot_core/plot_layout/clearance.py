@@ -54,18 +54,12 @@ class Clearance:
             )
             data = min(data, float((np.where(hit, 0, s) - r).min()))
         left, t, width, height = self.frame
-        axis = (
-            min(x - left, left + width - x - w, y - t, t + height - y - h) - self.axis
-        )
+        axis = min(x - left, left + width - x - w, y - t, t + height - y - h) - self.axis
         return axis, data
 
     def place(self, width, height, preferred, *, avoid=(), fixed=False, cells=()):
         origin, t, w, h = self.frame
-        pad = (
-            self.edge
-            + self.axis
-            + (self.physical["key_pad_mm"] if self.physical else 0.18)
-        )
+        pad = self.edge + self.axis + (self.physical["key_pad_mm"] if self.physical else 0.18)
         left, top = origin + pad, t + pad
         right, bottom = origin + w - pad - width, t + h - pad - height
         corners = {

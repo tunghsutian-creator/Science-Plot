@@ -61,24 +61,18 @@ def _audited_candidate(
         from sciplot_core.studio_core.native_export_adapter import colorbar_resolution
 
         with colorbar_resolution(ir):
-            qa = native_publication_qa(
-                ir, loaded, **({"watch": watch} if watch else {})
-            )
+            qa = native_publication_qa(ir, loaded, **({"watch": watch} if watch else {}))
             if audit["status"] != "passed" or qa["status"] != "passed":
                 raise ValueError(
                     f"Native audit or layout check failed: {audit.get('status')}, {qa.get('hard')}"
                 )
             result = {
-                "expected_native_state_hash": canonical_json_sha256(
-                    reference, allow_nan=False
-                ),
+                "expected_native_state_hash": canonical_json_sha256(reference, allow_nan=False),
                 "scientific_audit": audit,
                 "publication_qa": qa,
             }
             if file_sha256(candidate) != audited_hash:
-                raise ValueError(
-                    "Managed native document changed after its compilation audit."
-                )
+                raise ValueError("Managed native document changed after its compilation audit.")
             yield loaded, result, audited_hash
     finally:
         if existing is None:
@@ -91,11 +85,7 @@ def render_panel_pdf(
     """Paint exact native formats from the same audited generated document."""
     from sciplot_core.studio_core.native_export_adapter import paint_native_format
 
-    if (
-        destination.suffix.lower() != ".pdf"
-        or destination.exists()
-        or destination.is_symlink()
-    ):
+    if destination.suffix.lower() != ".pdf" or destination.exists() or destination.is_symlink():
         raise ValueError("A generated panel requires a new exact PDF path.")
     if tiff_300 is not None and (
         tiff_300.parent != destination.parent
@@ -106,21 +96,14 @@ def render_panel_pdf(
         raise ValueError("A generated TIFF requires a new exact companion path.")
     ir, ir_sha256 = _read_ir(ir_path)
     if ir["schema_version"] != 2:
-        raise ValueError(
-            "Generated native formats require a Managed Figure with native layout QA."
-        )
-    with TemporaryDirectory(
-        prefix=".sciplot-panel-", dir=destination.parent
-    ) as staging:
+        raise ValueError("Generated native formats require a Managed Figure with native layout QA.")
+    with TemporaryDirectory(prefix=".sciplot-panel-", dir=destination.parent) as staging:
         candidate = Path(staging) / "document.vsz"
         targets = {
             "pdf": destination,
             **({"tiff_300": tiff_300} if tiff_300 is not None else {}),
         }
-        files = {
-            fmt: Path(staging) / ("panel" + target.suffix)
-            for fmt, target in targets.items()
-        }
+        files = {fmt: Path(staging) / ("panel" + target.suffix) for fmt, target in targets.items()}
         with _audited_candidate(ir, candidate, watch=watch) as (
             loaded,
             result,
@@ -130,9 +113,7 @@ def render_panel_pdf(
             for fmt, path in files.items():
                 paint_native_format(interface, fmt, path)
         if file_sha256(candidate) != audited_hash or file_sha256(ir_path) != ir_sha256:
-            raise ValueError(
-                "The generated panel's audited document or IR changed during export."
-            )
+            raise ValueError("The generated panel's audited document or IR changed during export.")
         hashes = {fmt: file_sha256(path) for fmt, path in files.items()}
         adopted = []
         try:

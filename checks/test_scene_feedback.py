@@ -17,9 +17,7 @@ def test_native_band_in_existing_document(tmp_path):
     from sciplot_core.current.figure import build, fit
 
     table = tmp_path / "interval.csv"
-    table.write_text(
-        "Strain,Tensile stress,Low,High\n0,0,0,0.2\n1,2,1,3\n2,3,2.3,4\n3,1,0.5,1.3\n"
-    )
+    table.write_text("Strain,Tensile stress,Low,High\n0,0,0,0.2\n1,2,1,3\n2,3,2.3,4\n3,1,0.5,1.3\n")
     doc = project.new()
     fig = build(
         dict(
@@ -62,9 +60,7 @@ def test_native_band_in_existing_document(tmp_path):
 
 def make(folder, case):
     fig = next(
-        c["figure"]
-        for c in json.loads((DATA / "cases.json").read_bytes())
-        if c["id"] == case
+        c["figure"] for c in json.loads((DATA / "cases.json").read_bytes()) if c["id"] == case
     )
     fig["source"] = str(DATA / "prepared" / fig["source"])
     study = folder / "P.sciplot"
@@ -154,17 +150,10 @@ def test_errorbar_and_branch_handles(tmp_path):
     saved = s.request(
         dict(op="commit", proof=newer["proof"], pick="B", out=str(tmp_path / "saved"))
     )
-    assert (
-        s.request(dict(op="get", ref=saved["ref"], fields=list(fields)))["fields"]
-        == fields
-    )
-    assert (
-        s.request(dict(op="get", ref=ref, fields=["s1.cap"]))["fields"]["s1.cap"] != 8
-    )
+    assert s.request(dict(op="get", ref=saved["ref"], fields=list(fields)))["fields"] == fields
+    assert s.request(dict(op="get", ref=ref, fields=["s1.cap"]))["fields"]["s1.cap"] != 8
     assert study.read_bytes() == before
-    assert (tmp_path / "saved/figure.pdf").read_bytes() == (
-        tmp_path / "second/B.pdf"
-    ).read_bytes()
+    assert (tmp_path / "saved/figure.pdf").read_bytes() == (tmp_path / "second/B.pdf").read_bytes()
     study.write_bytes((tmp_path / "saved/Paper.sciplot").read_bytes())
     with pytest.raises(project.Conflict):
         s.request(dict(op="get", ref=ref, watch=watch))

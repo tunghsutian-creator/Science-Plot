@@ -37,9 +37,7 @@ def test_transfer_reset_and_exceptions(tmp_path):
     assert service.inspect(path)["revision_token"] == first["revision_token"]
     csv.write_text("Sample,Strength\nX,5\nY,10\nZ,15\n")
     other = tmp_path / "other.sciplot"
-    copied = service.create(
-        dict(**spec, style_from=path, project_file=other, min_width_mm=120)
-    )
+    copied = service.create(dict(**spec, style_from=path, project_file=other, min_width_mm=120))
     assert copied["style_origin"][0]["plot_id"] == first["plot_id"]
     assert copied["width_mm"] == 120
 
@@ -64,10 +62,7 @@ def test_transfer_reset_and_exceptions(tmp_path):
     assert width(inherited) == pytest.approx(0.24)
     remember(other, plan(other, inherited, fields, reset=True))
     assert width(add()) == pytest.approx(0.195)
-    assert (
-        service.inspect(other, copied["plot_id"])["style_origin"]
-        == copied["style_origin"]
-    )
+    assert service.inspect(other, copied["plot_id"])["style_origin"] == copied["style_origin"]
     assert service.inspect(path)["preferences"] == copied["style_origin"]
 
 
@@ -78,9 +73,7 @@ def test_same_quantity_only_no_stride_or_fixed_limits(tmp_path):
         "Temperature (°C),Storage modulus (MPa),Loss modulus (MPa)\n0,50,4\n1,45,3\n2,40,2\n"
     )
     spec = dict(source=str(src), rule_id="dma_temperature_sweep", x=0)
-    v = service.create(
-        dict(**spec, y=1, marker_every=3, marker_size_pt=4, project_file=path)
-    )
+    v = service.create(dict(**spec, y=1, marker_every=3, marker_size_pt=4, project_file=path))
     edit = service.intent(
         path,
         dict(

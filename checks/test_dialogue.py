@@ -15,20 +15,15 @@ def test_text_payload_scales_with_the_selection(tmp_path):
         table = tmp_path / "series.csv"
         path = tmp_path / f"{n}.sciplot"
         table.write_text(
-            "Strain,Tensile stress\n"
-            + "".join(f"{i / n},{8 * i / n}\n" for i in range(n + 1))
+            "Strain,Tensile stress\n" + "".join(f"{i / n},{8 * i / n}\n" for i in range(n + 1))
         )
         figure = dict(name="F", rule_id="tensile_curve", source=str(table), x=0, y=1)
         created = handle(path, dict(op="create", figures=[figure]))
         opened = handle(path, dict(op="open", panel="F"))
-        points = handle(
-            path, dict(op="get", ref=created["ref"], watch={"s1": [0, 0.5, 1]})
-        )
+        points = handle(path, dict(op="get", ref=created["ref"], watch={"s1": [0, 0.5, 1]}))
         assert opened["layers"]["s1"][1] == n + 1
         assert points["samples"]["s1"] == [[0, 0, 0], [n // 2, 0.5, 4], [n, 1, 8]]
-        return sum(
-            len(encode_json_line(dict(ok=True, **r))) for r in (created, opened, points)
-        )
+        return sum(len(encode_json_line(dict(ok=True, **r))) for r in (created, opened, points))
 
     small, large = size(32), size(32000)
     assert large < 1024 and large - small < 64
@@ -37,9 +32,7 @@ def test_text_payload_scales_with_the_selection(tmp_path):
 @pytest.fixture
 def source(tmp_path):
     table = tmp_path / "run.csv"
-    table.write_text(
-        "Temperature (°C),Storage modulus (MPa)\n1,1\n1.01,1.01\n2,2\n2,3\n5,5\n"
-    )
+    table.write_text("Temperature (°C),Storage modulus (MPa)\n1,1\n1.01,1.01\n2,2\n2,3\n5,5\n")
     path = tmp_path / "work.sciplot"
     service.create(
         dict(
@@ -73,9 +66,7 @@ def test_minimum_and_explicit_selection(source):
     ):
         with pytest.raises(ValueError):
             handle(source, dict(request, watch=watch))
-    reply = handle(
-        source, dict(request, watch={"s1": [{"i": 3}]}, fields=["*.every", "s1.size"])
-    )
+    reply = handle(source, dict(request, watch={"s1": [{"i": 3}]}, fields=["*.every", "s1.size"]))
     assert reply["samples"] == {"s1": [[3, 2, 3]]}
     assert reply["fields"]["s1.size"] > 0
     assert reply["fields"]["s1.every"] == "auto"
@@ -107,9 +98,7 @@ def test_from_table_and_named_regions(tmp_path):
         assert (
             handle(
                 path,
-                dict(
-                    op="view", **choice, pick=["A"], box=axis, out=str(tmp_path / axis)
-                ),
+                dict(op="view", **choice, pick=["A"], box=axis, out=str(tmp_path / axis)),
             )["width"]
             == 720
         )
@@ -118,9 +107,7 @@ def test_from_table_and_named_regions(tmp_path):
 def test_round_trip(source, tmp_path):
     old = source.read_bytes()
     ref = handle(source, dict(op="open", panel="F"))["ref"]
-    first, second, zoom, final = (
-        str(tmp_path / n) for n in ("first", "second", "zoom", "final")
-    )
+    first, second, zoom, final = (str(tmp_path / n) for n in ("first", "second", "zoom", "final"))
     options = {"A": {}, "B": {"*.size": 1.45}, "invalid": {"s1.size": 2, "*.size": 3}}
     r = handle(
         source,
@@ -141,17 +128,13 @@ def test_round_trip(source, tmp_path):
     )
     assert r["options"]["C"]["points"] == {"s1": ["drawn", "drawn"]}
     assert r["options"]["C"]["symbols"] == 5
-    assert r["options"]["D"]["warnings"] == [
-        ["geometry_outside_current_domain", "s1", 1]
-    ]
+    assert r["options"]["D"]["warnings"] == [["geometry_outside_current_domain", "s1", 1]]
     pick = dict(dir=second, proof=r["proof"])
     detail = handle(source, dict(op="detail", **pick, pick="C"))
     assert detail["samples"] == {"s1": [[0, 1, 1], [1, 1.01, 1.01]]}
     assert len(detail["edits"]) == 2
     assert (
-        handle(source, dict(op="view", **pick, pick=["C", "D"], box="watch", out=zoom))[
-            "width"
-        ]
+        handle(source, dict(op="view", **pick, pick=["C", "D"], box="watch", out=zoom))["width"]
         == 720
     )
     assert Path(zoom, "view.png").read_bytes().startswith(b"\x89PNG")

@@ -18,9 +18,7 @@ def fingerprint(doc, ref, sample, condition):
         or src.get("link", {}).get("condition") not in (None, condition)
     ):
         raise ValueError("Review source must identify the same sample and condition.")
-    return project.digest(
-        [src["y_quantity"], f["datasets"][ref["dataset_id"]]["columns"]]
-    )
+    return project.digest([src["y_quantity"], f["datasets"][ref["dataset_id"]]["columns"]])
 
 
 def bind_dependencies(doc, added, origin=None):
@@ -33,9 +31,7 @@ def bind_dependencies(doc, added, origin=None):
                 continue
             sid, condition = src["sample_id"], link["condition"]
             if sid not in src.get("statistics", src.get("box_review", {})):
-                raise ValueError(
-                    "review_with requires individual values with a summary or box."
-                )
+                raise ValueError("review_with requires individual values with a summary or box.")
             required = rule_for(f["rule_id"])[1].get("review_from")
             candidates = [
                 {"plot_id": other["plot_id"], "dataset_id": s["dataset_id"]}
@@ -59,9 +55,7 @@ def bind_dependencies(doc, added, origin=None):
                 # Repeating a drawing never certifies a different experiment.
                 prior = origin["reviews"][f["recipe_origin"]["plot_id"], sid, condition]
                 checked = (
-                    prior.get("checked_hash")
-                    if all(prior[k] == stats[k] for k in stats)
-                    else None
+                    prior.get("checked_hash") if all(prior[k] == stats[k] for k in stats) else None
                 )
             else:
                 checked = fingerprint(doc, ref, sid, condition)
@@ -128,9 +122,7 @@ def require_current(doc, figures):
     selected = {f["plot_id"] for f in figures}
     stale = [i for i in pending(doc) if i["plot_id"] in selected]
     if stale:
-        error = ValueError(
-            "Review external statistics before exporting affected panels."
-        )
+        error = ValueError("Review external statistics before exporting affected panels.")
         error.reason_code = "statistics_pending"
         error.issues = stale
         raise error
@@ -160,9 +152,7 @@ def attach(edit, request):
         sid = item["sample_id"]
         labels = [k for k, v in src.get("category_ids", {}).items() if v == sid]
         if len(labels) != 1 or (pid, sid) in seen or not item["condition"].strip():
-            raise ValueError(
-                "Select a distinct bound bar sample with an explicit condition."
-            )
+            raise ValueError("Select a distinct bound bar sample with an explicit condition.")
         seen.add((pid, sid))
         category = labels[0]
         if "link" in src:
@@ -184,6 +174,4 @@ def attach(edit, request):
         raise ValueError("Statistics already current.")
     for f in touched.values():
         edit.touch(f)
-    return dict(
-        plots=[token(f) for f in touched.values()], changes=request["statistics"]
-    )
+    return dict(plots=[token(f) for f in touched.values()], changes=request["statistics"])

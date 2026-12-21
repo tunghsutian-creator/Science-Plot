@@ -13,9 +13,7 @@ from .figure import token
 
 def _next_width(spec, axis_id):
     if not any(
-        axis["id"] == axis_id
-        and axis["side"] in ("bottom", "top")
-        and axis.get("tick_labels")
+        axis["id"] == axis_id and axis["side"] in ("bottom", "top") and axis.get("tick_labels")
         for view in spec["views"]
         for axis in view["axes"]
     ):
@@ -43,9 +41,7 @@ def render(fig, workspace, renderer, watch=None):
         candidate = deepcopy(fig)
         candidate["spec"]["layout"]["width_mm"] = width
         with TemporaryDirectory(dir=workspace) as tmp:
-            evidence = publication.render(
-                candidate, Path(tmp), False, renderer, watch=watch or {}
-            )
+            evidence = publication.render(candidate, Path(tmp), False, renderer, watch=watch or {})
             # Width is the only permitted specification change, including
             # every label, category, tick, legend and series style.
             expected = {**spec, "layout": {**spec["layout"], "width_mm": width}}

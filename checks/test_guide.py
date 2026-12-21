@@ -17,9 +17,7 @@ def test_ambiguous_family_preserves_only_common_facts():
     result = guide(req)
     assert result["need"] == "rule_id"
     assert result["marks"] == "point_line"
-    assert result["x"] == dict(
-        quantity="omega", label="ω (rad s⁻¹)", unit="rad s⁻¹", scale="log"
-    )
+    assert result["x"] == dict(quantity="omega", label="ω (rad s⁻¹)", unit="rad s⁻¹", scale="log")
     assert result["y"] == dict(quantity="tan", label="tan δ", unit="", scale="linear")
     assert not {"choices", "template", "rule_id"} & result.keys()
     resolved = guide(dict(req, rule_id="rheology_frequency_sweep"))
@@ -61,9 +59,7 @@ def test_template_agrees_with_real_authoring(tmp_path, x, y, name):
     source.write_text(f"{x},{y}\n1,10\n10,20\n100,30\n", encoding="utf-8")
     fig = build(dict(result["template"], source=str(source)), project.new(), {})
     (view,) = fig["spec"]["views"]
-    for role, axis, scale in zip(
-        ("x", "y"), view["axes"], fig["spec"]["scales"], strict=True
-    ):
+    for role, axis, scale in zip(("x", "y"), view["axes"], fig["spec"]["scales"], strict=True):
         expected = result[role]
         assert expected["label"] == axis["label"]
         assert expected["scale"] == scale["transform"]
@@ -154,9 +150,7 @@ def test_display_symbols_are_contextual_and_case_sensitive():
     assert quantity(sweep, "tanδ") == "tan"
     assert quantity(sweep, "G*") != "gstar"
     assert guide(dict(rule_id=sweep, x="f (Hz)", y="G* (Pa)"))["need"] == "y"
-    assert (
-        guide(dict(rule_id=sweep, x="f (Hz)", y="tanδ (1)"))["y"]["scale"] == "linear"
-    )
+    assert guide(dict(rule_id=sweep, x="f (Hz)", y="tanδ (1)"))["y"]["scale"] == "linear"
 
 
 @pytest.mark.parametrize(
@@ -215,8 +209,6 @@ def test_explicit_mapping_cannot_mask_known_header_conflicts(tmp_path, x, y, ove
 def test_an_explicit_legacy_binding_is_not_an_automatic_alias(tmp_path):
     p = tmp_path / "prepared.csv"
     p.write_text("omega (rad/s),G* (Pa)\n1,10\n2,20\n", encoding="utf-8")
-    req = dict(
-        rule_id="rheology_frequency_sweep", source=str(p), x=0, y=1, y_quantity="gstar"
-    )
+    req = dict(rule_id="rheology_frequency_sweep", source=str(p), x=0, y=1, y_quantity="gstar")
     fig = build(req, project.new(), {})
     assert fig["spec"]["scales"][1]["quantity"] == "gstar"

@@ -43,16 +43,12 @@ def _grid_labels(fig, view, src, layer, styles, write):
             tick_labels=labels,
             ticks_mode="fixed",
         )
-    if axis.get("tick_labels") != labels or axis["ticks"] != list(
-        range(1, len(labels) + 1)
-    ):
+    if axis.get("tick_labels") != labels or axis["ticks"] != list(range(1, len(labels) + 1)):
         raise ValueError("Map rows must match the paper samples.")
 
 
 def _group(style):
-    return style.get(
-        "group", "References" if style.get("role") == "reference" else "This work"
-    )
+    return style.get("group", "References" if style.get("role") == "reference" else "This work")
 
 
 class _PaperStyle:
@@ -99,11 +95,7 @@ class _PaperStyle:
         mode = binding.get("legend_mode")
         if self.publication and (
             binding.get("connect")
-            or (
-                "bounds" in binding
-                and "component" in binding
-                and binding["form"] == "point"
-            )
+            or ("bounds" in binding and "component" in binding and binding["form"] == "point")
         ):
             owner = binding.get("component", condition)
             index = self.channels.setdefault(owner, len(self.channels))
@@ -143,9 +135,7 @@ class _PaperStyle:
                         palette_entry.get("marker", exemplar["marker"]),
                     )
                 else:
-                    color, marker = self.channels.setdefault(
-                        group, (style["color"], marker)
-                    )
+                    color, marker = self.channels.setdefault(group, (style["color"], marker))
             elif mode == "detail" and style.get("role") != "reference":
                 owner, color = sid, style["color"]
                 if self.write:
@@ -180,17 +170,11 @@ class _PaperStyle:
         if "categories" in src:
             ticks = view["axes"][0]["tick_labels"]
             slot = binding.get("slot", i + 1) - 1
-            label = (
-                style.get("label", sid)
-                if self.shared or "slot" in binding
-                else layer["label"]
-            )
+            label = style.get("label", sid) if self.shared or "slot" in binding else layer["label"]
             if self.write:
                 ticks[slot] = label
             if ticks[slot] not in {label, layer["label"]}:
-                raise ValueError(
-                    f"{sid}: category label differs from the paper sample."
-                )
+                raise ValueError(f"{sid}: category label differs from the paper sample.")
 
     def _check_identity(self, src, layer, color, marker, owner):
         role = src.get("series_role", "data")
@@ -204,19 +188,13 @@ class _PaperStyle:
             and "categories" not in src
             and self.used[identity] != owner
         ):
-            raise ValueError(
-                "Two samples have indistinguishable paper styles in one panel."
-            )
+            raise ValueError("Two samples have indistinguishable paper styles in one panel.")
         if role not in ("masked", "flagged", "baseline"):
             self.used[identity] = owner
 
     def _point(self, style, binding, layer, color, marker, palette_entry):
         point = dict(marker_color=color, marker=marker)
-        if (
-            self.publication
-            and style.get("role") == "reference"
-            and "material" in binding
-        ):
+        if self.publication and style.get("role") == "reference" and "material" in binding:
             if self.caps.physical_layout and "axes" in binding:
                 point.update(marker_fill_color="#ffffff")
             elif self.caps.publication_marks:
@@ -294,9 +272,7 @@ class _PaperStyle:
         sid = src["sample_id"]
         binding = src["link"]
         style = self.styles[sid]
-        (color, marker, owner, palette_entry), base_color = self._colors(
-            src, layer, style
-        )
+        (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)
         self._labels(src, layer, style, i)
         self._check_identity(src, layer, color, marker, owner)
         point = self._point(style, binding, layer, color, marker, palette_entry)
@@ -337,26 +313,20 @@ def _validate_axes(fig, view, publication):
         if runs and suffix:
             runs = [*runs, {"text": suffix, "italic": False}]
         if actual != label or axis.get("label_runs") != runs:
-            raise ValueError(
-                f"{fig['name']}: expected canonical label and typography {label}."
-            )
+            raise ValueError(f"{fig['name']}: expected canonical label and typography {label}.")
 
 
 def style_panel(fig, styles, link=None, *, restyle=False):
     """Project a shared style before fitting, then enforce it on later edits."""
     view = fig["spec"]["views"][0]
     paper = _PaperStyle(fig, styles, link, restyle)
-    for i, (src, layer) in enumerate(
-        zip(fig["sources"], data_layers(view), strict=True)
-    ):
+    for i, (src, layer) in enumerate(zip(fig["sources"], data_layers(view), strict=True)):
         if link is not None:
             src["link"] = link[i]
         if "link" not in src:
             continue
         if any(src["link"][k] != layer["mapping_semantics"][k] for k in ("x", "y")):
-            raise ValueError(
-                "Source quantity differs from the requested paper channel."
-            )
+            raise ValueError("Source quantity differs from the requested paper channel.")
         if "z" in src["link"]:
             _grid_labels(fig, view, src, layer, styles, paper.write)
         else:

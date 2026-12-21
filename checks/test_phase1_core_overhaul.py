@@ -44,9 +44,7 @@ def test_ragged_paired_lineage_and_interior_gap(tmp_path, suffix):
     lengths = [15, 80, 240]
     rows = [["Strain", "Stress"] * 3, ["%", "MPa"] * 3, list("AABBCC")]
     for i in range(max(lengths)):
-        rows.append(
-            [v for n in lengths for v in ((i, i + 1) if i < n else (None, " "))]
-        )
+        rows.append([v for n in lengths for v in ((i, i + 1) if i < n else (None, " "))])
 
     def write():
         if suffix == ".csv":
@@ -106,9 +104,7 @@ def test_paper_time_units_and_custom_raman(tmp_path):
     ]:
         rows = text.splitlines()
         data = "Sample," + rows[0] + "\n" + "".join("A," + r + "\n" for r in rows[1:])
-        tables[letter] = dict(
-            source=table(tmp_path, name, data), samples=["A"], layout="records"
-        )
+        tables[letter] = dict(source=table(tmp_path, name, data), samples=["A"], layout="records")
         figures.append(dict(rule_id=name, name="Fig1" + letter, table=letter))
     path = tmp_path / "Paper.sciplot"
     paper = dict(samples=SAMPLES, tables=tables, units={"swelling_curve.time": "h"})
@@ -124,9 +120,7 @@ def test_paper_time_units_and_custom_raman(tmp_path):
     output = tmp_path / "submission"
     saved = manuscript.run(path, output_dir=output, expected_generation=generation)
     assert (
-        manuscript.run(path, verify=output, manifest_sha256=saved["manifest_sha256"])[
-            "verified"
-        ]
+        manuscript.run(path, verify=output, manifest_sha256=saved["manifest_sha256"])["verified"]
         == 4
     )
     doc["paper"]["units"] = {"time": "s"}
@@ -136,9 +130,7 @@ def test_paper_time_units_and_custom_raman(tmp_path):
     with pytest.raises(ValueError, match="requires"):
         linked.preflight(doc)
     tables["e"] = dict(
-        source=table(
-            tmp_path, "other", "Sample,Time (d),Swelling ratio (1)\nA,1,3\nA,2,7\n"
-        ),
+        source=table(tmp_path, "other", "Sample,Time (d),Swelling ratio (1)\nA,1,3\nA,2,7\n"),
         layout="records",
         samples=["A"],
     )
@@ -186,9 +178,7 @@ def test_stack_uses_clear_right_side_or_legend(tmp_path, legend):
 
 def test_in_place_exact_panel_size_and_guarded_edit(tmp_path):
     path = tmp_path / "work.sciplot"
-    service.create(
-        dict(tensile(tmp_path, panel_size="60x55", name="Fig1a"), project_file=path)
-    )
+    service.create(dict(tensile(tmp_path, panel_size="60x55", name="Fig1a"), project_file=path))
     ref = handle(path, dict(op="open", panel="Fig1a"))["ref"]
     edit = dict(op="adjust", ref=ref, edits={"panel.size": "120x55"})
     saved = handle(path, edit)
@@ -205,18 +195,14 @@ def test_in_place_exact_panel_size_and_guarded_edit(tmp_path):
         handle(path, edit)
     for size in ("45x55", "90x55", "120x90", "60x111", 120):
         with pytest.raises(ValueError):
-            service.edit_target(
-                fig, dict(target_id="view:main", property="panel.size", value=size)
-            )
+            service.edit_target(fig, dict(target_id="view:main", property="panel.size", value=size))
 
 
 def test_band_and_reference_are_presentation_only(tmp_path):
     raw = "Temperature (°C),Heat flow (W/g),low,high\n" + "".join(
         f"{110 + i},{i + 1},{i},{i + 2}\n" for i in range(20)
     )
-    req = dict(
-        source=table(tmp_path, "dsc", raw), rule_id="dsc_curve", x=0, y=1, low=2, high=3
-    )
+    req = dict(source=table(tmp_path, "dsc", raw), rule_id="dsc_curve", x=0, y=1, low=2, high=3)
     fig = build(req, project.new(), {})
     before = token(fig)
 
@@ -252,15 +238,13 @@ def test_band_and_reference_are_presentation_only(tmp_path):
         assert any(
             d["dashes"]
             and d["dashes"] != "[] 0"
-            and [v * MM for v in d["rect"]]
-            == pytest.approx([x, top, x, top + height], abs=0.001)
+            and [v * MM for v in d["rect"]] == pytest.approx([x, top, x, top + height], abs=0.001)
             for d in shapes
         )
     change("layer:response:0", "style.band.color", "#ce7020")
     change("layer:response:0", "style.line.color", "#343434")
     assert (
-        compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]["fill_color"]
-        == "#ce7020"
+        compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]["fill_color"] == "#ce7020"
     )
     change("view:main", "reference_lines", [])
     assert token(fig)["scientific_hash"] == before["scientific_hash"]
@@ -302,16 +286,15 @@ def test_stream_sibling_handles_and_no_new_projects(tmp_path):
             a, b = [send(op="open", panel=n)["ref"] for n in ("Fig1a", "Fig1b")]
             send(op="adjust", ref=a, edits={"s1.width": 0.82})
             send(op="adjust", ref=b, edits={"s1.width": 1.05})
-            assert (
-                send(op="get", ref=a, fields=["s1.width"])["fields"]["s1.width"] == 0.82
-            )
+            assert send(op="get", ref=a, fields=["s1.width"])["fields"]["s1.width"] == 0.82
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)
     state = service.inspect(path)
-    assert [
-        f["series"][0]["marks"][0]["style"]["line_width_pt"] for f in state["figures"]
-    ] == [0.82, 1.05]
+    assert [f["series"][0]["marks"][0]["style"]["line_width_pt"] for f in state["figures"]] == [
+        0.82,
+        1.05,
+    ]
     assert {f.name for f in tmp_path.iterdir()} == {
         "run.csv",
         "Paper.sciplot",
@@ -327,9 +310,7 @@ def test_tick_endpoints():
     assert linear_ticks([0.0, 0.3])[-1] == 0.3
     assert linear_ticks([-0.3, 0.0])[0] == -0.3
     assert str(linear_ticks([-0.3, 0.0])[-1]) == "0.0"
-    _, ticks = numeric_axis(
-        [100, 1000], dimension="x", transform="log", minimum=10, maximum=100000
-    )
+    _, ticks = numeric_axis([100, 1000], dimension="x", transform="log", minimum=10, maximum=100000)
     assert ticks == [10, 100, 1000, 10000, 100000]
 
 
@@ -367,9 +348,7 @@ def test_stream_draw_then_commit_and_copy_keep_both_siblings(tmp_path):
             )
         )
         chosen = stream.request(dict(op="commit", proof=picked["proof"], pick="one"))
-        assert (tmp_path / "trial/one.pdf").read_bytes() == Path(
-            chosen["pdf"]
-        ).read_bytes()
+        assert (tmp_path / "trial/one.pdf").read_bytes() == Path(chosen["pdf"]).read_bytes()
         stream.request(
             dict(
                 op="adjust",
@@ -439,10 +418,7 @@ def test_native_cache_verifies_seal_and_isolates_receipts(tmp_path):
         assert again["scientific_audit"]["status"] == "passed"
         assert Path(again["pdf"]).parent == tmp_path / "two"
         assert Path(again["pdf"]).read_bytes() == Path(first["pdf"]).read_bytes()
-        assert (
-            "watched"
-            in render("three", ir, watch={"layer:response:0": [0]})["publication_qa"]
-        )
+        assert "watched" in render("three", ir, watch={"layer:response:0": [0]})["publication_qa"]
         assert renderer.cache_hits == 1
         forged = deepcopy(ir)
         forged["datasets"]["source:0"]["columns"]["y"]["values"][0] = 999.0
@@ -453,9 +429,7 @@ def test_native_cache_verifies_seal_and_isolates_receipts(tmp_path):
 def test_custom_linked_fit_colour_hollow_point_and_shared_axes(tmp_path):
     tables = {
         k: dict(
-            source=table(
-                tmp_path, k, "Sample,Potential / V,Current / mA\nA,0,1\nA,1,2\nA,2,4\n"
-            ),
+            source=table(tmp_path, k, "Sample,Potential / V,Current / mA\nA,0,1\nA,1,2\nA,2,4\n"),
             layout="records",
             samples=["A"],
         )
@@ -484,19 +458,13 @@ def test_custom_linked_fit_colour_hollow_point_and_shared_axes(tmp_path):
     a, b = compile_plot(fig)["views"][0]["layers"]
     assert a["marks"][0]["style"]["marker_fill_color"] == "#ffffff"
     assert (
-        a["marks"][0]["style"]["marker_color"]
-        == b["marks"][0]["style"]["line_color"]
-        == "#3573ac"
+        a["marks"][0]["style"]["marker_color"] == b["marks"][0]["style"]["line_color"] == "#3573ac"
     )
     assert [m["type"] for m in b["marks"]] == ["line"]
     assert (a["role"], b["role"]) == ("measurement", "fit")
     with Renderer() as renderer:
         report = renderer.paint(compile_plot(fig), tmp_path, False)
-    assert (
-        report["scientific_audit"]["status"]
-        == report["publication_qa"]["status"]
-        == "passed"
-    )
+    assert report["scientific_audit"]["status"] == report["publication_qa"]["status"] == "passed"
     assert header("Potential / V") == ("Potential", "V")
     assert header("Time / min") == ("Time", "min")
     assert header("PC/ABS") == ("PC/ABS", None)
@@ -517,9 +485,7 @@ def test_legacy_binding_and_reduced_frequency_runs(tmp_path):
         "content_hash": "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9",
     }
     assert require_binding(old)["properties"]["band.fill_opacity"]["value"] == 1.0
-    src = table(
-        tmp_path, "tts", "Sample,reduced_frequency (rad/s),G′ (Pa)\nA,1,2\nA,10,3\n"
-    )
+    src = table(tmp_path, "tts", "Sample,reduced_frequency (rad/s),G′ (Pa)\nA,1,2\nA,10,3\n")
     path = tmp_path / "tts.sciplot"
     service.create(
         dict(
@@ -537,9 +503,7 @@ def test_legacy_binding_and_reduced_frequency_runs(tmp_path):
     fig = doc["figures"][0]
     axis = fig["spec"]["views"][0]["axes"][0]
     axis.pop("label_runs")
-    service.edit_target(
-        fig, dict(target_id="axis:x", property="label", value="a_T ω (rad/s)")
-    )
+    service.edit_target(fig, dict(target_id="axis:x", property="label", value="a_T ω (rad/s)"))
     assert axis["label_runs"][1] == dict(text="T", italic=True, subscript=True)
     linked.preflight(doc)
 
@@ -579,15 +543,11 @@ def test_linked_custom_statistics_and_sample_map(tmp_path):
         ),
     ]
     path = tmp_path / "paper.sciplot"
-    req = dict(
-        project_file=path, figures=figures, paper=dict(samples=samples, tables=tables)
-    )
+    req = dict(project_file=path, figures=figures, paper=dict(samples=samples, tables=tables))
     service.create(req)
     doc, gen = project.read(path)
     bar, heat = doc["figures"]
-    for src, layer in zip(
-        bar["sources"], compile_plot(bar)["views"][0]["layers"], strict=True
-    ):
+    for src, layer in zip(bar["sources"], compile_plot(bar)["views"][0]["layers"], strict=True):
         key = src["sample_id"]
         assert src["statistics"][key]["unit"] == "W"
         assert [m["type"] for m in layer["marks"]] == ["bar", "errorbar"]
@@ -599,9 +559,7 @@ def test_linked_custom_statistics_and_sample_map(tmp_path):
     assert grid["marks"][0]["type"] == "scalar_grid"
     assert guide["role"] == "guide"
     assert heat["spec"]["views"][0]["axes"][1]["tick_labels"] == ["A", "B"]
-    result = manuscript.run(
-        path, output_dir=tmp_path / "submission", expected_generation=gen
-    )
+    result = manuscript.run(path, output_dir=tmp_path / "submission", expected_generation=gen)
     verified = manuscript.run(
         path, verify=tmp_path / "submission", manifest_sha256=result["manifest_sha256"]
     )
@@ -638,9 +596,7 @@ def test_xrd_padding_dsc_orientation_and_auto_interval_threshold(tmp_path):
         "pattern",
         "Diffraction angle (°),Intensity (a.u.)\n10,2\n15,3\n20,2\n",
     )
-    fig = build(
-        dict(rule_id="xrd_pattern", source=xrd, x_padding=[0.1, 0.2]), project.new(), {}
-    )
+    fig = build(dict(rule_id="xrd_pattern", source=xrd, x_padding=[0.1, 0.2]), project.new(), {})
     assert fig["spec"]["scales"][0]["domain"] == pytest.approx([9, 22])
     raw = "Temperature (°C),Offset heat flow (W/g),low,high\n" + "".join(
         f"{i},{i + 1},{i},{i + 2}\n" for i in range(19)
@@ -663,7 +619,13 @@ def test_xrd_padding_dsc_orientation_and_auto_interval_threshold(tmp_path):
 
 def test_previous_ticks_require_an_exact_sealed_projection(tmp_path):
     source = table(tmp_path, "old", "Strain,Tensile stress\n0,1\n.1,2\n.3,5\n")
-    fig = build(dict(rule_id="tensile_curve", source=source, x_padding=[0.05, 0.05], y_padding=[0.05, 0.05]), project.new(), {})
+    fig = build(
+        dict(
+            rule_id="tensile_curve", source=source, x_padding=[0.05, 0.05], y_padding=[0.05, 0.05]
+        ),
+        project.new(),
+        {},
+    )
     spec = fig["spec"]
     axis = spec["views"][0]["axes"][0]
     assert axis["ticks"][-1] == 0.3

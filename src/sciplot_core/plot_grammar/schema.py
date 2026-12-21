@@ -1,4 +1,5 @@
 """Closed FigureSpec v2 grammar. No backend object, artifact or coordinate paths."""
+
 from typing import Any
 
 from sciplot_core.plot_document.schema import DIGEST, IDENTIFIER, closed
@@ -10,9 +11,12 @@ from sciplot_core.plot_layout.schema import grid_schema
 from .domain_values import CURRENT_VIEW_VERSIONS
 from .styles import COLOR, MARK_TYPES, NUMBER, POSITIVE, scope_schema, style_schema
 
+
 def rendering_binding_schema(contract_id: str, *other_ids: str) -> dict[str, Any]:
     result = binding_schema()
-    result["properties"]["contract_id"] = {"enum": [contract_id, *other_ids]} if other_ids else {"const": contract_id}
+    result["properties"]["contract_id"] = (
+        {"enum": [contract_id, *other_ids]} if other_ids else {"const": contract_id}
+    )
     return result
 
 
@@ -22,115 +26,290 @@ PAIR = {"type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER}
 
 
 def quantity_members_schema() -> dict[str, Any]:
-    return {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": True,
-            "items": {"type": "string", "minLength": 1, "maxLength": 128},
-            "description": "Explicit scientific quantities sharing this axis; units alone never establish membership."}
+    return {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "uniqueItems": True,
+        "items": {"type": "string", "minLength": 1, "maxLength": 128},
+        "description": "Explicit scientific quantities sharing this axis; units alone never establish membership.",
+    }
 
 
 def domain_rule_schema() -> dict[str, Any]:
-    endpoint = {"oneOf": [closed({"mode": {"const": "auto"}}),
-                           closed({"mode": {"const": "fixed"}, "value": NUMBER})]}
-    minimum = {"oneOf": [*endpoint["oneOf"], closed({"mode": {"const": "auto_zero_if_nonnegative",
-        "description": "Linear minimum: zero when all visible drawable values are nonnegative; otherwise automatic."}})]}
-    return closed({"minimum": minimum, "maximum": endpoint,
-                   "padding": {**PAIR, "items": {**NUMBER, "minimum": 0}},
-                   "require_extent": BOOL}, ["minimum", "maximum"])
+    endpoint = {
+        "oneOf": [
+            closed({"mode": {"const": "auto"}}),
+            closed({"mode": {"const": "fixed"}, "value": NUMBER}),
+        ]
+    }
+    minimum = {
+        "oneOf": [
+            *endpoint["oneOf"],
+            closed(
+                {
+                    "mode": {
+                        "const": "auto_zero_if_nonnegative",
+                        "description": "Linear minimum: zero when all visible drawable values are nonnegative; otherwise automatic.",
+                    }
+                }
+            ),
+        ]
+    }
+    return closed(
+        {
+            "minimum": minimum,
+            "maximum": endpoint,
+            "padding": {**PAIR, "items": {**NUMBER, "minimum": 0}},
+            "require_extent": BOOL,
+        },
+        ["minimum", "maximum"],
+    )
 
 
 def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
-    fields = {"id": IDENTIFIER, "dimension": {"enum": ["x", "y"]},
-        "transform": {"enum": ["linear", "log", "symlog"]}, "domain": PAIR,
-        "unit": TEXT, "quantity": {"type": "string", "minLength": 1, "maxLength": 128},
+    fields = {
+        "id": IDENTIFIER,
+        "dimension": {"enum": ["x", "y"]},
+        "transform": {"enum": ["linear", "log", "symlog"]},
+        "domain": PAIR,
+        "unit": TEXT,
+        "quantity": {"type": "string", "minLength": 1, "maxLength": 128},
         "direction": {"enum": ["ascending", "descending"]},
-        "quantity_members": quantity_members_schema()}
+        "quantity_members": quantity_members_schema(),
+    }
     if not resolved:
         fields["domain_rule"] = domain_rule_schema()
-    return closed(fields, ["id", "dimension", "transform", "domain", "unit", "quantity", "direction"])
+    return closed(
+        fields, ["id", "dimension", "transform", "domain", "unit", "quantity", "direction"]
+    )
 
 
 def scalar_centres_schema() -> dict[str, Any]:
-    return closed({axis + "_values": {"type": "array", "items": NUMBER, "minItems": 2} for axis in ("x", "y")})
+    return closed(
+        {axis + "_values": {"type": "array", "items": NUMBER, "minItems": 2} for axis in ("x", "y")}
+    )
 
 
 def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     branches = []
     for kind in MARK_TYPES:
-        fields: dict[str, Any] = {"id": IDENTIFIER, "type": {"const": kind}, "style": style_schema(kind, resolved=resolved)}
+        fields: dict[str, Any] = {
+            "id": IDENTIFIER,
+            "type": {"const": kind},
+            "style": style_schema(kind, resolved=resolved),
+        }
         if kind == "bar":
             fields.update(baseline=NUMBER, width_data=POSITIVE, panel_fraction=POSITIVE)
         elif kind == "errorbar":
             fields["auto_contrast"] = BOOL
         elif kind == "boxplot":
-            fields.update(position=NUMBER, width_data=POSITIVE,
-                          summary=closed({key:NUMBER for key in ("whisker_low","q1","median","q3","whisker_high","mean")}))
+            fields.update(
+                position=NUMBER,
+                width_data=POSITIVE,
+                summary=closed(
+                    {
+                        key: NUMBER
+                        for key in ("whisker_low", "q1", "median", "q3", "whisker_high", "mean")
+                    }
+                ),
+            )
         elif kind == "rule":
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
         elif kind == "scalar_grid":
             fields["grid"] = scalar_centres_schema()
             fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
-            fields["field_palette"] = closed({"id":IDENTIFIER, "sha256":DIGEST,
-                "colors":{"type":"array","minItems":2,"maxItems":1024,"items":COLOR}})
+            fields["field_palette"] = closed(
+                {
+                    "id": IDENTIFIER,
+                    "sha256": DIGEST,
+                    "colors": {"type": "array", "minItems": 2, "maxItems": 1024, "items": COLOR},
+                }
+            )
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
-        branches.append(closed(fields, [k for k in fields if k not in ("field_palette", "panel_fraction", "auto_contrast")]))
+        branches.append(
+            closed(
+                fields,
+                [
+                    k
+                    for k in fields
+                    if k not in ("field_palette", "panel_fraction", "auto_contrast")
+                ],
+            )
+        )
     return {"oneOf": branches}
 
 
 def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
-    fields: dict[str, Any] = {"id": IDENTIFIER, "scale_id": IDENTIFIER,
-        "side": {"enum": ["bottom", "top", "left", "right"]}, "label": TEXT,
-        "visible": BOOL, "label_visible": BOOL, "ticks": {"type": "array", "items": NUMBER, "uniqueItems": True},
+    fields: dict[str, Any] = {
+        "id": IDENTIFIER,
+        "scale_id": IDENTIFIER,
+        "side": {"enum": ["bottom", "top", "left", "right"]},
+        "label": TEXT,
+        "visible": BOOL,
+        "label_visible": BOOL,
+        "ticks": {"type": "array", "items": NUMBER, "uniqueItems": True},
         "style": style_schema("axis", resolved=resolved),
         "tick_labels": {"type": "array", "minItems": 1, "items": TEXT},
-        "label_runs": {"type": "array", "minItems": 1, "items": closed({
-            "text": {"type": "string", "minLength": 1, "maxLength": 4096}, "italic": BOOL,
-            "subscript": BOOL}, ["text", "italic"])}}
+        "label_runs": {
+            "type": "array",
+            "minItems": 1,
+            "items": closed(
+                {
+                    "text": {"type": "string", "minLength": 1, "maxLength": 4096},
+                    "italic": BOOL,
+                    "subscript": BOOL,
+                },
+                ["text", "italic"],
+            ),
+        },
+    }
     if resolved:
-        fields.update(view_id=IDENTIFIER, tick_labels={"type": "array", "items": TEXT},
-            tick_positions_mm={"type": "array", "items": PAIR}, label_position_mm=PAIR,
-            label_angle={"enum": [0, 90]}, tick_alignment={"enum": ["left", "center", "right"]}, decorations_visible=BOOL)
+        fields.update(
+            view_id=IDENTIFIER,
+            tick_labels={"type": "array", "items": TEXT},
+            tick_positions_mm={"type": "array", "items": PAIR},
+            label_position_mm=PAIR,
+            label_angle={"enum": [0, 90]},
+            tick_alignment={"enum": ["left", "center", "right"]},
+            decorations_visible=BOOL,
+        )
     if resolved:
-        fields.update(text_layout={"enum": ["physical-anchors", "axis-metric-flow"]},
-            minor_ticks={"type": "array", "items": NUMBER}, tick_notation={"enum": ["general", "power10", "labels"]})
+        fields.update(
+            text_layout={"enum": ["physical-anchors", "axis-metric-flow"]},
+            minor_ticks={"type": "array", "items": NUMBER},
+            tick_notation={"enum": ["general", "power10", "labels"]},
+        )
     else:
         fields["ticks_mode"] = {"enum": ["automatic", "fixed"]}
-    return closed(fields, [key for key in fields if key not in {"ticks_mode", "text_layout", "minor_ticks", "tick_notation", "tick_positions_mm", "label_position_mm", "label_angle", "tick_alignment", "tick_labels", "label_runs"}])
+    return closed(
+        fields,
+        [
+            key
+            for key in fields
+            if key
+            not in {
+                "ticks_mode",
+                "text_layout",
+                "minor_ticks",
+                "tick_notation",
+                "tick_positions_mm",
+                "label_position_mm",
+                "label_angle",
+                "tick_alignment",
+                "tick_labels",
+                "label_runs",
+            }
+        ],
+    )
 
 
 def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
-    fields = {"id": IDENTIFIER, "dataset_id": IDENTIFIER,
-        "mappings": closed({name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]),
-        "mapping_semantics": closed({"x": TEXT, "y": TEXT}), "x_scale": IDENTIFIER, "y_scale": IDENTIFIER,
+    fields = {
+        "id": IDENTIFIER,
+        "dataset_id": IDENTIFIER,
+        "mappings": closed(
+            {name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]
+        ),
+        "mapping_semantics": closed({"x": TEXT, "y": TEXT}),
+        "x_scale": IDENTIFIER,
+        "y_scale": IDENTIFIER,
         "marks": {"type": "array", "minItems": 1, "items": mark_schema(resolved=resolved)},
-        "role": {"type": "string", "minLength": 1}, "label": TEXT,
-        "legend": closed({"visible": BOOL, "label": TEXT}), "z_order": {"type": "integer"}, "visible": BOOL}
+        "role": {"type": "string", "minLength": 1},
+        "label": TEXT,
+        "legend": closed({"visible": BOOL, "label": TEXT}),
+        "z_order": {"type": "integer"},
+        "visible": BOOL,
+    }
     if not resolved:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
-    fields.update(specimens=BOOL,stack_inner=BOOL,key_rank={"type":"integer"}, condition_title=TEXT, facet={"const":"horizontal"}, condition_key=TEXT, key_group=TEXT, point_label=TEXT, closed=BOOL,
-                  sample_key=TEXT, overview_key=TEXT, corner_label=TEXT, connected=BOOL,
-                  model_span={"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}},
-                  spokes={"type":"array","minItems":3,"maxItems":8,
-                          "items":closed({"name":TEXT,"unit":TEXT,"outer":NUMBER})})
+    fields.update(
+        specimens=BOOL,
+        stack_inner=BOOL,
+        key_rank={"type": "integer"},
+        condition_title=TEXT,
+        facet={"const": "horizontal"},
+        condition_key=TEXT,
+        key_group=TEXT,
+        point_label=TEXT,
+        closed=BOOL,
+        sample_key=TEXT,
+        overview_key=TEXT,
+        corner_label=TEXT,
+        connected=BOOL,
+        model_span={
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"type": "integer", "minimum": 0},
+        },
+        spokes={
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 8,
+            "items": closed({"name": TEXT, "unit": TEXT, "outer": NUMBER}),
+        },
+    )
     return closed(fields, required)
 
 
 def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
-    fields: dict[str, Any] = {"id": IDENTIFIER, "type": {"const": "legend"}, "scope": {"enum": ["figure", "view"]},
-        "view_id": IDENTIFIER, "visible": BOOL, "location": {"enum": ["top-right", "top-left", "top-center", "bottom-right", "bottom-left", "top", "bottom", "left", "right", "inside-best"]},
-        "columns": {"type": "integer", "minimum": 1, "maximum": 32}, "style": style_schema("legend", resolved=resolved)}
+    fields: dict[str, Any] = {
+        "id": IDENTIFIER,
+        "type": {"const": "legend"},
+        "scope": {"enum": ["figure", "view"]},
+        "view_id": IDENTIFIER,
+        "visible": BOOL,
+        "location": {
+            "enum": [
+                "top-right",
+                "top-left",
+                "top-center",
+                "bottom-right",
+                "bottom-left",
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "inside-best",
+            ]
+        },
+        "columns": {"type": "integer", "minimum": 1, "maximum": 32},
+        "style": style_schema("legend", resolved=resolved),
+    }
     required = [key for key in fields if key != "view_id"]
     if not resolved:
-        fields.update(layer_ids={"type": "array", "uniqueItems": True, "items": IDENTIFIER},
+        fields.update(
+            layer_ids={"type": "array", "uniqueItems": True, "items": IDENTIFIER},
             order={"type": "array", "uniqueItems": True, "items": IDENTIFIER},
-            labels={"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": TEXT})
+            labels={"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": TEXT},
+        )
         required += ["layer_ids", "order", "labels"]
     else:
         rect = {"type": "array", "minItems": 4, "maxItems": 4, "items": NUMBER}
-        fields.update(rect_mm=rect, entries={"type": "array", "items": closed({"layer_id": IDENTIFIER,
-            "label": TEXT, "marks": {"type": "array", "minItems": 1, "items": mark_schema(resolved=True)},
-            "symbol_mm": rect, "label_mm": PAIR}, ["layer_id", "label", "marks"])})
+        fields.update(
+            rect_mm=rect,
+            entries={
+                "type": "array",
+                "items": closed(
+                    {
+                        "layer_id": IDENTIFIER,
+                        "label": TEXT,
+                        "marks": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": mark_schema(resolved=True),
+                        },
+                        "symbol_mm": rect,
+                        "label_mm": PAIR,
+                    },
+                    ["layer_id", "label", "marks"],
+                ),
+            },
+        )
         required += ["entries"]
     if resolved:
         fields["text_layout"] = {"enum": ["physical-anchors", "legend-metric-flow"]}
@@ -139,8 +318,14 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
 
 
 def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
-    common: dict[str, dict[str, Any]] = {"id": IDENTIFIER, "x": NUMBER, "y": NUMBER, "text": {"type": "string", "minLength": 1, "maxLength": 500},
-        "visible": BOOL, "style": style_schema("annotation", resolved=resolved)}
+    common: dict[str, dict[str, Any]] = {
+        "id": IDENTIFIER,
+        "x": NUMBER,
+        "y": NUMBER,
+        "text": {"type": "string", "minLength": 1, "maxLength": 500},
+        "visible": BOOL,
+        "style": style_schema("annotation", resolved=resolved),
+    }
     if resolved:
         common["position_mm"] = PAIR
     branches = []
@@ -151,55 +336,126 @@ def annotation_schema(*, resolved: bool = False) -> dict[str, Any]:
         if space == "data":
             fields.update(x_scale=IDENTIFIER, y_scale=IDENTIFIER)
             index = {"type": "integer", "minimum": 0}
-            coordinate = closed({"source_id": IDENTIFIER, "sha256": DIGEST, "row_index": index, "column_index": index})
+            coordinate = closed(
+                {
+                    "source_id": IDENTIFIER,
+                    "sha256": DIGEST,
+                    "row_index": index,
+                    "column_index": index,
+                }
+            )
             offset = {**PAIR, "items": {"type": "number", "minimum": -50, "maximum": 50}}
             peak_style = fields["style"]
             if not resolved:
-                peak_style = closed({name: value for name, value in peak_style["properties"].items()
-                                     if name not in {"align_h", "align_v"}}, [])
-            branches.append(closed({**fields, "style": peak_style, "observed_peak": closed({
-                "layer_id": IDENTIFIER, "point_index": index, "polarity": {"enum": ["maximum", "minimum"]},
-                "source": closed({"x": coordinate, "y": coordinate})}), "offset_mm": offset,
-                **({"anchor_mm": PAIR} if resolved else {})}))
+                peak_style = closed(
+                    {
+                        name: value
+                        for name, value in peak_style["properties"].items()
+                        if name not in {"align_h", "align_v"}
+                    },
+                    [],
+                )
+            branches.append(
+                closed(
+                    {
+                        **fields,
+                        "style": peak_style,
+                        "observed_peak": closed(
+                            {
+                                "layer_id": IDENTIFIER,
+                                "point_index": index,
+                                "polarity": {"enum": ["maximum", "minimum"]},
+                                "source": closed({"x": coordinate, "y": coordinate}),
+                            }
+                        ),
+                        "offset_mm": offset,
+                        **({"anchor_mm": PAIR} if resolved else {}),
+                    }
+                )
+            )
         branches.append(closed(fields, [k for k in fields if k != "field_palette"]))
     return {"oneOf": branches}
 
 
 def composition_schema() -> dict[str, Any]:
     integer = {"type": "integer", "minimum": 1, "maximum": 16}
-    resolve = closed({"id": IDENTIFIER, "views": {"type": "array", "minItems": 2, "uniqueItems": True, "items": IDENTIFIER},
-        **{axis: {"enum": ["shared", "independent"]} for axis in ("x", "y", "legend")}})
+    resolve = closed(
+        {
+            "id": IDENTIFIER,
+            "views": {"type": "array", "minItems": 2, "uniqueItems": True, "items": IDENTIFIER},
+            **{axis: {"enum": ["shared", "independent"]} for axis in ("x", "y", "legend")},
+        }
+    )
     grid = grid_schema()["properties"]
-    fields = {"kind": {"enum": ["single", "hconcat", "vconcat", "grid"]}, "rows": integer, "columns": integer,
-        "cells": {**grid["cells"], "minItems": 1}, "capabilities": grid["capabilities"],
+    fields = {
+        "kind": {"enum": ["single", "hconcat", "vconcat", "grid"]},
+        "rows": integer,
+        "columns": integer,
+        "cells": {**grid["cells"], "minItems": 1},
+        "capabilities": grid["capabilities"],
         "column_weights": {"type": "array", "minItems": 1, "items": POSITIVE},
         "row_weights": {"type": "array", "minItems": 1, "items": POSITIVE},
-        "resolve": {"type": "array", "items": resolve}}
+        "resolve": {"type": "array", "items": resolve},
+    }
     return closed(fields, [key for key in fields if key != "capabilities"])
 
 
 def figure_layout_schema() -> dict[str, Any]:
     nonnegative = {"type": "number", "minimum": 0}
-    return closed({"width_mm": POSITIVE, "height_mm": {"oneOf": [POSITIVE, {"const": "auto"}]},
-        "gap_x_mm": nonnegative, "gap_y_mm": nonnegative,
-        "outer_margins_mm": closed({name: nonnegative for name in ("left", "right", "top", "bottom")}),
-        "panel_min_height_mm": POSITIVE, "panel_label_height_mm": nonnegative}, [])
+    return closed(
+        {
+            "width_mm": POSITIVE,
+            "height_mm": {"oneOf": [POSITIVE, {"const": "auto"}]},
+            "gap_x_mm": nonnegative,
+            "gap_y_mm": nonnegative,
+            "outer_margins_mm": closed(
+                {name: nonnegative for name in ("left", "right", "top", "bottom")}
+            ),
+            "panel_min_height_mm": POSITIVE,
+            "panel_label_height_mm": nonnegative,
+        },
+        [],
+    )
 
 
 def figure_spec_schema() -> dict[str, Any]:
-    view = closed({"id": IDENTIFIER, "panel_label": {"type": ["string", "null"], "maxLength": 16},
-        "style": scope_schema(), "axes": {"type": "array", "items": axis_schema()},
-        "layers": {"type": "array", "minItems": 1, "items": layer_schema()},
-        "display_stack": {"const": "spectral_stack_v1"}}, ["id", "panel_label", "style", "axes", "layers"])
-    theme = closed({"project": scope_schema(), "figure": scope_schema(), "background_color": COLOR}, ["project", "figure"])
-    fields = {"kind": {"const": "sciplot_figure_spec"}, "schema_version": {"const": 2}, "id": IDENTIFIER,
+    view = closed(
+        {
+            "id": IDENTIFIER,
+            "panel_label": {"type": ["string", "null"], "maxLength": 16},
+            "style": scope_schema(),
+            "axes": {"type": "array", "items": axis_schema()},
+            "layers": {"type": "array", "minItems": 1, "items": layer_schema()},
+            "display_stack": {"const": "spectral_stack_v1"},
+        },
+        ["id", "panel_label", "style", "axes", "layers"],
+    )
+    theme = closed(
+        {"project": scope_schema(), "figure": scope_schema(), "background_color": COLOR},
+        ["project", "figure"],
+    )
+    fields = {
+        "kind": {"const": "sciplot_figure_spec"},
+        "schema_version": {"const": 2},
+        "id": IDENTIFIER,
         "scales": {"type": "array", "minItems": 2, "items": scale_schema()},
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},
-        "composition": composition_schema(), "layout": figure_layout_schema(), "theme": theme,
-        "guides": {"type": "array", "items": guide_schema()}, "annotations": {"type": "array", "items": annotation_schema()},
+        "composition": composition_schema(),
+        "layout": figure_layout_schema(),
+        "theme": theme,
+        "guides": {"type": "array", "items": guide_schema()},
+        "annotations": {"type": "array", "items": annotation_schema()},
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
-        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1")}
+        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
+    }
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
-    return closed(fields, [key for key in fields if key not in {"composition_policy", "axis_layout_policy", "publication_spacing"}])
+    return closed(
+        fields,
+        [
+            key
+            for key in fields
+            if key not in {"composition_policy", "axis_layout_policy", "publication_spacing"}
+        ],
+    )

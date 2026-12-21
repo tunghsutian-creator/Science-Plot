@@ -35,15 +35,11 @@ def _category_change(fig, old, src, hit, a, b):
 
     def group(cols):
         return [
-            y
-            for x, y in zip(cols["x"]["values"], cols["y"]["values"], strict=True)
-            if x == i + 1
+            y for x, y in zip(cols["x"]["values"], cols["y"]["values"], strict=True) if x == i + 1
         ]
 
     before, after = group(a), group(b)
-    if not all(
-        min(after) <= summary[k] <= max(after) for k in ("q1", "median", "q3", "mean")
-    ):
+    if not all(min(after) <= summary[k] <= max(after) for k in ("q1", "median", "q3", "mean")):
         raise ValueError("The supplied box summary is outside the measurements.")
     detail = {
         "category_before": {"points": len(before), "box": old["boxes"][category]},
@@ -55,9 +51,7 @@ def _category_change(fig, old, src, hit, a, b):
         for item in fig["spec"]["views"][0]["layers"]
         if item["dataset_id"] == old["dataset_id"]
     )
-    mark = next(
-        m for m in layer["marks"] if m["type"] == "boxplot" and m["position"] == i + 1
-    )
+    mark = next(m for m in layer["marks"] if m["type"] == "boxplot" and m["position"] == i + 1)
     mark["summary"] = summary
     return None, detail
 
@@ -68,13 +62,7 @@ def _facts(dataset, row):
         "points": len(dataset["columns"]["x"]["values"]),
         "columns": {k: c["label"] for k, c in dataset["columns"].items()},
         **(
-            {
-                "selected": {
-                    k: c["values"][row]
-                    for k, c in dataset["columns"].items()
-                    if k != "x"
-                }
-            }
+            {"selected": {k: c["values"][row] for k, c in dataset["columns"].items() if k != "x"}}
             if row is not None
             else {}
         ),
@@ -96,9 +84,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     opts = dict(prepared)
     if "boxes" in old and "link" not in old:
         if not isinstance(opts.get("box"), dict):
-            raise ValueError(
-                "Supply the processed replicates and selected category box summary."
-            )
+            raise ValueError("Supply the processed replicates and selected category box summary.")
         opts["boxes"] = {**old["boxes"], hit["category"]: opts.pop("box")}
     data, records, axes, cats = measurements(opts, name, rule, cache)
     if len(records) != 1:
@@ -117,13 +103,10 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             source = fig["datasets"][other["dataset_id"]]["provenance"]["sources"][0]
             if heading == identity or (
                 source["sha256"] == origin["sha256"]
-                and source["table_selection"]["sheet"]
-                == origin["table_selection"]["sheet"]
+                and source["table_selection"]["sheet"] == origin["table_selection"]["sheet"]
                 and source["column_indices"]["y"] == origin["column_indices"]["y"]
             ):
-                raise ValueError(
-                    "Selected column identifies another series in this figure."
-                )
+                raise ValueError("Selected column identifies another series in this figure.")
     if origin["table_selection"]["sample_row"] is not None and src["sample"] not in {
         old["sample"],
         source_label(sample_id, hit.get("link", {}).get("condition")),
@@ -137,9 +120,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
         or src["y_quantity"] != old["y_quantity"]
         or axes["x"]["quantity"] != scales["x"]["quantity"]
     ):
-        raise ValueError(
-            "Keep the same physical quantities, units and interval columns."
-        )
+        raise ValueError("Keep the same physical quantities, units and interval columns.")
     i, category_change = None, {}
     if cats and "link" in old:
         if (
@@ -153,9 +134,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             field = "statistics" if "statistics" in old else "box_review"
             prior = old[field][sample_id]
             if "review_with" in prior:
-                src[field][sample_id].update(
-                    review_with=prior["review_with"], checked_hash=None
-                )
+                src[field][sample_id].update(review_with=prior["review_with"], checked_hash=None)
     elif cats:
         i, category_change = _category_change(fig, old, src, hit, a, b)
     if "link" in old:
@@ -166,9 +145,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
         # The source rows keep their original order. Only the measured coordinates
         # identify cells, so sorting the input alone must not dirty a panel.
         def cells(cols):
-            return sorted(
-                zip(*(cols[k]["values"] for k in ("x", "y", "z")), strict=True)
-            )
+            return sorted(zip(*(cols[k]["values"] for k in ("x", "y", "z")), strict=True))
 
         same = cells(a) == cells(b)
     else:
@@ -189,9 +166,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
                 old[key] = src[key]
     if "boxes" in src and "link" in old or "z" in b:
         layer = next(
-            layer
-            for layer in fig["spec"]["views"][0]["layers"]
-            if layer["dataset_id"] == sid
+            layer for layer in fig["spec"]["views"][0]["layers"] if layer["dataset_id"] == sid
         )
         for mark in layer["marks"]:
             if mark["type"] == "boxplot":
@@ -250,13 +225,9 @@ def update(edit, request):
         key = (item["plot_id"], item["dataset_id"])
         hit = remaining.pop(key, None)
         if hit and hit.get("needs_binding"):
-            raise ValueError(
-                "Ambiguous name. Use plot bind to confirm the sample identity first."
-            )
+            raise ValueError("Ambiguous name. Use plot bind to confirm the sample identity first.")
         if not hit or not hit["can_revise"]:
-            raise ValueError(
-                "Choose each supported target once from this sample's impact list."
-            )
+            raise ValueError("Choose each supported target once from this sample's impact list.")
         fig = project.select(doc, key[0])
         if key[0] not in changed:
             changed[key[0]] = token(fig)
@@ -342,9 +313,7 @@ def refresh(edit, request):
         refreshing=True,
     )
     table_changes = [
-        dict(
-            table=k, before=previous.get(k, {}).get("sha256"), after=v["source"].sha256
-        )
+        dict(table=k, before=previous.get(k, {}).get("sha256"), after=v["source"].sha256)
         for k, v in tables.items()
         if v["source"].sha256 != previous.get(k, {}).get("sha256")
     ]
@@ -397,9 +366,7 @@ def refresh(edit, request):
         hit["link"]["table"] for _, hit in reviews
     }
     if invalid:
-        raise ValueError(
-            f"Review requires a linked statistics dependency: {sorted(invalid)}."
-        )
+        raise ValueError(f"Review requires a linked statistics dependency: {sorted(invalid)}.")
     from .external_stats import fingerprint
 
     for fig, hit in reviews:
@@ -415,9 +382,7 @@ def refresh(edit, request):
             unchanged.remove(hit)
             facts = _facts(fig["datasets"][data_id], 0)
             details.append({**hit, "before": facts, "after": facts, "delta": {}})
-        detail = next(
-            d for d in details if (d["plot_id"], d["dataset_id"]) == (pid, data_id)
-        )
+        detail = next(d for d in details if (d["plot_id"], d["dataset_id"]) == (pid, data_id))
         detail["reviewed_against"] = hit["link"]["review_panel"]
         record["checked_hash"] = checked
     if not details and not table_changes:

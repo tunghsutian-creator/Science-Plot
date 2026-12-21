@@ -53,11 +53,7 @@ def _parts(text, *, variables):
         elif match["star"] and not variables:
             yield _text(match[0])
         else:
-            payload = (
-                match["script"]
-                or match["power"]
-                or ("*" if match["star"] else match[0])
-            )
+            payload = match["script"] or match["power"] or ("*" if match["star"] else match[0])
             sub = match["lowered"] or match["op"] == "_"
             yield ("_{" if sub else "^{") + payload.translate(_PLAIN) + "}"
     yield _text(text[start:])
@@ -103,10 +99,8 @@ def _plain_label(value):
     # parenthesized unit switches off variable typography.
     suffix = re.search(r"\([^()]+\)\s*$", value)
     if suffix and not re.fullmatch(r"\([α-ω]\)", suffix[0].strip()):
-        quantity, unit = value[:suffix.start()], value[suffix.start():]
+        quantity, unit = value[: suffix.start()], value[suffix.start() :]
     else:
         quantity, unit = value, ""
     quantity = re.sub(r"\\([A-Za-z]+)", lambda m: _GREEK.get(m[1], m[0]), quantity)
-    return "".join(_parts(quantity, variables=True)) + "".join(
-        _parts(unit, variables=False)
-    )
+    return "".join(_parts(quantity, variables=True)) + "".join(_parts(unit, variables=False))

@@ -81,9 +81,7 @@ def test_repeated_bar_preference(tmp_path, renderer, kind, monkeypatch):
         if i < 2:
             preferences.remember(file, plan["apply_request"])
             out = tmp_path / f"next{i}.sciplot"
-            table = dict(
-                source=str(tmp_path / "p.csv"), layout="records", samples=list(styles)
-            )
+            table = dict(source=str(tmp_path / "p.csv"), layout="records", samples=list(styles))
             service.create(
                 dict(
                     style_from=file,
@@ -169,9 +167,7 @@ def test_bar_ink_below_pen_width(tmp_path, renderer, v):
     lo, hi = fig["spec"]["scales"][1]["domain"]
     rec = renderer.paint(figure.compile_plot(fig), tmp_path, False)
     page = pymupdf.open(rec["pdf"])[0]
-    assert any(
-        w["code"] == "sub_stroke_bar" for w in rec["publication_qa"]["soft"]
-    ) == bool(v)
+    assert any(w["code"] == "sub_stroke_bar" for w in rec["publication_qa"]["soft"]) == bool(v)
     small = [
         d["rect"].height * MM
         for d in page.get_drawings()
@@ -195,10 +191,7 @@ def test_borderless_and_empty_stack_keep_free_end(tmp_path, renderer):
         ],
     )
     page = paint(renderer, tmp_path, stack)
-    assert (
-        sum(d["type"] == "fs" and len(d["items"]) == 14 for d in page.get_drawings())
-        == 2
-    )
+    assert sum(d["type"] == "fs" and len(d["items"]) == 14 for d in page.get_drawings()) == 2
     (tmp_path / "borderless").mkdir()
     file, fig, _, _ = bars(tmp_path / "borderless")
     plan = service.intent(
@@ -264,10 +257,7 @@ def test_local_phase_and_invalid_ticks(tmp_path):
 @pytest.mark.parametrize("cycles", [0, 3, 7, 14])
 def test_visible_rule_and_bounded_key_retry(tmp_path, renderer, cycles):
     data = (
-        [
-            [(x, 10 * sin(x / 200 * pi * cycles + j * pi / 2)) for x in range(201)]
-            for j in range(2)
-        ]
+        [[(x, 10 * sin(x / 200 * pi * cycles + j * pi / 2)) for x in range(201)] for j in range(2)]
         if cycles
         else [[(0, 0), (5, 10), (10, 8)], [(0, 0), (5, 7), (10, 7)]]
     )
@@ -316,9 +306,7 @@ def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch, bin
     if binding == registry._V341:
         assert mark["field_palette"]["colors"][0] == "#440154"
     expected = figure.compile_plot(fig)["scalar_grids"]
-    monkeypatch.setitem(
-        FIELD_PALETTES, "viridis", tuple(reversed(FIELD_PALETTES["viridis"]))
-    )
+    monkeypatch.setitem(FIELD_PALETTES, "viridis", tuple(reversed(FIELD_PALETTES["viridis"])))
     assert figure.compile_plot(fig)["scalar_grids"] == expected
 
 
@@ -326,9 +314,7 @@ def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch, bin
 @pytest.mark.parametrize("size", ["60x55", "120x55"])
 @pytest.mark.parametrize("key", [True, False])
 def test_radar_fixed_frames(tmp_path, renderer, count, size, key):
-    labels = ["Density", "Force", "Mass", "Depth", "Gauge", "Proof", "Weight", "Yield"][
-        :count
-    ]
+    labels = ["Density", "Force", "Mass", "Depth", "Gauge", "Proof", "Weight", "Yield"][:count]
     axes = [
         dict(name=k, unit="g", direction="higher_is_better", scale_min=0, scale_max=10)
         for k in labels

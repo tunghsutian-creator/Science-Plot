@@ -1,11 +1,6 @@
 """Validate every path component before installing a delivery."""
+
 from pathlib import Path
-
-
-
-
-
-
 
 
 def reject_symlink_path(path: Path, *, error: str | None = None) -> None:

@@ -34,9 +34,7 @@ class Table:
 
     @property
     def headers(self):
-        return [
-            str(value).strip() if value is not None else "" for value in self.rows[0]
-        ]
+        return [str(value).strip() if value is not None else "" for value in self.rows[0]]
 
 
 def snapshot(source, sheet, cache):
@@ -81,9 +79,7 @@ def _parse(path, sheet, raw, digest):
             page = book.sheet_by_name(sheet)
             rows = [
                 [
-                    c.value
-                    if c.ctype in {xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_TEXT}
-                    else None
+                    c.value if c.ctype in {xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_TEXT} else None
                     for c in page.row(i)
                 ]
                 for i in range(page.nrows)
@@ -91,26 +87,18 @@ def _parse(path, sheet, raw, digest):
     elif suffix == ".xlsx":
         from openpyxl import load_workbook
 
-        book = load_workbook(
-            io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
-        )
+        book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
         try:
             if sheet is None and len(book.sheetnames) == 1:
                 sheet = book.sheetnames[0]
             if sheet not in book.sheetnames:
-                raise ValueError(
-                    f"Select one worksheet explicitly from {book.sheetnames}."
-                )
+                raise ValueError(f"Select one worksheet explicitly from {book.sheetnames}.")
             rows = list(book[sheet].values)
         finally:
             book.close()
     else:
         raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
-    if (
-        len(rows) < 2
-        or len(rows[0]) < 2
-        or any(len(row) != len(rows[0]) for row in rows)
-    ):
+    if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
         raise ValueError("Provide a rectangular table with a header and measurements.")
     return Table(path.name, digest, sheet, rows)
 
@@ -124,9 +112,7 @@ def number(value, row, column):
             return parsed
     except (ValueError, TypeError, OverflowError):
         pass
-    raise ValueError(
-        f"Expected a finite measurement at row {row + 1}, column {column + 1}."
-    )
+    raise ValueError(f"Expected a finite measurement at row {row + 1}, column {column + 1}.")
 
 
 def index_for(names, selector):
@@ -138,9 +124,7 @@ def index_for(names, selector):
         exact = [i for i, name in enumerate(names) if selector == name]
         if not exact:
             exact = [
-                i
-                for i, name in enumerate(names)
-                if normal(header(name)[0]) == normal(selector)
+                i for i, name in enumerate(names) if normal(header(name)[0]) == normal(selector)
             ]
         if len(exact) != 1:
             raise ValueError(
@@ -173,8 +157,7 @@ def dataset(
     selected = list(columns.values())
     end = len(table.rows)
     while end > start and all(
-        table.rows[end - 1][i] is None or not str(table.rows[end - 1][i]).strip()
-        for i in selected
+        table.rows[end - 1][i] is None or not str(table.rows[end - 1][i]).strip() for i in selected
     ):
         end -= 1
     if start >= end:
@@ -187,16 +170,13 @@ def dataset(
                 for row in table.rows[start:end]
             ]
             if not all(labels) or not grouped and len(set(labels)) != len(labels):
-                raise ValueError(
-                    "Use distinct nonempty categories for the processed values."
-                )
+                raise ValueError("Use distinct nonempty categories for the processed values.")
             codes = {label: i for i, label in enumerate(dict.fromkeys(labels), 1)}
             values = [codes[label] for label in labels]
             labels = list(codes)
         else:
             values = [
-                number(row[idx], i, idx)
-                for i, row in enumerate(table.rows[start:end], start)
+                number(row[idx], i, idx) for i, row in enumerate(table.rows[start:end], start)
             ]
         data[role] = {
             "values": values,

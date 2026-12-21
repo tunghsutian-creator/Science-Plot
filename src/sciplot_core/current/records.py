@@ -12,9 +12,7 @@ from .tables import normal, number
 
 
 def _field(names, key, *, required=False):
-    matches = [
-        i for i, name in enumerate(names) if normal(header(name)[0]) == normal(key)
-    ]
+    matches = [i for i, name in enumerate(names) if normal(header(name)[0]) == normal(key)]
     if not matches and not required:
         return None
     if len(matches) != 1 or header(names[matches[0]])[1]:
@@ -39,9 +37,7 @@ def _index(table):
             raise ValueError(f"{table.name} row {n + 1}: a Sample ID is required.")
         if component is not None and not group:
             raise ValueError(f"{table.name} row {n + 1}: missing Component.")
-        if group not in (None, "") and (
-            not isinstance(group, str) or group != group.strip()
-        ):
+        if group not in (None, "") and (not isinstance(group, str) or group != group.strip()):
             raise ValueError(f"{table.name} row {n + 1}: supply a text Condition.")
         rows[(sid, group or None)].append(n)
     return rows
@@ -53,15 +49,9 @@ def _channel(table, rule, link, role):
     custom = policy.get(role) == "custom" or (role == "z" and rule == "heatmap")
     if key not in catalog()["axes"] and not custom:
         raise ValueError(f"Select a controlled quantity, received {key!r}.")
-    indices = [
-        i
-        for i, name in enumerate(table.headers)
-        if quantity(rule, header(name)[0]) == key
-    ]
+    indices = [i for i, name in enumerate(table.headers) if quantity(rule, header(name)[0]) == key]
     if len(indices) != 1:
-        raise ValueError(
-            f"{table.name}: expected one {key} column, found {len(indices)}."
-        )
+        raise ValueError(f"{table.name}: expected one {key} column, found {len(indices)}.")
     i = indices[0]
     unit = header(table.headers[i])[1]
     if unit is None and role + "_unit" not in link.get("units", {}):
@@ -108,14 +98,10 @@ def _summary(table, rows, col, sid, link, kind):
             )
         detail["boxes"] = {sid: stats}
         if link.get("review_panel"):
-            detail["box_review"] = {
-                sid: dict(sample_id=sid, condition=condition, values=values)
-            }
+            detail["box_review"] = {sid: dict(sample_id=sid, condition=condition, values=values)}
         return observations, detail, {}
     if set(stats) != {"mean", "sd"}:
-        raise ValueError(
-            f"{sid}: use mean, sd and repeated value rows for a summary bar."
-        )
+        raise ValueError(f"{sid}: use mean, sd and repeated value rows for a summary bar.")
     record = dict(values=values, unit=unit, sample_id=sid, condition=condition, **stats)
     validate_statistics(record)
     detail["statistics"] = {sid: record}
@@ -161,9 +147,7 @@ def _matrix(table, rule, link, index):
         end=ordered[-1] + 1,
         details={},
     )
-    return dict(
-        source=replace(table, rows=raw, selection=trace), unit_row=None, x=0, y=1, z=2
-    )
+    return dict(source=replace(table, rows=raw, selection=trace), unit_row=None, x=0, y=1, z=2)
 
 
 def _masked_rows(table, key, mask, rows, cache):
@@ -195,18 +179,14 @@ def select(table, rule, sid, link, cache):
         cache[ident] = (key, set(), table)
     data_key, selected, _ = cache[ident]
     if data_key != key:
-        raise ValueError(
-            "All panels consuming one named table require the same input snapshot."
-        )
+        raise ValueError("All panels consuming one named table require the same input snapshot.")
     if "row_samples" in link:
         view = _matrix(table, rule, link, cache[key])
         selected.update(view["source"].selection["rows"])
         return view
     condition = link.get("component", link["condition"])
     if ("component" in link) != (_field(table.headers, "Component") is not None):
-        raise ValueError(
-            f"{table.name}: match components to an explicit Component column."
-        )
+        raise ValueError(f"{table.name}: match components to an explicit Component column.")
     rows = cache[key].get((sid, condition), [])
     if "row_mask" in link:
         rows = _masked_rows(table, key, link["row_mask"], rows, cache)
@@ -224,9 +204,7 @@ def select(table, rule, sid, link, cache):
         col = _field(names, field, required=True)
         parts = [str(table.rows[n][col]).strip().lower() for n in rows]
         if set(parts) - {"model", "extension"} or parts.count("model") < 2:
-            raise ValueError(
-                "Use model and extension with at least two model observations."
-            )
+            raise ValueError("Use model and extension with at least two model observations.")
         start = parts.index("model")
         stop = start + parts.count("model")
         if "extension" in parts[start:stop]:
@@ -243,14 +221,10 @@ def select(table, rule, sid, link, cache):
         if _field(names, "Statistic") is not None:
             rows, details, bounds = _summary(table, rows, col, sid, link, link["form"])
         elif len(rows) != 1 or link["form"] == "box":
-            raise ValueError(
-                f"{sid}: supply one value or an explicit Statistic column."
-            )
+            raise ValueError(f"{sid}: supply one value or an explicit Statistic column.")
         if "bounds" in link:
             if bounds or len(rows) != 1:
-                raise ValueError(
-                    "Absolute bounds require a single measurement without SD."
-                )
+                raise ValueError("Absolute bounds require a single measurement without SD.")
             for k, name in zip(("low", "high"), link["bounds"], strict=True):
                 matches = [i for i, h in enumerate(names) if header(h)[0] == name]
                 if len(matches) != 1 or canonical_unit(
@@ -273,9 +247,7 @@ def select(table, rule, sid, link, cache):
     else:
         bounds = {}
         if link.get("statistic") == "mean":
-            rows, evidence, bounds = _summary(
-                table, rows, columns["y"], sid, link, "bar"
-            )
+            rows, evidence, bounds = _summary(table, rows, columns["y"], sid, link, "bar")
             details.update(
                 statistic_rows=evidence["statistic_rows"],
                 mean_evidence=evidence["statistics"][sid],
@@ -318,7 +290,5 @@ def coverage(cache, profiles):
                 raise ValueError(
                     f"{key[1]} row {rows[0] + 1}: undeclared sample or condition {sid} / {condition}."
                 )
-            excluded.append(
-                dict(table=key[1], sample_id=sid, condition=condition, rows=unused)
-            )
+            excluded.append(dict(table=key[1], sample_id=sid, condition=condition, rows=unused))
     return excluded

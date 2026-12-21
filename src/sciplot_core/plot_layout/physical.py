@@ -13,9 +13,7 @@ def regions(frame, canvas, margins, first, with_key, column):
     width, height = canvas["width_mm"], canvas["height_mm"]
     side = None
     if first.get("facet"):
-        margins = dict(
-            zip(("left", "top", "right", "bottom"), frame["facet_mm"][:4], strict=True)
-        )
+        margins = dict(zip(("left", "top", "right", "bottom"), frame["facet_mm"][:4], strict=True))
     if "key_group" in first:
         if width >= 2 * column and with_key:
             left, top, right, bottom = frame["key_column_mm"]
@@ -68,17 +66,9 @@ def projection(spec, properties):
     margins, _ = regions(frame, layout, margins, first, key, value("canvas.width_mm"))
     w = layout["width_mm"] - margins["left"] - margins["right"]
     h = layout["height_mm"] - margins["top"] - margins["bottom"]
-    x, y = (
-        next(s["quantity"] for s in spec["scales"] if s["dimension"] == d) for d in "xy"
-    )
+    x, y = (next(s["quantity"] for s in spec["scales"] if s["dimension"] == d) for d in "xy")
     rows = (
-        len(
-            {
-                s["condition_key"]
-                for s in layers
-                if "condition_key" in s and "sample_key" not in s
-            }
-        )
+        len({s["condition_key"] for s in layers if "condition_key" in s and "sample_key" not in s})
         if key
         else 0
     )
@@ -86,9 +76,7 @@ def projection(spec, properties):
     reserve = None
     if "bar" in marks:
         top = (
-            max(frame["condition_top_mm"], 4.4 + row_height * rows)
-            if rows
-            else frame["bar_top_mm"]
+            max(frame["condition_top_mm"], 4.4 + row_height * rows) if rows else frame["bar_top_mm"]
         )
         pad = [0, 0, 0, top]
     elif "boxplot" in marks:
@@ -126,30 +114,19 @@ def projection(spec, properties):
                         ink,
                         style.get(
                             "marker_size_pt",
-                            (
-                                value("marker.diameter_pt")
-                                - value("marker.line_width_pt")
-                            )
-                            / 2,
+                            (value("marker.diameter_pt") - value("marker.line_width_pt")) / 2,
                         )
-                        + style.get(
-                            "marker_line_width_pt", value("marker.line_width_pt")
-                        )
-                        / 2,
+                        + style.get("marker_line_width_pt", value("marker.line_width_pt")) / 2,
                     )
                 if mark["type"] == "errorbar":
                     ink = max(
                         ink,
                         (
-                            style.get(
-                                "cap_width_pt", value("errorbar.adapter_cap_width_pt")
-                            )
-                            / 2
+                            style.get("cap_width_pt", value("errorbar.adapter_cap_width_pt")) / 2
                             if dim == "x"
                             else 0
                         )
-                        + style.get("line_width_pt", value("errorbar.line_width_pt"))
-                        / 2,
+                        + style.get("line_width_pt", value("errorbar.line_width_pt")) / 2,
                     )
                 ink = max(ink, style.get("line_width_pt", 0) / 2)
         gap = (
@@ -224,18 +201,13 @@ def curve_key_correction(size, spec, scale, geometry):
     from sciplot_core.rendering_contract.native_key_budget import native_key_budget
 
     view = spec["views"][0]
-    keys = [
-        g for g in spec["guides"] if g["visible"] and g["location"] == "inside-best"
-    ]
+    keys = [g for g in spec["guides"] if g["visible"] and g["location"] == "inside-best"]
     layers = [s for s in view["layers"] if s.get("visible", True)]
     if (
         len(keys) != 1
         or scale["direction"] == "descending"
         or len(spec["scales"]) != 2
-        or any(
-            "condition_key" in s or "key_group" in s or "overview_key" in s
-            for s in layers
-        )
+        or any("condition_key" in s or "key_group" in s or "overview_key" in s for s in layers)
         or any(m["type"] not in {"line", "rule"} for s in layers for m in s["marks"])
     ):
         return
@@ -243,8 +215,7 @@ def curve_key_correction(size, spec, scale, geometry):
     names = [
         key["labels"].get(s["id"], s["legend"]["label"])
         for s in layers
-        if s["legend"]["visible"]
-        and (not key["layer_ids"] or s["id"] in key["layer_ids"])
+        if s["legend"]["visible"] and (not key["layer_ids"] or s["id"] in key["layer_ids"])
     ]
     if not names:
         return
@@ -269,9 +240,7 @@ def curve_key_correction(size, spec, scale, geometry):
         rows=ceil(len(names) / cols),
         key_length_mm=key["style"].get("key_length_mm", value("legend.key_length_mm")),
         frame_visible=key["style"].get("frame_visible", value("legend.frame_visible")),
-        margin_size=key["style"].get(
-            "margin_size", value("legend.margin_font_fraction")
-        ),
+        margin_size=key["style"].get("margin_size", value("legend.margin_font_fraction")),
     )
     pad = edge + axis + frame["key_pad_mm"]
     if kw + 2 * pad > w or kh + 2 * pad > h:
@@ -293,8 +262,7 @@ def curve_key_correction(size, spec, scale, geometry):
                 segments.append((x, 0, x, h, r))
             else:
                 points = (
-                    (w * fraction(x, sx), h * (1 - fraction(y, scale)))
-                    for x, y in item.points
+                    (w * fraction(x, sx), h * (1 - fraction(y, scale))) for x, y in item.points
                 )
                 segments.extend((*a, *b, r) for a, b in pairwise(points))
     ink = Clearance((0, 0, w, h), frame, axis, edge, gap, segments)

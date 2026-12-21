@@ -21,15 +21,11 @@ class Parser(argparse.ArgumentParser):
 
 
 def commands(*, machine=False):
-    parser = (Parser if machine else argparse.ArgumentParser)(
-        prog="sciplot", allow_abbrev=False
-    )
+    parser = (Parser if machine else argparse.ArgumentParser)(prog="sciplot", allow_abbrev=False)
     cmds = parser.add_subparsers(dest="action", required=True)
 
     def sub(name):
-        return cmds.add_parser(
-            name, allow_abbrev=False, argument_default=argparse.SUPPRESS
-        )
+        return cmds.add_parser(name, allow_abbrev=False, argument_default=argparse.SUPPRESS)
 
     sub("mcp").add_argument("path", nargs="?", default=".")
     study = sub("study")
@@ -169,9 +165,7 @@ def commands(*, machine=False):
 
 def request_data(source):
     obj = decode_json(
-        sys.stdin.buffer.read()
-        if source == "-"
-        else Path(source).expanduser().read_bytes()
+        sys.stdin.buffer.read() if source == "-" else Path(source).expanduser().read_bytes()
     )
     if not isinstance(obj, dict):
         raise ValueError("A request must be a JSON object.")
@@ -183,11 +177,7 @@ def run(action, opts):
         from sciplot_core.study import handle
 
         source = opts.get("request", "{}")
-        request = (
-            decode_json(source)
-            if source.lstrip().startswith("{")
-            else request_data(source)
-        )
+        request = decode_json(source) if source.lstrip().startswith("{") else request_data(source)
         return handle(opts["path"], request)
     if action == "ai":
         from sciplot_core.current.dialogue import handle
@@ -199,8 +189,16 @@ def run(action, opts):
         from sciplot_core.rendering_contract.quantities import catalog
 
         from sciplot_core.policy.visual_identity import FIELD_PALETTES
-        return {**catalog(), "field_palettes":list(FIELD_PALETTES),
-                "custom_field_palette":{"id":"project_id", "colors":["#123456","#FEDCBA"],"reverse":False}}
+
+        return {
+            **catalog(),
+            "field_palettes": list(FIELD_PALETTES),
+            "custom_field_palette": {
+                "id": "project_id",
+                "colors": ["#123456", "#FEDCBA"],
+                "reverse": False,
+            },
+        }
     if action == "doctor":
         from sciplot_core.current.runtime import doctor
 
@@ -211,10 +209,7 @@ def run(action, opts):
             if set(opts) & set(payload):
                 raise ValueError("Specify each option only once.")
             opts.update(payload)
-        if (
-            "source" in opts
-            and not {"project_file", "append_to", "publish_to"} & opts.keys()
-        ):
+        if "source" in opts and not {"project_file", "append_to", "publish_to"} & opts.keys():
             opts["project_file"] = str(Path(opts["source"]).with_suffix(".sciplot"))
         return service.create(opts)
     if action == "open":
@@ -271,12 +266,8 @@ def _failure(exc):
             ),
             "request_failed",
         )
-    message = (
-        f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
-    )
-    result = dict(
-        ok=False, reason_code=code, message=message, issues=getattr(exc, "issues", [])
-    )
+    message = f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
+    result = dict(ok=False, reason_code=code, message=message, issues=getattr(exc, "issues", []))
     for key in ("step", "state", "generation", "panel", "delivery", "manifest_sha256"):
         if (value := getattr(exc, key, None)) is not None:
             result[key] = value
@@ -347,9 +338,7 @@ def main(argv=None):
         )
         return 130
     except Exception as exc:
-        print(
-            json.dumps(_failure(exc), ensure_ascii=False, default=str, allow_nan=False)
-        )
+        print(json.dumps(_failure(exc), ensure_ascii=False, default=str, allow_nan=False))
         return 2 if isinstance(exc, UsageError) else 1
     sys.stdout.buffer.write(line)
     return 0

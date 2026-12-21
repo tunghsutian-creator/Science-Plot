@@ -28,27 +28,43 @@ def suppression(layout: dict[str, Any], axes: list[dict[str, Any]]) -> set[str]:
         for dimension in ("x", "y"):
             if group.get(dimension) != "shared":
                 continue
-            candidates = [axis for axis in axes if axis["view_id"] in group["views"]
-                          and axis["side"] in ({"bottom", "top"} if dimension == "x" else {"left", "right"})
-                          and axis["visible"]]
+            candidates = [
+                axis
+                for axis in axes
+                if axis["view_id"] in group["views"]
+                and axis["side"] in ({"bottom", "top"} if dimension == "x" else {"left", "right"})
+                and axis["visible"]
+            ]
             for axis in candidates:
                 own = cells[axis["view_id"]]
                 for other in candidates:
-                    if other["id"] == axis["id"] or other["scale_id"] != axis["scale_id"] or other["side"] != axis["side"]:
+                    if (
+                        other["id"] == axis["id"]
+                        or other["scale_id"] != axis["scale_id"]
+                        or other["side"] != axis["side"]
+                    ):
                         continue
                     peer = cells[other["view_id"]]
                     track = "column" if dimension == "x" else "row"
-                    aligned = own[track] == peer[track] and own.get(track + "_span", 1) == peer.get(track + "_span", 1)
-                    outer = {"bottom": peer["row"] + peer.get("row_span", 1) > own["row"] + own.get("row_span", 1),
-                             "top": peer["row"] < own["row"], "left": peer["column"] < own["column"],
-                             "right": peer["column"] + peer.get("column_span", 1) > own["column"] + own.get("column_span", 1)}[axis["side"]]
+                    aligned = own[track] == peer[track] and own.get(track + "_span", 1) == peer.get(
+                        track + "_span", 1
+                    )
+                    outer = {
+                        "bottom": peer["row"] + peer.get("row_span", 1)
+                        > own["row"] + own.get("row_span", 1),
+                        "top": peer["row"] < own["row"],
+                        "left": peer["column"] < own["column"],
+                        "right": peer["column"] + peer.get("column_span", 1)
+                        > own["column"] + own.get("column_span", 1),
+                    }[axis["side"]]
                     if aligned and outer:
                         hidden.add(axis["id"])
     return hidden
 
 
-def decoration_budget(axes: list[dict[str, Any]], hidden: set[str], *, panel_label_height_mm: float,
-                      has_label: bool) -> dict[str, float]:
+def decoration_budget(
+    axes: list[dict[str, Any]], hidden: set[str], *, panel_label_height_mm: float, has_label: bool
+) -> dict[str, float]:
     budget = {side: 2.0 for side in ("left", "right", "top", "bottom")}
     budget.update(min_width=12.0, min_height=12.0)
     if has_label:
@@ -101,10 +117,15 @@ def compact_right_power10_budget(axis: dict[str, Any]) -> float | None:
     # Two base digits plus the largest signed superscript exponent. These
     # remain conservative glyph estimates; the renderer measures actual ink.
     tick_width = em * (2 * 0.72 + 0.50 * max(len(str(exp)) for exp in exponents))
-    tick_length = float(style["tick_length_pt"]) * PT_MM if style["tick_direction"] == "out" else 0.0
+    tick_length = (
+        float(style["tick_length_pt"]) * PT_MM if style["tick_direction"] == "out" else 0.0
+    )
     padding = float(style.get("tick_label_padding_pt", 0.0)) * PT_MM
-    title_width = (1.20 * em + float(style.get("label_padding_pt", 0.0)) * PT_MM
-                   if axis["label_visible"] and axis["label"] else 0.0)
+    title_width = (
+        1.20 * em + float(style.get("label_padding_pt", 0.0)) * PT_MM
+        if axis["label_visible"] and axis["label"]
+        else 0.0
+    )
     return tick_width + tick_length + padding + title_width + 2.0
 
 
@@ -121,8 +142,11 @@ def guide_metrics(guide: dict[str, Any]) -> tuple[float, float, float]:
         # Native corner keys inset by one line-height on both axes.
         return native_key_budget(
             label_cells=max((_text_cells(label) for label in labels), default=0),
-            font_size_pt=font, key_length_mm=float(style["key_length_mm"]),
-            columns=columns, rows=max(1, rows), frame_visible=bool(style["frame_visible"]),
+            font_size_pt=font,
+            key_length_mm=float(style["key_length_mm"]),
+            columns=columns,
+            rows=max(1, rows),
+            frame_visible=bool(style["frame_visible"]),
             margin_size=float(style["margin_size"]),
         )
     cell_width = max((text_width_mm(label, font) for label in labels), default=0.0) + 9.0

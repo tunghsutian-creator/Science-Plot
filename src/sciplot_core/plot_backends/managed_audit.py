@@ -5,6 +5,7 @@ import re
 import math
 from typing import Any
 
+
 def _value(value: Any) -> Any:
     if hasattr(value, "tolist"):
         value = value.tolist()
@@ -42,11 +43,16 @@ def native_state(loaded: Any) -> dict[str, Any]:
                 except ValueError:
                     # Some unused upstream stylesheet aliases point at settings
                     # absent from that widget type. Preserve the alias itself.
-                    result[path] = {"unresolved_alias": str(getattr(item, "relpath", "")),
-                                    "value": _value(getattr(item, "_val", None))}
+                    result[path] = {
+                        "unresolved_alias": str(getattr(item, "relpath", "")),
+                        "value": _value(getattr(item, "_val", None)),
+                    }
                 if item.isReference():
                     ref = item.getReference()
-                    bindings[f"{group_path}/{path}"] = {"kind": type(ref).__name__, "paths": ref.getPaths()}
+                    bindings[f"{group_path}/{path}"] = {
+                        "kind": type(ref).__name__,
+                        "paths": ref.getPaths(),
+                    }
                 elif getattr(item, "relpath", None) is not None:
                     bindings[f"{group_path}/{path}"] = {"kind": "forward", "path": item.relpath}
         return result
@@ -56,18 +62,33 @@ def native_state(loaded: Any) -> dict[str, Any]:
     def collect(path: str, widget: Any) -> None:
         nonlocal group_path
         group_path = str(path)
-        nodes[str(path)] = {"type": str(widget.typename), "settings": settings(widget.settings),
-                            "children": [child.name for child in widget.children]}
+        nodes[str(path)] = {
+            "type": str(widget.typename),
+            "settings": settings(widget.settings),
+            "children": [child.name for child in widget.children],
+        }
 
     loaded.walkNodes(collect, nodetypes=("widget",))
-    datasets = {name: {"class": f"{type(data).__module__}.{type(data).__name__}",
-                       "linked": getattr(data, "linked", None) is not None,
-                       "tags": sorted(getattr(data, "tags", set())),
-                       "dimensions": int(data.dimensions), "data": _value(data.data),
-                       "serr": _value(getattr(data, "serr", None)),
-                       "perr": _value(getattr(data, "perr", None)),
-                       "nerr": _value(getattr(data, "nerr", None)),
-                       **({"centres": _value(data.getPixelCentres())} if int(data.dimensions) == 2 else {})}
-                for name, data in loaded.data.items()}
-    return {"widgets": nodes, "setting_bindings": bindings, "datasets": datasets, "customs": {name: _value(getattr(loaded.evaluate, name)) for name in
-            ("def_imports", "def_definitions", "def_colors", "def_colormaps")}}
+    datasets = {
+        name: {
+            "class": f"{type(data).__module__}.{type(data).__name__}",
+            "linked": getattr(data, "linked", None) is not None,
+            "tags": sorted(getattr(data, "tags", set())),
+            "dimensions": int(data.dimensions),
+            "data": _value(data.data),
+            "serr": _value(getattr(data, "serr", None)),
+            "perr": _value(getattr(data, "perr", None)),
+            "nerr": _value(getattr(data, "nerr", None)),
+            **({"centres": _value(data.getPixelCentres())} if int(data.dimensions) == 2 else {}),
+        }
+        for name, data in loaded.data.items()
+    }
+    return {
+        "widgets": nodes,
+        "setting_bindings": bindings,
+        "datasets": datasets,
+        "customs": {
+            name: _value(getattr(loaded.evaluate, name))
+            for name in ("def_imports", "def_definitions", "def_colors", "def_colormaps")
+        },
+    }

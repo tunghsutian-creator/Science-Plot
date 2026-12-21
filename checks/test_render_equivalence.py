@@ -14,18 +14,14 @@ from sciplot_core.rendering_contract.current_inside_best import score_inside_bes
 @pytest.mark.parametrize("clearance", [0.0, 1e-10, 1.0, 4.0])
 def test_corner_metrics_match_exhaustive_distances(clearance):
     # Use powers of two so the recorded rectangle coordinates are exact.
-    footprint = dict(
-        graph_width_mm=64, graph_height_mm=32, box_width_mm=16, box_height_mm=8
-    )
+    footprint = dict(graph_width_mm=64, graph_height_mm=32, box_width_mm=16, box_height_mm=8)
     rng = Random(321)
     cloud = [(rng.random(), rng.random()) for _ in range(4096)]
     edge = 2 / 64
     # Exact edges, overlaps, thresholds, strictly separated curves and ties.
     boundary = [(edge - delta / 64, 0.125) for delta in (0, 1e-10, 1e-9, 1e-8, 1, 2)]
     for samples in ([], [(0.5, 0.5)], boundary * 3, cloud, cloud[::-1]):
-        result = score_inside_best(
-            samples, footprint, edge_padding_mm=2, clearance_mm=clearance
-        )
+        result = score_inside_best(samples, footprint, edge_padding_mm=2, clearance_mm=clearance)
         for item in result["candidates"].values():
             left, right, bottom, top = item["rectangle_fraction"]
             distances = [

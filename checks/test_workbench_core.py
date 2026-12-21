@@ -36,11 +36,7 @@ def register_args():
 def creation():
     return dict(
         paper=dict(
-            tables=dict(
-                curve=dict(
-                    source="prepared/curves.csv", samples=["A"], layout="records"
-                )
-            ),
+            tables=dict(curve=dict(source="prepared/curves.csv", samples=["A"], layout="records")),
             samples=dict(A=dict(marker="circle", color="#4477aa")),
         ),
         figures=[dict(name="Fig1a", table="curve", rule_id="tensile_curve")],
@@ -148,10 +144,7 @@ def test_native_review_and_rollback(tmp_path, monkeypatch):
             m.setattr(os, "replace", failed)
             with pytest.raises(OSError, match="simulated"):
                 p.accept(w, a)
-        assert (
-            old == w.file.read_bytes()
-            and pdf == (tmp_path / "figures/Fig1a.pdf").read_bytes()
-        )
+        assert old == w.file.read_bytes() and pdf == (tmp_path / "figures/Fig1a.pdf").read_bytes()
         p.accept(w, a)
         with pytest.raises(project.Conflict):
             p.accept(w, b)
@@ -208,9 +201,7 @@ def test_cli_delivery_and_protocol(tmp_path):
     assert handle(w.root, dict(op="deliver", tiff=True))["verified"] == 1
 
     def msg(i, method, **args):
-        return json.dumps(
-            dict(id=i, method=method, jsonrpc="2.0", params=args)
-        ).encode()
+        return json.dumps(dict(id=i, method=method, jsonrpc="2.0", params=args)).encode()
 
     raw = msg(1, "tools/list")
     frame = f"Content-Length: {len(raw)}\r\n\r\n".encode() + raw
@@ -224,9 +215,9 @@ def test_cli_delivery_and_protocol(tmp_path):
     hdr, data = out.split(b"\r\n\r\n", 1)
     size = int(hdr.split(b":")[1])
     assert len(json.loads(data[:size])["result"]["tools"]) == 6
-    assert json.loads(json.loads(data[size:])["result"]["content"][0]["text"])["watch"][
-        "s1"
-    ] == [[1, 1, 5]]
+    assert json.loads(json.loads(data[size:])["result"]["content"][0]["text"])["watch"]["s1"] == [
+        [1, 1, 5]
+    ]
 
 
 def test_revise_and_append(tmp_path):
@@ -250,10 +241,7 @@ def test_revise_and_append(tmp_path):
     table = w.root / "prepared/curves.csv"
     table.write_text(table.read_text().replace("2,7", "2,6"))
     assert handle(tmp_path, {})["drift"][0]["code"] == "prepared_changed"
-    assert (
-        "source"
-        in apply("revise", refresh=[dict(table="curve")])["Fig1a"]["change_kinds"]
-    )
+    assert "source" in apply("revise", refresh=[dict(table="curve")])["Fig1a"]["change_kinds"]
     assert not handle(tmp_path, {})["drift"]
 
 

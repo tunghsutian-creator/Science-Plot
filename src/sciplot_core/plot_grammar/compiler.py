@@ -105,9 +105,7 @@ def _guides(
     scopes: list[dict[str, Any]],
     resolver: StyleResolver,
 ) -> list[dict[str, Any]]:
-    layers = {
-        layer["id"]: (view["id"], layer) for view in views for layer in view["layers"]
-    }
+    layers = {layer["id"]: (view["id"], layer) for view in views for layer in view["layers"]}
     view_lookup = {view["id"]: view for view in spec["views"]}
     guides = []
     for guide in spec["guides"]:
@@ -130,12 +128,8 @@ def _guides(
             for key, value in guide.items()
             if key not in {"layer_ids", "order", "labels", "style"}
         }
-        local_scopes = scopes + (
-            [view_lookup[scope]["style"]] if scope is not None else []
-        )
-        result["style"] = resolver.resolve(
-            guide["id"], "legend", local_scopes, guide["style"]
-        )
+        local_scopes = scopes + ([view_lookup[scope]["style"]] if scope is not None else [])
+        result["style"] = resolver.resolve(guide["id"], "legend", local_scopes, guide["style"])
         result["entries"] = [
             {
                 "layer_id": name,
@@ -257,9 +251,7 @@ def fit_figure_width(
                     "layout_invalid_plot_extent",
                 }:
                     raise
-                attempts.append(
-                    {"width_mm": width, "status": "no_space", "reason_code": code}
-                )
+                attempts.append({"width_mm": width, "status": "no_space", "reason_code": code})
                 if code == "layout_insufficient_plot_space":
                     break
             else:
@@ -283,8 +275,6 @@ def fit_figure_width(
                 attempts.append({"width_mm": width, "status": "fit"})
                 return candidate, attempts, result["layout_qa"]["soft"]
     return fallback, attempts, fallback_warnings
-
-
 
 
 def _panel_label_style(view, resolver, result):
@@ -324,11 +314,7 @@ def _project_views(spec, scales, scopes, resolver):
             ),
             "axes": [],
             "layers": [],
-            **(
-                {"display_stack": view["display_stack"]}
-                if "display_stack" in view
-                else {}
-            ),
+            **({"display_stack": view["display_stack"]} if "display_stack" in view else {}),
         }
         if resolver.binding is not None:
             _panel_label_style(view, resolver, result)
@@ -339,9 +325,7 @@ def _project_views(spec, scales, scopes, resolver):
                 view_id=view["id"],
                 style=resolver.resolve(axis["id"], "axis", view_scopes, axis["style"]),
                 tick_labels=deepcopy(
-                    axis.get(
-                        "tick_labels", [format(value, ".6g") for value in axis["ticks"]]
-                    )
+                    axis.get("tick_labels", [format(value, ".6g") for value in axis["ticks"]])
                 ),
             )
             if resolver.binding is not None:
@@ -359,9 +343,7 @@ def _project_views(spec, scales, scopes, resolver):
             else sorted(view["layers"], key=lambda item: item["z_order"])
         )
         for series_index, layer in enumerate(layer_order):
-            resolved = {
-                key: deepcopy(value) for key, value in layer.items() if key != "style"
-            }
+            resolved = {key: deepcopy(value) for key, value in layer.items() if key != "style"}
             for mark in resolved["marks"]:
                 mark["style"] = resolver.resolve(
                     mark["id"],
@@ -434,9 +416,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
             panel_margins["right"] = 21
     scalar_grids = resolve_scalar_grids(views, datasets, resolver.binding)
     if scalar_grids:
-        assert (
-            panel_margins is not None
-        )  # validate_scalar_scope requires a bound house frame.
+        assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
         if first.get("facet") and not frame:
             panel_margins = dict(left=17, right=3, top=3, bottom=11)
         elif not first.get("facet"):
@@ -470,8 +450,6 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                     mark["width_data"] = min(mark["width_data"], cap)
 
 
-
-
 def _strip_layout_anchors(views, guides):
     for view in views:
         for axis in view["axes"]:
@@ -493,10 +471,7 @@ def _strip_layout_anchors(views, guides):
 
 
 def _final_guides(spec, views, layout, flat_axes, guides, composite, resolver):
-    axes = {
-        axis["id"]: axis
-        for axis in resolve_axis_text(layout, flat_axes, spec["scales"])
-    }
+    axes = {axis["id"]: axis for axis in resolve_axis_text(layout, flat_axes, spec["scales"])}
     for view in views:
         view["axes"] = [axes[axis["id"]] for axis in view["axes"]]
     guides = resolve_guides(layout, guides)
@@ -510,9 +485,7 @@ def _final_guides(spec, views, layout, flat_axes, guides, composite, resolver):
     return guides
 
 
-def _stack_annotations(
-    spec, views, scales, layout, display, scopes, resolver, datasets, guides
-):
+def _stack_annotations(spec, views, scales, layout, display, scopes, resolver, datasets, guides):
     if resolver.binding is None:
         # Historical unbound stacks may use z-order rather than source order.
         # Preserve their rendered stack without replaying unaffected curves.
@@ -527,9 +500,7 @@ def _stack_annotations(
             display = {**display, **resolve_display_curves(reordered, datasets)}
     annotation_spec = spec
     if any("display_stack" in view for view in views):
-        label_style = resolver.resolve(
-            "display-stack:label-size", "annotation", scopes, {}
-        )
+        label_style = resolver.resolve("display-stack:label-size", "annotation", scopes, {})
         labels = stack_labels(
             views,
             scales,
@@ -570,16 +541,10 @@ def _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_gr
         resolver.trace["figure:panel_margins_mm"] = {
             "value": panel_margins,
             "source": "RenderingStyleContract",
-            **(
-                {"colorbar_right_reservation_mm": COLORBAR_RIGHT_MARGIN_MM}
-                if scalar_grids
-                else {}
-            ),
+            **({"colorbar_right_reservation_mm": COLORBAR_RIGHT_MARGIN_MM} if scalar_grids else {}),
         }
         additional = []
-        assert (
-            panel_margins is not None
-        )  # A bound house layout has explicit physical margins.
+        assert panel_margins is not None  # A bound house layout has explicit physical margins.
         layout_policy = spec.get("axis_layout_policy")
         for panel in layout["panels"] if layout_policy is not None else []:
             cx, cy, cw, ch = panel["cell_mm"]
@@ -653,9 +618,7 @@ def _compile_projected(
             "publication_qa",
             issues=qa["hard"],
         )
-    background = _layout_trace(
-        spec, resolver, layout_input, layout, panel_margins, scalar_grids
-    )
+    background = _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_grids)
     # The seal owns the detached IR snapshot, including its scientific arrays.
     return _seal_compiled_figure(
         {
@@ -665,17 +628,11 @@ def _compile_projected(
             "presentation_hash": presentation_hash,
             "figure": {
                 "id": spec["id"],
-                "background_color": spec["theme"]
-                .get("background_color", background)
-                .lower(),
+                "background_color": spec["theme"].get("background_color", background).lower(),
             },
             "datasets": datasets,
             "scales": [
-                {
-                    key: deepcopy(value)
-                    for key, value in scale.items()
-                    if key != "domain_rule"
-                }
+                {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
                 for scale in spec["scales"]
             ],
             "views": views,

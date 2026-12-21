@@ -41,9 +41,7 @@ def linear_ticks(domain: list[float]) -> list[float]:
 def publication_bounds(low, high, profile, rows, height, minimum, unified):
     """Reserve a fraction of the final plotting height, including any in-frame key."""
     span = (high - low) or abs(high) or 1.0
-    margin = {"box": 0.12, "phase": 0.16, "category": 0.12, "bar": 0.12}.get(
-        profile, 0.075
-    )
+    margin = {"box": 0.12, "phase": 0.16, "category": 0.12, "bar": 0.12}.get(profile, 0.075)
     bottom = 0 if minimum is not None else margin
     top = max(margin, min(0.55, (1.55 + rows * 3.55) / height)) if rows else margin
     if unified:
@@ -88,9 +86,7 @@ def publication_bounds(low, high, profile, rows, height, minimum, unified):
             )
             if n * step * unit >= b * (0.98 if rows else 1 - 1e-10)
         ]
-        end, count = min(
-            options, key=lambda item: abs(item[0] / b - 1) + 0.018 * abs(item[1] - 5)
-        )
+        end, count = min(options, key=lambda item: abs(item[0] / b - 1) + 0.018 * abs(item[1] - 5))
         return [0, end], [float(f"{end * i / count:.12g}") for i in range(count + 1)]
     step = _linear_step(a, b)
     quantum = step / 5
@@ -98,11 +94,7 @@ def publication_bounds(low, high, profile, rows, height, minimum, unified):
     def snap(value, sign):
         v = sign * value
         major = math.ceil(v / step - 1e-10) * step
-        rounded = (
-            major
-            if major - v <= room * 0.043
-            else math.ceil(v / quantum - 1e-10) * quantum
-        )
+        rounded = major if major - v <= room * 0.043 else math.ceil(v / quantum - 1e-10) * quantum
         return float(f"{sign * rounded:.14g}")
 
     return [snap(a, -1), snap(b, 1)], None
@@ -111,9 +103,7 @@ def publication_bounds(low, high, profile, rows, height, minimum, unified):
 def _fit_space(low, high, physical, minimum, maximum, transform, quantity, ink_aware=True):
     length, before, after = physical
     if length <= before + after:
-        raise ValueError(
-            "Insufficient physical space for data and key. Select a larger frame."
-        )
+        raise ValueError("Insufficient physical space for data and key. Select a larger frame.")
     logarithmic = transform == "log"
 
     def unit(v):
@@ -158,18 +148,14 @@ def _readable_x(domain, ticks, log, width):
     lo, hi = domain
     if log:
         decades = [
-            v
-            for v in ticks
-            if math.isclose(math.log10(v), round(math.log10(v)), abs_tol=1e-10)
+            v for v in ticks if math.isclose(math.log10(v), round(math.log10(v)), abs_tol=1e-10)
         ]
         for mantissa in (5, 2):
             candidates = sorted(
                 set(decades)
                 | {
                     mantissa * 10.0**i
-                    for i in range(
-                        math.floor(math.log10(lo)), math.ceil(math.log10(hi))
-                    )
+                    for i in range(math.floor(math.log10(lo)), math.ceil(math.log10(hi)))
                     if lo <= mantissa * 10.0**i <= hi
                 }
             )
@@ -183,13 +169,10 @@ def _readable_x(domain, ticks, log, width):
             break
         start = math.ceil(lo / step - 1e-10)
         values = [
-            float(f"{(i + start) * step:.12g}")
-            for i in range(10)
-            if lo <= (i + start) * step <= hi
+            float(f"{(i + start) * step:.12g}") for i in range(10) if lo <= (i + start) * step <= hi
         ]
         if len(values) >= 4 and (
-            not log
-            or math.log(values[-1] / values[-2]) / math.log(hi / lo) * width >= 7
+            not log or math.log(values[-1] / values[-2]) / math.log(hi / lo) * width >= 7
         ):
             return values
     return ticks
@@ -235,13 +218,13 @@ def numeric_axis(
         if profile == "category" and padding is None and not physical:
             # A connected categorical series has few points and often a top key.
             padding = (0.16, 0.20 if rows else 0.16)
-        automatic = log_domain(
-            values, dimension, padding, compact=bool(profile), unified=unified
-        )
+        automatic = log_domain(values, dimension, padding, compact=bool(profile), unified=unified)
     else:
         raise ValueError("Only linear and log current-view transforms are supported.")
     if physical and padding is None and (minimum is None or maximum is None):
-        automatic = _fit_space(min(values), max(values), physical, minimum, maximum, transform, quantity, ink_aware)
+        automatic = _fit_space(
+            min(values), max(values), physical, minimum, maximum, transform, quantity, ink_aware
+        )
         if quantity == "phase" and maximum is None and 30 <= max(values) <= 90:
             span = max(values) - min(values)
             if span >= phase_anchor_fraction * (90 - automatic[0]):
@@ -257,9 +240,7 @@ def numeric_axis(
         or transform == "log"
         and domain[0] <= 0
     ):
-        raise ValueError(
-            "The current endpoint rules do not produce a finite increasing domain."
-        )
+        raise ValueError("The current endpoint rules do not produce a finite increasing domain.")
     if transform == "linear":
         ticks = aligned or linear_ticks(domain)
         if unified and profile == "phase" and 30 <= domain[1] - domain[0] <= 115:
@@ -272,15 +253,25 @@ def numeric_axis(
             )
     else:
         ticks = _log_ticks(domain, domain, dimension)
-        if physical and ticks == domain and not all(
-            math.isclose(math.log10(v),round(math.log10(v)),abs_tol=1e-10) for v in ticks
+        if (
+            physical
+            and ticks == domain
+            and not all(
+                math.isclose(math.log10(v), round(math.log10(v)), abs_tol=1e-10) for v in ticks
+            )
         ):
             # Arbitrary log endpoints can carry 15 digits. Label short, evenly
             # spaced values within this window, never the raw float bounds.
             ticks = linear_ticks(domain)
-            if math.log10(domain[1]/domain[0]) > .65:
-                short = [m*10.**i for i in range(math.floor(math.log10(domain[0])), math.ceil(math.log10(domain[1]))+1)
-                         for m in (1,2,5) if domain[0] <= m*10.**i <= domain[1]]
+            if math.log10(domain[1] / domain[0]) > 0.65:
+                short = [
+                    m * 10.0**i
+                    for i in range(
+                        math.floor(math.log10(domain[0])), math.ceil(math.log10(domain[1])) + 1
+                    )
+                    for m in (1, 2, 5)
+                    if domain[0] <= m * 10.0**i <= domain[1]
+                ]
                 if len(short) >= 3:
                     ticks = short
         if (
@@ -300,23 +291,42 @@ def numeric_axis(
                     if domain[0] <= 5 * 10.0**i <= domain[1]
                 }
             )
-    if physical and dimension == "x" and (transform == "linear" or math.log10(domain[1]/domain[0]) >= 1.5):
+    if (
+        physical
+        and dimension == "x"
+        and (transform == "linear" or math.log10(domain[1] / domain[0]) >= 1.5)
+    ):
         ticks = _readable_x(domain, ticks, transform == "log", physical[0])
-    if (physical and ink_aware and dimension == "x" and transform == "log"
-            and len(ticks) < 4 and physical[0] >= 34 and math.log10(domain[1]/domain[0]) < 1.5):
-        middle = sorted(set(ticks) | {m * 10.**n for m in (2,5)
-                        for n in range(math.floor(math.log10(domain[0])),math.ceil(math.log10(domain[1])))
-                        if domain[0] < m*10.**n < domain[1]})
-        if len(middle) >= 4 and all(math.log(b/a)*physical[0] >= 7*math.log(domain[1]/domain[0])
-                                    for a,b in zip(middle,middle[1:],strict=False)):
+    if (
+        physical
+        and ink_aware
+        and dimension == "x"
+        and transform == "log"
+        and len(ticks) < 4
+        and physical[0] >= 34
+        and math.log10(domain[1] / domain[0]) < 1.5
+    ):
+        middle = sorted(
+            set(ticks)
+            | {
+                m * 10.0**n
+                for m in (2, 5)
+                for n in range(math.floor(math.log10(domain[0])), math.ceil(math.log10(domain[1])))
+                if domain[0] < m * 10.0**n < domain[1]
+            }
+        )
+        if len(middle) >= 4 and all(
+            math.log(b / a) * physical[0] >= 7 * math.log(domain[1] / domain[0])
+            for a, b in zip(middle, middle[1:], strict=False)
+        ):
             ticks = middle
     if physical and quantity == "offset_heat_flow" and transform == "linear":
-        unit = 10**math.floor(math.log10((domain[1]-domain[0])/3))
-        for factor in (1,2,2.5,5,10):
-            step = factor*unit
-            start = math.ceil(domain[0]/step)
-            if math.floor(domain[1]/step)-start == 3:
-                ticks=[(i+start)*step for i in range(4)]
+        unit = 10 ** math.floor(math.log10((domain[1] - domain[0]) / 3))
+        for factor in (1, 2, 2.5, 5, 10):
+            step = factor * unit
+            start = math.ceil(domain[0] / step)
+            if math.floor(domain[1] / step) - start == 3:
+                ticks = [(i + start) * step for i in range(4)]
                 break
     return domain, ticks
 

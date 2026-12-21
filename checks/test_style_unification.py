@@ -48,9 +48,7 @@ def test_native_key_paths(renderer, tmp_path, opts):
     page = paint(renderer, tmp_path, fig)
     paths = page.get_drawings()
     (left,) = [
-        d
-        for d in paths
-        if d["type"] == "s" and d["rect"].height > 80 and not d["rect"].width
+        d for d in paths if d["type"] == "s" and d["rect"].height > 80 and not d["rect"].width
     ]
     assert left["width"] == pytest.approx(0.8)
     weight = opts.get("line_width_pt", 1.0)
@@ -64,30 +62,29 @@ def test_native_key_paths(renderer, tmp_path, opts):
         group = [d for d in paths if d["fill"] == pytest.approx(rgb)]
         # Opaque circles use a combined path. Squares use a separate outline.
         glyphs = [
-            d["rect"] + (-.4,-.4,.4,.4)
+            d["rect"] + (-0.4, -0.4, 0.4, 0.4)
             for d in paths
-            if d["color"] == pytest.approx(rgb) and d["width"] == pytest.approx(.8)
-            and 2.8 < d["rect"].width < 4.1 and d["rect"].height > 2.8
+            if d["color"] == pytest.approx(rgb)
+            and d["width"] == pytest.approx(0.8)
+            and 2.8 < d["rect"].width < 4.1
+            and d["rect"].height > 2.8
         ]
         assert (
-            len(glyphs) == 5
-            and max(g.width for g in glyphs) - min(g.width for g in glyphs) <= 0.15
+            len(glyphs) == 5 and max(g.width for g in glyphs) - min(g.width for g in glyphs) <= 0.15
         )
         if style["marker"] == "circle":
-            assert glyphs[0].width == pytest.approx(4.8 if "marker_size_pt" in opts else 4, abs=0.02)
+            assert glyphs[0].width == pytest.approx(
+                4.8 if "marker_size_pt" in opts else 4, abs=0.02
+            )
         (key,) = [d["rect"] for d in group if 10 < d["rect"].width < 15]
         (curve,) = [d for d in group if d["rect"].width > 60]
         assert key.height == pytest.approx(weight, abs=0.01)
         assert any(
-            item[0] == "l" and abs(dist(*item[1:]) - weight) < 0.005
-            for item in curve["items"]
+            item[0] == "l" and abs(dist(*item[1:]) - weight) < 0.005 for item in curve["items"]
         )
         axis = left["rect"]
         assert (
-            min(
-                key.x0 - axis.x0, bottom.x1 - key.x1, key.y0 - axis.y0, axis.y1 - key.y1
-            )
-            * MM
+            min(key.x0 - axis.x0, bottom.x1 - key.x1, key.y0 - axis.y0, axis.y1 - key.y1) * MM
             - 0.4 * MM
             >= 1.8
         )
@@ -157,9 +154,7 @@ def test_strip_caps_and_boxes(renderer, tmp_path):
     page = paint(renderer, tmp_path, bar)
     paths = page.get_drawings()
     strips = [
-        d["rect"]
-        for d in paths
-        if d["type"] == "f" and abs(d["rect"].height * MM - 1.8) < 0.01
+        d["rect"] for d in paths if d["type"] == "f" and abs(d["rect"].height * MM - 1.8) < 0.01
     ]
     assert len(strips) == 4
     caps = [d for d in paths if d["type"] == "s" and abs(d["rect"].width - 4) < 0.05]
@@ -169,24 +164,27 @@ def test_strip_caps_and_boxes(renderer, tmp_path):
         for d in paths
         if d["type"] == "s" and not d["rect"].width and d["rect"].height > 80
     ]
-    labels = [
-        pymupdf.Rect(w[:4]) for w in page.get_text("words") if w[4] in ("dry", "wet")
-    ]
+    labels = [pymupdf.Rect(w[:4]) for w in page.get_text("words") if w[4] in ("dry", "wet")]
     assert len(labels) == 2
     assert (min(r.x0 for r in strips) - axis.x0 - 0.4) * MM >= 1.8
-    assert (
-        min(d["rect"].y0 for d in caps) - 0.5 - max(r.y1 for r in strips + labels)
-    ) * MM >= 1.5
+    assert (min(d["rect"].y0 for d in caps) - 0.5 - max(r.y1 for r in strips + labels)) * MM >= 1.5
     paths = paint(renderer, tmp_path, box).get_drawings()
     outlines = [
-        d
-        for d in paths
-        if d["type"] == "s" and 10 < d["rect"].width < 35 and d["rect"].height > 2
+        d for d in paths if d["type"] == "s" and 10 < d["rect"].width < 35 and d["rect"].height > 2
     ]
     assert len(outlines) == 2 and all(
         (d["rect"].width + d["width"]) * MM <= 6.501 for d in outlines
     )
-    assert len([d for d in paths if abs(d["rect"].width + (d["width"] or 0) - 4) < 0.01 and d["type"]=="fs"]) == 10
+    assert (
+        len(
+            [
+                d
+                for d in paths
+                if abs(d["rect"].width + (d["width"] or 0) - 4) < 0.01 and d["type"] == "fs"
+            ]
+        )
+        == 10
+    )
     paths = paint(renderer, tmp_path, trend).get_drawings()
     assert sum(d["type"] == "s" and abs(d["width"] - 1.3) < 0.01 for d in paths) >= 2
     assert not any(abs(d["rect"].width - 4.8) < 0.01 for d in paths)

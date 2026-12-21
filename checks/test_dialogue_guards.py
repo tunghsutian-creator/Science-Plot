@@ -12,9 +12,7 @@ def study(tmp_path):
     table.write_text("Strain,Tensile stress\n0,0\n1,8\n2,6\n")
     path = tmp_path / "study.sciplot"
     series = dict(rule_id="tensile_curve", source=str(table), x=0, y=1, sample_id="T")
-    service.create(
-        dict(project_file=path, figures=[dict(series, name=n) for n in ("F1a", "F1b")])
-    )
+    service.create(dict(project_file=path, figures=[dict(series, name=n) for n in ("F1a", "F1b")]))
     table.rename(tmp_path / "unavailable.csv")
     ref = handle(path, dict(op="open", panel="F1a"))["ref"]
     return path, dict(op="try", ref=ref, out=str(tmp_path / "trial"))
@@ -86,9 +84,7 @@ def test_reject_swaps_and_stale_whole_project(study, tmp_path):
         file.write_bytes(original)
     # A genuine change in a different panel invalidates the whole branch.
     pid = service.inspect(path)["figures"][1]["plot_id"]
-    edit = dict(
-        mode="plan", plot_id=pid, target_id="axis:x", property="maximum", value=1
-    )
+    edit = dict(mode="plan", plot_id=pid, target_id="axis:x", property="maximum", value=1)
     service.intent(path, service.intent(path, edit)["apply_request"])
     updated = path.read_bytes()
     for action in (dict(run, out=str(out)), choose):

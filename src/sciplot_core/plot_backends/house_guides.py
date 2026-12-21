@@ -7,8 +7,18 @@ ordering are resolved upstream; no policy or template is loaded here.
 from importlib import import_module
 from typing import Any
 
-from sciplot_core.plot_backends.figure_marks import graph_path, line_settings, marker_settings, scale_name
-from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI, _text, native_name, number_unit
+from sciplot_core.plot_backends.figure_marks import (
+    graph_path,
+    line_settings,
+    marker_settings,
+    scale_name,
+)
+from sciplot_core.plot_backends.native_primitives import (
+    NATIVE_MEASUREMENT_DPI,
+    _text,
+    native_name,
+    number_unit,
+)
 from sciplot_core.plot_layout.decorations import guide_metrics
 from .scientific_labels import axis_text_settings, native_label
 
@@ -18,8 +28,10 @@ def native_axis_style(style):
     return {
         **axis_text_settings(style),
         "outerticks": style["tick_direction"] == "out",
-        "Line/hide": False, "Line/color": style["color"],
-        "Line/width": number_unit(style["line_width_pt"], "pt"), "Line/transparency": 0,
+        "Line/hide": False,
+        "Line/color": style["color"],
+        "Line/width": number_unit(style["line_width_pt"], "pt"),
+        "Line/transparency": 0,
         "MajorTicks/color": style["tick_color"],
         "MajorTicks/width": number_unit(style["major_tick_width_pt"], "pt"),
         "MajorTicks/length": number_unit(style["tick_length_pt"], "pt"),
@@ -32,8 +44,13 @@ def native_axis_style(style):
     }
 
 
-def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
-              layout: dict[str, Any], panel: dict[str, Any]) -> dict[str, Any]:
+def axis_node(
+    axis: dict[str, Any],
+    scale: dict[str, Any],
+    view: dict[str, Any],
+    layout: dict[str, Any],
+    panel: dict[str, Any],
+) -> dict[str, Any]:
     """Lower physical axes using the resolved tick positions and labels."""
     del layout  # The containing graph already owns the resolved physical frame.
     style = axis["style"]
@@ -43,33 +60,49 @@ def axis_node(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
     decorations = axis["visible"] and axis["id"] not in panel["suppressed_axis_ids"]
     settings: dict[str, Any] = {
         "direction": "horizontal" if scale["dimension"] == "x" else "vertical",
-        "min": low, "max": high, "log": scale["transform"] == "log",
-        "hide": not axis["visible"], "autoMirror": False, "reflect": False,
+        "min": low,
+        "max": high,
+        "log": scale["transform"] == "log",
+        "hide": not axis["visible"],
+        "autoMirror": False,
+        "reflect": False,
         "otherPosition": 1.0 if axis["side"] in {"top", "right"} else 0.0,
         "label": native_label(axis["label"], axis.get("label_runs")),
         "mode": "labels" if axis["tick_notation"] == "labels" else "numeric",
-        "MajorTicks/manualTicks": axis["ticks"], "MajorTicks/hide": not bool(axis["ticks"]),
+        "MajorTicks/manualTicks": axis["ticks"],
+        "MajorTicks/hide": not bool(axis["ticks"]),
         "MinorTicks/manualTicks": axis["minor_ticks"],
         "MinorTicks/number": style["minor_tick_count"],
         "Label/hide": not (decorations and axis["label_visible"]),
         **native_axis_style(style),
         "TickLabels/hide": not (decorations and bool(axis["ticks"])),
-        "TickLabels/format": {"general": "Auto", "power10": "%Ve", "labels": "Auto"}[axis["tick_notation"]],
+        "TickLabels/format": {"general": "Auto", "power10": "%Ve", "labels": "Auto"}[
+            axis["tick_notation"]
+        ],
         "GridLines/hide": not style["grid_visible"],
         "MinorGridLines/hide": not style["minor_grid_visible"],
     }
     result: dict[str, Any] = {
-        "type": "axis", "path": f"{graph_path(view['id'])}/{native_name('axis', axis['id'])}",
+        "type": "axis",
+        "path": f"{graph_path(view['id'])}/{native_name('axis', axis['id'])}",
         "settings": settings,
     }
     if decorations and (axis["ticks"] or (axis["label_visible"] and axis["label"])):
-        result.update(semantic_id=axis["id"], role="axis_label", view_id=view["id"],
-                      allowed_bounds_mm=panel["cell_mm"])
+        result.update(
+            semantic_id=axis["id"],
+            role="axis_label",
+            view_id=view["id"],
+            allowed_bounds_mm=panel["cell_mm"],
+        )
     return result
 
 
-def axis_label_nodes(axis: dict[str, Any], scale: dict[str, Any], view: dict[str, Any],
-                     scales: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def axis_label_nodes(
+    axis: dict[str, Any],
+    scale: dict[str, Any],
+    view: dict[str, Any],
+    scales: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
     """Explicit label providers use axis metrics; no synthetic scientific dataset."""
     if axis.get("tick_notation") != "labels":
         return []
@@ -79,14 +112,30 @@ def axis_label_nodes(axis: dict[str, Any], scale: dict[str, Any], view: dict[str
     settings: dict[str, Any] = {
         "xAxis": native_name("axis", axis["id"]) if horizontal else scale_name(other_id),
         "yAxis": scale_name(other_id) if horizontal else native_name("axis", axis["id"]),
-        "hide": False, "key": "", "marker": "none", "PlotLine/hide": True,
-        "MarkerLine/hide": True, "MarkerFill/hide": True, "ErrorBarLine/hide": True,
-        "FillAbove/hide": True, "FillBelow/hide": True, "Label/hide": True,
+        "hide": False,
+        "key": "",
+        "marker": "none",
+        "PlotLine/hide": True,
+        "MarkerLine/hide": True,
+        "MarkerFill/hide": True,
+        "ErrorBarLine/hide": True,
+        "FillAbove/hide": True,
+        "FillBelow/hide": True,
+        "Label/hide": True,
     }
-    return [{"type": "xy", "path": f"{graph_path(view['id'])}/{native_name('axis-label', axis['id'] + ':' + str(index))}",
-             "settings": {**settings, "labels": _text(label), "xData": [tick if horizontal else other],
-                          "yData": [other if horizontal else tick]}}
-            for index, (tick, label) in enumerate(zip(axis["ticks"], axis["tick_labels"], strict=True))]
+    return [
+        {
+            "type": "xy",
+            "path": f"{graph_path(view['id'])}/{native_name('axis-label', axis['id'] + ':' + str(index))}",
+            "settings": {
+                **settings,
+                "labels": _text(label),
+                "xData": [tick if horizontal else other],
+                "yData": [other if horizontal else tick],
+            },
+        }
+        for index, (tick, label) in enumerate(zip(axis["ticks"], axis["tick_labels"], strict=True))
+    ]
 
 
 def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -103,25 +152,44 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         return None
     if not guide["visible"]:
         return []
-    layers = {layer["id"]: layer for view in ir["views"] if view["id"] == view_id
-              for layer in view["layers"]}
+    layers = {
+        layer["id"]: layer
+        for view in ir["views"]
+        if view["id"] == view_id
+        for layer in view["layers"]
+    }
     entries = guide["entries"]
     for entry in entries:
         kinds = [mark["type"] for mark in entry["marks"]]
-        if (not kinds or any(kind not in {"line", "point"} for kind in kinds)
-                or len(kinds) != len(set(kinds)) or entry["layer_id"] not in layers):
+        if (
+            not kinds
+            or any(kind not in {"line", "point"} for kind in kinds)
+            or len(kinds) != len(set(kinds))
+            or entry["layer_id"] not in layers
+        ):
             return None
     panel = next(panel for panel in ir["layout"]["panels"] if panel["view_id"] == view_id)
     parent, style = graph_path(view_id), guide["style"]
-    providers = [_symbol_provider(guide, entry, layers[entry["layer_id"]], index, parent)
-                 for index, entry in enumerate(entries)]
+    providers = [
+        _symbol_provider(guide, entry, layers[entry["layer_id"]], index, parent)
+        for index, entry in enumerate(entries)
+    ]
     settings: dict[str, Any] = {
-        "hide": False, "title": "", "order": ",".join(node["path"].rsplit("/", 1)[1] for node in providers),
-        "orderswap": False, "exclude": "", "symbolswap": False,
-        "Text/font": style["font_family"], "Text/size": number_unit(style["font_size_pt"], "pt"),
-        "Text/color": style["color"], "Text/bold": style["font_weight"] == "bold", "Text/hide": False,
-        "keyLength": number_unit(style["key_length_mm"], "mm"), "marginSize": style["margin_size"],
-        "columns": guide["columns"], "Background/hide": not style["frame_visible"],
+        "hide": False,
+        "title": "",
+        "order": ",".join(node["path"].rsplit("/", 1)[1] for node in providers),
+        "orderswap": False,
+        "exclude": "",
+        "symbolswap": False,
+        "Text/font": style["font_family"],
+        "Text/size": number_unit(style["font_size_pt"], "pt"),
+        "Text/color": style["color"],
+        "Text/bold": style["font_weight"] == "bold",
+        "Text/hide": False,
+        "keyLength": number_unit(style["key_length_mm"], "mm"),
+        "marginSize": style["margin_size"],
+        "columns": guide["columns"],
+        "Background/hide": not style["frame_visible"],
         "Border/hide": not style["frame_visible"],
         "horzPosn": "left" if guide["location"].endswith("left") else "right",
         "vertPosn": "top" if guide["location"].startswith("top") else "bottom",
@@ -136,25 +204,44 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
             # same scored corner when the manual anchor cannot contain it.
             _, _, width, height = panel["plot_mm"]
             body_width, body_height, _ = guide_metrics(guide)
-            manual = body_width <= (1 - horizontal) * width and body_height <= (1 - vertical) * height
+            manual = (
+                body_width <= (1 - horizontal) * width and body_height <= (1 - vertical) * height
+            )
         if manual:
-            settings.update(horzPosn="manual", vertPosn="manual",
-                            horzManual=horizontal, vertManual=vertical)
-    key = {"type": "key", "path": f"{parent}/{native_name('legend', guide['id'])}",
-           "settings": settings, "semantic_id": guide["id"], "role": "legend", "view_id": view_id,
-           "allowed_bounds_mm": panel["plot_mm"]}
+            settings.update(
+                horzPosn="manual", vertPosn="manual", horzManual=horizontal, vertManual=vertical
+            )
+    key = {
+        "type": "key",
+        "path": f"{parent}/{native_name('legend', guide['id'])}",
+        "settings": settings,
+        "semantic_id": guide["id"],
+        "role": "legend",
+        "view_id": view_id,
+        "allowed_bounds_mm": panel["plot_mm"],
+    }
     # Graph children paint backwards. Providers contain no data, and the key
     # precedes actual marks when the caller assembles the drawing plan.
     return [key, *providers]
 
 
-def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[str, Any],
-                     index: int, parent: str) -> dict[str, Any]:
+def _symbol_provider(
+    guide: dict[str, Any], entry: dict[str, Any], layer: dict[str, Any], index: int, parent: str
+) -> dict[str, Any]:
     settings: dict[str, Any] = {
-        "hide": False, "xData": [], "yData": [], "key": _text(entry["label"]),
-        "xAxis": scale_name(layer["x_scale"]), "yAxis": scale_name(layer["y_scale"]),
-        "PlotLine/hide": True, "marker": "none", "MarkerLine/hide": True, "MarkerFill/hide": True,
-        "ErrorBarLine/hide": True, "FillAbove/hide": True, "FillBelow/hide": True,
+        "hide": False,
+        "xData": [],
+        "yData": [],
+        "key": _text(entry["label"]),
+        "xAxis": scale_name(layer["x_scale"]),
+        "yAxis": scale_name(layer["y_scale"]),
+        "PlotLine/hide": True,
+        "marker": "none",
+        "MarkerLine/hide": True,
+        "MarkerFill/hide": True,
+        "ErrorBarLine/hide": True,
+        "FillAbove/hide": True,
+        "FillBelow/hide": True,
     }
     for mark in entry["marks"]:
         style = mark["style"]
@@ -162,14 +249,18 @@ def _symbol_provider(guide: dict[str, Any], entry: dict[str, Any], layer: dict[s
             settings.update(line_settings(style, "PlotLine"))
         elif mark["type"] == "point" and style["marker_opacity"] != 0:
             settings.update(marker_settings(style))
-    return {"type": "xy", "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",
-            "settings": settings}
+    return {
+        "type": "xy",
+        "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",
+        "settings": settings,
+    }
 
 
 def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> None:
     """Fit the measured key including the pen ends in the actual native frame."""
     from .key_layout import Ink, native_cells
-    guides=ir["guides"]
+
+    guides = ir["guides"]
     locations = {guide["id"]: guide["location"] for guide in guides}
     document = interface.document
     dpi = NATIVE_MEASUREMENT_DPI
@@ -179,30 +270,54 @@ def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> No
             continue
         key = document.resolveWidgetPath(None, node["path"])
         helper = import_module("veusz.document").PaintHelper(
-            document, document.pageSize(0, dpi=(dpi, dpi), integer=False), dpi=(dpi, dpi),
+            document,
+            document.pageSize(0, dpi=(dpi, dpi), integer=False),
+            dpi=(dpi, dpi),
         )
         x, y, width, height = node["allowed_bounds_mm"]
         frame = tuple(mm * dpi / 25.4 for mm in (x, y, x + width, y + height))
         key.draw(frame, helper)
-        box, = helper.getControlGraph(key)
+        (box,) = helper.getControlGraph(key)
         view = next(v for v in ir["views"] if v["id"] == node["view_id"])
-        guide = next(g for g in guides if g["id"]==node["semantic_id"])
+        guide = next(g for g in guides if g["id"] == node["semantic_id"])
         # The native key's control rectangle omits projecting pen end caps.
         inset = pen_inset(guide)
-        kw, kh = (n*25.4/dpi + 2*inset for n in box.dims)
-        avoid=[]
-        if label:=view["layers"][0].get("corner_label"):
+        kw, kh = (n * 25.4 / dpi + 2 * inset for n in box.dims)
+        avoid = []
+        if label := view["layers"][0].get("corner_label"):
             from .key_layout import advance
-            lw=advance(label,guide["style"],True)
-            avoid.append([x+width-2-lw,y+1.7,lw,2.6])
-        left, top, _, _ = Ink(ir,view,node["allowed_bounds_mm"]).place(
-            kw,kh,location,avoid=avoid,cells=native_cells(box,dpi,inset),fixed="position_fraction" not in guide)
-        for k,v in dict(horzPosn="manual",vertPosn="manual",
-                        horzManual=(left+inset-x)/width,vertManual=(y+height-top-kh+inset)/height).items():
-            interface.Set(node["path"]+"/"+k,v)
+
+            lw = advance(label, guide["style"], True)
+            avoid.append([x + width - 2 - lw, y + 1.7, lw, 2.6])
+        left, top, _, _ = Ink(ir, view, node["allowed_bounds_mm"]).place(
+            kw,
+            kh,
+            location,
+            avoid=avoid,
+            cells=native_cells(box, dpi, inset),
+            fixed="position_fraction" not in guide,
+        )
+        for k, v in dict(
+            horzPosn="manual",
+            vertPosn="manual",
+            horzManual=(left + inset - x) / width,
+            vertManual=(y + height - top - kh + inset) / height,
+        ).items():
+            interface.Set(node["path"] + "/" + k, v)
 
 
 def pen_inset(guide):
     from sciplot_core.plot_layout.decorations import PT_MM
-    return max((m["style"].get("line_width_pt",0) for entry in guide["entries"]
-               for m in entry["marks"]), default=0)*PT_MM/2
+
+    return (
+        max(
+            (
+                m["style"].get("line_width_pt", 0)
+                for entry in guide["entries"]
+                for m in entry["marks"]
+            ),
+            default=0,
+        )
+        * PT_MM
+        / 2
+    )

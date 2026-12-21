@@ -135,9 +135,7 @@ class Renderer:
 
     def _failure(self, detail):
         self.log.seek(max(0, self.log.tell() - 1600))
-        return RenderError(
-            detail + " " + self.log.read(1600).decode(errors="replace").strip()
-        )
+        return RenderError(detail + " " + self.log.read(1600).decode(errors="replace").strip())
 
     def _stop(self, *, abort):
         if self.process is None:
@@ -209,9 +207,7 @@ class Renderer:
         proc = self.process
         try:
             proc.stdin.write(
-                encode_json_line(
-                    {"directory": str(workspace), "tiff": tiff, "watch": watch}
-                )
+                encode_json_line({"directory": str(workspace), "tiff": tiff, "watch": watch})
             )
             proc.stdin.flush()
         except BrokenPipeError as exc:
@@ -232,9 +228,7 @@ class Renderer:
                 or not all(isinstance(item, str) for item in result["missing"])
             ):
                 raise RenderError("Native failure receipt does not match the plot.")
-            raise NativeCategoryOmission(
-                result["axis"], result["missing"], ir["ir_hash"]
-            )
+            raise NativeCategoryOmission(result["axis"], result["missing"], ir["ir_hash"])
         return result
 
     @staticmethod
@@ -256,6 +250,4 @@ class Renderer:
                 or path.is_symlink()
                 or file_sha256(path) != result.get(key + "_sha256")
             ):
-                raise RenderError(
-                    f"The exported {ext} does not match its audited plot."
-                )
+                raise RenderError(f"The exported {ext} does not match its audited plot.")

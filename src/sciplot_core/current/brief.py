@@ -11,9 +11,7 @@ def _style(result, fig, request, doc):
     """The builder's origin list is authoritative, including inherited styles."""
     kind = result["marks"]
     applied = {p["field"]: p["value"] for p in fig.get("style_origin", [])}
-    explicit = {
-        k: request[k] for k in sorted(preferences.supported(kind) & request.keys())
-    }
+    explicit = {k: request[k] for k in sorted(preferences.supported(kind) & request.keys())}
     if applied:
         result["applied"] = applied
     if explicit:
@@ -30,16 +28,12 @@ def _style(result, fig, request, doc):
             continue
         row = dict(field=field, value=p["value"])
         if saved != scope:
-            row.update(
-                reason="scope", saved={k: v for k, v in saved.items() if v != scope[k]}
-            )
+            row.update(reason="scope", saved={k: v for k, v in saved.items() if v != scope[k]})
         elif field in applied:
             continue
         elif field in preferences.overridden(request):
             row["reason"] = "override"
-        elif (
-            field in preferences.PADDING and p["transform"] != result[field[0]]["scale"]
-        ):
+        elif field in preferences.PADDING and p["transform"] != result[field[0]]["scale"]:
             row.update(reason="scale", saved=p["transform"])
         else:
             row["reason"] = "not_applied"
@@ -161,9 +155,7 @@ def brief(fig, request, doc):
         for warning in _warnings(name, request, opts, layer, cols, table["unit_row"]):
             warnings.setdefault(tuple(warning.items()), []).append(len(bindings))
     for fields, numbers in warnings.items():
-        where = (
-            dict(binding=numbers[0]) if len(numbers) == 1 else dict(bindings=numbers)
-        )
+        where = dict(binding=numbers[0]) if len(numbers) == 1 else dict(bindings=numbers)
         result.setdefault("warnings", []).append(dict(fields, **where))
     _style(result, fig, request, doc)
     return result

@@ -48,9 +48,7 @@ def profiles(config):
             for k in ("material", "group")
             if k in style
         ):
-            raise ValueError(
-                "Declare role sample/reference and nonempty material or group labels."
-            )
+            raise ValueError("Declare role sample/reference and nonempty material or group labels.")
         conditions = style.get("conditions", {})
         if not isinstance(conditions, dict) or any(
             not k.strip() or k != k.strip() or "||" in k for k in conditions
@@ -76,19 +74,14 @@ def profiles(config):
             raise ValueError("Use a supported radar marker.")
         colors = [v for k, v in appearance.items() if k != "radar_marker"]
         for color in [style["color"], *conditions.values(), *colors]:
-            if not isinstance(color, str) or not re.fullmatch(
-                r"#[a-fA-F0-9]{6}", color
-            ):
+            if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
                 raise ValueError("Supply #RRGGBB sample colours.")
     labels = [s.get("label", k) for k, s in styles.items()]
-    if any(not isinstance(v, str) or not v.strip() for v in labels) or len(
-        set(labels)
-    ) != len(labels):
-        raise ValueError("Give paper samples distinct display labels.")
-    if any(
-        v.strip() != v or (v in styles and v != k)
-        for k, v in zip(styles, labels, strict=True)
+    if any(not isinstance(v, str) or not v.strip() for v in labels) or len(set(labels)) != len(
+        labels
     ):
+        raise ValueError("Give paper samples distinct display labels.")
+    if any(v.strip() != v or (v in styles and v != k) for k, v in zip(styles, labels, strict=True)):
         raise ValueError("Do not borrow another sample ID as a display label.")
     units = config.get("units", {})
     if not isinstance(units, dict) or any(
@@ -122,20 +115,14 @@ def include_sheets(doc, inputs, *, selected=None):
         given = [k for k in names if k in inputs]
         if not given:
             continue
-        paths = {
-            Path(inputs[k]["source"]).expanduser().resolve(strict=True) for k in given
-        }
+        paths = {Path(inputs[k]["source"]).expanduser().resolve(strict=True) for k in given}
         if len(paths) != 1:
             raise ValueError(f"Supply one workbook for the linked tables {names}.")
         shared = inputs[given[0]]
         for k in names:
             inputs.setdefault(
                 k,
-                {
-                    field: shared[field]
-                    for field in ("source", "script")
-                    if field in shared
-                },
+                {field: shared[field] for field in ("source", "script") if field in shared},
             )
         checked.append(names)
     return checked
@@ -150,9 +137,7 @@ def _record_workbooks(policy, by_path):
             continue
         peers = [group for group in groups if names & group]
         if len(peers) > 1:
-            raise ValueError(
-                "Do not merge two previously independent workbooks on append."
-            )
+            raise ValueError("Do not merge two previously independent workbooks on append.")
         if peers:
             peers[0].update(names)
         else:
@@ -164,15 +149,10 @@ def _record_workbooks(policy, by_path):
 def register(doc, supplied, cache, *, refreshing=False):
     """An added panel may reuse a table only from the last checked input snapshot."""
     existing = {
-        s["link"]["table"]: s["link"]
-        for f in doc["figures"]
-        for s in f["sources"]
-        if "link" in s
+        s["link"]["table"]: s["link"] for f in doc["figures"] for s in f["sources"] if "link" in s
     }
     if refreshing and not supplied.keys() <= existing.keys():
-        raise ValueError(
-            f"Unknown paper tables: {sorted(supplied.keys() - existing.keys())}"
-        )
+        raise ValueError(f"Unknown paper tables: {sorted(supplied.keys() - existing.keys())}")
     saved = doc["paper"].setdefault("tables", {})
     tables, by_path = {}, {}
     for name, item in supplied.items():
@@ -271,9 +251,7 @@ def _groups(req, tables, styles, *, is_grid, records):
             if "condition" in group
             else group.get("conditions", config.get("conditions", [None]))
         )
-        components = (
-            [group["component"]] if "component" in group else group.get("components")
-        )
+        components = [group["component"]] if "component" in group else group.get("components")
         if components is not None:
             if conditions != [None] or "components" in group and "component" in group:
                 raise ValueError("Use component or components without conditions.")
@@ -298,9 +276,7 @@ def _groups(req, tables, styles, *, is_grid, records):
                     and condition is not None
                     and condition not in styles[sid].get("conditions", {})
                 ):
-                    raise ValueError(
-                        f"Undeclared sample or condition: {sid}, {condition}."
-                    )
+                    raise ValueError(f"Undeclared sample or condition: {sid}, {condition}.")
         yield (
             name,
             config,
@@ -323,10 +299,7 @@ def _custom_channels(name, req, table, binding, sample):
     candidates = [
         header(h)[0]
         for i, h in enumerate(table.headers)
-        if (
-            normal(h) not in {"sample", "condition", "statistic"}
-            and not h.startswith("Mask:")
-        )
+        if (normal(h) not in {"sample", "condition", "statistic"} and not h.startswith("Mask:"))
         if records or (len(table.rows) > 2 and table.rows[2][i] == sample)
     ]
     units = {}
@@ -335,9 +308,7 @@ def _custom_channels(name, req, table, binding, sample):
         if title is None and len(candidates) == len(roles):
             title = candidates[i]
         if not isinstance(title, str) or not title.strip():
-            raise ValueError(
-                f"Identify the custom {role} column by its measured heading."
-            )
+            raise ValueError(f"Identify the custom {role} column by its measured heading.")
         binding[role] = quantity(name, header(title)[0])
         field = role + "_unit"
         label = req.get(role + "_label", "")
@@ -363,8 +334,6 @@ def _sample_link(binding, name, sid, style, condition, components):
     if name in ("performance_comparison", "performance_radar"):
         link["material"] = style.get("material", style.get("label", sid))
     return link
-
-
 
 
 def _series_labels(series, links, styles, categorical):
@@ -395,9 +364,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         or "segment_column" in req,
     )
     for table, config, samples, conditions, role, components in groups:
-        if components and (
-            not categorical or base["form"] == "box" or not all(conditions)
-        ):
+        if components and (not categorical or base["form"] == "box" or not all(conditions)):
             raise ValueError("Components require named categorical parts.")
         binding = dict(base, table=table)
         if config["layout"] == "records":
@@ -422,9 +389,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
             continue
         for sid in samples:
             for condition in conditions:
-                link = _sample_link(
-                    binding, name, sid, styles[sid], condition, components
-                )
+                link = _sample_link(binding, name, sid, styles[sid], condition, components)
                 cols = pair(config["source"], name, sid, link, cache)
                 series.append(
                     dict(
@@ -442,13 +407,9 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
 def _check_statistics(req, series):
     summaries = {"statistics" in s["source"].selection["details"] for s in series}
     if len(summaries) != 1:
-        raise ValueError(
-            "Keep single measurements and mean ± SD summaries in separate panels."
-        )
+        raise ValueError("Keep single measurements and mean ± SD summaries in separate panels.")
     if "require_statistics" in req and req["require_statistics"] is not summaries.pop():
-        raise ValueError(
-            "Repeat must preserve the original statistics and replicate requirements."
-        )
+        raise ValueError("Repeat must preserve the original statistics and replicate requirements.")
 
 
 def _check_conditions(req, series, links):
@@ -463,9 +424,7 @@ def _check_conditions(req, series, links):
     ):
         raise ValueError("Map known conditions to distinct nonempty labels.")
     if mode == "layered":
-        pairs = {
-            (s["sample_id"], b["condition"]) for s, b in zip(series, links, strict=True)
-        }
+        pairs = {(s["sample_id"], b["condition"]) for s, b in zip(series, links, strict=True)}
         if (
             None in keys
             or len(keys) != 2
@@ -495,8 +454,7 @@ def expand(req, tables, styles, cache):
     if categorical:
         args.setdefault(
             "legend",
-            len({s["sample_id"] for s in series}) < len(series)
-            and base["form"] != "box",
+            len({s["sample_id"] for s in series}) < len(series) and base["form"] != "box",
         )
     if (
         "axes" in base
@@ -517,9 +475,7 @@ def check_units(fig, units):
     channels = [(s["quantity"], s["unit"]) for s in fig["spec"]["scales"]]
     for src in fig["sources"]:
         if z := src.get("link", {}).get("z"):
-            channels.append(
-                (z, fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"])
-            )
+            channels.append((z, fig["datasets"][src["dataset_id"]]["columns"]["z"]["unit"]))
     for key, unit in channels:
         scoped = f"{fig['rule_id']}.{key}"
         for pin in [key, scoped] if key in units else [scoped]:
@@ -555,9 +511,7 @@ def panel_code(code):
         "trace",
         "history",
     }:
-        raise ValueError(
-            "Use a short panel code valid for both a filename and an Excel sheet."
-        )
+        raise ValueError("Use a short panel code valid for both a filename and an Excel sheet.")
     return code.lower()
 
 
@@ -570,16 +524,12 @@ def repeat(request):
 
     path, source, generation, _ = open_source(request["file"])
     if generation != request["expected_generation"]:
-        raise project.Conflict(
-            "Reopen the reference project and review its current panels."
-        )
+        raise project.Conflict("Reopen the reference project and review its current panels.")
     panels = request.get("panels")
     if "panels" not in request:
         panels = {fig["name"]: fig["plot_id"] for fig in source["figures"]}
         if len(panels) != len(source["figures"]):
-            raise ValueError(
-                "Specify distinct panel names before repeating a full paper."
-            )
+            raise ValueError("Specify distinct panel names before repeating a full paper.")
     if (
         not isinstance(panels, dict)
         or not panels
@@ -593,12 +543,9 @@ def repeat(request):
     requested = [project.select(source, pid) for pid in panels.values()]
     require_current(source, requested)
     tables = {
-        k: dict(v) if isinstance(v, dict) else dict(source=v)
-        for k, v in request["tables"].items()
+        k: dict(v) if isinstance(v, dict) else dict(source=v) for k, v in request["tables"].items()
     }
-    needed = {
-        s["link"]["table"] for f in requested for s in f["sources"] if "link" in s
-    }
+    needed = {s["link"]["table"] for f in requested for s in f["sources"] if "link" in s}
     include_sheets(source, tables, selected=needed)
     specs = []
     samples = {}
@@ -610,17 +557,13 @@ def repeat(request):
         if fig["rule_id"] in {"dsc_curve", "dsc_offset_curve"} and any(
             "Endo " in a["label"] for a in fig["spec"]["views"][0]["axes"]
         ):
-            raise ValueError(
-                f"{code}: confirm the endotherm direction on the new data explicitly."
-            )
+            raise ValueError(f"{code}: confirm the endotherm direction on the new data explicitly.")
         groups = []
         channels = set()
         settings = {}
         for src in fig["sources"]:
             if "link" not in src:
-                raise ValueError(
-                    f"{code}: only repeat panels linked to prepared tables."
-                )
+                raise ValueError(f"{code}: only repeat panels linked to prepared tables.")
             link = src["link"]
             table = link["table"]
             if table not in tables:
@@ -684,9 +627,7 @@ def repeat(request):
             q, u = scale["quantity"], scale["unit"]
             if q in catalog()["axes"]:
                 units[f"{fig['rule_id']}.{q}"] = u
-        specs.append(
-            dict(rule_id=fig["rule_id"], x=x, y=y, name=code, groups=groups, **settings)
-        )
+        specs.append(dict(rule_id=fig["rule_id"], x=x, y=y, name=code, groups=groups, **settings))
     origin = dict(
         file=path,
         project_id=source["project_id"],

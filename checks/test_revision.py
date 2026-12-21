@@ -13,9 +13,7 @@ def study(tmp_path):
     src.write_text("Sample,Strength,Low,High\nE0,1,0,2\nE2,2,1,3\n")
     path = tmp_path / "p.sciplot"
     bars = dict(source=str(src), x="Sample", y="Strength", low="Low", high="High")
-    spec = dict(
-        **bars, rule_id="tensile_strength", category_ids={"E0": "E0", "E2": "E2"}
-    )
+    spec = dict(**bars, rule_id="tensile_strength", category_ids={"E0": "E0", "E2": "E2"})
     result = service.create(dict(project_file=path, figures=[spec, spec]))
     updates = []
     for j, item in enumerate(result["figures"]):
@@ -182,12 +180,8 @@ def test_unrelated_change_does_not_stale_selected_figure(study, tmp_path):
     dest = tmp_path / "delivery"
     selected = req["updates"].pop(0)["plot_id"]
     result = paper.deliver(path, dest, req["expected_generation"], plot_ids=[selected])
-    assert {e["plot_id"] for e in result["related_not_selected"]} == {
-        req["updates"][0]["plot_id"]
-    }
+    assert {e["plot_id"] for e in result["related_not_selected"]} == {req["updates"][0]["plot_id"]}
     revision.revise(path, revision.revise(path, req)["apply_request"])
-    assert paper.verify(path, dest, result["manifest_sha256"])[
-        "project_generation_changed"
-    ]
+    assert paper.verify(path, dest, result["manifest_sha256"])["project_generation_changed"]
     with pytest.raises(paper.DeliveryError):
         paper.verify(path, dest, "0" * 64)

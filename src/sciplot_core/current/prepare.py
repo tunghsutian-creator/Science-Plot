@@ -94,9 +94,7 @@ def _column(names, key, role, rule_id, rule):
         try:
             return index_for(names, key)
         except ValueError:
-            if not isinstance(key, str) or any(
-                normal(header(n)[0]) == normal(key) for n in names
-            ):
+            if not isinstance(key, str) or any(normal(header(n)[0]) == normal(key) for n in names):
                 raise
             candidates = {quantity(rule_id, key)}
             if candidates == {role}:
@@ -104,9 +102,7 @@ def _column(names, key, role, rule_id, rule):
     else:
         candidates = {rule[role], role}
     matches = [
-        i
-        for i, name in enumerate(names)
-        if quantity(rule_id, header(name)[0]) in candidates
+        i for i, name in enumerate(names) if quantity(rule_id, header(name)[0]) in candidates
     ]
     if len(matches) == 1:
         return matches[0]
@@ -122,9 +118,7 @@ def _column(names, key, role, rule_id, rule):
     if key is None and not matches and role + "_options" in rule:
         # An unambiguous recognized non-default heading, e.g. G″ alone.
         allowed = rule[role + "_options"]
-        other = [
-            i for i, n in enumerate(names) if quantity(rule_id, header(n)[0]) in allowed
-        ]
+        other = [i for i, n in enumerate(names) if quantity(rule_id, header(n)[0]) in allowed]
         if len(other) == 1:
             return other[0]
     raise ValueError(f"Select the {role} column explicitly from {names}.")
@@ -203,20 +197,12 @@ def _metadata(table, columns, options):
         ):
             unit_row = 1
     if unit_row is not None and (type(unit_row) is not int or unit_row != 1):
-        raise ValueError(
-            "The optional unit row must immediately follow the header (unit_row=1)."
-        )
+        raise ValueError("The optional unit row must immediately follow the header (unit_row=1).")
     start = 2 if unit_row else 1
     sample_row = options.get("sample_row")
     if sample_row is not None:
-        if (
-            type(sample_row) is not int
-            or sample_row != start
-            or sample_row >= len(table.rows)
-        ):
-            raise ValueError(
-                "The sample row must immediately follow the declared metadata."
-            )
+        if type(sample_row) is not int or sample_row != start or sample_row >= len(table.rows):
+            raise ValueError("The sample row must immediately follow the declared metadata.")
         start += 1
     return start, sample_row, unit_row
 
@@ -225,11 +211,7 @@ def bound_options(request, name, opts, role, title):
     """Honor a symbolic selector for a generic X or Y heading."""
     options = {**request, **opts}
     selector = opts.get(role)
-    if (
-        isinstance(selector, str)
-        and normal(title) in {role, "value"}
-        and selector != role
-    ):
+    if isinstance(selector, str) and normal(title) in {role, "value"} and selector != role:
         selected = quantity(name, selector)
         if selected in catalog()["axes"]:
             field = role + "_quantity"
@@ -273,10 +255,7 @@ def measurements(request, name, rule, cache):
     data, records, shared, categories = {}, [], {}, []
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
-        cols = {
-            role: _column(headers, opts.get(role), role, name, rule)
-            for role in ("x", "y")
-        }
+        cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
         grid = rule.get("marks") == "grid"
         cols.update(extra_columns(headers, opts, grid))
         start, sr, ur = _metadata(table, cols, opts)
@@ -303,35 +282,27 @@ def measurements(request, name, rule, cache):
                 units[role], axes[role] = coord["unit"], coord
             else:
                 declared = units["y"] if role.startswith("y_") else opts.get("z_unit")
-                facts = {
-                    canonical_unit(x) for x in [*observed, declared] if x is not None
-                }
+                facts = {canonical_unit(x) for x in [*observed, declared] if x is not None}
                 if len(facts) > 1:
                     raise ValueError("Inconsistent measurement and bound units.")
                 units[role] = next(iter(facts), "")
         if not shared:
             shared = {key: dict(value) for key, value in axes.items()}
         elif shared["x"] != axes["x"] or any(
-            shared["y"][field] != axes["y"][field]
-            for field in ("unit", "scale", "direction")
+            shared["y"][field] != axes["y"][field] for field in ("unit", "scale", "direction")
         ):
-            raise ValueError(
-                "A shared axis requires matching units, scale and x quantity."
-            )
+            raise ValueError("A shared axis requires matching units, scale and x quantity.")
         y = axes["y"]["quantity"]
         shared_y = shared["y"]
         if shared_y["quantity"] != y:
-            members = set(shared_y.get("quantity_members", [shared_y["quantity"]])) | {
-                y
-            }
+            members = set(shared_y.get("quantity_members", [shared_y["quantity"]])) | {y}
             if not any(members <= set(group) for group in catalog()["shared_axes"]):
                 raise ValueError("These response quantities require separate figures.")
             labels = [catalog()["axes"][k][0] for k in sorted(members)]
             shared_y.update(
                 quantity="response",
                 quantity_members=sorted(members),
-                label=request.get("y_label")
-                or ", ".join(labels) + " (" + shared_y["unit"] + ")",
+                label=request.get("y_label") or ", ".join(labels) + " (" + shared_y["unit"] + ")",
             )
         sample = str(opts.get("label") or Path(table.name).stem)
         if sr is not None:
@@ -345,9 +316,7 @@ def measurements(request, name, rule, cache):
             or role != "data"
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
-            raise ValueError(
-                "Use data or a prepared XY fit, baseline, masked or flagged series."
-            )
+            raise ValueError("Use data or a prepared XY fit, baseline, masked or flagged series.")
         if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
             sample += " (fit)"
         if not sample.strip() or any(item["sample"] == sample for item in records):
@@ -380,18 +349,14 @@ def measurements(request, name, rule, cache):
         ):
             raise ValueError("Intervals must enclose each observation.")
         if (grid or labels and not table.selection) and i:
-            raise ValueError(
-                "Use one prepared categorical or heatmap table per figure."
-            )
+            raise ValueError("Use one prepared categorical or heatmap table per figure.")
         rows = list(range(start, region["data_end_row"]))
         details = {}
         if table.selection:
             selection = table.selection
             rows, cols = selection["rows"], selection["columns"]
             details = selection["details"]
-            region.update(
-                data_start_row=selection["start"], data_end_row=selection["end"]
-            )
+            region.update(data_start_row=selection["start"], data_end_row=selection["end"])
             if labels:
                 categories.append(sample)
                 values["x"]["values"] = [i + 1] * len(rows)
@@ -425,9 +390,7 @@ def measurements(request, name, rule, cache):
                 or labels
                 and not table.selection
             ):
-                raise ValueError(
-                    "Use a nonempty sample_id on a curve or a scalar field."
-                )
+                raise ValueError("Use a nonempty sample_id on a curve or a scalar field.")
             details["sample_id"] = identifier
         if "category_ids" in request:
             ids = request["category_ids"]
@@ -435,9 +398,7 @@ def measurements(request, name, rule, cache):
                 not labels
                 or not isinstance(ids, dict)
                 or set(ids) != set(labels)
-                or not all(
-                    isinstance(x, str) and x and x == x.strip() for x in ids.values()
-                )
+                or not all(isinstance(x, str) and x and x == x.strip() for x in ids.values())
                 or len(set(ids.values())) != len(labels)
             ):
                 raise ValueError("Map each category to one distinct sample ID.")
@@ -452,9 +413,7 @@ def measurements(request, name, rule, cache):
                 or not isinstance(boxes, dict)
                 or set(boxes) != set(labels)
             ):
-                raise ValueError(
-                    "Provide one externally computed box summary for each category."
-                )
+                raise ValueError("Provide one externally computed box summary for each category.")
             details["boxes"] = boxes
         source = opts["source"]
         if isinstance(source, ScopedSource):

@@ -15,9 +15,7 @@ def study(root, names=("Fig1a", "Fig1b")):
     source.write_text("Strain,Tensile stress\n0,0\n1,8\n2,6\n")
     file = root / "Sample.sciplot"
     series = dict(rule_id="tensile_curve", source=str(source), sample_id="A", x=0, y=1)
-    doc = service.create(
-        dict(project_file=file, figures=[dict(series, name=n) for n in names])
-    )
+    doc = service.create(dict(project_file=file, figures=[dict(series, name=n) for n in names]))
     return file, doc
 
 
@@ -34,9 +32,7 @@ def intent(pid, width):
 def plan(path, state, steps, **options):
     return revision.revise(
         path,
-        dict(
-            mode="plan", expected_generation=state["generation"], steps=steps, **options
-        ),
+        dict(mode="plan", expected_generation=state["generation"], steps=steps, **options),
     )
 
 
@@ -63,9 +59,7 @@ def test_preview_reports_clipped_line_without_changing_measurements(tmp_path):
     ]
     saved = service.intent(path, preview["apply_request"])
     result = service.export(path, tmp_path / "export")
-    assert (
-        saved["scientific_hash"] == result["scientific_hash"] == made["scientific_hash"]
-    )
+    assert saved["scientific_hash"] == result["scientific_hash"] == made["scientific_hash"]
     assert saved["warnings"] == result["warnings"] == preview["warnings"]
 
 
@@ -182,9 +176,7 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
         ),
         intent(a, 0.92),
         dict(op="remember", plot_id=a, fields=["line_width_pt"]),
-        dict(
-            op="bind", bindings=[dict(plot_id=b, dataset_id="source:0", sample_id="B")]
-        ),
+        dict(op="bind", bindings=[dict(plot_id=b, dataset_id="source:0", sample_id="B")]),
     ]
     saved = project.save
     calls = []
@@ -246,10 +238,7 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
     ]
     with pytest.raises(project.Conflict) as replay:
         revision.revise(file, apply)
-    assert (
-        replay.value.state == "already_current"
-        and replay.value.generation == done["generation"]
-    )
+    assert replay.value.state == "already_current" and replay.value.generation == done["generation"]
     assert len(calls) == 1
 
 
@@ -285,9 +274,7 @@ def test_pin_each_project_before_rendering(tmp_path):
             expected_generation=row["generation"],
         )
 
-    release.write_text(
-        json.dumps({"projects": [entry(first, one), entry(second, two)]})
-    )
+    release.write_text(json.dumps({"projects": [entry(first, one), entry(second, two)]}))
     assert len(manuscript.inputs(release)[0]) == 2
     new = revision.revise(
         second, plan(second, two, [intent(two["plot_id"], 0.96)])["apply_request"]
@@ -298,10 +285,7 @@ def test_pin_each_project_before_rendering(tmp_path):
     ):
         with pytest.raises(project.Conflict) as err:
             manuscript.run(output_dir=tmp_path / "bad", **args)
-        assert (
-            err.value.generation == new["generation"]
-            and not (tmp_path / "bad").exists()
-        )
+        assert err.value.generation == new["generation"] and not (tmp_path / "bad").exists()
 
 
 def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
@@ -397,9 +381,7 @@ def test_intermediate_preview_is_stable_and_source_diff_is_visible(tmp_path):
     assert proposed["steps"][0]["delta"]["source:0"]["y"]["examples"] == [[2, 8, 7]]
 
     def width(step, side):
-        return proposed["steps"][step]["fields"][0][side]["marks"][0]["style"][
-            "line_width_pt"
-        ]
+        return proposed["steps"][step]["fields"][0][side]["marks"][0]["style"]["line_width_pt"]
 
     assert width(1, "after") == width(2, "before") == 0.91
     assert width(2, "after") == 0.99

@@ -58,36 +58,31 @@ class Ink(Clearance):
                             a, b = line.points[0]
                             if mark["orientation"] == "vertical":
                                 u = x + w * fraction(a, sx)
-                                segment = (u, y, u, y+h)
+                                segment = (u, y, u, y + h)
                             else:
                                 v = y + h * (1 - fraction(b, sy))
-                                segment = (x, v, x+w, v)
+                                segment = (x, v, x + w, v)
                             segments.append((*segment, style["line_width_pt"] * PT_MM / 2))
                     continue
-                if kind in ("rule", "text", "scalar_grid") or not visible_mark(
-                    kind, style
-                ):
+                if kind in ("rule", "text", "scalar_grid") or not visible_mark(kind, style):
                     continue
                 if kind == "point" and style.get("marker_density") == "physical":
                     if selection is None:
                         selection = physical_marker_occurrence(ir, view)
                         obstacles.extend(
-                            (s.x_mm, s.y_mm, s.x_mm, s.y_mm, s.radius_mm)
-                            for s in selection.glyphs
+                            (s.x_mm, s.y_mm, s.x_mm, s.y_mm, s.radius_mm) for s in selection.glyphs
                         )
                     continue
                 radius = (
                     physical_marker_radius_mm(mark)
                     if kind == "point"
-                    else 0 if kind == "bar" else style.get("line_width_pt", style.get("border_width_pt", 0))
-                    * PT_MM
-                    / 2
+                    else 0
+                    if kind == "bar"
+                    else style.get("line_width_pt", style.get("border_width_pt", 0)) * PT_MM / 2
                 )
                 curve = ir.get("display_curves", {}).get(mark["id"], {}).get("curve")
                 for part in mark_data_geometry(data, mark, display=curve):
-                    if kind == "point" and part.run_index % style.get(
-                        "marker_thin_factor", 1
-                    ):
+                    if kind == "point" and part.run_index % style.get("marker_thin_factor", 1):
                         continue
                     points = [
                         (x + w * fraction(u, sx), y + h * (1 - fraction(v, sy)))
@@ -95,16 +90,14 @@ class Ink(Clearance):
                     ]
                     if kind == "errorbar":
                         half = style["cap_width_pt"] * PT_MM / 2
-                        obstacles.extend(
-                            (a - half, b, a + half, b, radius) for a, b in points
-                        )
+                        obstacles.extend((a - half, b, a + half, b, radius) for a, b in points)
                     if len(points) == 1 or part.kind == "polygon":
                         a, b = zip(*points, strict=True)
                         obstacles.append((min(a), min(b), max(a), max(b), radius))
                         continue
                     for (a, b), (u, v) in pairwise(points):
                         if physical:
-                            segments.append((a,b,u,v,radius))
+                            segments.append((a, b, u, v, radius))
                             continue
                         # Bound a diagonal by short rectangles. No curve may slip
                         # through a key just because its vertices are far apart.
@@ -159,9 +152,7 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
                 a, c, u, v = item["bounds_mm"]
                 left, t, r, b = min(a, left), min(c, t), max(a + u, r), max(b, c + v)
         rect = [left, t, r - left, b - t]
-        frame = next(
-            p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == ident
-        )
+        frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == ident)
         view = next(v for v in ir["views"] if v["id"] == ident)
         ink = Ink(ir, view, frame)
         axis, data = ink.gaps(rect)
@@ -173,8 +164,18 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
         report.setdefault("legend_clearance", {})[ident] = audit
         if axis < ink.edge - 0.001 or data < ink.gap - 0.001:
             report["soft"].append(
-                dict(code="legend_clearance", semantic_id=ident, **audit, **(
-                    dict(axis_deficit_mm=round(max(ink.edge-axis,0),3),
-                         data_deficit_mm=round(max(ink.gap-data,0),3),
-                         remedy="Shorten legend entries or select a wider panel.") if ink.physical else {}))
+                dict(
+                    code="legend_clearance",
+                    semantic_id=ident,
+                    **audit,
+                    **(
+                        dict(
+                            axis_deficit_mm=round(max(ink.edge - axis, 0), 3),
+                            data_deficit_mm=round(max(ink.gap - data, 0), 3),
+                            remedy="Shorten legend entries or select a wider panel.",
+                        )
+                        if ink.physical
+                        else {}
+                    ),
+                )
             )

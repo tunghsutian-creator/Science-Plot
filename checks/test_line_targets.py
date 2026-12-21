@@ -64,9 +64,7 @@ def test_projected_endpoints_and_bends_match_native_pdf(tmp_path, stack):
 
 
 def test_vertex_outside_does_not_claim_line_is_missing(tmp_path):
-    fig = _curve(
-        tmp_path, "Strain,Tensile stress\n0,0\n1,8\n2,6\n3,10\n", "tensile_curve", y=1
-    )
+    fig = _curve(tmp_path, "Strain,Tensile stress\n0,0\n1,8\n2,6\n3,10\n", "tensile_curve", y=1)
     service.edit_target(fig, dict(target_id="axis:x", property="maximum", value=2))
     service.fit(fig)
     args, nodes = _binding(compile_plot(fig))
@@ -120,18 +118,14 @@ def test_log_segment_crosses_at_geometric_mean_without_bridging_gaps(tmp_path):
     assert cut["status"] == "clipped" and "center_mm" not in cut
     # (10, 10) is halfway along the straight line on log/log paper.
     assert cut["edge_mm"] == pytest.approx([x + w, y + h / 2], abs=0.0001)
-    assert cut["box_mm"] == pytest.approx(
-        [x + w - 1, y + h / 2 - 0.5, 1, 1], abs=0.0001
-    )
+    assert cut["box_mm"] == pytest.approx([x + w - 1, y + h / 2 - 0.5, 1, 1], abs=0.0001)
     assert line_target(*args, 2, nodes) == {"status": "clipped"}
     ir["datasets"][args[2]["dataset_id"]]["columns"]["y"]["values"][1] = None
     assert line_target(*args, 2, nodes) == {"status": "missing"}
 
 
 def test_two_adjacent_crossings_use_nearest_entry_in_page_space(tmp_path):
-    fig = _curve(
-        tmp_path, "Strain,Tensile stress\n0,0\n4,8\n1,8\n", "tensile_curve", y=1
-    )
+    fig = _curve(tmp_path, "Strain,Tensile stress\n0,0\n4,8\n1,8\n", "tensile_curve", y=1)
     service.edit_target(fig, dict(target_id="axis:x", property="maximum", value=2))
     service.fit(fig)
     args, nodes = _binding(compile_plot(fig))

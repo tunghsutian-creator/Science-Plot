@@ -78,9 +78,7 @@ def change_log(doc, figures):
 
 
 def _sheets(doc, gen, figures, current):
-    return {
-        current[f["plot_id"]]["stem"][:31]: Panel.capture(doc, gen, f) for f in figures
-    }
+    return {current[f["plot_id"]]["stem"][:31]: Panel.capture(doc, gen, f) for f in figures}
 
 
 def deliver(
@@ -154,9 +152,7 @@ def deliver(
             receipt["inventory"] = current
         if changed:
             receipt.update(changes=changes, baseline_sha256=baseline_sha256)
-            (stage / "replacements.csv").write_bytes(
-                delivery_index.replacements(receipt)
-            )
+            (stage / "replacements.csv").write_bytes(delivery_index.replacements(receipt))
         log = None if changed else change_log(doc, figures)
         if log:
             (stage / "changes.csv").write_bytes(log)
@@ -175,9 +171,7 @@ def deliver(
     return {
         **receipt,
         "related_not_selected": [
-            e
-            for e in references
-            if e["sample_id"] in included and e["plot_id"] not in selected
+            e for e in references if e["sample_id"] in included and e["plot_id"] not in selected
         ],
         "delivery": str(dest),
         "render": renderer.stats(),
@@ -223,9 +217,7 @@ def verify(path, delivery, manifest_sha256=None):
         selected.add(pid)
 
         def flag(reason, file=None, *, pid=pid, folder=folder):
-            issues.append(
-                {"plot_id": pid, "folder": folder.name, "issue": reason, "file": file}
-            )
+            issues.append({"plot_id": pid, "folder": folder.name, "issue": reason, "file": file})
 
         if folder.is_symlink() or not folder.is_dir():
             flag("missing_or_linked_folder")
@@ -234,11 +226,7 @@ def verify(path, delivery, manifest_sha256=None):
             flag("unexpected", extra)
         for name in sorted(files):
             file = folder / name
-            if (
-                file.is_symlink()
-                or not file.is_file()
-                or file_sha256(file) != panel["files"][name]
-            ):
+            if file.is_symlink() or not file.is_file() or file_sha256(file) != panel["files"][name]:
                 flag("missing_or_altered", name)
         fig = project.select(doc, pid)
         if panel["token"] != token(fig) or panel["name"] != fig["name"]:
@@ -279,11 +267,7 @@ def verify(path, delivery, manifest_sha256=None):
     if "changes_sha256" in receipt:
         expected.add("changes.csv")
         log = root / "changes.csv"
-        if (
-            log.is_symlink()
-            or not log.is_file()
-            or file_sha256(log) != receipt["changes_sha256"]
-        ):
+        if log.is_symlink() or not log.is_file() or file_sha256(log) != receipt["changes_sha256"]:
             issues.append({"file": "changes.csv", "issue": "missing_or_altered"})
     require_current(doc, [project.select(doc, pid) for pid in selected])
     if "changes" in receipt:
@@ -297,12 +281,8 @@ def verify(path, delivery, manifest_sha256=None):
         ):
             issues.append({"file": "replacements.csv", "issue": "missing_or_altered"})
     if gen == receipt["generation"] and modern and "changes" not in receipt:
-        raw_log = change_log(
-            doc, [project.select(doc, p["token"]["plot_id"]) for p in panels]
-        )
-        if (sha256(raw_log).hexdigest() if raw_log else None) != receipt.get(
-            "changes_sha256"
-        ):
+        raw_log = change_log(doc, [project.select(doc, p["token"]["plot_id"]) for p in panels])
+        if (sha256(raw_log).hexdigest() if raw_log else None) != receipt.get("changes_sha256"):
             issues.append({"file": "changes.csv", "issue": "source_mismatch"})
     for extra in sorted({p.name for p in root.iterdir()} - expected - {".DS_Store"}):
         issues.append({"file": extra, "issue": "unexpected"})

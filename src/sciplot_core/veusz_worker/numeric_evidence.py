@@ -41,35 +41,22 @@ def dataset_evidence(
     """Verify native dimensions, exact values and rectangular shape against a spec."""
     dataset = loaded_document.data.get(dataset_name)
     if dataset is None:
-        raise ValueError(
-            f"Exact-current Veusz document has no dataset {dataset_name!r}."
-        )
+        raise ValueError(f"Exact-current Veusz document has no dataset {dataset_name!r}.")
     if int(getattr(dataset, "dimensions", -1)) != dimensions:
-        raise ValueError(
-            f"Veusz dataset {dataset_name!r} has the wrong dimensionality."
-        )
+        raise ValueError(f"Veusz dataset {dataset_name!r} has the wrong dimensionality.")
     actual_values = getattr(dataset, "data", None)
     expected_hash = numeric_digest(expected_values)
     actual_hash = numeric_digest(actual_values)
     if actual_hash != expected_hash:
-        raise ValueError(
-            f"Veusz dataset {dataset_name!r} differs from the rendered specification."
-        )
-    materialized = (
-        actual_values.tolist() if hasattr(actual_values, "tolist") else actual_values
-    )
+        raise ValueError(f"Veusz dataset {dataset_name!r} differs from the rendered specification.")
+    materialized = actual_values.tolist() if hasattr(actual_values, "tolist") else actual_values
     if dimensions == 1:
         shape = [len(materialized)]
     else:
         rows = len(materialized)
         columns = len(materialized[0]) if rows else 0
-        if any(
-            not isinstance(row, list | tuple) or len(row) != columns
-            for row in materialized
-        ):
-            raise ValueError(
-                f"Veusz dataset {dataset_name!r} is not a rectangular 2D array."
-            )
+        if any(not isinstance(row, list | tuple) or len(row) != columns for row in materialized):
+            raise ValueError(f"Veusz dataset {dataset_name!r} is not a rectangular 2D array.")
         shape = [rows, columns]
     return {
         "name": dataset_name,
@@ -96,9 +83,7 @@ def scalar_grid_evidence(
         "veusz.datasets.twod",
         "Dataset2D",
     ) or dataset.linked is not None:
-        raise ValueError(
-            "A managed scalar grid must be a plain embedded numeric dataset."
-        )
+        raise ValueError("A managed scalar grid must be a plain embedded numeric dataset.")
     evidence = dataset_evidence(
         loaded_document,
         dataset_name=dataset_name,
@@ -109,7 +94,11 @@ def scalar_grid_evidence(
         raise ValueError("Choose either row centres or a single profile band.")
     y = expected_y_range if expected_y_range is not None else expected_y_centres
     for axis, expected in (("x", expected_x_centres), ("y", y)):
-        actual = dataset.yrange if axis == "y" and expected_y_range is not None else getattr(dataset, axis + "cent")
+        actual = (
+            dataset.yrange
+            if axis == "y" and expected_y_range is not None
+            else getattr(dataset, axis + "cent")
+        )
         if actual is None or numeric_digest(actual) != numeric_digest(expected):
             raise ValueError(
                 f"Managed scalar-grid {axis.upper()} coordinates differ from the source projection."

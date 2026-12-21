@@ -22,9 +22,13 @@ def finite_json(value: Any, path: str = "") -> None:
     if type(value) is list:
         # Successful numeric rows need no per-item pointer. If a value is
         # invalid, the ordinary traversal still locates the first bad field.
-        if value and type(value[0]) in (int, float) and all(
-            item is None or type(item) is int or (type(item) is float and math.isfinite(item))
-            for item in value
+        if (
+            value
+            and type(value[0]) in (int, float)
+            and all(
+                item is None or type(item) is int or (type(item) is float and math.isfinite(item))
+                for item in value
+            )
         ):
             return
         for index, item in enumerate(value):
@@ -34,7 +38,12 @@ def finite_json(value: Any, path: str = "") -> None:
         for key, item in value.items():
             finite_json(item, f"{path}/{pointer_part(key)}")
         return
-    fail("document_invalid_json", "Use finite JSON values without implicit coercion.", path or "/", "finite_json")
+    fail(
+        "document_invalid_json",
+        "Use finite JSON values without implicit coercion.",
+        path or "/",
+        "finite_json",
+    )
 
 
 def validate_wire(value: Any, schema: dict[str, Any], *, code: str) -> None:
@@ -45,8 +54,9 @@ def validate_wire(value: Any, schema: dict[str, Any], *, code: str) -> None:
 _DRAFT_ITEMS = Draft202012Validator.VALIDATORS["items"]
 
 
-def _numeric_items(validator: Validator, item_schema: object, value: object,
-                   schema: Mapping[str, Any]) -> Iterator[ValidationError]:
+def _numeric_items(
+    validator: Validator, item_schema: object, value: object, schema: Mapping[str, Any]
+) -> Iterator[ValidationError]:
     # Only these complete item schemas can use the shortcut. Let the Draft
     # implementation handle all other schemas and report every failing item.
     if type(value) is list and not schema.get("prefixItems"):
@@ -62,7 +72,9 @@ def _numeric_items(validator: Validator, item_schema: object, value: object,
 
 
 _Keyword = Callable[[Validator, object, object, Mapping[str, Any]], Iterator[ValidationError]]
-_extend_validator: Callable[[type[Validator], Mapping[str, _Keyword]], type[Validator]] = validators.extend
+_extend_validator: Callable[[type[Validator], Mapping[str, _Keyword]], type[Validator]] = (
+    validators.extend
+)
 _DocumentValidator = _extend_validator(Draft202012Validator, {"items": _numeric_items})
 
 
@@ -74,12 +86,30 @@ def validate_schema(value: Any, schema: dict[str, Any], *, code: str) -> None:
             "path": "/" + "/".join(pointer_part(part) for part in error.absolute_path),
             "constraint": error.validator,
         }
-        if error.validator == "required" and isinstance(error.validator_value, list) and isinstance(error.instance, dict):
+        if (
+            error.validator == "required"
+            and isinstance(error.validator_value, list)
+            and isinstance(error.instance, dict)
+        ):
             issue["missing"] = [key for key in error.validator_value if key not in error.instance]
-        elif error.validator == "additionalProperties" and isinstance(error.instance, dict) and isinstance(error.schema, Mapping):
+        elif (
+            error.validator == "additionalProperties"
+            and isinstance(error.instance, dict)
+            and isinstance(error.schema, Mapping)
+        ):
             allowed = error.schema.get("properties", {})
-            issue.update(unsupported=sorted(set(error.instance) - set(allowed)), allowed=sorted(allowed))
-        elif error.validator in {"type", "const", "enum", "pattern", "minimum", "minItems", "maxItems"}:
+            issue.update(
+                unsupported=sorted(set(error.instance) - set(allowed)), allowed=sorted(allowed)
+            )
+        elif error.validator in {
+            "type",
+            "const",
+            "enum",
+            "pattern",
+            "minimum",
+            "minItems",
+            "maxItems",
+        }:
             issue["expected"] = error.validator_value
         issues.append(issue)
         if len(issues) == 8:

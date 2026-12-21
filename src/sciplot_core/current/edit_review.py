@@ -21,9 +21,7 @@ def _check_value(scene, alias, target, prop):
             code="figure_spec_invalid",
         )
     elif alias in scene.guides:
-        validate_wire(
-            target[prop], guide_schema()["properties"][prop], code="figure_spec_invalid"
-        )
+        validate_wire(target[prop], guide_schema()["properties"][prop], code="figure_spec_invalid")
 
 
 def review(scene, edits):
@@ -32,10 +30,7 @@ def review(scene, edits):
         return []
     fig = dict(scene.fig, spec=deepcopy(scene.fig["spec"]))
     (view,) = fig["spec"]["views"]
-    targets = {
-        t["id"]: t
-        for t in (view, *view["axes"], *view["layers"], *fig["spec"]["guides"])
-    }
+    targets = {t["id"]: t for t in (view, *view["axes"], *view["layers"], *fig["spec"]["guides"])}
     issues = []
     accepted, offset = {}, 0
     for key, value in edits.items():

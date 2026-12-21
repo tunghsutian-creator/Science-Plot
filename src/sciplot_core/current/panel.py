@@ -25,9 +25,7 @@ def set_size(fig, size):
                     domain=[-bound, bound],
                     domain_rule={
                         k: dict(mode="fixed", value=v)
-                        for k, v in zip(
-                            ("minimum", "maximum"), (-bound, bound), strict=True
-                        )
+                        for k, v in zip(("minimum", "maximum"), (-bound, bound), strict=True)
                     },
                 )
     width, height = PANEL_SIZES[size]
@@ -58,14 +56,8 @@ def set_references(fig, lines):
                 "Supply axis, value and optional line_style, line_color and line_width_pt."
             )
         axis, value = line.get("axis"), line.get("value")
-        if (
-            axis not in ("x", "y")
-            or type(value) not in (int, float)
-            or not isfinite(value)
-        ):
-            raise ValueError(
-                "Each reference needs axis x or y and a finite coordinate."
-            )
+        if axis not in ("x", "y") or type(value) not in (int, float) or not isfinite(value):
+            raise ValueError("Each reference needs axis x or y and a finite coordinate.")
         style = {key: line.get(key, default) for key, default in _LINE.items()}
         references.append(dict(axis=axis, value=value, **style))
         layers.append(
@@ -110,9 +102,7 @@ def render_data(fig):
         # the paired-coordinate contract even on a logarithmic scale.
         row = {"x": 1.0, "y": 1.0, line["axis"]: line["value"]}
         columns = {
-            s["dimension"]: dict(
-                label="Reference", unit=s["unit"], values=[row[s["dimension"]]]
-            )
+            s["dimension"]: dict(label="Reference", unit=s["unit"], values=[row[s["dimension"]]])
             for s in fig["spec"]["scales"]
         }
         origin = dict(
@@ -120,9 +110,7 @@ def render_data(fig):
             sha256=project.digest(row),
             rows=[1],
             column_indices=dict(x=0, y=1),
-            table_selection=dict(
-                sheet=None, header_rows=[0], data_start_row=1, data_end_row=2
-            ),
+            table_selection=dict(sheet=None, header_rows=[0], data_start_row=1, data_end_row=2),
         )
         datasets[key] = dict(
             id=key, columns=columns, provenance=dict(sources=[origin], transforms=[])

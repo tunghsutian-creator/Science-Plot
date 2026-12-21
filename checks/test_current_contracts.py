@@ -21,9 +21,7 @@ def table(tmp_path, text, name="sample.csv"):
 
 
 def compile_table(tmp_path, rule, text, **props):
-    fig = build(
-        {"source": table(tmp_path, text), "rule_id": rule, **props}, project.new(), {}
-    )
+    fig = build({"source": table(tmp_path, text), "rule_id": rule, **props}, project.new(), {})
     compile_plot(fig)
     return fig
 
@@ -64,9 +62,7 @@ def test_dense_dma_keeps_the_line(tmp_path):
 def test_dynamic_ranges_do_not_depend_on_a_specific_experiment(tmp_path):
     limits = []
     for lo, hi in ((1e-5, 5e-4), (0.1, 100), (200, 50000), (3, 4)):
-        f = compile_table(
-            tmp_path, "rheology_frequency_sweep", f"omega,G′\n{lo},2\n{hi},5"
-        )
+        f = compile_table(tmp_path, "rheology_frequency_sweep", f"omega,G′\n{lo},2\n{hi},5")
         assert f["spec"]["views"][0]["axes"][1]["label"] == "G′ (Pa)"
         scale = f["spec"]["scales"][0]
         assert all(end["mode"] == "auto" for end in scale["domain_rule"].values())
@@ -102,10 +98,7 @@ def test_processed_y_is_plotted_verbatim(tmp_path, rule, hdr, expected, y):
     f = compile_table(tmp_path, rule, hdr + "\n1,0.91\n5,0.72", x=0, y=y)
     assert f["spec"]["views"][0]["axes"][1]["label"] == expected
     d = f["datasets"]["source:0"]
-    assert (
-        d["columns"]["y"]["values"] == [0.91, 0.72]
-        and d["provenance"]["transforms"] == []
-    )
+    assert d["columns"]["y"]["values"] == [0.91, 0.72] and d["provenance"]["transforms"] == []
 
 
 def test_tts_uses_external_coordinates_and_both_moduli(tmp_path):
@@ -118,9 +111,7 @@ def test_tts_uses_external_coordinates_and_both_moduli(tmp_path):
     )
     assert f["spec"]["views"][0]["axes"][1]["label"] == "G′, G″ (Pa)"
     axis = f["spec"]["views"][0]["axes"][0]
-    assert any(
-        run.get("subscript") and run["text"] == "T" for run in axis["label_runs"]
-    )
+    assert any(run.get("subscript") and run["text"] == "T" for run in axis["label_runs"])
     assert len(axis["ticks"]) <= 6
     assert f["datasets"]["source:1"]["columns"]["x"]["values"] == [1e-5, 0.01, 10, 500]
 
@@ -137,9 +128,7 @@ def test_named_dsc_and_spectral_display(tmp_path):
         tmp_path, "dsc_curve", "Temperature,Heat flow\nC,W/g\nA,A\n10,1\n20,-2\n15,3"
     )
     assert one["sources"][0]["sample"] == "A"
-    first = compile_table(
-        tmp_path, "dsc_curve", "Temperature,Heat flow\nC,W/g\n1,1\n2,3"
-    )
+    first = compile_table(tmp_path, "dsc_curve", "Temperature,Heat flow\nC,W/g\n1,1\n2,3")
     assert first["datasets"]["source:0"]["columns"]["x"]["values"] == [1, 2]
     spectra = compile_table(
         tmp_path,
@@ -235,16 +224,12 @@ def test_safe_save_old_file_and_conflicts(tmp_path, monkeypatch):
         with pytest.raises(OSError, match="simulated"):
             service.intent(file, apply)
     assert file.read_bytes() == previous and not list(tmp_path.glob(".sciplot-*"))
-    other = service.intent(file, {**change, "value": "Temperature / °C"})[
-        "apply_request"
-    ]
+    other = service.intent(file, {**change, "value": "Temperature / °C"})["apply_request"]
     service.intent(file, apply)
     with pytest.raises(project.Conflict):
         service.intent(file, other)
     doc, gen = project.read(file)
-    assert (
-        set(doc) == {"project_id", "figures", "scripts"} and gen != state["generation"]
-    )
+    assert set(doc) == {"project_id", "figures", "scripts"} and gen != state["generation"]
     assert len(doc["figures"]) == 1 and doc["figures"][0]["revision"] == 1
 
 
@@ -272,9 +257,7 @@ def test_replacing_data_checks_plan_and_recomputes_bounds(tmp_path):
     done = service.intent(file, service.intent(file, request)["apply_request"])
     assert made["scientific_hash"] != done["scientific_hash"]
     assert math.isclose(
-        service.inspect(file, full=True)["datasets"]["source:0"]["columns"]["y"][
-            "values"
-        ][1],
+        service.inspect(file, full=True)["datasets"]["source:0"]["columns"]["y"]["values"][1],
         45,
     )
 
@@ -302,7 +285,7 @@ def test_dense_scatter_keeps_size_without_dropping_observations(tmp_path):
     (mark,) = fig["spec"]["views"][0]["layers"][0]["marks"]
     assert mark["type"] == "point" and mark["style"]["marker_thin_factor"] == 1
     style = compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]
-    assert 2*style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(4)
+    assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(4)
     assert len(fig["datasets"]["source:0"]["columns"]["y"]["values"]) == 151
 
 

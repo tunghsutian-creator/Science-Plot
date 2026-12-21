@@ -66,26 +66,23 @@ def specimen_positions(ir, layer, values):
         if p["view_id"] == v["id"]
     )
     _, _, w, h = panel["plot_mm"]
-    sx, sy = [
-        next(s for s in ir["scales"] if s["id"] == layer[d + "_scale"]) for d in "xy"
-    ]
+    sx, sy = [next(s for s in ir["scales"] if s["id"] == layer[d + "_scale"]) for d in "xy"]
     slot = w / (sx["domain"][1] - sx["domain"][0])
     style = next(m["style"] for m in layer["marks"] if m["type"] == "point")
     diameter = (2 * style["marker_size_pt"] + style["marker_line_width_pt"]) * PT_MM
     boxes = {m["position"]: m for m in layer["marks"] if m["type"] == "boxplot"}
-    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]][
-        "values"
-    ]
+    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]]["values"]
     result = list(xs)
     for x in dict.fromkeys(xs):
-        indices = sorted(
-            (i for i, v in enumerate(xs) if v == x), key=values.__getitem__
-        )
+        indices = sorted((i for i, v in enumerate(xs) if v == x), key=values.__getitem__)
         if len(indices) == 1:
             continue
         if x in boxes:
             half = boxes[x]["width_data"] * slot / 2
-            limit = min(render_value("box.lane_fraction", ir.get("rendering_contract")) * half, half - diameter / 2)
+            limit = min(
+                render_value("box.lane_fraction", ir.get("rendering_contract")) * half,
+                half - diameter / 2,
+            )
         else:
             limit = render_value("specimen.offset_fraction", ir.get("rendering_contract")) * slot
         # Use a mirrored set of slots. At each height take the lane furthest
@@ -98,10 +95,7 @@ def specimen_positions(ir, layer, values):
             if not lanes:
                 count = min(n + 1, len(indices) - j)
                 lanes = (
-                    [
-                        max(0, limit) * (2 * k / max(1, count - 1) - 1)
-                        for k in range(count)
-                    ]
+                    [max(0, limit) * (2 * k / max(1, count - 1) - 1) for k in range(count)]
                     if count > 1
                     else [0.0]
                 )

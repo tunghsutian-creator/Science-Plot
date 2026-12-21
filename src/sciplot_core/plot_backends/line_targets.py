@@ -105,8 +105,7 @@ def line_target(ir, view, layer, mark, index, nodes):
     return {
         "status": "partial" if edge else "inside",
         "box_mm": [
-            round(v, 4)
-            for v in (x0, y0, min(right, x + 0.5) - x0, min(bottom, y + 0.5) - y0)
+            round(v, 4) for v in (x0, y0, min(right, x + 0.5) - x0, min(bottom, y + 0.5) - y0)
         ],
         "center_mm": [round(x, 4), round(y, 4)],
     }

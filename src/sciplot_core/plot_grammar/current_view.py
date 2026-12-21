@@ -3,6 +3,7 @@
 This boundary reads only already resolved datasets. It never loads sources,
 executes transforms, persists a document, or changes historical unmarked specs.
 """
+
 from collections.abc import Iterator
 from typing import Any
 
@@ -15,8 +16,9 @@ from .mark_geometry import Geometry, extent_values, layer_geometry, window_inter
 from .validation import validate_bound_data, validate_figure_spec
 
 
-def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]],
-                display: dict[str, Any]) -> dict[str, list[Geometry]]:
+def _geometries(
+    spec: dict[str, Any], datasets: dict[str, dict[str, Any]], display: dict[str, Any]
+) -> dict[str, list[Geometry]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     result = {}
     for view in spec["views"]:
@@ -24,9 +26,17 @@ def _geometries(spec: dict[str, Any], datasets: dict[str, dict[str, Any]],
             geometry = layer_geometry(layer, datasets, display_curves=display)
             for dimension in ("x", "y"):
                 scale = scales[layer[dimension + "_scale"]]
-                if scale["transform"] == "log" and any(value <= 0 for value in extent_values(geometry, dimension)):
-                    fail("figure_log_geometry_domain", "Every drawable data-space coordinate must be positive on a log scale, including hidden bars and baselines.",
-                         "/views/layers/marks", "log_geometry", layer_id=layer["id"], scale_id=scale["id"])
+                if scale["transform"] == "log" and any(
+                    value <= 0 for value in extent_values(geometry, dimension)
+                ):
+                    fail(
+                        "figure_log_geometry_domain",
+                        "Every drawable data-space coordinate must be positive on a log scale, including hidden bars and baselines.",
+                        "/views/layers/marks",
+                        "log_geometry",
+                        layer_id=layer["id"],
+                        scale_id=scale["id"],
+                    )
             result[layer["id"]] = geometry
     return result
 
@@ -43,40 +53,74 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return _apply_domains(spec, _geometries(spec, datasets, display))
 
 
-def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], *,
-                   replay_ticks: bool = False) -> dict[str, Any]:
+def _apply_domains(
+    spec: dict[str, Any], geometries: dict[str, list[Geometry]], *, replay_ticks: bool = False
+) -> dict[str, Any]:
     caps = capabilities(spec.get("rendering_contract"))
     from sciplot_core.plot_layout.physical import projection, key_correction, curve_key_correction
     from sciplot_core.rendering_contract import require_binding
-    size = projection(spec, require_binding(spec["rendering_contract"])["properties"]) if caps.physical_layout else None
+
+    size = (
+        projection(spec, require_binding(spec["rendering_contract"])["properties"])
+        if caps.physical_layout
+        else None
+    )
     ticks_by_scale = {}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
-        values = [value for view in spec["views"] for layer in view["layers"]
-                  if layer.get("visible", True) and layer[dimension + "_scale"] == scale["id"]
-                  for value in extent_values(geometries[layer["id"]], dimension)]
+        values = [
+            value
+            for view in spec["views"]
+            for layer in view["layers"]
+            if layer.get("visible", True) and layer[dimension + "_scale"] == scale["id"]
+            for value in extent_values(geometries[layer["id"]], dimension)
+        ]
         rule = scale["domain_rule"]
         automatic = any(rule[endpoint]["mode"] != "fixed" for endpoint in ("minimum", "maximum"))
         if automatic and not values:
-            fail("figure_empty_auto_extent", "An automatic endpoint requires visible drawable extent independent of domain-spanning rules.",
-                 "/scales/domain_rule", "visible_extent", scale_id=scale["id"])
+            fail(
+                "figure_empty_auto_extent",
+                "An automatic endpoint requires visible drawable extent independent of domain-spanning rules.",
+                "/scales/domain_rule",
+                "visible_extent",
+                scale_id=scale["id"],
+            )
         endpoints = {name: rule[name].get("value") for name in ("minimum", "maximum")}
         if rule["minimum"]["mode"] == "auto_zero_if_nonnegative":
             endpoints["minimum"] = nonnegative_minimum(values)
-        if rule.get("require_extent") and (automatic or not values or
-                min(values) < endpoints["minimum"] or max(values) > endpoints["maximum"]):
-            fail("figure_extent_outside_range", "Fixed range excludes measurements or uncertainty. Review the data or select auto.",
-                 "/scales/domain_rule", "required_extent", scale_id=scale["id"])
-        layers = [s for v in spec["views"] for s in v["layers"]
-                  if s[dimension + "_scale"] == scale["id"] and s.get("visible", True)]
+        if rule.get("require_extent") and (
+            automatic
+            or not values
+            or min(values) < endpoints["minimum"]
+            or max(values) > endpoints["maximum"]
+        ):
+            fail(
+                "figure_extent_outside_range",
+                "Fixed range excludes measurements or uncertainty. Review the data or select auto.",
+                "/scales/domain_rule",
+                "required_extent",
+                scale_id=scale["id"],
+            )
+        layers = [
+            s
+            for v in spec["views"]
+            for s in v["layers"]
+            if s[dimension + "_scale"] == scale["id"] and s.get("visible", True)
+        ]
         marks = {m["type"] for s in layers for m in s["marks"]}
         profile, rows = "curve", 0
         if any(v.get("display_stack") for v in spec["views"]):
             profile = None
         if dimension == "y":
-            rows = len({s["condition_key"] for s in layers if "condition_key" in s and "sample_key" not in s})
+            rows = len(
+                {
+                    s["condition_key"]
+                    for s in layers
+                    if "condition_key" in s and "sample_key" not in s
+                }
+            )
             if any("overview_key" in s for s in layers):
-                profile="overview"
+                profile = "overview"
             elif "bar" in marks:
                 profile = "bar"
             elif "boxplot" in marks:
@@ -87,48 +131,96 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]], 
                 profile = None
             elif scale.get("quantity") == "phase":
                 profile = "phase"
-            elif spec.get("publication_spacing") and scale.get("quantity") == "norm" and values and min(values) <= 1 <= max(values) * 1.12:
+            elif (
+                spec.get("publication_spacing")
+                and scale.get("quantity") == "norm"
+                and values
+                and min(values) <= 1 <= max(values) * 1.12
+            ):
                 values.append(1.0)
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
                 unified=caps.publication_bounds,
                 physical=size.get(dimension) if size else None,
-                phase_anchor_fraction=size["phase_anchor_fraction"] if size else 0, ink_aware=caps.ink_aware,
+                phase_anchor_fraction=size["phase_anchor_fraction"] if size else 0,
+                ink_aware=caps.ink_aware,
                 quantity=scale["quantity"],
-                profile=profile if spec.get("publication_spacing") else None, rows=rows,
+                profile=profile if spec.get("publication_spacing") else None,
+                rows=rows,
                 height=max(1, spec["layout"]["height_mm"] - 16.5),
-                transform=scale["transform"], dimension=dimension, padding=rule.get("padding"), **endpoints,
+                transform=scale["transform"],
+                dimension=dimension,
+                padding=rule.get("padding"),
+                **endpoints,
             )
-            if (size and dimension == "y" and automatic and endpoints["maximum"] is None
-                    and not rule.get("padding")):
+            if (
+                size
+                and dimension == "y"
+                and automatic
+                and endpoints["maximum"] is None
+                and not rule.get("padding")
+            ):
                 adjusted = None
                 if "top_key" in size:
-                    adjusted = key_correction(size, spec, dict(scale, domain=domain), geometries, values)
+                    adjusted = key_correction(
+                        size, spec, dict(scale, domain=domain), geometries, values
+                    )
                 elif caps.ink_aware and endpoints["minimum"] is None:
-                    adjusted = curve_key_correction(size, spec, dict(scale, domain=domain), geometries)
+                    adjusted = curve_key_correction(
+                        size, spec, dict(scale, domain=domain), geometries
+                    )
                 if adjusted:
-                    domain, ticks = numeric_axis(values, physical=adjusted, phase_anchor_fraction=size["phase_anchor_fraction"],
-                        quantity=scale["quantity"], transform=scale["transform"], dimension=dimension, **endpoints)
+                    domain, ticks = numeric_axis(
+                        values,
+                        physical=adjusted,
+                        phase_anchor_fraction=size["phase_anchor_fraction"],
+                        quantity=scale["quantity"],
+                        transform=scale["transform"],
+                        dimension=dimension,
+                        **endpoints,
+                    )
         except (ValueError, OverflowError) as exc:
-            fail("figure_current_view_domain", str(exc), "/scales/domain_rule", "resolved_endpoints", scale_id=scale["id"])
-        if (dimension == "x" and len(ticks) >= 5 and scale["transform"] == "linear"
-                and caps.compact_facet_ticks
-                and any(layer.get("facet") == "horizontal" for layer in layers)):
+            fail(
+                "figure_current_view_domain",
+                str(exc),
+                "/scales/domain_rule",
+                "resolved_endpoints",
+                scale_id=scale["id"],
+            )
+        if (
+            dimension == "x"
+            and len(ticks) >= 5
+            and scale["transform"] == "linear"
+            and caps.compact_facet_ticks
+            and any(layer.get("facet") == "horizontal" for layer in layers)
+        ):
             # Keep the zero anchor on narrow facets. A fixed tick list still wins.
-            ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0)::2]
+            ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0) :: 2]
         scale["domain"] = domain
-        ticks_by_scale[scale["id"]] = previous_auto_ticks(domain, values, scale) if replay_ticks else ticks
+        ticks_by_scale[scale["id"]] = (
+            previous_auto_ticks(domain, values, scale) if replay_ticks else ticks
+        )
     for view in spec["views"]:
         for axis in view["axes"]:
             if axis["ticks_mode"] == "automatic":
                 axis["ticks"] = list(ticks_by_scale[axis["scale_id"]])
             else:
                 scale = next(scale for scale in spec["scales"] if scale["id"] == axis["scale_id"])
-                outside = [tick for tick in axis["ticks"] if not scale["domain"][0] <= tick <= scale["domain"][1]]
+                outside = [
+                    tick
+                    for tick in axis["ticks"]
+                    if not scale["domain"][0] <= tick <= scale["domain"][1]
+                ]
                 if outside:
-                    fail("figure_fixed_ticks_domain_conflict", "Current bounds would exclude fixed ticks. Revise the tick list or explicitly restore automatic ticks in this same change.",
-                         "/views/axes/ticks", "preserve_fixed_ticks", axis_id=axis["id"], ticks=outside)
+                    fail(
+                        "figure_fixed_ticks_domain_conflict",
+                        "Current bounds would exclude fixed ticks. Revise the tick list or explicitly restore automatic ticks in this same change.",
+                        "/views/axes/ticks",
+                        "preserve_fixed_ticks",
+                        axis_id=axis["id"],
+                        ticks=outside,
+                    )
     return validate_figure_spec(spec)
 
 
@@ -149,47 +241,71 @@ def crossing_warnings(ir: dict[str, Any]) -> Iterator[dict[str, Any]]:
                 x0, x1 = sx["domain"]
                 y0, y1 = sy["domain"]
                 parts = mark_data_geometry(data_coordinates(ir["datasets"], layer), mark)
-                n = sum(any(not (x0 <= x <= x1 and y0 <= y <= y1) for x, y in part.points)
-                        and window_intersects(part, sx, sy) for part in parts)
+                n = sum(
+                    any(not (x0 <= x <= x1 and y0 <= y <= y1) for x, y in part.points)
+                    and window_intersects(part, sx, sy)
+                    for part in parts
+                )
                 if n:
                     yield dict(code=f"partial_{kind}", semantic_id=layer["id"], primitive_count=n)
 
 
-
-
-def visible_window_intersections(spec: dict[str, Any], geometry: dict[str, list[Geometry]]
-                                 ) -> Iterator[tuple[dict[str, Any], list[bool]]]:
+def visible_window_intersections(
+    spec: dict[str, Any], geometry: dict[str, list[Geometry]]
+) -> Iterator[tuple[dict[str, Any], list[bool]]]:
     """Classify each visible layer's primitives against both active axes, in draw order."""
     scales = {scale["id"]: scale for scale in spec["scales"]}
     for view in spec["views"]:
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
-            inside = [window_intersects(item, scales[layer["x_scale"]], scales[layer["y_scale"]])
-                      for item in geometry[layer["id"]]]
+            inside = [
+                window_intersects(item, scales[layer["x_scale"]], scales[layer["y_scale"]])
+                for item in geometry[layer["id"]]
+            ]
             if not any(inside):
-                fail("figure_empty_visible_layer", "Every visible layer must have drawable geometry intersecting its current window.",
-                     "/views/layers", "visible_data", layer_id=layer["id"])
+                fail(
+                    "figure_empty_visible_layer",
+                    "Every visible layer must have drawable geometry intersecting its current window.",
+                    "/views/layers",
+                    "visible_data",
+                    layer_id=layer["id"],
+                )
             yield layer, inside
 
 
-def _viewport_warnings(spec: dict[str, Any], geometry: dict[str, list[Geometry]]) -> list[dict[str, Any]]:
+def _viewport_warnings(
+    spec: dict[str, Any], geometry: dict[str, list[Geometry]]
+) -> list[dict[str, Any]]:
     warnings = []
     limits = {s["id"]: s["domain"] for s in spec["scales"]}
     for layer, inside in visible_window_intersections(spec, geometry):
         key = layer["id"]
         if not all(inside):
-            warnings.append(dict(code="geometry_outside_current_domain", semantic_id=key,
-                                 primitive_count=inside.count(False)))
+            warnings.append(
+                dict(
+                    code="geometry_outside_current_domain",
+                    semantic_id=key,
+                    primitive_count=inside.count(False),
+                )
+            )
         # A continuous line can cross the frame even with every vertex outside.
         # Paired points already report their own primitives. Never double count them.
         if {m["type"] for m in layer["marks"]} == {"line"}:
             x0, x1 = limits[layer["x_scale"]]
             y0, y1 = limits[layer["y_scale"]]
-            outside = sum(not (x0 <= x <= x1 and y0 <= y <= y1)
-                          for path, visible in zip(geometry[key], inside, strict=True)
-                          if visible for x, y in path.points)
+            outside = sum(
+                not (x0 <= x <= x1 and y0 <= y <= y1)
+                for path, visible in zip(geometry[key], inside, strict=True)
+                if visible
+                for x, y in path.points
+            )
             if outside:
-                warnings.append(dict(code="line_vertices_outside_current_domain", semantic_id=key,
-                                     vertex_count=outside))
+                warnings.append(
+                    dict(
+                        code="line_vertices_outside_current_domain",
+                        semantic_id=key,
+                        vertex_count=outside,
+                    )
+                )
     return warnings
