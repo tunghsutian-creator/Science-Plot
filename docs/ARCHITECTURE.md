@@ -81,6 +81,8 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 ## 5.1 物理拼版与输出生命周期
 
-`study/composer.py` 是 30 × 55 mm 离散网格的唯一编辑和校验入口。浏览器和 MCP App 共享无状态的预览操作，AI 提案和手动预览共用 `compose`，采纳后布局存入图组的 `plate`。历史回退复用采纳前快照。`study/plates.py` 平移原生矢量，SVG 用有命名空间的组，PDF 用 Form XObject 与可选内容组，角标和外部占位独立。
+浏览器与 MCP App 共用 `ui/viewer.js` 的灯箱与缩放逻辑。`ui/pins.js` 把批注存为相对整图的归一化坐标，随缩放与平移重定位。
+
+`study/composer.py` 是 30 × 55 mm 离散网格的唯一编辑和校验入口。浏览器和 MCP App 共享无状态的预览操作，AI 提案和手动预览共用 `compose`，采纳后布局存入图组的 `plate`。历史回退复用采纳前快照。`study/plates.py` 平移原生矢量，SVG 用有命名空间的组，PDF 用 Form XObject 与可选内容组，角标和外部占位独立。`study/plate_labels.py` 从已固化的论文契约读取字族和轴字号，测量原生 PDF 预览左上角的墨迹。工作台、MCP App、SVG 和 PDF 使用同一套物理坐标，PDF 角标层单独嵌入粗体字形。
 
 `study/exports.py` 固定工程版本和图组，安装前检查输入与目标目录摘要。`study/source_data.py` 将拼版编号映射到分图与试样级纯数据表。带清单的整稿交付仍由 `current/` 负责。`study/gc.py` 在采纳或同步的写锁内收集无引用输出，决议和提案目录回收在同一事务完成，历史快照上限 15 条。旧箱线图随绑定契约复现，新契约通过 `box.cap_fraction` 指定帽宽比例。

@@ -108,6 +108,8 @@ TOOLS.extend(
                 ),
                 panel=STRING,
                 selected_panel=STRING,
+                lock=STRING,
+                unlock=STRING,
                 group=STRING,
                 cells=ROWS,
                 edit=OBJECT,

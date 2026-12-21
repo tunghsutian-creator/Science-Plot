@@ -1,78 +1,127 @@
-import { $, html } from './common.js'
+import { $ } from './common.js'
 
-const viewport = $('#viewport'), markers = $('#markers')
-let editor, panel, pins, commit
-function pointing(on) {
-  viewport.classList.toggle('pointing',on)
-  $('#point').setAttribute('aria-pressed',on)
-}
-function edit(pin) {
-  editor = pin && {...pin}
-  pointing(false)
-  draw()
-  $('#pin-text')?.focus()
-}
-function draw() {
-  const all = editor && !editor.id ? [...pins,editor] : pins
-  markers.innerHTML = all.map(({x,y,text},i) =>
-    `<button type="button" class="marker" data-point="${i}" title="${html(text)}"
-      style="left:${x*100}%;top:${y*100}%;--dx:${x<.06?12:x>.94?-12:0}px;--dy:${y<.18?19:-19}px">
-      <span class="glass">${i+1}</span></button>`).join('')
-  $('#points').innerHTML = all.map((pin,i) => {
-    const number = `<b>${i+1}</b>`
-    if (editor && pin.id===editor.id) return `<div id="pin-form" data-point="${i}">
-      <div class="row">${number}<textarea id="pin-text" rows="2" required aria-label="定点批注"
-      placeholder="在这里修改…">${html(editor.text)}</textarea></div>
-      <div class="row">${pin.id?'<button type="button" id="remove-pin">删除</button>':''}
-      <button type="button" id="cancel-pin">取消</button><button class="save">保存</button></div></div>`
-    return `<button class="pin-row" data-point="${i}">${number}<span>${html(pin.text)}</span></button>`
-  }).join('')
-  for (const item of document.querySelectorAll('[data-point]')) {
-    const pair = [...document.querySelectorAll(`[data-point="${item.dataset.point}"]`)]
-    item.onmouseenter = () => pair.forEach(el => el.classList.add('linked'))
-    item.onmouseleave = () => pair.forEach(el => el.classList.remove('linked'))
-    if (item.tagName==='BUTTON') item.onclick = () => {
-      const pin = all[item.dataset.point]
-      if (editor && pin.id===editor.id) $('#pin-text').focus()
-      else edit(pin)
+// Markers move with the artwork. The editor stays at screen size, inside the viewport.
+export function annotations(write) {
+  const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
+  const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
+  let panel, pins=[], active, focused, hide
+  function mode(on) {
+    point.setAttribute('aria-pressed',on)
+    frame.classList.toggle('pointing',on)
+  }
+  function close() {
+    clearTimeout(hide)
+    active=null
+    focused=false
+    card.hidden=true
+    layer.querySelector('.pending')?.remove()
+    layer.querySelector('.active')?.classList.remove('active')
+  }
+  function place() {
+    if(!layer.childElementCount)return
+    const w=frame.clientWidth, h=frame.clientHeight
+    const left=layer.offsetLeft, top=layer.offsetTop, width=layer.offsetWidth, height=layer.offsetHeight
+    const bw=card.offsetWidth, bh=card.offsetHeight
+    for(const b of layer.children){
+      const x=left+b.pin.x*width, y=top+b.pin.y*height
+      b.classList.toggle('below',y<32)
+      b.classList.toggle('flip',x>w-30)
+      if(!b.classList.contains('active'))continue
+      const clamp=(n,max)=>Math.max(8,Math.min(n,max-8))
+      const right=x+bw+44<=w, beside=right||x>=bw+44
+      const dx=right?x+36:beside?x-bw-36:x-bw/2
+      const dy=beside?y-34:y+bh+44<=h?y+36:y-bh-36
+      card.style.left=clamp(dx,w-bw)+'px'
+      card.style.top=clamp(dy,h-bh)+'px'
     }
   }
-  if (!editor) return
-  const input = $('#pin-text')
-  input.oninput = () => { editor.text = input.value }
-  input.onkeydown = e => {
-    if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) {
+  function leave() {
+    clearTimeout(hide)
+    if(!focused)hide=setTimeout(close,220)
+  }
+  function dot(pin,i) {
+    const b=document.createElement('button')
+    b.type='button'
+    b.pin=pin
+    b.className='marker'+(pin.id?'':' pending')
+    b.setAttribute('aria-label','定点批注 '+(i+1))
+    b.style.left=pin.x*100+'%'
+    b.style.top=pin.y*100+'%'
+    b.innerHTML=`<span>${i+1}</span>`
+    if(pin.id) {
+      b.onpointermove=e=>{
+        clearTimeout(hide)
+        if(e.pointerType==='mouse'&&!focused&&active!==pin)open(pin,false)
+      }
+      b.onpointerleave=leave
+      b.onclick=()=>open(pin,true)
+    }
+    layer.append(b)
+    return b
+  }
+  function open(pin,focus) {
+    close()
+    mode(false)
+    active=pin
+    focused=focus
+    const i=pin.id?pins.findIndex(p=>p.id===pin.id):pins.length
+    const b=pin.id?layer.children[i]:dot(pin,i)
+    b.classList.add('active')
+    remove.hidden=!pin.id
+    text.value=pin.text
+    card.hidden=false
+    place()
+    if(focus)text.focus({preventScroll:true})
+  }
+  function save(data) {
+    const target=active
+    write({selected_panel:panel,...data},()=>{if(active===target)close()})
+  }
+  card.onpointerenter=()=>clearTimeout(hide)
+  card.onpointerleave=leave
+  card.onfocusin=()=>{focused=true;clearTimeout(hide)}
+  function submit() {
+    const value=text.value.trim()
+    if(!value)return text.focus()
+    const {id,x,y}=active
+    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,text:value}})
+  }
+  text.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
       e.preventDefault()
-      $('#pin-form .save').click()
+      submit()
     }
   }
-  $('#cancel-pin').onclick = () => edit(null)
-  if (editor.id) $('#remove-pin').onclick = () => save({remove_pin:editor.id})
-  $('#pin-form .save').onclick = () => {
-    if(!input.reportValidity())return
-    const {x,y,id,text} = editor
-    save(id ? {update_pin:{id,text}} : {add_pin:{x,y,text}})
+  card.querySelector('.save').onclick=submit
+  remove.onclick=()=>save({remove_pin:active.id})
+  $('#cancel-pin').onclick=close
+  point.onclick=()=>{close();mode(!frame.classList.contains('pointing'))}
+  new ResizeObserver(place).observe(card)
+  function sync(name,rows) {
+    if(panel!==name){close();mode(false)}
+    if(name===panel&&JSON.stringify(rows)===JSON.stringify(pins))return
+    panel=name
+    pins=rows
+    layer.replaceChildren()
+    pins.forEach(dot)
+    if(active&&!active.id)dot(active,pins.length).classList.add('active')
+    if(active?.id){
+      const i=pins.findIndex(p=>p.id===active.id)
+      if(i<0)close()
+      else layer.children[i].classList.add('active')
+    }
+    place()
   }
-}
-function save(data) {
-  const draft = editor
-  commit({selected_panel:panel,...data}, () => {
-    if (editor===draft) editor = null
-  })
-}
-export function showPins(name,rows,write) {
-  if (name!==panel || editor?.id && !rows.some(pin => pin.id===editor.id)) {
-    editor = null
-    pointing(false)
+  function anchor(e) {
+    if(active&&focused){close();return}
+    const r=photo.getBoundingClientRect()
+    open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,text:''},true)
   }
-  panel = name
-  pins = rows
-  commit = write
-  draw()
-}
-$('#point').onclick = () => pointing(!viewport.classList.contains('pointing'))
-$('#photo').onclick = e => {
-  if (!e.altKey && !viewport.classList.contains('pointing')) return
-  const r = e.target.getBoundingClientRect()
-  edit({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,text:''})
+  function dismiss() {
+    if(!active&&!frame.classList.contains('pointing'))return false
+    close()
+    mode(false)
+    return true
+  }
+  return {sync,anchor,dismiss,place}
 }

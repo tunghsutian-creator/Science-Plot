@@ -5,7 +5,13 @@ const measure = c => `${c.col_span*30} × ${c.row_span*55} mm`
 function plateLetter(i) {
   return i>26 ? plateLetter(Math.floor((i-1)/26))+plateLetter((i-1)%26+1) : String.fromCharCode(96+i)
 }
-export function board(cells,chosen,rows=plateHeight(cells)) {
+function plateTag(c,letter,spec) {
+  const width=c.col_span*30*72/25.4, height=c.row_span*55*72/25.4
+  const x=spec.offsets[c.panel]??spec.left
+  return `<svg class="plate-tag" viewBox="0 0 ${width} ${height}" aria-label="${letter}">
+    <text x="${x}" y="${spec.baseline}" font-family="${html(spec.family)}" font-size="${spec.size}" font-weight="bold">${letter}</text></svg>`
+}
+export function board(cells,spec,chosen,rows=plateHeight(cells)) {
   const edit=chosen!==undefined, tag=edit?'button':'div'
   let index=0
   return `<div class="board ${edit?'editing':''}" style="--rows:${rows}">${cells.map(c=>{
@@ -14,7 +20,7 @@ export function board(cells,chosen,rows=plateHeight(cells)) {
     return `<${tag} class="slot ${c.kind==='empty'?'vacant':c.kind}" ${attrs} style="grid-column:${c.col+1}/span ${c.col_span};grid-row:${c.row+1}/span ${c.row_span}">
       ${c.kind==='panel'?`<img data-art="${html(c.panel)}" draggable="false" alt="${title}">`:
         c.kind==='placeholder'?`<span>${icon('external')}${title}</span>`:edit?`<span>${icon('add')}${c.col_span!==2||c.row_span!==1?measure(c):''}</span>`:''}
-      ${c.kind==='empty'?'':`<b>${plateLetter(++index)}</b>`}
+      ${c.kind==='empty'?'':plateTag(c,plateLetter(++index),spec)}
     </${tag}>`
   }).join('')}</div>`
 }
@@ -90,7 +96,7 @@ export function composer() {
           <small>180 × ${55*plateHeight(cells)} mm</small>
           <div class="row">${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}</div>
         </div>
-        ${board(cells,c.id)}
+        ${board(cells,state.plate_label,c.id)}
       </div>
       <div class="studio card">
         <div class="row between"><h3>${c.kind==='empty'?'空白格':c.kind==='panel'?html(c.panel):'外部占位'}</h3><small>${measure(c)}</small></div>
@@ -157,12 +163,14 @@ export function composer() {
     }
     paintBoard(field('.board'),thumbnail).catch(err=>report(err.message))
     observer?.disconnect()
-    observer=new IntersectionObserver(entries=>{
-      for(const entry of entries){
-        if(!entry.isIntersecting)continue
-        const img=entry.target
-        observer.unobserve(img)
-        thumbnail(img.dataset.art).then(src=>img.src=src).catch(err=>report(err.message))
+    // In the App each image crosses the host bridge. Stop fetching a tray once replaced.
+    observer=new IntersectionObserver(async (entries,watch)=>{
+      for(const {target:img,isIntersecting} of entries){
+        if(!section.isConnected)return
+        if(!isIntersecting)continue
+        watch.unobserve(img)
+        try{img.src=await thumbnail(img.dataset.art)}
+        catch(err){report(err.message)}
       }
     },{root:field('.tray'),rootMargin:'100px'})
     section.querySelectorAll('.tray img').forEach(img=>observer.observe(img))

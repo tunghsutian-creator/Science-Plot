@@ -80,7 +80,7 @@ function comparison(name, info, {key,title,mode,before,after,left='当前版',ri
 
 export { comparison, aligned }
 
-export function review(p,reviews,mode,narrow,feedback) {
+export function review(p,reviews,mode,narrow,feedback,spec) {
   if (!p) return '<section class="empty">暂无待审方案</section>'
   const groupList = grid => grid.map(g => `<p>${html(g.title)} · ${html(g.panels.join(' / ') || '空')}</p>`).join('')
   const items = Object.entries(p.panels)
@@ -102,7 +102,7 @@ export function review(p,reviews,mode,narrow,feedback) {
     ${p.stale ? '<p class="danger">工程已更新，请基于最新版本重新提交。</p>' : ''}
     ${p.before_grid && !plates.length ? `<section class="columns"><div class="card"><h3>当前图组</h3>${groupList(p.before_grid)}</div>
       <div class="card"><h3>新图组</h3>${groupList(p.grid)}</div></section>` : ''}
-    ${plates.map(plate=>plateReview(plate,p.proposal_id,mode)).join('')}
+    ${plates.map(plate=>plateReview(plate,p.proposal_id,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
       mode, title:p.title, key:p.proposal_id+n,
       before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
@@ -114,9 +114,9 @@ export function review(p,reviews,mode,narrow,feedback) {
   </section>`
 }
 
-export function plateReview(plate,key,mode='curtain') {
+export function plateReview(plate,key,spec,mode='curtain') {
   const rows=Math.max(plateHeight(plate.before),plateHeight(plate.after))
-  const side=k=>board(plate[k],undefined,rows)
+  const side=k=>board(plate[k],spec,undefined,rows)
   const label=k=>k==='before'?'当前版':'新方案'
   const id=html(key+plate.group),value=splits.get(key+plate.group)??50
   return `<div class="plate-proof ${mode}"><h3>${html(plate.title)}</h3>

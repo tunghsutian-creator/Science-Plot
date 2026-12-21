@@ -1,22 +1,20 @@
 import { menu, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
-const mountComposer=composer()
 import { connectPapers } from './switcher.js'
 import { review } from './comparison.js'
-import { showPins } from './pins.js'
-import { showPhoto, zoom } from './viewer.js'
-import { $, html, url, sizes, icon } from './common.js'
+import { lightbox } from './viewer.js'
+import { $, html, url, icon } from './common.js'
 import { panelsView, navigate } from './gallery.js'
+const mountComposer=composer()
 const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 const narrow = matchMedia('(max-width: 649px)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
 let tab = 'figures', mode = 'curtain', reviewId, current
-let layout = 'tiles', expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
+let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
 const flags = new Set()
-const drafts = new Map(), feedback = new Map()
-const disabled = flag => flag ? 'disabled' : ''
+const feedback = new Map()
 const locked = name => state.locked_panels.includes(name)
 const note = name => state.context.panel_notes[name]?.trim() || ''
 const pins = name => state.context.panel_pins[name] ?? []
@@ -118,7 +116,7 @@ function render() {
     })
   }})
   if (tab==='reviews') {
-    main.innerHTML = review(active(),reviews,mode,narrow.matches,feedback)
+    main.innerHTML = review(active(),reviews,mode,narrow.matches,feedback,state.plate_label)
     paintBoard(main,preview).catch(err=>notify(err.message))
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
@@ -128,7 +126,7 @@ function render() {
     inspect()
   }
   if (focus) tileFor(focus)?.focus({preventScroll:true})
-  const next = editing && document.getElementById(field.id)
+  const next = editing && !viewer.open && document.getElementById(field.id)
   if (next && next.selectionStart !== null) {
     next.focus({preventScroll:true})
     next.setSelectionRange(field.selectionStart,field.selectionEnd)
@@ -153,19 +151,15 @@ function gallery() {
     if (!groups.length) return ''
     if (!fold) visible.push(...groups.flatMap(g => g.panels.map(p => p.name)))
     const toggle = canFold ? `<button data-action="fold" aria-expanded="${!fold}">
-      补充材料 · SI ${icon(fold ? 'down' : 'up')}</button>` : ''
-    return `<section class="group">${toggle}${fold ? '' : panelsView(groups,layout,state)}</section>`
+      补充材料 ${icon(fold ? 'down' : 'up')}</button>` : ''
+    return `<section class="group">${toggle}${fold ? '' : panelsView(groups,state)}</section>`
   }).join('')
   if (!state.figure_count) return '<section class="empty">等待提交建图方案</section>'
   return items || '<section class="empty">没有匹配的分图 <button data-action="reset">清除筛选</button></section>'
 }
 function figures() {
   const todos = state.grid.flatMap(g=>g.panels).filter(p=>annotated(p.name)).length
-  return `<div class="browse row">
-    <div class="scope row layouts">
-      ${[['tiles','gallery','平铺'],['sheet','sheet','整组校样']].map(([id,key,text]) =>
-        `<button data-layout="${id}" aria-pressed="${id===layout}">${icon(key)}${text}</button>`).join('')}
-    </div><div class="toolbar row ${expanded ? 'expanded glass' : ''}">
+  return `<div class="toolbar row ${expanded ? 'expanded glass' : ''}">
     <div class="scope">${Object.entries({all:'全部',body:'正文',si:'SI'}).map(([id,text]) =>
       `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>
     <div class="jumps">${state.grid.map((g,i) => !g.panels.length || isSI(g) && scope!=='si' || !isSI(g) && scope==='si' ? '' :
@@ -173,79 +167,36 @@ function figures() {
     <div class="filters">
       <label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>
       ${['note','lock'].map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
-    </div></div></div><div id="groups">${gallery()}</div>`
+    </div></div><div id="groups">${gallery()}</div>`
 }
 
+const present=lightbox({
+  files:true, write:context, report:notify,
+  image:(name,hd)=>preview(name,hd?'detail':'preview'),
+  step:delta=>openPanel(slides[slides.indexOf(current)+delta])
+})
 function inspect() {
-  const name = current, g = group(name)
-  if (!g) return viewer.close()
-  const lock = locked(name), i = g.panels.findIndex(p => p.name===name), p = g.panels[i]
-  const blocked = j => lock || !g.panels[j] || locked(g.panels[j].name)
-  const index = slides.indexOf(name)
-  $('#position').textContent = `${index + 1}/${slides.length}`
-  $('[data-action="previous"]').disabled = index <= 0
-  $('[data-action="following"]').disabled = index === slides.length-1
-  $('#panel-title').textContent = name
-  showPhoto(name, preview(name,'detail'), preview(name), notify)
-  $('aside').innerHTML = `<div class="row between">
-    ${p.panel_size==='60x55'?'':`<span>${sizes(p.panel_size)} mm</span>`}
-    <div class="row files"><a target="_blank" rel="noopener" href="/api/pdf/${url(name)}.pdf">PDF ${icon('open')}</a>
-    <a href="/api/svg/${url(name)}.svg" download="${html(name)}.svg">SVG ${icon('download')}</a></div></div>
-
-    <hr><button class="switch" data-action="lock" role="switch" aria-checked="${lock}">
-      ${icon(lock ? 'lock' : 'unlock')}锁定定稿<i></i></button>
-    <div class="row controls" role="group" aria-label="顺序">
-      <button data-action="prev" ${disabled(blocked(i-1))}>${icon('left')}前移</button>
-      <button data-action="next" ${disabled(blocked(i+1))}>后移${icon('right')}</button>
-      <div class="select"><select id="transfer" aria-label="换图组" ${disabled(lock || state.grid.length<2)}>
-        <option value="">换图组</option>${state.grid.filter(t => t !== g).map(t =>
-          `<option value="${html(t.id)}">${html(t.title)}</option>`).join('')}</select>${icon('down')}</div>
-    </div><hr>
-    <div id="points"></div><form id="annotation">
-      <textarea id="note" aria-label="分图批注" rows="2" placeholder="给 AI 的整图批注…" title="回车保存，Shift + 回车换行">${html(drafts.get(name) ?? note(name))}</textarea>
-      <div class="row"><button type="button" data-action="clear" ${note(name) ? '' : 'hidden'}>清除</button>
-      <button class="save">保存</button></div>
-    </form>`
-  showPins(name,pins(name),context)
+  if(!group(current))return viewer.close()
+  present(state,current,slides)
 }
 function openPanel(name) {
-  if (!name || !group(name)) return
-  if (!viewer.open) {
-    slides = visible.slice()
-    viewer.showModal()
-    zoom(1)
-  }
-  current = name
+  if(!name||!group(name))return
+  if(!viewer.open)slides=visible.slice()
+  current=name
   inspect()
-  $('aside').scrollTop = 0
-  $('.workspace').scrollTop = 0
-  if (selected() !== name || currentWrite) context({selected_panel:name,selected_group:group(name).id})
+  if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
-viewer.onclose = () => {
-  if (!viewer.open) {
-    document.querySelector(`[data-panel="${CSS.escape(current)}"]`)?.focus({preventScroll:true})
-    current = null
-  }
+viewer.onclose=()=>{
+  if(viewer.open)return
+  tileFor(current)?.focus({preventScroll:true})
+  current=null
 }
-viewer.onclick = e => { if (e.target === viewer) viewer.close() }
 document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
   const key = e.key.toLowerCase()
-  if (key==='escape' && !viewer.open && expanded) $('#tools').click()
-  if (e.target.id==='note' && key==='enter' && !e.shiftKey) {
-    e.preventDefault()
-    $('#annotation').requestSubmit()
-  }
-  if (tab!=='figures' || e.target.matches('textarea,input,select')) return
-  if (viewer.open) {
-    if (key==='l' && !e.repeat) $('[data-action=lock]').click()
-    if (key==='n') { e.preventDefault(); $('#note').focus() }
-    if (['arrowleft','arrowright'].includes(key)) {
-      e.preventDefault()
-      openPanel(slides[slides.indexOf(current) + (key==='arrowright' ? 1 : -1)])
-    }
-    return
-  }
+  if(viewer.open)return
+  if(key==='escape'&&expanded)$('#tools').click()
+  if(tab!=='figures'||e.target.matches('textarea,input,select'))return
   if (key==='/') {
     e.preventDefault()
     if (!expanded && $('#tools').offsetWidth) $('#tools').click()
@@ -289,22 +240,6 @@ function context(data, done) {
     render()
   }).finally(() => currentWrite--)
 }
-function saveNote(text) {
-  const name = current, draft = drafts.get(name)
-  context({selected_panel:name,note:text}, () => {
-    if (drafts.get(name) === draft) drafts.delete(name)
-    notify(text ? '批注已保存' : '批注已清除')
-  })
-}
-async function move(name,offset,target) {
-  const grid = state.grid.map(g => ({...g,panels:g.panels.map(p => p.name)}))
-  const from = grid.find(g => g.panels.includes(name)).panels
-  const i = from.indexOf(name)
-  from.splice(i,1)
-  if (target) grid.find(g => g.id===target).panels.push(name)
-  else from.splice(i+offset,0,name)
-  return api('grid',{grid,base_generation:state.generation,base_grid_hash:state.grid_hash})
-}
 function choose(key) {
   reviewId = key
   mode = 'curtain'
@@ -346,7 +281,6 @@ function search(field) {
 document.addEventListener('input',e => {
   const input = e.target
   if (input.id === 'search' && !e.isComposing) search(input)
-  if (input.id === 'note') drafts.set(current,input.value)
   if (input.id === 'reason') feedback.set(active().proposal_id,input.value)
 })
 // A proposal arriving over SSE must not replace the active IME editor.
@@ -356,16 +290,8 @@ document.addEventListener('compositionend',e => {
   if (e.target.id === 'search') search(e.target)
   if (pending) sync()
 })
-document.addEventListener('submit',e => {
-  e.preventDefault()
-  if (e.target.id === 'annotation') saveNote($('#note').value.trim())
-})
 document.addEventListener('change',e => {
-  const input = e.target, panel = current
-  if (input.id==='transfer' && input.value) perform(input,async () => {
-    const p = await move(panel,0,input.value)
-    return () => choose(p.proposal_id)
-  })
+  const input = e.target
   if (input.id==='style-preset') perform(input,async()=>{
     $('#options').hidePopover()
     const p=await api('theme',{theme:input.value,base_generation:state.generation})
@@ -375,8 +301,8 @@ document.addEventListener('change',e => {
 })
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
-  if (!button || !state || button.disabled) return
-  const {action,tab:target,mode:next,panel:name,flag,scope:area,jump,scale,undo} = button.dataset
+  if (!button || !state || button.disabled || viewer.contains(button)) return
+  const {action,tab:target,mode:next,panel:name,flag,scope:area,jump,undo} = button.dataset
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
     const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
@@ -399,21 +325,7 @@ document.addEventListener('click',e => {
       }
     })
   }
-  if (button.dataset.layout) {
-    layout = button.dataset.layout
-    return filter()
-  }
   if (name) return openPanel(name)
-  if (scale) return zoom(Number(scale))
-  if (action==='close') return viewer.close()
-  if (action==='previous' || action==='following')
-    return openPanel(slides[slides.indexOf(current) + (action==='previous' ? -1 : 1)])
-  if (action==='clear') return saveNote('')
-  if (action==='lock') {
-    const panel = current, unlock = button.getAttribute('aria-checked')==='true'
-    button.disabled = true
-    return context({[unlock ? 'unlock' : 'lock']:panel}, () => notify(unlock ? '已解除定稿' : '已锁定定稿'))
-  }
   if (target==='reviews' || action==='review') {
     reviewId = active()?.proposal_id
     return selectTab('reviews')
@@ -472,13 +384,10 @@ document.addEventListener('click',e => {
     return $('#history').scrollIntoView()
   }
   if (button.form || !action && !undo) return
-  if (undo || action==='prev' || action==='next') {
-    const panel = current
+  if (undo) {
     if (busy) return
-    button.textContent = '生成中…'
     return perform(button,async () => {
-      const p = undo ? await api('history/'+undo+'/rollback',{base_generation:state.generation,base_grid_hash:state.grid_hash})
-        : await move(panel,action==='prev' ? -1 : 1)
+      const p=await api('history/'+undo+'/rollback',{base_generation:state.generation,base_grid_hash:state.grid_hash})
       return () => choose(p.proposal_id)
     })
   }
@@ -486,13 +395,9 @@ document.addEventListener('click',e => {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value
     return perform(button,async () => {
-      const result = await api('proposal/'+key+'/'+action,{reason})
+      await api('proposal/'+key+'/'+action,{reason})
       feedback.delete(key)
-      return () => {
-        selectTab(composed&&action==='accept'?'compose':'figures')
-        notify(action==='reject' ? '已驳回方案' : result.resolved_annotations ?
-          `已采纳 · 已消解 ${result.resolved_annotations} 条批注` : '已采纳')
-      }
+      return () => selectTab(composed&&action==='accept'?'compose':'figures')
     })
   }
 })

@@ -1,28 +1,22 @@
-import { html, sizes, icon, url } from './common.js'
+import { html, icon, url } from './common.js'
 
-export function panelsView(groups,layout,state) {
-  const sheet = layout==='sheet'
+export function panelsView(groups,state) {
   function tile(p,anchor) {
     const name = p.name
     const [w,h] = p.panel_size.split('x')
     const note = state.context.panel_notes[name] || state.context.panel_pins[name]?.length
     const locked = state.locked_panels.includes(name)
     const status = {stale:'待刷新',statistics_pending:'待复核'}[p.status]
-    const size = p.panel_size==='60x55' ? '' : sizes(p.panel_size)+' mm'
     return `<button class="tile" data-panel="${html(name)}" ${anchor}
       title="${html(name)}" aria-label="${html(name)}${locked?' 已锁定':''}${note?' 有批注':''}" style="--span:${p.span}">
       <img loading="lazy" width="${w*10}" height="${h*10}" alt="" draggable="false"
         src="/api/preview/${url(name)}.png?v=${state.generation}">
-      ${sheet ? '' : `<span class="caption row"><b>${html(name)}</b>
-        ${size ? `<small>${size}</small>` : ''}
+      <span class="caption row"><b>${html(name)}</b>
         <span class="badges row">${note ? icon('note') : ''}${locked ? icon('lock') : ''}
-        ${status ? `<span class="danger">${status}</span>` : ''}</span></span>`}</button>`
+        ${status ? `<span class="danger">${status}</span>` : ''}</span></span></button>`
   }
-  const rows = groups.map(g => {
-    const cells = g.panels.map((p,j) => tile(p, !sheet && !j ? `id="g${g.index}"` : '')).join('')
-    return sheet ? `<article id="g${g.index}"><h2>${html(g.title)}</h2><div class="sheet">${cells}</div></article>` : cells
-  }).join('')
-  return sheet ? rows : `<div class="grid">${rows}</div>`
+  const rows=groups.map(g=>g.panels.map((p,j)=>tile(p,j?'':`id="g${g.index}"`)).join(''))
+  return `<div class="grid">${rows.join('')}</div>`
 }
 
 export function navigate(tile,key) {

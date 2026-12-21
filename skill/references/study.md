@@ -1,6 +1,6 @@
-# SciPlot 5.1.0 论文工作台
+# SciPlot 5.1.1 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.1.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.1.1 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -23,9 +23,9 @@ sciplot serve . --no-open
 
 ## 浏览与回退
 
-在平铺或整组校样里按方向键移动焦点，空格或回车打开灯箱，N 聚焦批注，L 切换定稿，/ 搜索。用图号、样品、绘图规则或批注搜索。窄屏点击右上角筛选按钮展开搜索和图组跳转。点图进入高清灯箱，用左右键切图、Esc 关闭。100% 适应可用空间，放大后可拖动查看细节。回车保存批注，Shift + 回车换行，清除后不再出现在 `brief.context.panel_notes`。锁定的分图不能移动或改动。
+在「分图」用方向键移动焦点，空格或回车打开灯箱，N 聚焦整图批注，L 切换定稿。按 / 搜索图号、样品、绘图规则或批注。窄屏点击右上角筛选按钮展开搜索和图组跳转。灯箱用左右键切图、Esc 关闭。滚轮和触控板捏合以光标为中心缩放，也可拖底栏滑条。放大后拖动平移，点百分比回到 100% 适应窗口。底栏整图批注按回车保存，清空再按回车即可移除。锁定的分图不能移动或改动。
 
-按住 Option 点图，或先打开图钉工具再点图。点编号编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待 AI 修改”可同时看到整图批注与定点批注。
+点图或用图钉工具添加定点批注，回车保存，Shift + 回车换行。悬停编号可查看，点击可编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待 AI 修改”可同时看到整图批注与定点批注。
 
 `{"op":"context","selected_panel":"Fig1a","add_pin":{"x":0.7,"y":0.25,"text":"图例左移"}}` 添加一点。每次请求仅用一种操作。修改用 `"update_pin":{"id":"编号 ID","text":"新内容"}`，删除用 `"remove_pin":"编号 ID"`，清除该图所有点用 `"clear_pins":true`。用返回的 id 标识批注。采纳时只消解此次更新分图上的两类批注，回执中的 `resolved_annotations` 是消解总数。
 
@@ -112,7 +112,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 - `{"op":"context"}` 读取焦点。可传 `selected_panel`、`note`、`selected_sample` 或 `decisions:[{"id":"d1","text":"保留原始单位","pinned":true}]`。用户可用 `lock` 或 `unlock` 指定图名。遇到 `panel_locked` 停止改动相关分图，勿自行解锁。
 - `{"op":"proposals"}` 查询方案。多个候选可并存。请用户对照旧图、新图、差异和警告后自行采纳或驳回。相应操作为 `accept` 或 `reject` 加 `proposal_id`，驳回可带 `reason`。若报 `project_conflict`，重新读取 brief 后基于新版本提案。
-- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。`figures/` 与 `Source Data.xlsx` 按分图编号对应。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
+- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
 - 核实整稿后运行 `sciplot study . --request '{"op":"deliver","output_dir":"delivery","tiff":false}' --json`。核对返回的 `verified`、`generation` 和 `manifest_sha256`。交付会立即复验。默认规格也可用 `sciplot manuscript --request Paper.sciplot --verify delivery --manifest-sha256 DIGEST --json` 独立复查。保留包外摘要。原交付内容有人工修改时请换空目录。
 - 投稿前在 Illustrator 中放入外部素材并隐藏占位层。仅外发审定图与纯数据表。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
 
@@ -126,7 +126,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 | --- | --- |
 | `sciplot_study_brief` | 默认 focus，网格与样品清单传 `scope=full` |
 | `sciplot_study_list`、`sciplot_study_switch` | 查询最近论文、切换当前论文 |
-| `sciplot_open_workbench` | 嵌入整组校样、批注、审定 |
+| `sciplot_open_workbench` | 嵌入分图、批注、拼版和审定 |
 | `sciplot_panel_crop` | 指定 panel 与归一化 box 数组 [左, 上, 右, 下]，按需看局部图 |
 | `sciplot_study_impact` | 查询依赖和锁定范围 |
 | `sciplot_study_register` | 登记原件和脚本 |
@@ -174,7 +174,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 深色柱面的默认误差棒仅在柱内对比不足时反白，手动指定颜色会保留。出现 low_errorbar_contrast 时核对实际 PDF。sub_stroke_bar 表示柱段比描边更小，按数据原高显示。不要为了分辨测量值而移动、放大或删除它们。自动线图图例会避开参考线，边缘候选都放不下时最多再调整一次自动量程。仍有 legend_clearance 提示时先缩短图例或改用更宽面板。固定刻度使用非空递增列表，恢复默认请传 auto。
 
-- 线宽和误差棒默认 1 pt，轴线 0.8 pt。数据点、试样、均值、雷达和图例按同一个 4 pt 外径圆等面积换算。显式 `marker_size_pt` 是描边中心的半径。标题与刻度 7 pt，图例、角标、雷达文字 6 pt。柱外宽最多 2.70 mm，同色系描边 0.70 pt 内收，只有自由端使用圆角。箱线图箱体外宽上限 6.5 mm。
+- 线宽和误差棒默认 1 pt，轴线 0.8 pt。数据点、试样、均值、雷达和图例按同一个 4 pt 外径圆等面积换算。显式 `marker_size_pt` 是描边中心的半径。标题与刻度 7 pt，图例、图内角标、雷达文字 6 pt。柱外宽最多 2.70 mm，同色系描边 0.70 pt 内收，只有自由端使用圆角。箱线图箱体外宽上限 6.5 mm。
 - 自动量程按毫米留白，固定端点和显式留白优先。线性轴相邻主刻度间有一个次刻度，对数轴完整十倍区间内优先保留 2、4、6、8，主刻度不重复。刻度区间之外不补残段。
 - 图例与轴、数据的墨迹净距下限分别为 1.8、1.5 mm。出现 `legend_clearance` 时复核文字和误差帽位置，可在建图时精简条件名、调整图例列数、加大画幅或预留纵轴空间。末刻度可以低于上限。对称宽图上方留空时可自动居中。重合的同级曲线优先把深色画在上面，保留图例顺序。
 - 多样品双条件线图使用 `"legend_mode":"layered","condition_title":"Condition"`，条件值可通过 `condition_labels` 缩写。联合 `connect` 和 `show_values` 时，颜色表示条件，符号表示样品。均值点与试样点共用 4 pt 等面积基准，底层试样点横向偏移不超过 0.14 个分类槽。使用 `"mean_marker":false` 可保留均值线、误差棒与底层试样点，隐藏均值符号。

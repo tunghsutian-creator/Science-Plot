@@ -50,7 +50,7 @@ def observations(fig, src):
     sample = src.get("sample_id", src["sample"])
     keys = {"Sample": sample}
     for field in ("condition", "component"):
-        if link.get(field):
+        if field in link:
             keys[field.title()] = link[field]
     if profiles := link.get("row_samples"):
         for i, name in enumerate(profiles, 1):
@@ -94,7 +94,14 @@ def rows(fig):
         for source in fig["sources"]:
             yield from observations(fig, source)
 
-    fields = list(dict.fromkeys(key for row in data() for key in row))
+    fields = list(
+        dict.fromkeys(
+            key
+            for row in data()
+            for key, value in row.items()
+            if value is not None and (not isinstance(value, str) or value.strip())
+        )
+    )
     order = {"Sample": 0, "Condition": 1, "Component": 2}
     fields.sort(key=lambda key: order.get(key, 3))
     yield fields

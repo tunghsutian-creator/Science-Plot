@@ -24,10 +24,9 @@ export function historyView(preview,{name,id,info}) {
 
 export function menu(state) {
   return `<div class="menu-section">
-    <div class="row between"><b>投稿格式</b>${icon('download')}</div>
+    <b>投稿格式</b>
     <div class="row formats">${['SVG','PDF','TIFF'].map(k=>`<label><input type="checkbox" value="${k.toLowerCase()}" ${k==='TIFF'?'':'checked'}>${k==='TIFF'?'TIFF 300 dpi':k}</label>`).join('')}</div>
-    <small>分图${state.grid.some(g=>g.plate?.some(c=>c.kind!=='empty'))?'、整页拼版':''}和 Source Data.xlsx</small>
-    <button id="publish" class="save" data-output="submission">导出投稿文件</button>
+    <button id="publish" class="save" title="包含 Source Data.xlsx" data-output="submission">导出投稿文件</button>
   </div>
   <button data-output="archive">${icon('layers')}导出完整工程包</button>
   <div class="row between preset"><span>出版风格</span>

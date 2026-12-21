@@ -88,3 +88,70 @@ def test_source_measurement_headers():
         ["A", 5, 0.1],
         ["A", 10, 0.15],
     ]
+
+
+def test_condition_column_tracks_actual_observations():
+    from sciplot_core.study.source_data import rows
+
+    columns = {
+        "x": dict(label="Time", unit="s", values=[0]),
+        "y": dict(label="Force", unit="N", values=[1]),
+    }
+    sources = [
+        dict(dataset_id="d", sample="A", link=link)
+        for link in ({}, {"condition": None}, {"condition": ""}, {"condition": "  "})
+    ]
+    fig = dict(sources=sources, datasets={"d": dict(columns=columns)})
+    data = list(rows(fig))
+    assert "Condition" not in data[0]
+    assert data[1:] == [["A", 0, 1]] * 4
+    sources.append(dict(dataset_id="d", sample="B", link={"condition": 0}))
+    data = list(rows(fig))
+    assert data[0][1] == "Condition" and data[-1] == ["B", 0, 0, 1]
+
+
+def test_plate_labels_use_archived_font(tmp_path, monkeypatch):
+    from sciplot_core.current.themes import binding
+    from sciplot_core.study import plate_labels, plates
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = tmp_path / ".sciplot/styles/Office.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"extends":"minimal","font.family":"Times New Roman"}')
+    doc = dict(figures=[dict(spec=dict(rendering_contract=binding("Office")))])
+    path.unlink()
+    spec = plate_labels.style(doc)
+    items = cm.labeled([cm.cell(0, 0, kind="placeholder")])
+    svg = ET.fromstring(plates.svg(items, {}, spec))
+    labels = svg.find(".//{*}g[@id='labels']")
+    assert labels.get("font-family") == "Times New Roman"
+    assert labels.get("font-size") == "8" and labels.get("font-weight") == "bold"
+    with pymupdf.open(stream=plates.pdf(items, {}, spec), filetype="pdf") as pdf:
+        span = pdf[0].get_text("dict")["blocks"][0]["lines"][0]["spans"][0]
+        assert span["text"] == "a" and span["size"] == pytest.approx(8)
+        assert "Times" in span["font"] and "Bold" in span["font"]
+        assert span["origin"] == pytest.approx(
+            [float(labels[0].get(k)) for k in ("x", "y")], abs=0.02
+        )
+
+
+def test_label_clears_the_vertical_title():
+    from io import BytesIO
+    from PIL import Image, ImageDraw
+    from sciplot_core.study import plate_labels as labels
+
+    def position():
+        png = BytesIO()
+        bitmap.save(png, "PNG")
+        return labels.safe_left(png.getvalue(), 8)
+
+    bitmap = Image.new("RGBA", (600, 550))
+    normal = position()
+    draw = ImageDraw.Draw(bitmap)
+    draw.rectangle((38, 80, 59, 470), fill="black")
+    assert position() == normal
+    draw.rectangle((38, 25, 59, 80), fill="black")
+    assert position() >= 60 * labels.PT / 10 + labels.CLEARANCE
+    draw.rectangle((0, 0, 599, 20), fill="black")
+    with pytest.raises(ValueError, match="角标"):
+        position()

@@ -8,7 +8,7 @@ from sciplot_core.current import figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
-from . import composer, history, lineage, preflight, previews, proposals
+from . import composer, history, lineage, plate_labels, preflight, previews, proposals
 from .state import Study, install, read
 
 
@@ -41,7 +41,9 @@ def brief(study, *, sidebar=False):
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.document()
         pending = proposals.listing(study, pending=True)
-        recent = history.summary(study) if sidebar else []
+        if sidebar:
+            recent = history.summary(study)
+            label_style = plate_labels.preview(study, state, doc)
     ctx.setdefault("panel_pins", {})
     links = lineage.graph(state, doc)
     drift = lineage.detect_drift(study, state, doc, links)
@@ -89,6 +91,7 @@ def brief(study, *, sidebar=False):
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
             initial_plate=composer.initial(),
+            plate_label=label_style,
             grid_hash=project.digest(state["grid"]),
             reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),

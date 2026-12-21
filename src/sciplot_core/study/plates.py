@@ -15,8 +15,9 @@ from pypdf.generic import (
 )
 
 from .composer import bounds, labeled
+from . import plate_labels
+from .plate_labels import PT
 
-PT = 72 / 25.4
 NS = "http://www.w3.org/2000/svg"
 
 
@@ -48,7 +49,7 @@ def rectangle(cell):
     )
 
 
-def svg(items, panels):
+def svg(items, panels, spec):
     mm = height(items)
     page = ET.Element(
         "svg",
@@ -62,7 +63,7 @@ def svg(items, panels):
     labels = ET.Element(
         "g",
         id="labels",
-        **{"font-family": "Arial, Helvetica, sans-serif", "font-size": "8", "font-weight": "bold"},
+        **{"font-family": spec["family"], "font-size": f"{spec['size']:g}", "font-weight": "bold"},
     )
     for label, c in items:
         x, y, w, h = rectangle(c)
@@ -99,14 +100,15 @@ def svg(items, panels):
                 **{"stroke-width": "0.5", "stroke-dasharray": "3 3"},
             )
             ET.SubElement(rect, "title").text = c.get("note", "")
-        ET.SubElement(labels, "text", x=str(x + 3), y=str(y + 9)).text = label
+        lx, ly = plate_labels.position(spec, c, x, y)
+        ET.SubElement(labels, "text", x=str(lx), y=str(ly)).text = label
     if len(frames):
         page.append(frames)
     page.append(labels)
     return ET.tostring(page, encoding="utf-8", xml_declaration=True)
 
 
-def pdf(items, panels):
+def pdf(items, panels, spec):
     def dictionary(**fields):
         return DictionaryObject({NameObject("/" + k): v for k, v in fields.items()})
 
@@ -115,14 +117,7 @@ def pdf(items, panels):
     top = height(items) * PT
     page = writer.add_blank_page(width=180 * PT, height=top)
     objects, props = dictionary(), dictionary()
-    font = dictionary(
-        Type=NameObject("/Font"),
-        Subtype=NameObject("/Type1"),
-        BaseFont=NameObject("/Helvetica-Bold"),
-    )
-    page[NameObject("/Resources")] = dictionary(
-        XObject=objects, Properties=props, Font=dictionary(Label=font)
-    )
+    page[NameObject("/Resources")] = dictionary(XObject=objects, Properties=props)
     commands, frames, labels = [], [], []
 
     def layer(key, lines):
@@ -133,26 +128,30 @@ def pdf(items, panels):
         commands.extend([f"/OC {tag} BDC", "q", *lines, "Q", "EMC"])
 
     readers = {}
+
+    def form_object(key, raw):
+        readers[key] = PdfReader(BytesIO(raw))
+        source = readers[key].pages[0]
+        form = DecodedStreamObject()
+        form.set_data(source.get_contents().get_data())
+        form.update(
+            dictionary(
+                Type=NameObject("/XObject"),
+                Subtype=NameObject("/Form"),
+                BBox=RectangleObject(source.mediabox),
+                Resources=source["/Resources"].clone(writer),
+            )
+        )
+        objects[NameObject("/" + key)] = writer._add_object(form.flate_encode())
+        return source.mediabox
+
     for label, c in items:
         x, y, w, h = rectangle(c)
         if c["kind"] == "panel":
             name = c["panel"]
-            readers[name] = PdfReader(BytesIO(panels[name]))
-            source = readers[name].pages[0]
-            box = source.mediabox
+            box = form_object(label, panels[name])
             if abs(float(box.width) - w) > 0.001 or abs(float(box.height) - h) > 0.001:
                 raise ValueError(f"{name} PDF 与拼版尺寸不同。")
-            form = DecodedStreamObject()
-            form.set_data(source.get_contents().get_data())
-            form.update(
-                dictionary(
-                    Type=NameObject("/XObject"),
-                    Subtype=NameObject("/Form"),
-                    BBox=RectangleObject(box),
-                    Resources=source["/Resources"].clone(writer),
-                )
-            )
-            objects[NameObject("/" + label)] = writer._add_object(form.flate_encode())
             layer(
                 "panel-" + label,
                 [
@@ -161,10 +160,11 @@ def pdf(items, panels):
             )
         else:
             frames.append(f"{x + 0.5:.5f} {top - y - h + 0.5:.5f} {w - 1:.5f} {h - 1:.5f} re S")
-        labels.append(f"BT /Label 8 Tf {x + 3:.6f} {top - y - 9:.6f} Td ({label}) Tj ET")
+        labels.append((label, *plate_labels.position(spec, c, x, y)))
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
-    layer("labels", labels)
+    overlay = form_object("Labels", plate_labels.layer(spec, labels, 180 * PT, top))
+    layer("labels", [f"1 0 0 1 0 {top - float(overlay.top):.6f} cm /Labels Do"])
     groups = ArrayObject(props.values())
     writer.root_object[NameObject("/OCProperties")] = dictionary(
         OCGs=groups, D=dictionary(Order=groups, ON=groups)

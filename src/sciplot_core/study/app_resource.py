@@ -33,7 +33,9 @@ def resource():
             if not line.startswith(("import ", "export {"))
         )
 
-    scripts = "\n".join(inline(k) for k in ("common", "composer", "comparison", "pins", "bridge"))
+    scripts = "\n".join(
+        inline(k) for k in ("common", "composer", "comparison", "pins", "viewer", "bridge")
+    )
     page = (
         (UI / "embedded.html")
         .read_text()
@@ -89,9 +91,11 @@ def view(study):
     return dict(
         title=state["title"],
         context=state["context"],
+        locked_panels=state["locked_panels"],
         grid=state["grid"],
         grid_hash=state["grid_hash"],
         initial_plate=state["initial_plate"],
+        plate_label=state["plate_label"],
         reviews=reviews,
         generation=state["generation"],
     )

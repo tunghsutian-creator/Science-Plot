@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import os
 
 from sciplot_core.current import publication, project
-from . import ensure_current, plates, source_data
+from . import ensure_current, plate_labels, plates, previews, source_data
 from .state import install, read
 
 
@@ -33,12 +33,14 @@ def raster(source, height):
 
 def vectors(stage, doc, grid, formats, worker):
     plan = plates.planned(grid)
+    spec = plate_labels.style(doc)
+    placed = {c["panel"] for items in plan.values() for _, c in items if c["kind"] == "panel"}
     mapping = source_data.numbers(grid, plan)
     source_data.write(stage / "Source Data.xlsx", doc, mapping)
     figures = stage / "figures"
     figures.mkdir()
     gallery = {}
-    internal = formats | ({"pdf"} if plan and "tiff" in formats else set())
+    internal = formats | ({"pdf"} if plan else set())
     for fig in doc["figures"]:
         stem = mapping[fig["name"]].replace(" ", "")
         with TemporaryDirectory(dir=stage) as temp:
@@ -48,19 +50,22 @@ def vectors(stage, doc, grid, formats, worker):
                 raise ValueError(f"{stem} 未通过绘图核验。")
             for ext in internal:
                 (path / ("figure." + ext)).rename(figures / (stem + "." + ext))
+        if fig["name"] in placed:
+            image = previews.png(stage, stem, fig)
+            spec["offsets"][fig["name"]] = plate_labels.safe_left(image, spec["size"])
         gallery[fig["name"]] = stem
     if plan:
         (stage / "plates").mkdir()
     for code, items in plan.items():
         for ext, assemble in (("svg", plates.svg), ("pdf", plates.pdf)):
-            if ext not in internal:
+            if ext not in formats and not (ext == "pdf" and "tiff" in formats):
                 continue
             sources = {
                 c["panel"]: (figures / (gallery[c["panel"]] + "." + ext)).read_bytes()
                 for _, c in items
                 if c["kind"] == "panel"
             }
-            (stage / "plates" / f"Figure{code}.{ext}").write_bytes(assemble(items, sources))
+            (stage / "plates" / f"Figure{code}.{ext}").write_bytes(assemble(items, sources, spec))
         if "tiff" in formats:
             raster(stage / "plates" / f"Figure{code}.pdf", plates.height(items))
     if "pdf" not in formats:
