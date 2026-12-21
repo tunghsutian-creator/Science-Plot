@@ -28,14 +28,14 @@ def pdf_path(study, doc, fig):
     return study.path("figures/" + _panel_slug(fig, doc) + ".pdf", "figures", exists=False)
 
 
-def png(root, slug, fig):
+def png(root, slug, fig, density=10):
     from PyQt6.QtCore import QBuffer, QIODevice
     from PyQt6.QtWidgets import QApplication
     from sciplot_core.current.proof import panel_image
 
     _app = QApplication.instance() or QApplication([])
     width, height = map(int, panel_size(fig).split("x"))
-    image = panel_image(root, slug, width * 10, height * 10, exact=True)
+    image = panel_image(root, slug, width * density, height * density, exact=True)
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG"):
@@ -94,7 +94,7 @@ def render(study, doc, fig, renderer, entry=None):
     return raw, image, evidence
 
 
-def sync(study, renderer, name=None):
+def sync(study, renderer, name=None, *, hd=False):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     figures = panels(doc)
@@ -117,5 +117,12 @@ def sync(study, renderer, name=None):
                         study.state: latest,
                     },
                 )
+        if hd:
+            # Use exactly the verified bytes, even if a new generation is accepted mid-request.
+            with TemporaryDirectory(dir=study.meta) as tmp, paint_lock:
+                root = Path(tmp)
+                (root / "figures").mkdir()
+                (root / "figures/detail.pdf").write_bytes(raw)
+                image = png(root, "detail", f, density=30)
         result[key] = (raw, image)
     return result

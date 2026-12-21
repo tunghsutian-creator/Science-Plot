@@ -19,7 +19,7 @@ from sciplot_core.current import (
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import lineage, previews
+from . import history, lineage, previews
 from .state import install, now, read
 
 
@@ -209,10 +209,10 @@ def difference(before, after):
 
 
 def compare(base, doc):
-    old = previews.panels(base)
-    return {
+    old, new = previews.panels(base), previews.panels(doc)
+    return {name: ["removed"] for name in old if name not in new} | {
         name: kinds
-        for name, f in previews.panels(doc).items()
+        for name, f in new.items()
         if (
             kinds := figure.change_kinds(
                 figure.token(old[name]) if name in old else None, figure.token(f)
@@ -221,17 +221,21 @@ def compare(base, doc):
     }
 
 
+def stale(state, generation, obj):
+    return (
+        generation != obj["base_generation"]
+        or project.digest(state["grid"]) != obj["base_grid_hash"]
+        or (
+            obj["kind"] != "adjust"
+            and project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
+        )
+    )
+
+
 def check_base(study, state, obj, *, preview=False):
     doc, gen = study.document()
     adjust = obj["kind"] == "adjust"
-    if (
-        gen != obj["base_generation"]
-        or project.digest(state["grid"]) != obj["base_grid_hash"]
-        or (
-            not adjust
-            and project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
-        )
-    ):
+    if stale(state, gen, obj):
         raise project.Conflict(
             "Paper or dependencies changed. Propose again from the latest generation."
         )
@@ -282,11 +286,22 @@ def propose(study, req, renderer=None, *, renew=None):
     state, _, base, gen = study.snapshot()
     if req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
+    if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
+        raise project.Conflict("图组已更新，请重新确认位置。")
     doc, grid = deepcopy(base), deepcopy(state["grid"])
     paths = {k: v["path"] for k, v in state["tables"].items()}
     if req["kind"] == "adjust":
         check_locks(state, req.get("request", req)["edits"], grid)
-    draw(study, doc, gen, req, grid, paths)
+    if req["kind"] == "rollback":
+        doc, row = history.restore(study, req["history_id"], base)
+        grid, paths = row["grid"], row["paths"]
+        validate_grid(grid, doc)
+        title = str(row["title"])
+        if title.startswith("回退至「"):
+            title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
+        req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
+    else:
+        draw(study, doc, gen, req, grid, paths)
     affected = compare(base, doc)
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
@@ -316,6 +331,8 @@ def propose(study, req, renderer=None, *, renew=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if req["kind"] == "rollback":
+        history.guard_inputs(study, record)
     if req["kind"] == "adjust":
         record["edits"] = req.get("request", req)["edits"]
         record["dependencies"], linked_files = dependencies(state, base, record["edits"])
@@ -326,7 +343,7 @@ def propose(study, req, renderer=None, *, renew=None):
                 raise project.Conflict("Panel dependencies changed.")
             record.update(created_at=renew["created_at"], renewed_from=renew["generation"])
         record["inputs"].update(linked_files)
-    if req["kind"] == "grid":
+    if grid != state["grid"] and req["kind"] in ("grid", "rollback"):
         record["before_grid"] = state["grid"]
     with (
         TemporaryDirectory(dir=study.meta) as tmp,
@@ -343,8 +360,8 @@ def propose(study, req, renderer=None, *, renew=None):
             record["generation"] = None
         old, new = previews.panels(base), previews.panels(doc)
         for name, kinds in affected.items():
-            prev, f = old.get(name), new[name]
-            slug = previews.pdf_path(study, doc, f).stem
+            prev, f = old.get(name), new.get(name)
+            slug = previews.pdf_path(study, doc if f else base, f or prev).stem
             before, after = f"before/{slug}.png", f"after/{slug}.png"
             if prev:
                 _, image, _ = previews.render(
@@ -352,6 +369,17 @@ def propose(study, req, renderer=None, *, renew=None):
                 )
                 (folder / before).write_bytes(image)
                 before_hash = previews.sha(image)
+            if not f:
+                record["panels"][name] = dict(
+                    change_kinds=kinds,
+                    before_size=panel_size(prev),
+                    after_size=None,
+                    before_png=before,
+                    before_sha256=before_hash,
+                    changes=[],
+                    warnings=[],
+                )
+                continue
             pdf, image, receipt = previews.render(study, doc, f, worker)
             (folder / after).write_bytes(image)
             (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
@@ -392,12 +420,14 @@ def artifact(study, obj, name, side):
     if side not in ("before", "after", "figures"):
         raise ValueError("Unknown proposal view.")
     info = obj["panels"][name]
-    receipt = info["receipt"]
+    receipt = info.get("receipt", {})
     if side == "figures":
         path = "figures/" + Path(info["after_png"]).stem + ".pdf"
         digest = receipt["pdf_sha256"]
     else:
-        path = info[side + "_png"]
+        path = info.get(side + "_png")
+        if not path:
+            raise ValueError("No such preview.")
         digest = info["before_sha256"] if side == "before" else receipt["png_sha256"]
     if not path or Path(path).parent != Path(side):
         raise ValueError("No such preview.")
@@ -438,7 +468,21 @@ def decide(study, key, *, accept, reason=""):
             if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
                 raise ValueError("Changed panels do not match the review.")
             figures = previews.panels(doc)
+            old = previews.panels(base)
+            if obj["base_generation"]:
+                files = {**history.snapshot(study, state, obj), **files}
             for name, info in obj["panels"].items():
+                if name not in figures:
+                    path = previews.pdf_path(study, base, old[name])
+                    receipt = state.get("renders", {}).pop(name, {})
+                    if path.exists():
+                        if previews.sha(path.read_bytes()) != receipt.get("pdf_sha256"):
+                            raise project.Conflict(f"Cannot remove modified PDF: {name}")
+                        files[path] = None
+                    if ctx["selected_panel"] == name:
+                        ctx["selected_panel"] = None
+                        files[study.context] = ctx
+                    continue
                 f = figures[name]
                 evidence = info["receipt"]
                 if (
@@ -453,6 +497,9 @@ def decide(study, key, *, accept, reason=""):
                 )
                 state.setdefault("renders", {})[name] = evidence
             state.update(grid=obj["grid"], tables=obj["tables"])
+            if ctx["selected_group"] not in {g["id"] for g in state["grid"]}:
+                ctx["selected_group"] = state["grid"][0]["id"]
+                files[study.context] = ctx
             for group in state["grid"]:
                 if (
                     ctx["selected_panel"] in group["panels"]

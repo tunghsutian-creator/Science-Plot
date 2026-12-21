@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from sciplot_core.current import figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
-from . import lineage, previews, proposals
+from . import history, lineage, previews, proposals
 from .state import Study, install, read
 
 
@@ -40,6 +40,7 @@ def brief(study, *, sidebar=False):
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.document()
         pending = proposals.listing(study, pending=True)
+        recent = history.summary(study) if sidebar else []
     links = lineage.graph(state, doc)
     drift = lineage.detect_drift(study, state, doc, links)
     locked = state["locked_panels"]
@@ -89,7 +90,9 @@ def brief(study, *, sidebar=False):
                 errors.append(str(exc))
         delivery = state.get("delivery", {})
         result.update(
-            reviews=pending,
+            history=recent,
+            grid_hash=project.digest(state["grid"]),
+            reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
             preflight_errors=errors,
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),
             figures_path=str(study.root / "figures"),
@@ -182,6 +185,11 @@ def handle(path, request, *, renderer=None):
         return lineage.impact(state, lineage.graph(state, doc), request)
     if op == "propose":
         return proposals.propose(study, request, renderer)
+    if op == "history":
+        with study.locked():
+            return dict(history=history.summary(study))
+    if op == "rollback":
+        return proposals.propose(study, dict(request, kind="rollback"), renderer)
     if op == "proposals":
         with study.locked():
             return dict(proposals=proposals.listing(study))

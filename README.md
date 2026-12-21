@@ -1,4 +1,4 @@
-# SciPlot 3.4.3 · 论文工作台与 AI 绘图
+# SciPlot 3.5.0 · 论文工作台与 AI 绘图
 
 [论文工作台](skill/references/study.md)按原始文件、处理脚本、标准表、受管分图和投稿源数据五层追踪一篇论文。原生工程为 `Paper.sciplot`。用 `sciplot study . --serve` 在本机预览 Veusz 分图、锁定定稿、留下批注并对比方案。按 180 mm 版心分三栏预览。最终拼版在 Illustrator 中进行。
 
@@ -7,6 +7,8 @@ sciplot study . --request '{"op":"init","title":"论文课题"}' --json
 sciplot study . --request '{"op":"brief"}' --json
 sciplot study . --serve --port 0 --no-open
 ```
+
+点击分图打开高清灯箱，放大后拖动检查细节。等尺寸方案可以拖动卷帘对照。工作台在采纳现有工程的修改前保留最近 15 个快照，可在“血缘与交付”中生成回退提案。
 
 任意客户端可用 CLI 或 `sciplot mcp .` 接手。改动用 propose 提交，用户采纳后更新工程与分图。用 deliver 生成并核验整稿，投稿数据表和内部追溯表分开保存。
 

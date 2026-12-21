@@ -356,12 +356,25 @@ def test_loopback_sse_and_external_proposal(paper):
 
         try:
             assert api("state")["figure_count"] == 3
+            assert api("state")["history"] == []
+            assert api("state")["grid_hash"] == project.digest(
+                json.loads((paper / ".sciplot/study.json").read_bytes())["grid"]
+            )
+            with pytest.raises(HTTPError) as err:
+                api("grid", dict(grid=[], base_grid_hash="obsolete"))
+            assert err.value.code == 409
             assert png("preview/Fig1a.png") == (600, 550)
+            assert png("detail/Fig1a.png") == (1800, 1650)
             with pytest.raises(HTTPError) as err:
                 request("context", dict(lock="Fig1a"), Origin="https://other.example")
             assert err.value.code == 403 and not api("state")["locked_panels"]
             api("context", dict(selected_panel="Fig1b", note="More width"))
             assert op(paper, "brief")["context"]["panel_notes"]["Fig1b"] == "More width"
+            assert api("state")["context"]["panel_notes"] == {"Fig1b": "More width"}
+            assert (
+                api("context", dict(selected_panel="Fig1b", note=""))["context"]["panel_notes"]
+                == {}
+            )
             with request("events") as events:
                 assert events.headers["Content-Type"] == "text/event-stream"
                 assert events.readline() == b"data: ready\n" and events.readline() == b"\n"
@@ -373,6 +386,23 @@ def test_loopback_sse_and_external_proposal(paper):
             assert png(path + "before/Fig1b.png") == (600, 550)
             assert png(path + "after/Fig1b.png") == (1200, 550)
             assert api(path + "accept", {})["status"] == "accepted"
+            view = api("state")
+            (item,) = view["history"]
+            assert item["panels"] == ["Fig1b"] and item["title"] == ADJUST["title"]
+            url = f"history/{item['id']}/rollback"
+            with pytest.raises(HTTPError) as err:
+                api(url, dict(base_generation="stale"))
+            assert err.value.code == 409
+            with pytest.raises(HTTPError) as err:
+                api(url, dict(base_generation=view["generation"], base_grid_hash="stale"))
+            assert err.value.code == 409
+            undo = api(
+                url, dict(base_generation=view["generation"], base_grid_hash=view["grid_hash"])
+            )
+            assert undo["kind"] == "rollback" and not api("state")["reviews"][0]["stale"]
+            assert undo["generation"] == obj["base_generation"]
+            assert api("state")["generation"] == view["generation"]
+            assert api("proposal/" + undo["proposal_id"] + "/reject", {})["status"] == "rejected"
             assert png("preview/Fig1b.png") == (1200, 550)
             with request("pdf/Fig1b.pdf") as res:
                 assert res.read() == (paper / "figures/Fig1b.pdf").read_bytes()
@@ -409,7 +439,7 @@ def test_delivery_verify_and_source_budget(paper):
     study = ROOT / "src/sciplot_core/study"
     files = [p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
     assert all(p.suffix in {".py", ".js", ".css", ".html"} for p in files)
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 2500
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 3200
     for folder in ("src", "development", "skill", "checks"):
         for path in (ROOT / folder).rglob("*"):
             if (
@@ -444,3 +474,129 @@ def test_renewal_does_not_cross_a_new_lock(paper):
     assert not op(paper, "accept", proposal_id=a["proposal_id"])["renewed"]
     with pytest.raises(project.Conflict):
         op(paper, "accept", proposal_id=b["proposal_id"])
+
+
+def test_history_roundtrip_and_late_lock(paper):
+    original = (paper / "Paper.sciplot").read_bytes()
+    change = op(paper, "propose", **ADJUST)
+    op(paper, "accept", proposal_id=change["proposal_id"])
+    (item,) = op(paper, "history")["history"]
+    assert item["created_at"] and item["panels"] == ["Fig1b"]
+    saved = fingerprint(paper)
+    undo = op(paper, "rollback", history_id=item["id"])
+    assert undo["panels"]["Fig1b"]["after_size"] == "60x55"
+    assert fingerprint(paper) == saved
+    op(paper, "context", lock="Fig1b")
+    with pytest.raises(ValueError, match="Locked panels"):
+        op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert op(paper, "history")["history"] == [item]
+    assert fingerprint(paper) == saved
+    op(paper, "context", unlock="Fig1b")
+    op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert (paper / "Paper.sciplot").read_bytes() == original
+    assert fingerprint(paper)["Fig1b.pdf"] != saved["Fig1b.pdf"]
+    redo = op(paper, "rollback", history_id=op(paper, "history")["history"][0]["id"])
+    assert redo["generation"] == change["generation"]
+    op(paper, "accept", proposal_id=redo["proposal_id"])
+    assert fingerprint(paper)["Paper.sciplot"] == saved["Paper.sciplot"]
+
+
+def test_history_pruning_grid_and_invalid_snapshots(paper):
+    grid = [dict(id="Fig1", title="Main", panels=NAMES.copy())]
+    for index in range(16):
+        grid[0]["panels"].reverse()
+        change = op(paper, "propose", kind="grid", title=str(index), grid=grid)
+        op(paper, "accept", proposal_id=change["proposal_id"])
+        if index == 0:
+            first = op(paper, "history")["history"][0]["id"]
+    rows = op(paper, "history")["history"]
+    assert [entry["title"] for entry in rows] == [str(i) for i in range(15, 0, -1)]
+    folder = paper / ".sciplot/history"
+    assert {f.stem for f in folder.glob("*.sciplot")} == {r["id"] for r in rows}
+    key = rows[0]["id"]
+    undo = op(paper, "rollback", history_id=key)
+    assert undo["before_grid"] == grid and undo["grid"][0]["panels"] == NAMES[::-1]
+    op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert op(paper, "brief")["grid"][0]["panels"][0]["name"] == NAMES[-1]
+    for invalid in (first, "../Paper", None):
+        with pytest.raises(ValueError, match="expired"):
+            op(paper, "rollback", history_id=invalid)
+    snapshot = folder / (key + ".sciplot")
+    snapshot.write_bytes(b"invalid")
+    with pytest.raises(ValueError, match="Unsupported"):
+        op(paper, "rollback", history_id=key)
+    snapshot.unlink()
+    snapshot.symlink_to(paper / "Paper.sciplot")
+    with pytest.raises(ValueError, match="Linked"):
+        op(paper, "rollback", history_id=key)
+
+
+def test_undo_append_reviews_removal_and_preserves_external_edits(paper):
+    config = CREATE["paper"]
+    change = op(
+        paper,
+        "propose",
+        kind="create",
+        figures=[dict(PANELS["Fig1a"], name="Extra")],
+        paper=dict(config, tables={"curves": config["tables"]["curves"]}),
+    )
+    op(paper, "accept", proposal_id=change["proposal_id"])
+    item = op(paper, "history")["history"][0]
+    op(paper, "context", selected_panel="Extra", lock="Extra")
+    with pytest.raises(ValueError, match="Locked"):
+        op(paper, "rollback", history_id=item["id"])
+    op(paper, "context", unlock="Extra")
+    undo = op(paper, "rollback", history_id=item["id"])
+    assert undo["panels"]["Extra"]["change_kinds"] == ["removed"]
+    path = paper / "figures/Extra.pdf"
+    pdf = path.read_bytes()
+    path.write_bytes(b"modified")
+    with pytest.raises(project.Conflict, match="modified PDF"):
+        op(paper, "accept", proposal_id=undo["proposal_id"])
+    path.write_bytes(pdf)
+    op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert not path.exists() and op(paper, "brief")["context"]["selected_panel"] is None
+    redo = op(paper, "rollback", history_id=op(paper, "history")["history"][0]["id"])
+    op(paper, "accept", proposal_id=redo["proposal_id"])
+    assert path.is_file()
+
+
+def test_history_and_publication_are_atomic(paper, monkeypatch):
+    change = op(paper, "propose", **ADJUST)
+    original = fingerprint(paper)
+    replace = os.replace
+
+    def interrupted(src, dest):
+        if dest == paper / "Paper.sciplot":
+            raise OSError("interrupted")
+        replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", interrupted)
+    with pytest.raises(OSError, match="interrupted"):
+        op(paper, "accept", proposal_id=change["proposal_id"])
+    assert fingerprint(paper) == original
+    assert op(paper, "history")["history"] == []
+    assert not list((paper / ".sciplot/history").iterdir())
+    assert op(paper, "brief")["pending_proposals"][0]["proposal_id"] == change["proposal_id"]
+
+
+def test_rollback_does_not_overwrite_or_recertify_prepared_data(paper):
+    original = (paper / "Paper.sciplot").read_bytes()
+    path = paper / "prepared/curves.csv"
+    change_curve(paper)
+    current = path.read_bytes()
+    refresh = op(paper, "propose", kind="revise", refresh=[dict(table="curves")])
+    op(paper, "accept", proposal_id=refresh["proposal_id"])
+    entry = op(paper, "history")["history"][0]
+    undo = op(paper, "rollback", history_id=entry["id"])
+    assert "prepared_changed" in {row["code"] for row in undo["warnings"]}
+    path.write_bytes(current + b"\n")
+    with pytest.raises(project.Conflict, match="curves.csv"):
+        op(paper, "accept", proposal_id=undo["proposal_id"])
+    path.write_bytes(current)
+    op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert (paper / "Paper.sciplot").read_bytes() == original
+    assert path.read_bytes() == current
+    assert op(paper, "brief")["drift"][0]["code"] == "prepared_changed"
+    with pytest.raises(ValueError, match="drift"):
+        op(paper, "deliver")

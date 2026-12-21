@@ -20,6 +20,7 @@ STATIC = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/viewer.js": ("viewer.js", "text/javascript"),
 }
 
 
@@ -143,10 +144,11 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 raw = proposals.artifact(w, proposals.load(w, key), item[:-4], side)
                 return self.send(200, raw, "image/png")
-            case ["api", view, item] if view in ("pdf", "preview"):
+            case ["api", view, item] if view in ("pdf", "preview", "detail"):
                 pdf = view == "pdf"
                 if item.endswith(".pdf" if pdf else ".png") and len(item) > 4:
-                    data = previews.sync(w, self.server.renderer, item[:-4])[item[:-4]]
+                    name = item[:-4]
+                    data = previews.sync(w, self.server.renderer, name, hd=view == "detail")[name]
                     return self.send(
                         200, data[0 if pdf else 1], "application/pdf" if pdf else "image/png"
                     )
@@ -172,8 +174,17 @@ class Handler(BaseHTTPRequestHandler):
                 req = dict(
                     op="propose", kind="grid", agent="SciPlot", title="调整图组", grid=data["grid"]
                 )
+                req.update({k: data[k] for k in ("base_generation", "base_grid_hash") if k in data})
             case ["api", "proposal", key, op] if op in ("accept", "reject"):
                 req = dict(op=op, proposal_id=key, reason=data.get("reason", ""))
+            case ["api", "history", key, "rollback"]:
+                req = dict(
+                    op="rollback",
+                    history_id=key,
+                    base_generation=data["base_generation"],
+                )
+                if "base_grid_hash" in data:
+                    req["base_grid_hash"] = data["base_grid_hash"]
             case ["api", "deliver"]:
                 req = dict(data, op="deliver")
             case _:

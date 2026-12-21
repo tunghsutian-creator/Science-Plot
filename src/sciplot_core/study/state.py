@@ -205,7 +205,11 @@ class Study:
                 raise ValueError("Unknown panel.")
             if not all(isinstance(text, str) for text in notes.values()):
                 raise ValueError("Use text for panel notes.")
-            ctx["panel_notes"].update(notes)
+            for name, text in notes.items():
+                if text.strip():
+                    ctx["panel_notes"][name] = text
+                else:
+                    ctx["panel_notes"].pop(name, None)
             decisions = {d["id"]: d for d in state["decisions"]}
             for item in req.get("decisions", []):
                 key = item.get("id") or uuid4().hex
