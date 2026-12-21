@@ -762,3 +762,101 @@ def test_profile_scope(tmp_path):
         (directory / "test.json").write_text(json.dumps({"extends": "default", key: value}))
         with pytest.raises(ValueError, match="Invalid style"):
             binding("test")
+
+
+def test_study_output_collection(paper):
+    meta = paper / ".sciplot"
+    before = {p.name for p in (meta / "cache").glob("*.png")}
+    pending = op(paper, "propose", **ADJUST)["proposal_id"]
+    alt = op(paper, "propose", **ADJUST)["proposal_id"]
+    op(paper, "reject", proposal_id=alt, reason="lighter")
+    assert not (meta / "proposals" / alt).exists()
+    assert op(paper, "brief")["context"]["last_feedback"] == "lighter"
+    legacy = meta / "proposals" / ("a" * 32)
+    legacy.mkdir()
+    (legacy / "proposal.json").write_text(
+        json.dumps(dict(proposal_id=legacy.name, status="accepted", created_at="0"))
+    )
+    (legacy / "candidate.sciplot").write_bytes(b"archive")
+    (meta / "cache/orphan.png").write_bytes(b"x")
+    for ext in ["pdf", "svg", "txt"]:
+        (paper / "figures" / ("old." + ext)).write_bytes(b"x")
+    removed = op(paper, "gc")
+    assert (removed["proposals"], removed["cache"], removed["figures"]) == (1, 1, 2)
+    assert (paper / "figures/old.txt").exists()
+    assert op(paper, "gc")["bytes_removed"] == 0
+    (paper / "figures/stray.pdf").touch()
+    op(paper, "accept", proposal_id=pending)
+    assert not (paper / "figures/stray.pdf").exists()
+    assert not list((meta / "proposals").iterdir())
+    after = {p.name for p in (meta / "cache").glob("*.png")}
+    renders = Study(paper).snapshot()[0]["renders"]
+    assert after == {r["pdf_sha256"] + ".png" for r in renders.values()}
+    assert len(after - before) == 1
+    key = op(paper, "history")["history"][0]["id"]
+    hist = meta / "cache" / f"hist-{key}-Fig1b.png"
+    hist.touch()
+    (meta / "cache/gone.png").touch()
+    assert op(paper, "sync")["synced"] == 3
+    assert hist.exists() and not (meta / "cache/gone.png").exists()
+
+
+def test_compose_review_rollback(paper):
+    from test_composer import check_page
+
+    original = (paper / "Paper.sciplot").read_bytes()
+    cells = [
+        dict(row=y, col=x, col_span=w, kind="placeholder", note="SEM")
+        for y, x, w in [(0, 0, 6), (1, 0, 3), (1, 3, 3)]
+    ]
+    cells.extend(dict(row=2, col=i * 2, kind="panel", panel=n) for i, n in enumerate(NAMES))
+    change = op(paper, "propose", kind="compose", group="Fig1", cells=cells)
+    assert len(change["plates"][0]["before"]) == 9
+    assert len(change["plates"][0]["after"]) == 6
+    assert "plate" not in Study(paper).snapshot()[0]["grid"][0]
+    op(paper, "accept", proposal_id=change["proposal_id"])
+    assert (paper / "Paper.sciplot").read_bytes() == original
+    result = op(paper, "export")
+    assert result["plates"] == 1
+    check_page(Path(result["path"]) / "plates")
+    from openpyxl import load_workbook
+    from zipfile import ZipFile
+    from PIL import Image
+
+    export = Path(result["path"])
+    book = load_workbook(export / "Source Data.xlsx")
+    assert book.sheetnames == ["Fig 1d", "Fig 1e", "Fig 1f"]
+    assert all(not page.merged_cells and not page._images for page in book)
+    assert [r[-1] for r in list(book["Fig 1f"].values)[1:]] == [7, 8, 9, 11, 12, 13]
+    assert "MPa" in book["Fig 1f"]["B1"].value
+    op(paper, "export", formats=["svg", "tiff"])
+    assert not list(export.rglob("*.pdf"))
+    with Image.open(export / "plates/Figure1.tiff") as image:
+        assert image.info["dpi"] == (300, 300)
+    zip_path = Path(op(paper, "export", archive=True)["path"])
+    with ZipFile(zip_path) as archive:
+        assert archive.read("Paper.sciplot") == original
+        assert {
+            "Source Data.xlsx",
+            "plates/Figure1.pdf",
+            "plates/Figure1.svg",
+            "composition.json",
+        } <= set(archive.namelist())
+    (export / "manual.txt").write_text("user")
+    with pytest.raises(ValueError, match="外部修改"):
+        op(paper, "export")
+    assert (export / "manual.txt").read_text() == "user"
+    entry = op(paper, "history")["history"][0]
+    undo = op(paper, "rollback", history_id=entry["id"])
+    op(paper, "accept", proposal_id=undo["proposal_id"])
+    assert "plate" not in Study(paper).snapshot()[0]["grid"][0]
+
+
+def test_pending_edit_preserves_new_plate(paper):
+    pending = op(paper, "propose", **ADJUST)
+    cells = [dict(row=1, col=0, kind="panel", panel=NAMES[0])]
+    plate = op(paper, "propose", kind="compose", group="Fig1", cells=cells)
+    op(paper, "accept", proposal_id=plate["proposal_id"])
+    assert not brief(Study(paper), sidebar=True)["reviews"][0]["stale"]
+    op(paper, "accept", proposal_id=pending["proposal_id"])
+    assert op(paper, "brief")["grid"][0]["plate"] == plate["plates"][0]["after"]

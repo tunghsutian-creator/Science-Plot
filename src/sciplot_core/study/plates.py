@@ -1,0 +1,177 @@
+"""Assemble audited panels at their native point sizes. Only translate the artwork."""
+
+from io import BytesIO
+import re
+from xml.etree import ElementTree as ET
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    NameObject,
+    TextStringObject,
+    RectangleObject,
+)
+
+from .composer import bounds, labeled
+
+PT = 72 / 25.4
+NS = "http://www.w3.org/2000/svg"
+
+
+def figure_id(group, index):
+    match = re.fullmatch(r"(?:Fig(?:ure)?\s*)?(S?\d+)", group["id"])
+    return match[1] if match else str(index)
+
+
+def planned(grid):
+    result = {}
+    for index, g in enumerate(grid, 1):
+        items = labeled(g.get("plate", []))
+        if items:
+            code = figure_id(g, index)
+            if code in result:
+                raise ValueError("请选择不同的 Figure 编号。")
+            result[code] = items
+    return result
+
+
+def height(items):
+    return 55 * max(bounds(c)[0] for _, c in items)
+
+
+def rectangle(cell):
+    return tuple(
+        x * PT
+        for x in (cell["col"] * 30, cell["row"] * 55, cell["col_span"] * 30, cell["row_span"] * 55)
+    )
+
+
+def svg(items, panels):
+    mm = height(items)
+    page = ET.Element(
+        "svg",
+        xmlns=NS,
+        width="180mm",
+        height=f"{mm}mm",
+        viewBox=f"0 0 {180 * PT:.6f} {mm * PT:.6f}",
+    )
+    ET.SubElement(page, "rect", id="paper", width="100%", height="100%", fill="#ffffff")
+    frames = ET.Element("g", id="placeholders")
+    labels = ET.Element(
+        "g",
+        id="labels",
+        **{"font-family": "Arial, Helvetica, sans-serif", "font-size": "8", "font-weight": "bold"},
+    )
+    for label, c in items:
+        x, y, w, h = rectangle(c)
+        if c["kind"] == "panel":
+            artwork = ET.fromstring(panels[c["panel"]])
+            if any(
+                abs(float(v) - d) > 0.001
+                for v, d in zip(artwork.get("viewBox").split(), (0, 0, w, h), strict=True)
+            ):
+                raise ValueError("Panel size differs from its plate slot.")
+            for el in artwork.iter():
+                el.tag = el.tag.removeprefix("{" + NS + "}")
+                if "id" in el.attrib:
+                    el.set("id", label + "-" + el.get("id"))
+                for k, value in el.items():
+                    if "url(#" in value:
+                        el.set(k, value.replace("url(#", "url(#" + label + "-"))
+            artwork.set("x", f"{x:.6f}")
+            artwork.set("y", f"{y:.6f}")
+            artwork.set("width", artwork.get("viewBox").split()[2])
+            artwork.set("height", artwork.get("viewBox").split()[3])
+            ET.SubElement(page, "g", id="panel-" + label).append(artwork)
+        else:
+            rect = ET.SubElement(
+                frames,
+                "rect",
+                id="placeholder-" + label,
+                x=str(x + 0.5),
+                y=str(y + 0.5),
+                width=str(w - 1),
+                height=str(h - 1),
+                fill="none",
+                stroke="#c7c7cc",
+                **{"stroke-width": "0.5", "stroke-dasharray": "3 3"},
+            )
+            ET.SubElement(rect, "title").text = c.get("note", "")
+        ET.SubElement(labels, "text", x=str(x + 3), y=str(y + 9)).text = label
+    if len(frames):
+        page.append(frames)
+    page.append(labels)
+    return ET.tostring(page, encoding="utf-8", xml_declaration=True)
+
+
+def pdf(items, panels):
+    def dictionary(**fields):
+        return DictionaryObject({NameObject("/" + k): v for k, v in fields.items()})
+
+    writer = PdfWriter()
+    writer.pdf_header = "%PDF-1.7"
+    top = height(items) * PT
+    page = writer.add_blank_page(width=180 * PT, height=top)
+    objects, props = dictionary(), dictionary()
+    font = dictionary(
+        Type=NameObject("/Font"),
+        Subtype=NameObject("/Type1"),
+        BaseFont=NameObject("/Helvetica-Bold"),
+    )
+    page[NameObject("/Resources")] = dictionary(
+        XObject=objects, Properties=props, Font=dictionary(Label=font)
+    )
+    commands, frames, labels = [], [], []
+
+    def layer(key, lines):
+        tag = NameObject("/" + key)
+        props[tag] = writer._add_object(
+            dictionary(Type=NameObject("/OCG"), Name=TextStringObject(key))
+        )
+        commands.extend([f"/OC {tag} BDC", "q", *lines, "Q", "EMC"])
+
+    readers = {}
+    for label, c in items:
+        x, y, w, h = rectangle(c)
+        if c["kind"] == "panel":
+            name = c["panel"]
+            readers[name] = PdfReader(BytesIO(panels[name]))
+            source = readers[name].pages[0]
+            box = source.mediabox
+            if abs(float(box.width) - w) > 0.001 or abs(float(box.height) - h) > 0.001:
+                raise ValueError(f"{name} PDF 与拼版尺寸不同。")
+            form = DecodedStreamObject()
+            form.set_data(source.get_contents().get_data())
+            form.update(
+                dictionary(
+                    Type=NameObject("/XObject"),
+                    Subtype=NameObject("/Form"),
+                    BBox=RectangleObject(box),
+                    Resources=source["/Resources"].clone(writer),
+                )
+            )
+            objects[NameObject("/" + label)] = writer._add_object(form.flate_encode())
+            layer(
+                "panel-" + label,
+                [
+                    f"1 0 0 1 {x - float(box.left):.6f} {top - y - float(box.top):.6f} cm /{label} Do"
+                ],
+            )
+        else:
+            frames.append(f"{x + 0.5:.5f} {top - y - h + 0.5:.5f} {w - 1:.5f} {h - 1:.5f} re S")
+        labels.append(f"BT /Label 8 Tf {x + 3:.6f} {top - y - 9:.6f} Td ({label}) Tj ET")
+    if frames:
+        layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
+    layer("labels", labels)
+    groups = ArrayObject(props.values())
+    writer.root_object[NameObject("/OCProperties")] = dictionary(
+        OCGs=groups, D=dictionary(Order=groups, ON=groups)
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(("\n".join(commands) + "\n").encode("ascii"))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()

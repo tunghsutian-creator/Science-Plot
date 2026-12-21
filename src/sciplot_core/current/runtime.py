@@ -57,7 +57,7 @@ def _mac_runtime(root):
     app = QApplication.instance() or QApplication([])
     if app.platformName() != "offscreen" or QPdfDocument(None).pageCount() != 0 or not Image.core:
         raise PackageError("The offscreen PDF or image runtime is unavailable.")
-    for name in ("openpyxl", "xlrd", "jsonschema", "numpy"):
+    for name in ("openpyxl", "pypdf", "xlrd", "jsonschema", "numpy"):
         import_module(name)
     versions = decode_json((root / "runtime/versions.json").read_bytes())
     if qVersion() != versions["distributions"]["PyQt6-Qt6"]:
@@ -98,7 +98,7 @@ def doctor():
     package = check_package(home)
     missing = [
         item
-        for item in ("PyQt6", "numpy", "openpyxl", "PIL", "xlrd", "jsonschema")
+        for item in ("PyQt6", "numpy", "openpyxl", "pypdf", "PIL", "xlrd", "jsonschema")
         if find_spec(item) is None
     ]
     if not (root / "veusz" / "document").is_dir() or not list(

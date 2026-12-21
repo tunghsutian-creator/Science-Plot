@@ -8,7 +8,7 @@ from sciplot_core.current import figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
-from . import history, lineage, preflight, previews, proposals
+from . import composer, history, lineage, preflight, previews, proposals
 from .state import Study, install, read
 
 
@@ -88,6 +88,7 @@ def brief(study, *, sidebar=False):
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
+            initial_plate=composer.initial(),
             grid_hash=project.digest(state["grid"]),
             reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),
@@ -173,6 +174,18 @@ def handle(path, request, *, renderer=None):
         return study.init(request.get("title"))
     if op in ("brief", "status"):
         return brief(study)
+    if op == "plate_edit":
+        _, _, doc, _ = study.snapshot()
+        return dict(cells=composer.edit(request["cells"], composer.sizes(doc), **request["edit"]))
+    if op == "gc":
+        from . import gc
+
+        return gc.collect(study)
+    if op == "sync":
+        from sciplot_core.current.publication import worker
+
+        with worker(renderer) as engine:
+            return dict(synced=len(previews.sync(study, engine)))
     if op == "context":
         return study.focus(request)
     if op == "register":
@@ -194,6 +207,10 @@ def handle(path, request, *, renderer=None):
         return proposals.accept(study, request["proposal_id"], renderer)
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))
+    if op == "export":
+        from .exports import export
+
+        return export(study, request, renderer)
     if op == "deliver":
         return deliver(study, request)
     if op == "inspect":

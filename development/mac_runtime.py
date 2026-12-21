@@ -20,6 +20,7 @@ from build_candidate import ROOT
 PACKAGES = {
     "numpy": ("numpy",),
     "openpyxl": ("openpyxl",),
+    "pypdf": ("pypdf",),
     "et_xmlfile": ("et_xmlfile",),
     "xlrd": ("xlrd",),
     "pillow": ("PIL",),

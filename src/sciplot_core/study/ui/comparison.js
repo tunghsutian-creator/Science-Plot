@@ -1,3 +1,4 @@
+import {board,plateHeight} from './composer.js'
 import { html, icon, sizes, url } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
@@ -83,7 +84,8 @@ export function review(p,reviews,mode,narrow,feedback) {
   if (!p) return '<section class="empty">暂无待审方案</section>'
   const groupList = grid => grid.map(g => `<p>${html(g.title)} · ${html(g.panels.join(' / ') || '空')}</p>`).join('')
   const items = Object.entries(p.panels)
-  const canSlide = items.some(([,item]) => aligned(item))
+  const plates=p.plates||[]
+  const canSlide = plates.length || items.some(([,item]) => aligned(item))
   const modes = {before:'当前版',after:'新方案',both:narrow?'上下对比':'并排对比',curtain:'卷帘对比'}
   if (!canSlide && mode==='curtain') mode = 'both'
   const toggle = `<div class="segment glass row">${Object.entries(modes).map(([k,v]) =>
@@ -94,12 +96,13 @@ export function review(p,reviews,mode,narrow,feedback) {
       `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${html(q.agent)} · ${html(q.title)}</option>`).join('')}</select>${icon('down')}</div>` : ''}
     <div class="row between review-top"><div><h2>${html(p.title)}</h2>
       </div>
-      ${items.length ? toggle : ''}</div>
+      ${items.length || plates.length ? toggle : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}
     ${p.stale ? '<p class="danger">工程已更新，请基于最新版本重新提交。</p>' : ''}
-    ${p.before_grid ? `<section class="columns"><div class="card"><h3>当前图组</h3>${groupList(p.before_grid)}</div>
+    ${p.before_grid && !plates.length ? `<section class="columns"><div class="card"><h3>当前图组</h3>${groupList(p.before_grid)}</div>
       <div class="card"><h3>新图组</h3>${groupList(p.grid)}</div></section>` : ''}
+    ${plates.map(plate=>plateReview(plate,p.proposal_id,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
       mode, title:p.title, key:p.proposal_id+n,
       before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
@@ -109,4 +112,18 @@ export function review(p,reviews,mode,narrow,feedback) {
       <div class="row controls"><button class="reject" data-action="reject">${icon('cross')}驳回</button>
       <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}采纳</button></div></div>
   </section>`
+}
+
+export function plateReview(plate,key,mode='curtain') {
+  const rows=Math.max(plateHeight(plate.before),plateHeight(plate.after))
+  const side=k=>board(plate[k],undefined,rows)
+  const label=k=>k==='before'?'当前版':'新方案'
+  const id=html(key+plate.group),value=splits.get(key+plate.group)??50
+  return `<div class="plate-proof ${mode}"><h3>${html(plate.title)}</h3>
+    ${mode==='curtain'?`<figure><figcaption class="row between"><span>当前版</span><span>新方案</span></figcaption>
+      <div class="wipe" style="--split:${value}%">${side('after')}${side('before')}
+      <i><span class="glass">${icon('slide')}</span></i>
+      <input type="range" min="0" max="100" step=".1" value="${value}" data-split="${id}" aria-label="整页卷帘分割位置"></div></figure>`:
+      (mode==='both'?['before','after']:[mode]).map(k=>`<figure><figcaption>${label(k)}</figcaption>${side(k)}</figure>`).join('')}
+    </div>`
 }

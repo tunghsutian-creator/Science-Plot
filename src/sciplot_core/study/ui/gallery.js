@@ -8,9 +8,8 @@ export function panelsView(groups,layout,state) {
     const note = state.context.panel_notes[name] || state.context.panel_pins[name]?.length
     const locked = state.locked_panels.includes(name)
     const status = {stale:'待刷新',statistics_pending:'待复核'}[p.status]
-    const highlight = p.samples.includes(state.context.selected_sample)
     const size = p.panel_size==='60x55' ? '' : sizes(p.panel_size)+' mm'
-    return `<button class="tile ${highlight ? 'highlight' : ''}" data-panel="${html(name)}" ${anchor}
+    return `<button class="tile" data-panel="${html(name)}" ${anchor}
       title="${html(name)}" aria-label="${html(name)}${locked?' 已锁定':''}${note?' 有批注':''}" style="--span:${p.span}">
       <img loading="lazy" width="${w*10}" height="${h*10}" alt="" draggable="false"
         src="/api/preview/${url(name)}.png?v=${state.generation}">

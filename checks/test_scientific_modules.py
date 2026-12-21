@@ -212,6 +212,12 @@ def test_box_jitter_review(tmp_path):
         if n["type"] == "line" and n.get("semantic_id") == box["semantic_id"]
     ]
     assert [(n["yPos"][0], n["yPos2"][0]) for n in stems[:2]] == [(1, 1.5), (2.5, 3)]
+    assert box["settings"]["Border/width"] == "0.7pt"
+    assert [s["Line/width"] for s in stems] == ["1.0pt"] * 5
+    for cap in stems[3:]:
+        assert cap["xPos2"][0] - cap["xPos"][0] == pytest.approx(
+            (stems[2]["xPos2"][0] - stems[2]["xPos"][0]) / 3
+        )
     assert xs == [1, 1, 1]  # well-separated heights stay centred
     close = jitter([1] * 4, 0.42, [1, 1, 1.01, 2])
     assert len(set(close[:3])) == 3 and all(abs(x - 1) < 0.21 for x in close)

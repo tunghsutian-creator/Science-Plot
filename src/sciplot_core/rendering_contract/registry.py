@@ -46,6 +46,7 @@ _V330 = "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30"
 _V331 = "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e"
 _V340 = "33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1"
 _V341 = "02c2f7456ee29b1d960b6786206ae29f767fd239ae822f104e365a209f8de37a"
+_V510 = "7b88c11133905a8e986b0b6c6658285e79eab24470d0882219f40318363de552"
 _COMPOSITION = "345c47f305fc9e2b57defd08662abad0e6232a1ac00d649725ea20e8829bf283"
 
 _ARCHIVE = Capabilities(geometry_defaults=_V331)
@@ -73,15 +74,25 @@ _RESOURCES = {
     (HOUSE_ID, _V341): ("house-3.4.1.json", replace(_MARKS, physical_layout=True, ink_aware=True)),
     (COMPOSITION_CONTRACT_ID, _COMPOSITION): ("sciplot-figure-composition-v1.json", None),
 }
-PRESETS = {
+_ARCHIVED_PRESETS = {
     "sciplot-enclosed-v1": "62adcf2cfc12c0e3470c0f919703f5864564b390bfd5470a94369e79a05d8bc8",
     "sciplot-minimal-v1": "b0125ac76d25d1abece479f96cffd5d9808edc7632201c8e066c9dd6bc9d4989",
 }
 CUSTOM_ID = "sciplot-custom-v1"
-for preset, digest in PRESETS.items():
+for preset, digest in _ARCHIVED_PRESETS.items():
     _RESOURCES[preset, digest] = (preset + ".json", _RESOURCES[HOUSE_ID, _V341][1])
+_RESOURCES[HOUSE_ID, _V510] = ("house-5.1.0.json", _RESOURCES[HOUSE_ID, _V341][1])
+PRESETS = {
+    "sciplot-enclosed-v1": "bdaeea79b93b55ae233184b1638e365a8902e2c0837b24ab758a546efcb75e42",
+    "sciplot-minimal-v1": "c9beaa68fd10b5271050c07710c2bbda1dd13c33fcd463b1bcffb4d3b5736f8a",
+}
+for preset, digest in PRESETS.items():
+    _RESOURCES[preset, digest] = (
+        preset.split("-")[1] + "-5.1.0.json",
+        _RESOURCES[HOUSE_ID, _V510][1],
+    )
 HOUSE_CONTRACT_IDS = (HOUSE_ID, *PRESETS, CUSTOM_ID)
-_WRITERS = {HOUSE_ID: _V341, COMPOSITION_CONTRACT_ID: _COMPOSITION, **PRESETS}
+_WRITERS = {HOUSE_ID: _V510, COMPOSITION_CONTRACT_ID: _COMPOSITION, **PRESETS}
 
 
 @lru_cache(maxsize=None)

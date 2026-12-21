@@ -1,0 +1,1064 @@
+{
+  "authority": "current_rendering_policy",
+  "content_hash": "bdaeea79b93b55ae233184b1638e365a8902e2c0837b24ab758a546efcb75e42",
+  "contract_id": "sciplot-enclosed-v1",
+  "kind": "sciplot_rendering_style_contract",
+  "properties": {
+    "annotation.anchor": {
+      "notes": "Anchors and alignment belong to each annotation; no universal override.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "axis.auto_mirror": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.auto_mirror",
+      "status": "specified",
+      "value": true
+    },
+    "axis.domain_policy": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/axis_policy",
+      "status": "specified",
+      "value": {
+        "bar_zero_baseline_no_lower_padding": true,
+        "linear_force_visible_labeled_endpoints": true,
+        "linear_nice_steps": [
+          1.0,
+          2.0,
+          5.0
+        ],
+        "linear_outer_padding_fraction": 0.05,
+        "log_allow_unlabeled_outer_padding": true,
+        "log_display_steps": [
+          1.0,
+          2.0,
+          5.0
+        ],
+        "log_label_mode": "decade_only",
+        "stacked_x_use_standard_endpoint_policy": true,
+        "tensile_y_include_zero": true
+      }
+    },
+    "axis.frame_sides": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.frame_sides",
+      "status": "specified",
+      "value": {
+        "bottom": true,
+        "left": true,
+        "right": true,
+        "top": true
+      }
+    },
+    "axis.grid_visible": {
+      "notes": "Old native default; no generic house override.",
+      "source_file": "third_party/veusz/veusz/widgets/axis.py",
+      "source_symbol": "GridLine.__init__:hide.newDefault",
+      "status": "adapter_baseline",
+      "value": false
+    },
+    "axis.label_padding_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/spacing/axes_labelpad",
+      "status": "specified",
+      "value": 2.0
+    },
+    "axis.line_transparency": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/veusz_axis_apply.py",
+      "source_symbol": "_add_veusz_axis:Set(Line/transparency)",
+      "status": "specified",
+      "value": 0
+    },
+    "axis.line_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.line_width_pt",
+      "status": "specified",
+      "value": 0.75
+    },
+    "axis.linear_minor_tick_count": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "axis.linear_minor_tick_count",
+      "status": "specified",
+      "value": 1
+    },
+    "axis.log_minor_algorithm": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "axis.log_minor_algorithm",
+      "status": "specified",
+      "value": "manual-intervals-v2"
+    },
+    "axis.log_minor_multipliers": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_LOG_MINOR_MULTIPLIERS",
+      "status": "specified",
+      "value": [
+        2.0,
+        4.0,
+        6.0,
+        8.0
+      ]
+    },
+    "axis.log_minor_tick_count": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_LOG_MINOR_TICK_COUNT",
+      "status": "specified",
+      "value": 5
+    },
+    "axis.log_tick_format": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_LOG_TICK_FORMAT",
+      "status": "specified",
+      "value": "%Ve"
+    },
+    "axis.major_tick_length_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_TICK_LENGTH_PT",
+      "status": "specified",
+      "value": 2.8
+    },
+    "axis.major_tick_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.major_tick_width_pt",
+      "status": "specified",
+      "value": 0.75
+    },
+    "axis.minor_grid_visible": {
+      "notes": "Old native default; no generic house override.",
+      "source_file": "third_party/veusz/veusz/widgets/axis.py",
+      "source_symbol": "MinorGridLine.__init__:hide.newDefault",
+      "status": "adapter_baseline",
+      "value": false
+    },
+    "axis.minor_tick_length_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_MINOR_TICK_LENGTH_PT",
+      "status": "specified",
+      "value": 1.5
+    },
+    "axis.minor_tick_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.minor_tick_width_pt",
+      "status": "specified",
+      "value": 0.75
+    },
+    "axis.minor_ticks_visible": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.minor_ticks_visible",
+      "status": "specified",
+      "value": true
+    },
+    "axis.outer_ticks": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "axis.outer_ticks",
+      "status": "specified",
+      "value": false
+    },
+    "axis.tick_color": {
+      "notes": "Old major/minor ticks inherit backend foreground independently from the #111111 axis spine.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "Line.__init__:color -> StyleSheet/Line/color -> Colors.foreground",
+      "status": "adapter_baseline",
+      "value": "#000000"
+    },
+    "axis.x_tick_label_padding_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/spacing/xtick_major_pad",
+      "status": "specified",
+      "value": 1.4
+    },
+    "axis.y_tick_label_padding_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/spacing/ytick_major_pad",
+      "status": "specified",
+      "value": 1.4
+    },
+    "band.border_color": {
+      "notes": "Inherited native polygon outline; not an old band-specific house rule.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "Line.__init__:color -> StyleSheet/Line/color -> foreground",
+      "status": "adapter_baseline",
+      "value": "#000000"
+    },
+    "band.border_width_pt": {
+      "notes": "Native polygon Line inherits explicit document line width.",
+      "source_file": "src/sciplot_core/studio_core/veusz_graph_setup.py",
+      "source_symbol": "create_veusz_page_and_graph:StyleSheet/Line/width",
+      "status": "adapter_baseline",
+      "value": 0.0
+    },
+    "band.fill_color": {
+      "notes": "No old scientific-band house rule; pinned polygon adapter baseline.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "BrushExtended.__init__:color -> Colors.foreground",
+      "status": "adapter_baseline",
+      "value": "#000000"
+    },
+    "band.fill_opacity": {
+      "notes": "Opacity = (100 - transparency) / 100.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "BrushExtended.__init__:transparency",
+      "status": "adapter_baseline",
+      "value": 0.2
+    },
+    "bar.border_colors": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "bar.border_colors",
+      "status": "specified",
+      "value": {
+        "#222222": "#696969",
+        "#228833": "#69AE74",
+        "#4477AA": "#80A3C5",
+        "#66CCEE": "#97DCF3",
+        "#AA3377": "#C574A3",
+        "#CCBB44": "#DCD180",
+        "#EE6677": "#F397A3"
+      }
+    },
+    "bar.border_width_pt": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "bar.border_width_pt",
+      "status": "specified",
+      "value": 0.7
+    },
+    "bar.error_color": {
+      "notes": "Publication geometry and reproducible field colors",
+      "source_file": "rendering_contract/styles/house-3.4.1.json",
+      "source_symbol": "bar.error_color",
+      "status": "specified",
+      "value": "#222222"
+    },
+    "bar.fill_colors": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "bar.fill_colors",
+      "status": "specified",
+      "value": {
+        "#222222": "#B6B6B6",
+        "#228833": "#B6D8BC",
+        "#4477AA": "#C1D2E3",
+        "#66CCEE": "#CDEEF9",
+        "#AA3377": "#E3BCD2",
+        "#CCBB44": "#EEE9C1",
+        "#EE6677": "#F9CDD2"
+      }
+    },
+    "bar.fill_transparency": {
+      "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
+      "source_file": "src/sciplot_core/policy/categorical.py",
+      "source_symbol": "CATEGORICAL_BAR_FILL_TRANSPARENCY",
+      "status": "specified",
+      "value": 0
+    },
+    "bar.max_width_mm": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "bar.max_width_mm",
+      "status": "specified",
+      "value": 2.7
+    },
+    "bar.minimum_contrast": {
+      "notes": "Publication geometry and reproducible field colors",
+      "source_file": "rendering_contract/styles/house-3.4.1.json",
+      "source_symbol": "bar.minimum_contrast",
+      "status": "specified",
+      "value": 1.8
+    },
+    "bar.radius_mm": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "bar.radius_mm",
+      "status": "specified",
+      "value": 0.2
+    },
+    "bar.single_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "bar.single_tint",
+      "status": "specified",
+      "value": 0.35
+    },
+    "bar.stack_outline_pt": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "bar.stack_outline_pt",
+      "status": "specified",
+      "value": 0.7
+    },
+    "bar.stack_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "bar.stack_tint",
+      "status": "specified",
+      "value": 0.43
+    },
+    "bar.width_fraction": {
+      "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
+      "source_file": "src/sciplot_core/policy/categorical.py",
+      "source_symbol": "CATEGORICAL_BAR_WIDTH_FRACTION",
+      "status": "specified",
+      "value": 0.32
+    },
+    "box.border_colors": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "box.border_colors",
+      "status": "specified",
+      "value": {
+        "#222222": "#696969",
+        "#228833": "#69AE74",
+        "#4477AA": "#80A3C5",
+        "#66CCEE": "#97DCF3",
+        "#AA3377": "#C574A3",
+        "#CCBB44": "#DCD180",
+        "#EE6677": "#F397A3"
+      }
+    },
+    "box.cap_fraction": {
+      "notes": "Whisker cap width relative to box width",
+      "source_file": "rendering_contract/styles/enclosed-5.1.0.json",
+      "source_symbol": "box.cap_fraction",
+      "status": "specified",
+      "value": 0.3333333333333333
+    },
+    "box.edge_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.edge_tint",
+      "status": "specified",
+      "value": 0.32
+    },
+    "box.fill_colors": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "box.fill_colors",
+      "status": "specified",
+      "value": {
+        "#222222": "#B6B6B6",
+        "#228833": "#B6D8BC",
+        "#4477AA": "#C1D2E3",
+        "#66CCEE": "#CDEEF9",
+        "#AA3377": "#E3BCD2",
+        "#CCBB44": "#EEE9C1",
+        "#EE6677": "#F9CDD2"
+      }
+    },
+    "box.fill_tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.fill_tint",
+      "status": "specified",
+      "value": 0.67
+    },
+    "box.lane_fraction": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.lane_fraction",
+      "status": "specified",
+      "value": 0.72
+    },
+    "box.max_width_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.max_width_mm",
+      "status": "specified",
+      "value": 6.5
+    },
+    "box.median_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "box.median_width_pt",
+      "status": "specified",
+      "value": 1.0
+    },
+    "box.point_opacity": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "box.point_opacity",
+      "status": "specified",
+      "value": 1.0
+    },
+    "canvas.background": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/veusz_graph_setup.py",
+      "source_symbol": "create_veusz_page_and_graph:Set(Background/color)",
+      "status": "specified",
+      "value": "white"
+    },
+    "canvas.height_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/global_frame/panel_height_mm",
+      "status": "specified",
+      "value": 55.0
+    },
+    "canvas.size_presets": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/size_presets",
+      "status": "specified",
+      "value": {
+        "120x110": {
+          "height_mm": 110.0,
+          "label": "Large 120 x 110 mm",
+          "width_mm": 120.0
+        },
+        "120x55": {
+          "height_mm": 55.0,
+          "label": "Wide 120 x 55 mm",
+          "width_mm": 120.0
+        },
+        "180x110": {
+          "height_mm": 110.0,
+          "label": "Full tall 180 x 110 mm",
+          "width_mm": 180.0
+        },
+        "180x55": {
+          "height_mm": 55.0,
+          "label": "Full row 180 x 55 mm",
+          "width_mm": 180.0
+        },
+        "60x110": {
+          "height_mm": 110.0,
+          "label": "Tall 60 x 110 mm",
+          "width_mm": 60.0
+        },
+        "60x55": {
+          "height_mm": 55.0,
+          "label": "Single 60 x 55 mm",
+          "width_mm": 60.0
+        }
+      }
+    },
+    "canvas.width_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/global_frame/panel_width_mm",
+      "status": "specified",
+      "value": 60.0
+    },
+    "composition.multi_panel": {
+      "notes": "No generic old multi-panel rule; use the separately named composition policy.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "errorbar.adapter_cap_width_pt": {
+      "notes": "Old categorical physical cap unspecified; native XY cap spans +/- markerSize * endsize. Project markerSize comes from UNIFIED_MARKER_SIZE_PT. Actual categorical data-relative caps need explicit conversion.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "ErrorBarLine.__init__:endsize",
+      "status": "adapter_baseline",
+      "value": 4.0
+    },
+    "errorbar.cap_to_bar_ratio": {
+      "notes": "Old categorical family convention; differs from generic stroke.fill_alpha policy.",
+      "source_file": "src/sciplot_core/policy/categorical.py",
+      "source_symbol": "CATEGORICAL_ERROR_CAP_TO_BAR_RATIO",
+      "status": "specified",
+      "value": 0.5
+    },
+    "errorbar.cap_width_pt": {
+      "notes": "Old categorical caps are data-width-relative, not a universal physical pt width.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "errorbar.line_width_pt": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "errorbar.line_width_pt",
+      "status": "specified",
+      "value": 1.0
+    },
+    "export.color_space": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/color_space",
+      "status": "specified",
+      "value": "RGB"
+    },
+    "export.formats": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_EXPORT_FORMATS_POLICY",
+      "status": "specified",
+      "value": [
+        "pdf",
+        "tiff_300"
+      ]
+    },
+    "export.matplotlib_pdf_fonttype": {
+      "notes": "Policy intent; not a Veusz export option.",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/pdf_fonttype",
+      "status": "specified",
+      "value": 42
+    },
+    "export.matplotlib_ps_fonttype": {
+      "notes": "Policy intent; not a Veusz export option.",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/ps_fonttype",
+      "status": "specified",
+      "value": 42
+    },
+    "export.preview_dpi": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/figure_dpi",
+      "status": "specified",
+      "value": 150
+    },
+    "export.raster_dpi": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/savefig_dpi",
+      "status": "specified",
+      "value": 300
+    },
+    "export.tiff_compression": {
+      "notes": "No compression override in old interface.Export call.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "export.vector_preferred": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/export/vector_preferred",
+      "status": "specified",
+      "value": true
+    },
+    "export.veusz_pdf_dpi": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/export_execution.py",
+      "source_symbol": "export_studio_document:kwargs[pdfdpi]",
+      "status": "specified",
+      "value": 300
+    },
+    "export.veusz_pdf_font_embedding": {
+      "notes": "No explicit old Veusz font-embedding override; PDF fonttype=42 is Matplotlib policy only.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "field.default_colors_sha256": {
+      "notes": "Publication geometry and reproducible field colors",
+      "source_file": "rendering_contract/styles/house-3.4.1.json",
+      "source_symbol": "field.default_colors_sha256",
+      "status": "specified",
+      "value": "d31d745eb919adc54c7031e81d0dbeb1ee65d508b7c297c1828c3abde8468a5a"
+    },
+    "fill.maximum_opacity": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/stroke/max_fill_alpha",
+      "status": "specified",
+      "value": 0.45
+    },
+    "fill.opacity": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/stroke/fill_alpha",
+      "status": "specified",
+      "value": 0.34
+    },
+    "font.family": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_FONT_FAMILY",
+      "status": "specified",
+      "value": "Arial"
+    },
+    "font.size_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_FONT_SIZE_PT",
+      "status": "specified",
+      "value": 7.0
+    },
+    "font.weight": {
+      "notes": "Old house rule unspecified; pin inherited native weight.",
+      "source_file": "third_party/veusz/veusz/setting/collections.py",
+      "source_symbol": "Text.__init__:Bool(bold)",
+      "status": "adapter_baseline",
+      "value": "normal"
+    },
+    "foreground.color": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_FOREGROUND_COLOR",
+      "status": "specified",
+      "value": "#111111"
+    },
+    "frame.border_hidden": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/veusz_graph_setup.py",
+      "source_symbol": "create_veusz_page_and_graph:Set(Border/hide)",
+      "status": "specified",
+      "value": true
+    },
+    "frame.bottom_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_BOTTOM_MARGIN_MM",
+      "status": "specified",
+      "value": 11.0
+    },
+    "frame.left_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_LEFT_MARGIN_MM",
+      "status": "specified",
+      "value": 14.0
+    },
+    "frame.right_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_RIGHT_MARGIN_MM",
+      "status": "specified",
+      "value": 4.5
+    },
+    "frame.top_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_TOP_MARGIN_MM",
+      "status": "specified",
+      "value": 5.5
+    },
+    "layout.frame": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.1.json",
+      "source_symbol": "layout.frame",
+      "status": "specified",
+      "value": {
+        "bar_top_mm": 6.5,
+        "box_mm": [
+          0,
+          0,
+          5,
+          5
+        ],
+        "category_bottom_mm": 4,
+        "comparison_mm": [
+          4.5,
+          4.5,
+          4.5,
+          4.5
+        ],
+        "condition_top_mm": 10,
+        "curve_mm": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "data_gap_mm": 1,
+        "facet_mm": [
+          13,
+          9.6,
+          4.48,
+          11,
+          4.32
+        ],
+        "key_column_mm": [
+          1.5,
+          5.5,
+          1.5,
+          5.5
+        ],
+        "key_pad_mm": 0.32,
+        "legend_retry_mm": 7.5,
+        "peak_mm": [
+          6,
+          6,
+          5,
+          3
+        ],
+        "phase_anchor_fraction": 0.45,
+        "point_correction_mm": [
+          0.5,
+          1.0
+        ],
+        "point_mm": [
+          3.5,
+          3.5,
+          3.5,
+          3.5
+        ],
+        "profile_mm": [
+          2,
+          2,
+          3,
+          3
+        ],
+        "radar_key_mm": [
+          4.5,
+          7.4,
+          22,
+          4.1,
+          5.1
+        ],
+        "radar_label_mm": [
+          2.6,
+          4.25,
+          16.05,
+          51.1
+        ],
+        "radar_mm": [
+          28.8,
+          26.3,
+          17.25
+        ],
+        "radar_single_mm": [
+          19.8,
+          26.3,
+          14.0
+        ],
+        "scale_mm": [
+          8.57,
+          2.05,
+          2.98,
+          31.05
+        ],
+        "spectrum_end_mm": 0.6,
+        "spectrum_mm": [
+          1,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    "legend.color": {
+      "notes": "Old house rule unspecified; old key inherits backend foreground.",
+      "source_file": "third_party/veusz/veusz/document/colors.py",
+      "source_symbol": "Colors.wipe:foreground",
+      "status": "adapter_baseline",
+      "value": "#000000"
+    },
+    "legend.compact_key_length_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.compact_key_length_mm",
+      "status": "specified",
+      "value": 2.8
+    },
+    "legend.curve_clearance_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_LEGEND_CURVE_CLEARANCE_MM",
+      "status": "specified",
+      "value": 1.5
+    },
+    "legend.edge_padding_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_LEGEND_EDGE_PADDING_MM",
+      "status": "specified",
+      "value": 1.8
+    },
+    "legend.font_size_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_LEGEND_FONT_SIZE_PT",
+      "status": "specified",
+      "value": 6.0
+    },
+    "legend.formula_pitch_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.formula_pitch_mm",
+      "status": "specified",
+      "value": 3.65
+    },
+    "legend.formula_swatch_mm": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "legend.formula_swatch_mm",
+      "status": "specified",
+      "value": [
+        5.0,
+        1.35
+      ]
+    },
+    "legend.frame_visible": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/annotation/legend_frameon",
+      "status": "specified",
+      "value": false
+    },
+    "legend.inset_fraction": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/spacing/legend_inset_fraction",
+      "status": "specified",
+      "value": 0.025
+    },
+    "legend.inside_best_algorithm": {
+      "notes": "Explicit well-separated axes retain the physical footprint and scoring; both displayed axis directions are respected.",
+      "source_file": "src/sciplot_core/rendering_contract/current_inside_best.py",
+      "source_symbol": "inside_best_geometry",
+      "status": "specified",
+      "value": "sciplot-current-inside-best-v1"
+    },
+    "legend.key_length_mm": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_LEGEND_KEY_LENGTH_MM",
+      "status": "specified",
+      "value": 4.0
+    },
+    "legend.margin_font_fraction": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/veusz_graph_setup.py",
+      "source_symbol": "_add_native_veusz_key:Set(marginSize)",
+      "status": "specified",
+      "value": 0.15
+    },
+    "line.join": {
+      "notes": "Explicit SciPlot adapter default preserves old native joins.",
+      "source_file": "src/sciplot_core/studio_core/veusz_line_joins.py",
+      "source_symbol": "ensure_veusz_line_joins:Choice(joinStyle)",
+      "status": "adapter_baseline",
+      "value": "bevel"
+    },
+    "line.opacity": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/stroke/line_alpha",
+      "status": "specified",
+      "value": 0.92
+    },
+    "line.style_sequence": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "DEFAULT_CURVE_LINE_STYLE_SEQUENCE",
+      "status": "specified",
+      "value": [
+        "solid"
+      ]
+    },
+    "line.unused_error_channel_hidden": {
+      "notes": "",
+      "source_file": "src/sciplot_core/studio_core/veusz_primitives.py",
+      "source_symbol": "_add_veusz_xy_series:Set(ErrorBarLine/hide)",
+      "status": "specified",
+      "value": true
+    },
+    "line.width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "line.width_pt",
+      "status": "specified",
+      "value": 0.95
+    },
+    "marker.diameter_pt": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "marker.diameter_pt",
+      "status": "specified",
+      "value": 4.0
+    },
+    "marker.line_width_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_MARKER_LINE_WIDTH_PT",
+      "status": "specified",
+      "value": 0.8
+    },
+    "marker.opacity": {
+      "notes": "Physical layout and unified marks",
+      "source_file": "rendering_contract/styles/house-3.4.0.json",
+      "source_symbol": "marker.opacity",
+      "status": "specified",
+      "value": 1.0
+    },
+    "marker.sequence": {
+      "notes": "Point-line template sequence, not line-only spectra.",
+      "source_file": "src/sciplot_core/studio_render/models.py",
+      "source_symbol": "POINT_LINE_MARKERS",
+      "status": "specified",
+      "value": [
+        "circle",
+        "square",
+        "diamond",
+        "triangle"
+      ]
+    },
+    "marker.thin_factor": {
+      "notes": "Every measured point remains marked.",
+      "source_file": "src/sciplot_core/studio_core/series_request.py",
+      "source_symbol": "_marker_thin_factor:return",
+      "status": "specified",
+      "value": 1
+    },
+    "palette.colors": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "palette.colors",
+      "status": "specified",
+      "value": [
+        "#222222",
+        "#4477AA",
+        "#EE6677",
+        "#228833",
+        "#CCBB44",
+        "#66CCEE",
+        "#AA3377"
+      ]
+    },
+    "palette.id": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-enclosed-v1.json",
+      "source_symbol": "palette.id",
+      "status": "specified",
+      "value": "tol_bright"
+    },
+    "panel_label.font_size_pt": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/frame_export.py",
+      "source_symbol": "UNIFIED_PANEL_LABEL_SIZE_PT",
+      "status": "specified",
+      "value": 6.0
+    },
+    "panel_label.weight": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/styles/nature/typography/panel_label_weight",
+      "status": "specified",
+      "value": "bold"
+    },
+    "radar.grid_width_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "radar.grid_width_pt",
+      "status": "specified",
+      "value": 0.5
+    },
+    "reference.edge": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "reference.edge",
+      "status": "specified",
+      "value": "#484e58"
+    },
+    "reference.tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "reference.tint",
+      "status": "specified",
+      "value": 0.54
+    },
+    "special_layouts": {
+      "notes": "",
+      "source_file": "src/sciplot_core/policy/plot_contract.json",
+      "source_symbol": "/special_layouts",
+      "status": "specified",
+      "value": {
+        "heatmap": {
+          "colorbar_height_fraction": 0.08,
+          "colorbar_main_gap_fraction": 0.1,
+          "colorbar_top_edge_fraction": 1.0,
+          "colorbar_width_fraction": 0.56,
+          "colorbar_x_offset_fraction": 0.44,
+          "frame_envelope_mode": "standard_graph",
+          "label_font_size_pt": 7.0,
+          "label_position": "left_of_colorbar_inside_frame",
+          "text_envelope_mode": "standard_text_safe_area",
+          "tick_font_size_pt": 7.0,
+          "tick_length_pt": 2.8
+        },
+        "wide_nmr": {
+          "spectrum_height_mm": 92.0,
+          "structure_reserved_mm": 18.0,
+          "total_height_mm": 110.0,
+          "width_mm": 60.0
+        }
+      }
+    },
+    "specimen.offset_fraction": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.offset_fraction",
+      "status": "specified",
+      "value": 0.14
+    },
+    "specimen.opacity": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.opacity",
+      "status": "specified",
+      "value": 0.34
+    },
+    "specimen.stroke_pt": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.stroke_pt",
+      "status": "specified",
+      "value": 0.25
+    },
+    "specimen.tint": {
+      "notes": "",
+      "source_file": "rendering_contract/styles/sciplot-house-style-v2.json",
+      "source_symbol": "specimen.tint",
+      "status": "specified",
+      "value": 0.69
+    },
+    "text.align_h": {
+      "notes": "Old house rule unspecified; pin native label default.",
+      "source_file": "third_party/veusz/veusz/widgets/textlabel.py",
+      "source_symbol": "TextLabel.addSettings:alignHorz",
+      "status": "adapter_baseline",
+      "value": "left"
+    },
+    "text.align_v": {
+      "notes": "Old house rule unspecified; pin native label default.",
+      "source_file": "third_party/veusz/veusz/widgets/textlabel.py",
+      "source_symbol": "TextLabel.addSettings:alignVert",
+      "status": "adapter_baseline",
+      "value": "bottom"
+    },
+    "title.font_weight": {
+      "notes": "No universal title weight explicitly set by generic native creation.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    },
+    "title.position": {
+      "notes": "No universal title position; existing label/direct-label conventions are figure-specific.",
+      "source_file": "",
+      "source_symbol": "",
+      "status": "unspecified",
+      "value": "unspecified"
+    }
+  },
+  "schema_version": 1
+}

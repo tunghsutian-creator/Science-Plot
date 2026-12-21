@@ -33,7 +33,7 @@ def resource():
             if not line.startswith(("import ", "export {"))
         )
 
-    scripts = "\n".join(inline(k) for k in ("common", "comparison", "pins", "bridge"))
+    scripts = "\n".join(inline(k) for k in ("common", "composer", "comparison", "pins", "bridge"))
     page = (
         (UI / "embedded.html")
         .read_text()
@@ -83,12 +83,15 @@ def view(study):
                 title=row["title"],
                 panels=panels,
                 stale=row["stale"],
+                plates=row.get("plates", []),
             )
         )
     return dict(
         title=state["title"],
         context=state["context"],
         grid=state["grid"],
+        grid_hash=state["grid_hash"],
+        initial_plate=state["initial_plate"],
         reviews=reviews,
         generation=state["generation"],
     )
@@ -108,6 +111,14 @@ def action(study, worker, args):
         else:
             raw = previews.sync(study, worker, name, hd=args.get("hd", False))[name][1]
         return dict(src=image(raw, 1800 if args.get("hd") else 720))
+    if op == "compose":
+        return dict(
+            proposal_id=handle(
+                study.root,
+                dict(args, op="propose", kind="compose", title="调整拼版", agent="SciPlot"),
+                renderer=worker,
+            )["proposal_id"]
+        )
     if op == "context":
         return study.focus(dict(args, op=op))
     return handle(study.root, dict(args, op=op), renderer=worker)

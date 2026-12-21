@@ -31,7 +31,8 @@ STATIC = {
             "comparison",
             "viewer",
             "switcher",
-            "lineage",
+            "menu",
+            "composer",
         )
     },
 }
@@ -234,7 +235,13 @@ class Handler(BaseHTTPRequestHandler):
                 return dict(recent=recent.papers(remove=data["path"]))
             case ["api", "reveal"]:
                 target = data["target"]
-                if target not in ("delivery", "delivery/figures", "figures"):
+                if target == "archive":
+                    path = self.server.study.root / "完整工程.zip"
+                    if path.is_symlink() or not path.is_file():
+                        raise ValueError("请先导出工程包。")
+                    subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
+                    return {}
+                if target not in ("delivery", "delivery/figures", "figures", "投稿文件"):
                     raise ValueError("请选择交付或分图目录。")
                 folder = self.server.study.root / target
                 if folder.resolve() != folder or not folder.is_dir():
@@ -251,6 +258,10 @@ class Handler(BaseHTTPRequestHandler):
                     req["lock" if data["locked"] else "unlock"] = data["panel"]
                 else:
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
+            case ["api", "plate_edit"]:
+                req = dict(data, op="plate_edit")
+            case ["api", "compose"]:
+                req = dict(data, op="propose", kind="compose", agent="SciPlot", title="调整拼版")
             case ["api", "theme"]:
                 req = dict(
                     op="propose",
@@ -275,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 if "base_grid_hash" in data:
                     req["base_grid_hash"] = data["base_grid_hash"]
+            case ["api", "export"]:
+                req = dict(op="export", formats=data["formats"], archive=data.get("archive", False))
             case ["api", "deliver"]:
                 req = dict(data, op="deliver")
             case _:
@@ -343,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(path=None, port=47120, no_open=False):
     with Sidecar(path if path is not None else recent.latest(), port) as server:
-        previews.sync(server.study, server.renderer)
+        previews.ensure(server.study, server.renderer)
         recent.papers(server.study, server.title)
         print(server.url, flush=True)
         if not no_open:

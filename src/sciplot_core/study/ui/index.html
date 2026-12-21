@@ -21,13 +21,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button></h1>
     </div>
     <nav class="segment glass row" aria-label="工作台">
-      <button data-tab="figures" data-icon="gallery" aria-pressed="true">图组</button>
-      <button data-tab="reviews" data-icon="compare">方案对比<span id="count" hidden></span></button>
-      <button data-tab="lineage" data-icon="flow">血缘与交付</button>
+      <button data-tab="figures" data-icon="gallery" aria-pressed="true">分图</button>
+      <button data-tab="compose" data-icon="sheet">拼版</button>
+      <button data-tab="reviews" data-icon="compare" hidden>待审对比<span id="count" hidden></span></button>
     </nav>
     <div class="row actions">
       <button id="tools" data-icon="filter" aria-label="搜索、跳转与筛选" aria-expanded="false"></button>
       <button id="theme" aria-label="切换主题"></button>
+      <button id="more" data-icon="more" popovertarget="options" aria-label="导出与更多" title="导出与更多"></button>
     </div>
   </header>
   <div id="recent" class="glass" popover>
@@ -38,6 +39,7 @@
     </form>
     <p role="alert"></p>
   </div>
+  <div id="options" popover class="glass"></div>
   <main></main>
   <dialog id="viewer" aria-labelledby="panel-title">
     <div class="workspace">

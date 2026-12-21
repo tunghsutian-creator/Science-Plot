@@ -164,9 +164,9 @@ def mark_data_geometry(
             ((center, box.q3), (center, box.whisker_high)),
             ((center - half, box.median), (center + half, box.median)),
         ]
+        cap = half * mark["style"].get("cap_fraction", 0.5)
         paths.extend(
-            ((center - half / 2, y), (center + half / 2, y))
-            for y in (box.whisker_low, box.whisker_high)
+            ((center - cap, y), (center + cap, y)) for y in (box.whisker_low, box.whisker_high)
         )
         result.extend(Geometry("path", path, mark.get("id")) for path in paths)
     elif kind == "line":

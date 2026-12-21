@@ -1,0 +1,125 @@
+"""Specimen-level publication tables. The audited internal workbook remains separate."""
+
+import re
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.utils import get_column_letter
+
+from sciplot_core.current.observations import grid_row
+from sciplot_core.current.submission import block
+from sciplot_core.rendering_contract.quantities import catalog, normalize_label
+from . import composer, plates
+
+
+def numbers(grid, plan):
+    used = set()
+    mapping = {}
+    for code, items in plan.items():
+        for letter, item in items:
+            number = f"Fig {code}{letter}"
+            used.add(number)
+            if item["kind"] == "panel":
+                mapping[item["panel"]] = number
+    for index, g in enumerate(grid, 1):
+        code = plates.figure_id(g, index)
+        for name in g["panels"]:
+            if name in mapping:
+                continue
+            match = re.fullmatch(r"(?:Fig(?:ure)?\s*)?(S?\d+[a-z]+)", name)
+            number = f"Fig {match[1]}" if match else None
+            i = 0
+            while not number or number in used:
+                i += 1
+                number = f"Fig {code}{composer.lettering(i)}"
+            used.add(number)
+            mapping[name] = number
+    return mapping
+
+
+def observations(fig, src):
+    cols = fig["datasets"][src["dataset_id"]]["columns"]
+    labels = {k: normalize_label(col["label"], unit=col["unit"]) for k, col in cols.items()}
+    quantity = catalog()["axes"].get(src.get("y_quantity"))
+    if quantity and not cols["y"]["unit"] and not quantity[1]:
+        labels["y"] = f"{quantity[0]} (1)"
+    headings = {
+        k: title if list(labels.values()).count(title) == 1 else f"{k} · {title}"
+        for k, title in labels.items()
+    }
+    link = src.get("link", {})
+    sample = src.get("sample_id", src["sample"])
+    keys = {"Sample": sample}
+    for field in ("condition", "component"):
+        if link.get(field):
+            keys[field.title()] = link[field]
+    if profiles := link.get("row_samples"):
+        for i, name in enumerate(profiles, 1):
+            row = grid_row(cols, i)
+            for x, z in zip(row["x"]["values"], row["z"]["values"], strict=True):
+                yield {"Sample": name, headings["x"]: x, headings["z"]: z}
+        return
+    if "statistics" in src:
+        for record in src["statistics"].values():
+            for value in record["values"]:
+                yield {**keys, "Sample": record["sample_id"], headings["y"]: value}
+        return
+    if "mean_evidence" in src:
+        for value in src["mean_evidence"]["values"]:
+            yield {**keys, headings["x"]: cols["x"]["values"][0], headings["y"]: value}
+        return
+    for i in range(len(cols["y"]["values"])):
+        row = keys.copy()
+        if "categories" in src:
+            cat = (
+                src["categories"][int(cols["x"]["values"][i]) - 1]
+                if len(src["categories"]) > 1
+                else src["categories"][0]
+            )
+            row["Sample"] = src.get("category_ids", {}).get(cat, cat)
+        else:
+            row[headings["x"]] = cols["x"]["values"][i]
+        for k in ("y", "y_low", "y_high", "z"):
+            if k in cols:
+                col = cols[k]
+                row[headings[k]] = col["values"][i]
+        yield row
+
+
+def rows(fig):
+    if "radar_values" in fig["sources"][0]:
+        yield from block(fig)
+        return
+
+    def data():
+        for source in fig["sources"]:
+            yield from observations(fig, source)
+
+    fields = list(dict.fromkeys(key for row in data() for key in row))
+    order = {"Sample": 0, "Condition": 1, "Component": 2}
+    fields.sort(key=lambda key: order.get(key, 3))
+    yield fields
+    for row in data():
+        yield [row.get(k) for k in fields]
+
+
+def write(path, doc, mapping):
+    book = Workbook(write_only=True)
+    panels = {f["name"]: f for f in doc["figures"]}
+    for name, title in mapping.items():
+        sheet = book.create_sheet(title)
+        data = rows(panels[name])
+        titles = next(data)
+        for i, label in enumerate(titles, 1):
+            sheet.column_dimensions[get_column_letter(i)].width = max(14, len(label) + 3)
+
+        def literal(value, page=sheet):
+            if not isinstance(value, str):
+                return value
+            cell = WriteOnlyCell(page, value=value)
+            cell.data_type = "s"
+            return cell
+
+        sheet.append([literal(v) for v in titles])
+        for row in data:
+            sheet.append([literal(v) for v in row])
+    book.save(path)

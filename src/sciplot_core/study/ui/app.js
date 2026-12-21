@@ -1,16 +1,18 @@
-import { inspector, historyView } from './lineage.js'
+import { menu, historyList, historyView } from './menu.js'
+import { composer, paintBoard } from './composer.js'
+const mountComposer=composer()
 import { connectPapers } from './switcher.js'
 import { review } from './comparison.js'
 import { showPins } from './pins.js'
 import { showPhoto, zoom } from './viewer.js'
-import { $, html, url, sizes, icon, paths } from './common.js'
+import { $, html, url, sizes, icon } from './common.js'
 import { panelsView, navigate } from './gallery.js'
 const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 const narrow = matchMedia('(max-width: 649px)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
-let tab = 'figures', mode = 'both', reviewId, current
+let tab = 'figures', mode = 'curtain', reviewId, current
 let layout = 'tiles', expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
 const flags = new Set()
 const drafts = new Map(), feedback = new Map()
@@ -86,6 +88,7 @@ async function refresh() {
 function selectTab(next) {
   historical = null
   expanded = false
+  $('#options').hidePopover()
   tab = next
   render()
   window.scrollTo(0,0)
@@ -97,6 +100,9 @@ function render() {
   const {title,reviews} = state
   document.title = title + ' · SciPlot'
   $('#title').textContent = $('#title').title = title
+  if(tab==='reviews'&&!reviews.length || tab==='history'&&!state.history.length)tab='figures'
+  $('[data-tab=reviews]').hidden = !reviews.length
+  if(!$('#options').matches(':popover-open'))$('#options').innerHTML=menu(state)
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
   $('#tools').hidden = tab !== 'figures'
@@ -105,8 +111,17 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   const offset = $('.jumps')?.scrollLeft || 0
   if (tab==='figures') main.innerHTML = figures()
-  if (tab==='reviews') main.innerHTML = review(active(),reviews,mode,narrow.matches,feedback)
-  if (tab==='lineage') main.innerHTML = historical ? historyView(preview,historical) : inspector(state,swatches)
+  if(tab==='compose') mountComposer(main,state,{image:preview,request:api,report:notify,submit:async data=>{
+    return perform(main.querySelector('[data-op=submit]'),async()=>{
+      const result=await api('compose',data)
+      return ()=>choose(result.proposal_id)
+    })
+  }})
+  if (tab==='reviews') {
+    main.innerHTML = review(active(),reviews,mode,narrow.matches,feedback)
+    paintBoard(main,preview).catch(err=>notify(err.message))
+  }
+  if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
   if (offset && $('.jumps')) $('.jumps').scrollLeft = offset
   if (viewer.open) {
     slides = slides.filter(group)
@@ -118,21 +133,6 @@ function render() {
     next.focus({preventScroll:true})
     next.setSelectionRange(field.selectionStart,field.selectionEnd)
   }
-}
-function swatches(ids, counts = false) {
-  return `<div class="row samples">${ids.map(id => {
-    const s = state.samples[id] || {}
-    const palette = counts ? s.used_colors : state.lineage.panels[current].colors[id]
-    const entries = Object.entries(palette || {})
-    if (!entries.length) entries.push(['',s.color])
-    const colors = entries.map(([label,value]) => {
-      const color = /^#[0-9a-f]{6}$/i.test(value) ? value : 'currentColor'
-      return icon(s.marker === 'cross' ? 'times' : Object.hasOwn(paths,s.marker) ? s.marker : 'line',color) + html(label)
-    }).join(' ')
-    return `<button data-sample="${html(id)}" aria-pressed="${id === state.context.selected_sample}">
-      ${colors} ${html(s.label || id)}
-      ${counts ? `<small>${s.count} 张</small>` : ''}</button>`
-  }).join('')}</div>`
 }
 const tileFor = name => document.querySelector(`[data-panel="${CSS.escape(name)}"]`)
 function matches(g, p) {
@@ -160,10 +160,7 @@ function gallery() {
   return items || '<section class="empty">没有匹配的分图 <button data-action="reset">清除筛选</button></section>'
 }
 function figures() {
-  const todos = Object.keys(state.context.panel_notes).length + Object.values(state.context.panel_pins).flat().length
-  const sample = state.context.selected_sample
-  const filter = sample ? `<div class="row highlight-bar"><strong>关联样品 · ${html(state.samples[sample]?.label || sample)}</strong>
-    <button data-sample="${html(sample)}">清除高亮 ${icon('cross')}</button></div>` : ''
+  const todos = state.grid.flatMap(g=>g.panels).filter(p=>annotated(p.name)).length
   return `<div class="browse row">
     <div class="scope row layouts">
       ${[['tiles','gallery','平铺'],['sheet','sheet','整组校样']].map(([id,key,text]) =>
@@ -175,8 +172,8 @@ function figures() {
       `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).join('')}</div>
     <div class="filters">
       <label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>
-      ${['note','lock'].map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待处理批注'+(todos?' '+todos:'') : '已锁定'}</button>`).join('')}
-    </div></div></div>${filter}<div id="groups">${gallery()}</div>`
+      ${['note','lock'].map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
+    </div></div></div><div id="groups">${gallery()}</div>`
 }
 
 function inspect() {
@@ -194,7 +191,7 @@ function inspect() {
     ${p.panel_size==='60x55'?'':`<span>${sizes(p.panel_size)} mm</span>`}
     <div class="row files"><a target="_blank" rel="noopener" href="/api/pdf/${url(name)}.pdf">PDF ${icon('open')}</a>
     <a href="/api/svg/${url(name)}.svg" download="${html(name)}.svg">SVG ${icon('download')}</a></div></div>
-    ${swatches(p.samples)}
+
     <hr><button class="switch" data-action="lock" role="switch" aria-checked="${lock}">
       ${icon(lock ? 'lock' : 'unlock')}锁定定稿<i></i></button>
     <div class="row controls" role="group" aria-label="顺序">
@@ -205,7 +202,7 @@ function inspect() {
           `<option value="${html(t.id)}">${html(t.title)}</option>`).join('')}</select>${icon('down')}</div>
     </div><hr>
     <div id="points"></div><form id="annotation">
-      <textarea id="note" aria-label="分图批注" rows="2" placeholder="添加批注…" title="回车保存，Shift + 回车换行">${html(drafts.get(name) ?? note(name))}</textarea>
+      <textarea id="note" aria-label="分图批注" rows="2" placeholder="给 AI 的整图批注…" title="回车保存，Shift + 回车换行">${html(drafts.get(name) ?? note(name))}</textarea>
       <div class="row"><button type="button" data-action="clear" ${note(name) ? '' : 'hidden'}>清除</button>
       <button class="save">保存</button></div>
     </form>`
@@ -232,7 +229,7 @@ viewer.onclose = () => {
 }
 viewer.onclick = e => { if (e.target === viewer) viewer.close() }
 document.addEventListener('keydown', e => {
-  if (!state || $('#recent').matches(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
+  if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
   const key = e.key.toLowerCase()
   if (key==='escape' && !viewer.open && expanded) $('#tools').click()
   if (e.target.id==='note' && key==='enter' && !e.shiftKey) {
@@ -286,7 +283,7 @@ function context(data, done) {
     done?.()
     state.context = result.context
     state.locked_panels = result.locked_panels
-    if (done || 'lock' in data || 'unlock' in data || tab === 'lineage' || 'selected_sample' in data) render()
+    if (done || 'lock' in data || 'unlock' in data) render()
   }).catch(err => {
     notify(err.message)
     render()
@@ -310,7 +307,7 @@ async function move(name,offset,target) {
 }
 function choose(key) {
   reviewId = key
-  mode = 'both'
+  mode = 'curtain'
   if (viewer.open) viewer.close()
   selectTab('reviews')
   if (key && state.context.selected_proposal !== key) context({selected_proposal:key})
@@ -326,6 +323,7 @@ async function perform(button, run) {
     pending = false
     await refresh()
     after?.()
+    return true
   } catch (err) {
     notify(err.message)
     render()
@@ -369,6 +367,7 @@ document.addEventListener('change',e => {
     return () => choose(p.proposal_id)
   })
   if (input.id==='style-preset') perform(input,async()=>{
+    $('#options').hidePopover()
     const p=await api('theme',{theme:input.value,base_generation:state.generation})
     return ()=>choose(p.proposal_id)
   })
@@ -377,7 +376,29 @@ document.addEventListener('change',e => {
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
   if (!button || !state || button.disabled) return
-  const {action,tab:target,mode:next,panel:name,sample,flag,scope:area,jump,scale,undo} = button.dataset
+  const {action,tab:target,mode:next,panel:name,flag,scope:area,jump,scale,undo} = button.dataset
+  if(button.dataset.output){
+    const archive=button.dataset.output==='archive'
+    const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
+    if(!archive&&!formats.some(f=>f!=='tiff'))return notify('请至少选择一种矢量格式')
+    return perform(button,async()=>{
+      $('#options').hidePopover()
+      const control=$('#more')
+      control.disabled=true
+      control.classList.add('working')
+      notify(archive?'正在打包工程…':'正在导出投稿文件…')
+      try {
+        const result=await api('export',{formats,archive})
+        return ()=> {
+          notify(archive?'已导出完整工程.zip':`已导出 ${result.panels} 张分图和 ${result.plates} 张拼版`)
+          api('reveal',{target:archive?'archive':'投稿文件'}).catch(err=>notify(err.message))
+        }
+      } finally {
+        control.disabled=false
+        control.classList.remove('working')
+      }
+    })
+  }
   if (button.dataset.layout) {
     layout = button.dataset.layout
     return filter()
@@ -412,21 +433,10 @@ document.addEventListener('click',e => {
     else flags.add(flag)
     return filter()
   }
-  if (action==='reset' || jump || sample || action==='annotated') {
+  if (action==='reset' || jump) {
     scope = 'all'
     query = ''
     flags.clear()
-    if (action==='annotated') {
-      layout = 'tiles'
-      flags.add('note')
-      return selectTab('figures')
-    }
-    if (sample) {
-      if (viewer.open) viewer.close()
-      collapsed = false
-      tab = 'figures'
-      context({selected_sample:state.context.selected_sample===sample ? null : sample})
-    }
     if (jump) {
       if (isSI(state.grid[jump])) collapsed = false
       expanded = false
@@ -461,13 +471,6 @@ document.addEventListener('click',e => {
     render()
     return $('#history').scrollIntoView()
   }
-  if (action==='all') return context({selected_panel:null})
-  if (button.dataset.reveal)
-    return api('reveal',{target:button.dataset.reveal}).catch(err=>notify(err.message))
-  if (action==='copy') {
-    const path = state.delivery.verified ? state.delivery.delivery+'/figures' : state.figures_path
-    return navigator.clipboard.writeText(path).then(() => notify('已复制分图目录')).catch(err => notify(err.message))
-  }
   if (button.form || !action && !undo) return
   if (undo || action==='prev' || action==='next') {
     const panel = current
@@ -480,22 +483,18 @@ document.addEventListener('click',e => {
     })
   }
   if (action==='accept' || action==='reject') {
+    const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value
     return perform(button,async () => {
       const result = await api('proposal/'+key+'/'+action,{reason})
       feedback.delete(key)
       return () => {
-        selectTab('figures')
+        selectTab(composed&&action==='accept'?'compose':'figures')
         notify(action==='reject' ? '已驳回方案' : result.resolved_annotations ?
           `已采纳 · 已消解 ${result.resolved_annotations} 条批注` : '已采纳')
       }
     })
   }
-  if (action==='deliver') perform(button,async () => {
-    button.textContent = '正在核验…'
-    const result = await api('deliver',{})
-    return () => notify('已核验 ' + result.verified + ' 张分图')
-  })
 })
 // Do not let a redundant SSE read race the state read following a decision.
 async function sync() {

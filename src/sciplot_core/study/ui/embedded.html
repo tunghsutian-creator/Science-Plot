@@ -6,7 +6,7 @@
 body { background:var(--color-background-primary,var(--bg)); color:var(--color-text-primary,var(--ink)); min-height:100vh }
 header { justify-content:space-between }
 #review-count { font-variant-numeric:tabular-nums }
-#stage { max-width:940px; margin:0 auto; padding:22px 0 }
+#stage { max-width:1080px; margin:0 auto; padding:22px 0 }
 #tools-app .select { min-width:0; max-width:100% }
 #tools-app select { min-width:130px; font-size:14px; padding-inline:16px 32px }
 #commands:has(#tools-app:empty) {display:none}
@@ -14,7 +14,7 @@ header { justify-content:space-between }
 #stage #comment input {min-width:0}
 #commands #point {border-radius:18px;flex:none}
 @media(max-width:550px){
-  #commands:has(#point:not([hidden])) #tools-app { flex:1; max-width:278px }
+  #commands:has(#point:not([hidden])) #tools-app { flex:1; max-width:260px }
   #tools-app .select { flex:1 }
   #tools-app select { min-width:0; padding-inline:12px 28px }
 }
@@ -36,13 +36,13 @@ header { justify-content:space-between }
 @media(max-width:700px){ header { display:flex; flex-direction:column; align-items:stretch } header nav.segment {width:100%} h1 {text-align:center} }
 </style>
 <header class="glass"><h1>SciPlot</h1><nav class="segment glass row">
-<button id="sheets">整组校样</button><button id="detail">定点批注</button><button id="review">方案对比 <span id="review-count"></span></button>
+<button id="sheets">分图</button><button id="compose">拼版</button><button id="review" hidden>待审对比 <span id="review-count"></span></button>
 </nav></header>
 <div id="notice" role="alert"></div>
 <main id="stage">
 <div id="commands" class="row">
 <div id="tools-app" class="row"></div>
-<button id="point" aria-pressed="false" hidden>定点批注</button>
+<button id="back-panel" hidden aria-label="返回分图">返回</button><button id="point" aria-pressed="false" hidden>定点批注</button>
 </div>
 <div id="content"></div>
 <section id="inspect" hidden>

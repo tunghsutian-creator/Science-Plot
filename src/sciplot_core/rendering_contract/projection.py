@@ -83,6 +83,8 @@ def style_provenance(
     }
     if kind == "point" and "marker.diameter_pt" in properties:
         keys["marker_size_pt"] = "marker.diameter_pt"
+    if kind == "boxplot" and "box.cap_fraction" in properties:
+        keys.update(line_width_pt="errorbar.line_width_pt", cap_fraction="box.cap_fraction")
     if kind == "errorbar" and "errorbar.line_width_pt" not in properties:
         keys["line_width_pt"] = "line.width_pt"
     result = {

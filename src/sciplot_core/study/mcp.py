@@ -42,9 +42,11 @@ TOOLS = [
     tool(
         "study_propose",
         "Submit for review. Create with paper_config and figures, adjust with edits by panel, "
-        "revise with refresh or profiles, or supply the complete grid of {id,title,panels}.",
+        "revise with refresh or profiles, or supply the complete grid of {id,title,panels}. "
+        "For compose supply group ID and cells. Zero-based row,col on a 6-column 30×55 mm grid. "
+        "Use kind panel with panel name (auto size) or placeholder with col_span,row_span,note. Omit blanks.",
         dict(
-            kind=dict(type="string", enum=["create", "adjust", "revise", "grid"]),
+            kind=dict(type="string", enum=["create", "adjust", "revise", "grid", "compose"]),
             title=STRING,
             agent=STRING,
             note=STRING,
@@ -54,6 +56,9 @@ TOOLS = [
             figures=ROWS,
             edits=OBJECT,
             grid_target=STRING,
+            base_grid_hash=STRING,
+            group=STRING,
+            cells=ROWS,
             grid=ROWS,
             refresh=ROWS,
             steps=ROWS,
@@ -98,9 +103,16 @@ TOOLS.extend(
             "app",
             "Workbench callbacks.",
             dict(
-                action=dict(enum=["view", "image", "context", "accept", "reject"]),
+                action=dict(
+                    enum=["view", "image", "context", "accept", "reject", "plate_edit", "compose"]
+                ),
                 panel=STRING,
                 selected_panel=STRING,
+                group=STRING,
+                cells=ROWS,
+                edit=OBJECT,
+                base_generation=dict(type=["string", "null"]),
+                base_grid_hash=STRING,
                 hd=dict(type="boolean"),
                 proposal_id=STRING,
                 side=dict(enum=["before", "after"]),

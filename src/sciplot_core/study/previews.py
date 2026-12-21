@@ -99,6 +99,18 @@ def render(study, doc, fig, renderer, entry=None):
 
 
 def sync(study, renderer, name=None, *, hd=False):
+    from . import gc
+
+    result = ensure(study, renderer, name, hd=hd)
+    if name is None:
+        with study.locked():
+            files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
+            if files:
+                install(study.meta, files)
+    return result
+
+
+def ensure(study, renderer, name=None, *, hd=False):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     figures = panels(doc)

@@ -1,4 +1,5 @@
 // Embedded workbench. The parent is the only transport, including for images.
+const mountAppComposer=composer()
 let seq=0, epoch=0, study, paper, selected, reviewID, groupIndex=0, mode
 const pending=new Map()
 const send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*')
@@ -51,7 +52,10 @@ function show(next) {
   $('#notice').textContent=''
   $('h1').textContent=study.title
   $('#review-count').textContent=study.reviews.length||''
-  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.id===mode)
+  $('#review').hidden=!study.reviews.length
+  $('#back-panel').hidden=mode!=='detail'
+  $('#back-panel').onclick=()=>show('sheets')
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.id===(mode==='detail'?'sheets':mode))
   $('#inspect').hidden=mode!=='detail'
   $('#content').className=''
   $('#content').replaceChildren()
@@ -73,6 +77,17 @@ function select(items,index,onchange,label='切换图组') {
 }
 async function renderApp(ticket) {
   const content=$('#content')
+  if(mode==='compose'){
+    mountAppComposer(content,{...study,project_file:paper},{request:tool,image:async panel=>(await tool('image',{panel})).src,
+      report:message=>$('#notice').textContent=message,submit:async data=>{
+        const result=await tool('compose',data)
+        study=await tool('view')
+        reviewID=result.proposal_id
+        show('review')
+        return true
+      }})
+    return
+  }
   if(mode==='review') {
     const reviews=study.reviews
     if(!reviews.length){content.innerHTML='<div class="empty">暂无待审方案</div>';return}
@@ -84,16 +99,26 @@ async function renderApp(ticket) {
       show(mode)
     },'待审方案')
     else content.innerHTML=`<h2 id="task">${html(r.title)}</h2>`
-    if(!names.length){content.insertAdjacentHTML('beforeend','<div class="empty">请在工作台核对图组顺序</div>');return}
-    const name=names.includes(selected)?selected:names[0]
-    if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},'切换分图')
-    const info={...r.panels[name],changes:[]}
     const proposal_id=r.proposal_id
-    const image=async side=>info[side+'_size']?(await tool('image',{panel:name,proposal_id,side})).src:''
-    const [before,after]=await Promise.all([image('before'),image('after')])
+    let body=''
+    if(r.plates.length){
+      body=r.plates.map(plate=>plateReview(plate,proposal_id)).join('')
+    }else if(names.length){
+      const name=names.includes(selected)?selected:names[0]
+      if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},'切换分图')
+      const info={...r.panels[name],changes:[]}
+      const image=async side=>info[side+'_size']?(await tool('image',{panel:name,proposal_id,side})).src:''
+      const [before,after]=await Promise.all([image('before'),image('after')])
+      if(ticket!==epoch)return
+      body=comparison(name,info,{title:r.title,key:proposal_id+name,mode:aligned(info)?'curtain':'both',before,after})
+    }else{
+      content.insertAdjacentHTML('beforeend','<div class="empty">请在工作台核对图组顺序</div>')
+      return
+    }
+    content.insertAdjacentHTML('beforeend',body)
+    if(r.plates.length)await paintBoard(content,async panel=>(await tool('image',{panel})).src)
     if(ticket!==epoch)return
-    content.insertAdjacentHTML('beforeend',comparison(name,info,{title:r.title,key:proposal_id+name,
-      mode:aligned(info)?'curtain':'both',before,after})+`<div class="footer glass">
+    content.insertAdjacentHTML('beforeend',`<div class="footer glass">
       <input placeholder="驳回意见（可选）"><button value="reject">驳回</button>
       <button value="accept" class="primary" ${r.stale?'disabled':''}>采纳${names.length>1?'整组':''}</button></div>`)
     $('.footer').onclick=async e=>{
@@ -104,7 +129,7 @@ async function renderApp(ticket) {
       try {
         await tool(action,{proposal_id,reason:form.querySelector('input').value})
         study=await tool('view')
-        show('sheets')
+        show(r.plates.length?'compose':'sheets')
       }catch(err){show('review');alertError(err)}
     }
     return
@@ -163,7 +188,7 @@ function positionPins(){
 }
 new ResizeObserver(positionPins).observe($('#photo'))
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
-rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   theme(result.hostContext||{})
   send({method:'ui/notifications/initialized',params:{}})
 }).catch(alertError)

@@ -152,12 +152,15 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
                 "style": specimen_style(contract),
             }
         ]
+        style = dict(catalog()["box_style"])
+        if "cap_fraction" in resolved_style_defaults("boxplot", binding=contract):
+            del style["line_width_pt"]
         for i, label in enumerate(options["boxes"], position):
             items.append(
                 {
                     "id": identifier + f":box:{i}",
                     "type": "boxplot",
-                    "style": dict(catalog()["box_style"]),
+                    "style": style.copy(),
                     "position": i,
                     "width_data": 0.42,
                     "summary": options["boxes"][label],

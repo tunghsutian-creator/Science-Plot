@@ -21,7 +21,7 @@ from sciplot_core.current.panel import panel_size
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import history, lineage, previews
+from . import composer, gc, history, lineage, previews
 from .state import install, now, read
 
 
@@ -144,21 +144,28 @@ def draw(study, doc, gen, req, grid, paths):
             for row in step.get("refresh", []):
                 paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
         changes.prepare("revise", dict(steps=steps), doc, gen)
+    elif kind == "compose":
+        composer.compose(grid, body["group"], body["cells"], doc)
     elif kind == "grid":
+        plates = {g["id"]: g["plate"] for g in grid if "plate" in g}
         grid[:] = body["grid"]
+        for g in grid:
+            if g["id"] in plates:
+                g.setdefault("plate", plates[g["id"]])
     else:
-        raise ValueError("Choose create, adjust, revise or grid.")
+        raise ValueError("Choose create, adjust, revise, compose or grid.")
     validate_grid(grid, doc)
 
 
 def validate_grid(grid, doc):
     if not grid or any(
-        set(g) != {"id", "title", "panels"}
+        set(g) - {"plate"} != {"id", "title", "panels"}
         or not isinstance(g["panels"], list)
         or not all(isinstance(g[k], str) and g[k].strip() for k in ("id", "title"))
         for g in grid
     ):
         raise ValueError("Each group needs id, title and panels.")
+    composer.validate(grid, doc)
     names = [p for g in grid for p in g["panels"]]
     if len({g["id"] for g in grid}) != len(grid) or sorted(names) != sorted(previews.panels(doc)):
         raise ValueError("Use distinct groups and place each project panel exactly once.")
@@ -224,10 +231,20 @@ def compare(base, doc):
     }
 
 
+def panel_groups(grid):
+    return [{k: g[k] for k in ("id", "title", "panels")} for g in grid]
+
+
 def stale(state, generation, obj):
+    # A panel edit has no authority over the independently reviewed plate.
+    grid_changed = (
+        panel_groups(state["grid"]) != panel_groups(obj["grid"])
+        if obj["kind"] == "adjust"
+        else project.digest(state["grid"]) != obj["base_grid_hash"]
+    )
     return (
         generation != obj["base_generation"]
-        or project.digest(state["grid"]) != obj["base_grid_hash"]
+        or grid_changed
         or (
             obj["kind"] != "adjust"
             and project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
@@ -279,7 +296,7 @@ def dependencies(state, doc, names):
         {k: profiles.get(k) for r in used for k in r["samples"]},
         {n: panels[n] for n in affected},
         sorted(affected.intersection(state["locked_panels"])),
-        state["grid"],
+        panel_groups(state["grid"]),
         files,
     ]
     return project.digest(scoped), {f["path"]: f["sha256"] for f in files}
@@ -346,16 +363,22 @@ def propose(study, req, renderer=None, *, renew=None):
                 raise project.Conflict("Panel dependencies changed.")
             record.update(created_at=renew["created_at"], renewed_from=renew["generation"])
         record["inputs"].update(linked_files)
-    if grid != state["grid"] and req["kind"] in ("grid", "rollback"):
+    if grid != state["grid"] and req["kind"] in ("grid", "rollback", "compose"):
         record["before_grid"] = state["grid"]
+        if plates := composer.difference(state["grid"], grid):
+            record["plates"] = plates
     with (
         TemporaryDirectory(dir=study.meta) as tmp,
         publication.worker(renderer) as worker,
     ):
         folder = Path(tmp) / "review"
-        for child in ("figures", "before", "after"):
-            (folder / child).mkdir(parents=True)
-        if doc["figures"]:
+        folder.mkdir()
+        if affected:
+            for child in ("figures", "before", "after"):
+                (folder / child).mkdir()
+        if doc == base:
+            record["generation"] = gen
+        elif doc["figures"]:
             raw, record["generation"] = project.pack(doc)
             project.unpack(raw)
             (folder / "candidate.sciplot").write_bytes(raw)
@@ -458,12 +481,16 @@ def decide(study, key, *, accept, reason=""):
             ctx["selected_proposal"] = None
             files[study.context] = ctx
         candidate = folder / "candidate.sciplot"
+        state = read(study.state)
+        if state.get("renewals", {}).pop(key, None):
+            files[study.state] = state
         if accept:
-            state = read(study.state)
             check_base(study, state, obj)
+            if obj["kind"] == "adjust":
+                obj["grid"] = state["grid"]
             base, _ = study.document()
             doc = base
-            if obj["generation"]:
+            if obj["generation"] and obj["generation"] != obj["base_generation"]:
                 raw = study.path(candidate, ".sciplot").read_bytes()
                 doc, gen = project.unpack(raw)
                 if gen != obj["generation"]:
@@ -522,31 +549,27 @@ def decide(study, key, *, accept, reason=""):
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
             files[study.state] = state
+            files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:
-            ctx["last_feedback"] = obj["reason"] = reason
+            ctx["last_feedback"] = reason
             files[study.context] = ctx
         if study.context in files:
             ctx["updated_at"] = now()
-        if candidate.exists():
-            files[candidate] = None
-        obj.update(status="accepted" if accept else "rejected", reviewed_at=now())
-        files[folder / "proposal.json"] = obj
-        install(study.meta, files)
-    return dict(
+        install(study.meta, files, retire=[folder])
+    return obj, dict(
         proposal_id=key,
-        status=obj["status"],
+        status="accepted" if accept else "rejected",
         resolved_annotations=resolved,
         generation=obj["generation"] if accept else obj["base_generation"],
     )
 
 
 def accept(study, key, renderer=None):
-    result = decide(study, key, accept=True)
+    accepted, result = decide(study, key, accept=True)
     # Do not hold the publication lease while redrawing unrelated candidates.
     result["renewed"] = []
     result["renewal_conflicts"] = []
     with study.locked():
-        accepted = load(study, key)
         pending = listing(study, pending=True)
     for other in pending:
         if (
@@ -572,4 +595,5 @@ def accept(study, key, renderer=None):
 
 
 def reject(study, key, reason=""):
-    return decide(study, key, accept=False, reason=reason)
+    _, result = decide(study, key, accept=False, reason=reason)
+    return result

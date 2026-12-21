@@ -45,7 +45,7 @@ def read(path):
     return decode_json(path.read_bytes())
 
 
-def install(root, replacements):
+def install(root, replacements, *, retire=()):
     """Caller holds the project lease. Restore earlier files on any failed swap."""
     staged, done = [], []
     with TemporaryDirectory(dir=root) as tmp:
@@ -73,7 +73,11 @@ def install(root, replacements):
                 else:
                     os.replace(new, target)
                 done.append((target, backup))
-            for parent in {p.parent for p in replacements}:
+            for folder in retire:
+                backup = Path(tmp) / folder.name
+                os.replace(folder, backup)
+                done.append((folder, backup))
+            for parent in {p.parent for p, _ in done}:
                 fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     os.fsync(fd)

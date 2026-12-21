@@ -39,3 +39,7 @@ The other libraries retain their own licenses. The package includes Pillow for
 embedded workbook images. Fonts come from macOS. PyMuPDF, pytest and build
 tools are excluded. This local package has no external distribution or
 notarization approval. Review source and license obligations before redistribution.
+
+## pypdf
+
+SciPlot uses pypdf to place unscaled native PDF pages as named form objects. Its license ships under runtime/packages with the distribution metadata.

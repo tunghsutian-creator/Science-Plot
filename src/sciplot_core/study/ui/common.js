@@ -4,6 +4,10 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, c =>
 const url = encodeURIComponent
 const sizes = s => s?.replace('x','×') ?? ''
 const paths = {
+  more:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12h.2m3.8 0h.2m3.8 0h.2',
+  add:'M12 5v14M5 12h14',
+  split:'M3 4h18v16H3zM12 4v3m0 4v2m0 4v3',
+  external:'M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M16 8h.1',
   folder:'M3 5h7l2 2h9v12H3zm0 5h18',
   pin:'M12 22v-6m-6-1 2-5V5L6 3h12l-2 2v5l2 5z',
   sheet:'M4 3h16v18H4zM4 12h16M12 3v9M10 12v9M16 12v9',

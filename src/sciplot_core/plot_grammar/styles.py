@@ -34,7 +34,11 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
     },
     "bar": FILL,
     "band": FILL,
-    "boxplot": {**FILL, "line_color": COLOR, "line_width_pt": POSITIVE},
+    "boxplot": {
+        **FILL,
+        "line_color": COLOR,
+        "line_width_pt": POSITIVE,
+    },
     "scalar_grid": {},
     "errorbar": {"line_color": COLOR, "line_width_pt": POSITIVE, "cap_width_pt": NONNEGATIVE},
     "rule": {key: value for key, value in LINE.items() if key != "line_join"},
@@ -96,6 +100,7 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
     # Historical IR keeps its exact schema interpretation; contract additions
     # are optional here and populated completely by the bound compiler.
     additions: dict[str, dict[str, Any]] = {
+        "boxplot": {"cap_fraction": {**POSITIVE, "maximum": 1}},
         "bar": {"baseline_border_visible": {"type": "boolean"}},
         "line": {"line_opacity": {"type": "number", "minimum": 0, "maximum": 1}},
         "point": {

@@ -1,6 +1,6 @@
-# SciPlot 5.0.0 论文工作台
+# SciPlot 5.1.0 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.0.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 5.1.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -25,13 +25,13 @@ sciplot serve . --no-open
 
 在平铺或整组校样里按方向键移动焦点，空格或回车打开灯箱，N 聚焦批注，L 切换定稿，/ 搜索。用图号、样品、绘图规则或批注搜索。窄屏点击右上角筛选按钮展开搜索和图组跳转。点图进入高清灯箱，用左右键切图、Esc 关闭。100% 适应可用空间，放大后可拖动查看细节。回车保存批注，Shift + 回车换行，清除后不再出现在 `brief.context.panel_notes`。锁定的分图不能移动或改动。
 
-按住 Option 点图，或先打开图钉工具再点图。点编号编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待处理批注”可同时看到整图批注与定点批注。
+按住 Option 点图，或先打开图钉工具再点图。点编号编辑或删除。`brief.context.panel_pins` 按分图名列出 `id`、`x`、`y`、`text` 和 `created_at`。横向向右、纵向向下，坐标相对于整个分图，左上角为 (0, 0)，右下角为 (1, 1)。筛选“待 AI 修改”可同时看到整图批注与定点批注。
 
 `{"op":"context","selected_panel":"Fig1a","add_pin":{"x":0.7,"y":0.25,"text":"图例左移"}}` 添加一点。每次请求仅用一种操作。修改用 `"update_pin":{"id":"编号 ID","text":"新内容"}`，删除用 `"remove_pin":"编号 ID"`，清除该图所有点用 `"clear_pins":true`。用返回的 id 标识批注。采纳时只消解此次更新分图上的两类批注，回执中的 `resolved_annotations` 是消解总数。
 
 在方案对比页查看当前版、新方案、双图或卷帘。卷帘只适用于等尺寸的前后两版。新增、移除或变更尺寸时请看双图。
 
-已有工程每次采纳前，工作台在 `.sciplot/history/` 留下当时的压缩工程和图组信息，最多保留 15 条。首次建图前没有可恢复的工程。旧版本的采纳记录不会补建快照。在“血缘与交付”的历史记录中点分图名按需预览，核对历史快照与当前版的画面、参数差异。点“生成回退提案”，或先查询 `{"op":"history"}`，再用 `{"op":"rollback","history_id":"快照 ID","base_generation":"当前 generation"}`。提案以那次采纳前的整份工程为目标，包含之后所有修改的撤销，须经用户审核。
+已有工程每次采纳前，工作台在 `.sciplot/history/` 留下当时的压缩工程和图组信息，最多保留 15 条。首次建图前没有可恢复的工程。旧版本的采纳记录不会补建快照。在右上角菜单的“历史回退”中点分图名按需预览，核对历史快照与当前版的画面、参数差异。点“生成回退提案”，或先查询 `{"op":"history"}`，再用 `{"op":"rollback","history_id":"快照 ID","base_generation":"当前 generation"}`。提案以那次采纳前的整份工程为目标，包含之后所有修改的撤销，须经用户审核。
 
 回退采纳时同样消解更新分图的批注，保留定稿锁、原件、脚本、标准表及交付文件。若表已变化，先处理漂移再交付。删除追加分图前工作台会核对现有 PDF 摘要。历史目录仅限本机使用，勿发给期刊。
 
@@ -91,15 +91,30 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 {"op":"propose","kind":"grid","title":"调整图组","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a"]},{"id":"Fig2","title":"Figure 2","panels":[]},{"id":"SI","title":"Supporting Information","panels":[]}]}
 ```
 
-独立分图换数据用 revise 的 `panel` 加 `prepared` 对象。关联表整表刷新，统计表仅在实际复核后才可加 `"review":true`。多项返修可使用[批量步骤](transaction.md)。图组列表须完整，每张图出现一次。180 mm 版心按 60、120、180 mm 分别占一、二、三栏，高度限 55 或 110 mm。外部图片、拼版和角标留给 Illustrator。
+独立分图换数据用 revise 的 `panel` 加 `prepared` 对象。关联表整表刷新，统计表仅在实际复核后才可加 `"review":true`。多项返修可使用[批量步骤](transaction.md)。图组列表须完整，每张图出现一次。180 mm 版心按 60、120、180 mm 分别占一、二、三栏，高度限 55 或 110 mm。拼版按分图的原尺寸自动占格。
+
+## 拼版
+
+先用 `brief` 的 `scope=full` 核对图组 ID、分图与现有 `plate`。在「拼版」里点选空格，合并或对半拆分。把中间一格拆成两半，分别与左右两格合并可得 90 + 90 mm。分图可点击放入或拖入。外部图用占位，纯空白跳过编号。点「预览拼版」后在「待审对比」中确认。
+
+AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实际图号替换。行列从零开始，每列 30 mm，每行 55 mm。缺省位置补空，每张图只能用一次。分图省略跨度，外部占位用 `col_span` 和 `row_span`。
+
+```json
+{"op":"propose","kind":"compose","group":"Fig1","cells":[
+  {"row":0,"col":0,"kind":"placeholder","col_span":6,"note":"流程示意图"},
+  {"row":1,"col":0,"kind":"panel","panel":"Fig1a"}
+]}
+```
+
+采纳或驳回后删除候选目录。`{"op":"sync"}` 同步分图并回收未引用输出。`{"op":"gc"}` 清理历史已决候选、孤立 PNG 和 `figures/` 中未被工程引用的 PDF、SVG。请把外部素材放在此目录之外。
 
 ## 审核与交付
 
 - `{"op":"context"}` 读取焦点。可传 `selected_panel`、`note`、`selected_sample` 或 `decisions:[{"id":"d1","text":"保留原始单位","pinned":true}]`。用户可用 `lock` 或 `unlock` 指定图名。遇到 `panel_locked` 停止改动相关分图，勿自行解锁。
 - `{"op":"proposals"}` 查询方案。多个候选可并存。请用户对照旧图、新图、差异和警告后自行采纳或驳回。相应操作为 `accept` 或 `reject` 加 `proposal_id`，驳回可带 `reason`。若报 `project_conflict`，重新读取 brief 后基于新版本提案。
-- “血缘与交付”汇总上游漂移和未登记文件、样品与单位契约、同角色样品的颜色和标记差异、批注待办、待审方案及交付版本。可在浏览器打开当前交付的整稿 PDF，从访达直达工程分图及默认交付目录。
+- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。`figures/` 与 `Source Data.xlsx` 按分图编号对应。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
 - 核实整稿后运行 `sciplot study . --request '{"op":"deliver","output_dir":"delivery","tiff":false}' --json`。核对返回的 `verified`、`generation` 和 `manifest_sha256`。交付会立即复验。默认规格也可用 `sciplot manuscript --request Paper.sciplot --verify delivery --manifest-sha256 DIGEST --json` 独立复查。保留包外摘要。原交付内容有人工修改时请换空目录。
-- 将矢量分图交给 Illustrator 进行最终拼版。对外仅选择审定的 `delivery/figures/*.pdf` 与 `delivery/source-data.xlsx`。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
+- 投稿前在 Illustrator 中放入外部素材并隐藏占位层。仅外发审定图与纯数据表。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
 
 ## 标准 MCP
 

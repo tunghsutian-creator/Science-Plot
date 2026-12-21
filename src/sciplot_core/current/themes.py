@@ -82,6 +82,11 @@ def revise(edit, name):
             continue
         size = panel_size(fig)
         fig["spec"]["rendering_contract"] = contract
+        for view in fig["spec"]["views"]:
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if mark["type"] == "boxplot":
+                        mark["style"].pop("line_width_pt", None)
         if any("link" in src for src in fig["sources"]):
             style_panel(fig, policy["samples"], restyle=True)
         warnings = fit(fig)
