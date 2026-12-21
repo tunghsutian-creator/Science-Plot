@@ -311,7 +311,15 @@ def test_mcp_stdio_tools(paper):
     assert all(r["jsonrpc"] == "2.0" and r["id"] == i for i, r in enumerate(responses))
     init, listing, ping, *results = [r["result"] for r in responses]
     assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"]
-    assert ping == {} and len(listing["tools"]) == 6
+    assert ping == {}
+    assert sorted(tool["name"] for tool in listing["tools"]) == [
+        "sciplot_panel_inspect",
+        "sciplot_rules_catalog",
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_study_propose",
+        "sciplot_study_register",
+    ]
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
     view, pending, impact, rules, info = [json.loads(v["content"][0]["text"]) for v in results]

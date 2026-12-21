@@ -11,8 +11,26 @@ import os
 import shutil
 import sys
 
-from build_candidate import ROOT, build
+from build_candidate import GENERATED, ROOT, build, ignore_generated
 from mac_runtime import bundle
+
+SOURCE_DIRS = (Path("src/sciplot_core"), Path("skill"))
+
+
+def source_snapshot(root):
+    """Inventory the two source trees shipped verbatim, relative to this checkout."""
+    files = {}
+    for tree in SOURCE_DIRS:
+        for path in (root / tree).rglob("*"):
+            relative = path.relative_to(root)
+            if ignore_generated("", relative.parts):
+                continue
+            if path.is_symlink():
+                raise ValueError(f"Unexpected source link: {relative}")
+            if path.is_file():
+                files[relative] = sha256(path.read_bytes()).digest()
+    return files
+
 
 # Keep source for building the extensions in the development checkout.
 # Only these modules register widget types or data commands in the renderer.
@@ -38,9 +56,7 @@ def renderer(target):
         shutil.copytree(
             src / part,
             dest / part,
-            ignore=shutil.ignore_patterns(
-                "__pycache__", "vzsamp.py", "fitlm.py", "*.pyc"
-            ),
+            ignore=shutil.ignore_patterns(*GENERATED, "vzsamp.py", "fitlm.py"),
         )
     for part, names in PARTS.items():
         (dest / part).mkdir(exist_ok=True)
@@ -115,17 +131,29 @@ def check_and_replace(stage, dest, sha):
         raise OSError(ctypes.get_errno(), "Unable to exchange candidate directories.")
 
 
-def archive(stage, path):
+def archive(stage, path, sources):
     """A local-only transport with stable timestamps, modes and no project files."""
+    pending = sources.copy()
     with ZipFile(path, "w") as bundle:
         for file in sorted(stage.rglob("*")):
             if file.is_file():
-                item = ZipInfo("SciPlot/" + file.relative_to(stage).as_posix())
+                relative = file.relative_to(stage)
+                if file.name == ".DS_Store" or "__pycache__" in relative.parts:
+                    raise RuntimeError(f"Untracked cache in package: {relative}")
+                data = file.read_bytes()
+                if any(relative.is_relative_to(tree) for tree in SOURCE_DIRS):
+                    if pending.pop(relative, None) != sha256(data).digest():
+                        raise RuntimeError(
+                            f"Unexpected or changed package source: {relative}"
+                        )
+                item = ZipInfo("SciPlot/" + relative.as_posix())
                 item.external_attr = (
                     0o100755 if file.stat().st_mode & 0o111 else 0o100644
                 ) << 16
                 item.compress_type = ZIP_DEFLATED
-                bundle.writestr(item, file.read_bytes())
+                bundle.writestr(item, data)
+    if pending:
+        raise RuntimeError(f"Missing package source: {min(pending)}")
     with ZipFile(path) as bundle:
         if bundle.testzip() is not None:
             raise ValueError("Corrupt Mac archive.")
@@ -135,13 +163,14 @@ def package():
     sys.path.insert(0, str(ROOT / "src"))
     from sciplot_core.foundation.file_hashing import package_sha256
 
+    sources = source_snapshot(ROOT)
     wheel = build()
     with TemporaryDirectory(dir=wheel.parent) as scratch:
         stage = Path(scratch)
         with ZipFile(wheel) as z:
             z.extractall(stage / "src")
         renderer(stage / "third_party/veusz")
-        shutil.copytree(ROOT / "skill", stage / "skill")
+        shutil.copytree(ROOT / "skill", stage / "skill", ignore=ignore_generated)
         for f in ("LICENSE", "docs/THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(ROOT / f, stage / Path(f).name)
         runtime = bundle(stage)
@@ -158,7 +187,7 @@ def package():
         dest = wheel.parent / "mac"
         with TemporaryDirectory(dir=wheel.parent) as work:
             package_file = Path(work) / f"SciPlot-{record['version']}-macos-arm64.zip"
-            archive(stage, package_file)
+            archive(stage, package_file, sources)
             check_and_replace(stage, dest, sha)
             installed = package_file.replace(wheel.parent / package_file.name)
         print(dest, sha)

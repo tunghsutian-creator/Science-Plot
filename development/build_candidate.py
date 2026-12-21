@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+GENERATED = (".DS_Store", ".git", "__pycache__", "*.egg-info", "*.pyc", "*.pyo")
+ignore_generated = shutil.ignore_patterns(*GENERATED)
 
 
 def build():
@@ -17,11 +19,7 @@ def build():
     output.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=output) as tmp:
         scratch = Path(tmp)
-        shutil.copytree(
-            ROOT / "src",
-            scratch / "src",
-            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "*.pyc"),
-        )
+        shutil.copytree(ROOT / "src", scratch / "src", ignore=ignore_generated)
         for filename in ("pyproject.toml", "LICENSE", "README.md"):
             shutil.copyfile(ROOT / filename, scratch / filename)
         result = subprocess.run(
@@ -51,7 +49,9 @@ def build():
             # Older documents resolve their own snapshots inside the installed wheel.
             required.update(
                 path.relative_to(scratch / "src").as_posix()
-                for path in (scratch / "src/sciplot_core/rendering_contract/styles").glob("*.json")
+                for path in (
+                    scratch / "src/sciplot_core/rendering_contract/styles"
+                ).glob("*.json")
             )
             if not required <= members or any(
                 set(name.split("/"))
