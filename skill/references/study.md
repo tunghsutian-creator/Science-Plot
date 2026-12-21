@@ -38,6 +38,10 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 也可单选 `script_id`、`table`（表 ID 或 prepared 路径）、`panel` 或 `sample_id`。核对 `affected_scripts`、`affected_tables`、`direct_panels`、`review_panels` 和锁定范围。遇到 `raw_changed` 或 `script_changed` 先查明变化，核实并重算后才更新登记。`prepared_changed` 需要刷新。`statistics_pending` 需要复核外部统计及代表曲线对应关系。不得用重新登记或自动确认来消除未核实的提示。
 
+独立分图可以引用 prepared 下不同子目录中的同名表。查询影响时给出完整相对路径，如 prepared/batch-1/curves.csv。具名表请继续使用稳定的 table ID。旧课题出现 ambiguous_prepared 时，逐图核实路径，将所有受影响的独立分图在同一份 revise 的 steps 中明确换表，等待采纳。不得根据文件名或摘要猜测归属。
+
+首次调整和续期方案在采纳前都要复核当前分图的原件、脚本和标准表。遇到 project_conflict 时重新查看 brief 和 impact，解决漂移后再提交。
+
 ## 提交候选方案
 
 所有建图、改图、换表和图组调整都用 `propose`。勿直接写工程、PDF 或 .sciplot/。建议把最新 `brief` 返回的 `generation` 作为 `base_generation`。第一张表含 Sample、Strain (%)、Tensile stress (MPa) 三列且样品为 A 时，可将下面的请求保存为 create.json。
@@ -95,7 +99,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 ## 出版排版
 
-3.4.2 新图先定区域。60 × 55 mm 单栏轴框从左 14、上 5.5 mm 起，宽 41.5、高 38.5 mm。120 × 55 mm 曲线框宽 101.5 mm，右栏对比图保留单栏框。雷达图优先选 120 × 55 mm，左右各 60 mm，右侧两列需使用短标签。四联剖面图选 180 × 55 mm。已有图按所存契约和摘要回放，修改程序版本不会升级其样式。
+3.4.3 新图先定区域。60 × 55 mm 单栏轴框从左 14、上 5.5 mm 起，宽 41.5、高 38.5 mm。120 × 55 mm 曲线框宽 101.5 mm，右栏对比图保留单栏框。雷达图优先选 120 × 55 mm，左右各 60 mm，右侧两列需使用短标签。四联剖面图选 180 × 55 mm。已有图按所存契约和摘要回放，修改程序版本不会升级其样式。
 
 深色柱面的默认误差棒仅在柱内对比不足时反白，手动指定颜色会保留。出现 low_errorbar_contrast 时核对实际 PDF。sub_stroke_bar 表示柱段比描边更小，按数据原高显示。不要为了分辨测量值而移动、放大或删除它们。自动线图图例会避开参考线，边缘候选都放不下时最多再调整一次自动量程。仍有 legend_clearance 提示时先缩短图例或改用更宽面板。固定刻度使用非空递增列表，恢复默认请传 auto。
 

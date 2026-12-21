@@ -1,4 +1,4 @@
-# SciPlot 3.4.2 · 论文工作台与 AI 绘图
+# SciPlot 3.4.3 · 论文工作台与 AI 绘图
 
 [论文工作台](skill/references/study.md)按原始文件、处理脚本、标准表、受管分图和投稿源数据五层追踪一篇论文。原生工程为 `Paper.sciplot`。用 `sciplot study . --serve` 在本机预览 Veusz 分图、锁定定稿、留下批注并对比方案。按 180 mm 版心分三栏预览。最终拼版在 Illustrator 中进行。
 
@@ -12,13 +12,13 @@ sciplot study . --serve --port 0 --no-open
 
 ## 独立绘图
 
-保留 2.2.0a5 的表头修复。`Stress/kPa` 与 `Stress / kPa` 读作同一组量和单位，保留 `ω/rad/s` 的复合单位和 `σ/σ₀` 的比值。用 `sciplot doctor --json` 查询实际日用版本。用 [AI 绘图协议](skill/references/dialogue.md)从处理表直接 draw，按需用 guide 确认图种、用 plan 核对列和继承偏好。单次指令可批量出图，失败时整批不写入交付目录。原有的[绘图反馈](skill/references/saved-figure-edit.md#绘图反馈)继续可用。
+`Stress/kPa` 与 `Stress / kPa` 读作同一组量和单位，保留 `ω/rad/s` 的复合单位和 `σ/σ₀` 的比值。用 `sciplot doctor --json` 查询实际日用版本。用 [AI 绘图协议](skill/references/dialogue.md)从处理表直接 draw，按需用 guide 确认图种、用 plan 核对列和继承偏好。单次指令可批量出图，失败时整批不写入交付目录。原有的[绘图反馈](skill/references/saved-figure-edit.md#绘图反馈)继续可用。
 
 支持 `ai 工程 --stream --json` 连续交互。AI 可独立核对点、线、柱、误差线、区间带、箱体和热图单元格。可在 draw 和 adjust 同时检查指定图元、获取交付 PDF 的局部预览。多图通过各自的 ref 继续查询和调整。正式图仍按原途径导出。
 
 用本机 CLI 读入处理好的表，按图种契约画图，保留可重开的单文件工程。此版支持自己新建的 `.sciplot`，旧目录工程、旧同名文件和独立 VSZ 均保留原件并从数据重建。工程没有长期版本历史。
 
-本机日用命令为 `~/.local/bin/sciplot`。开发源码入口为 `./sciplot`。独立构建包的验证入口为 `dist/mac/skill/scripts/sciplot`。可读取 1.0 系列的单文件工程。返修后如有样品绑定或按系列保存的脚本引用，须继续用 2.0 打开。
+本机日用命令为 `~/.local/bin/sciplot`。开发源码入口为 `./sciplot`。独立构建包的验证入口为 `dist/mac/skill/scripts/sciplot`。旧单文件工程重开时保留原样式契约。涉及样品绑定和脚本的返修，请继续使用当前版本。
 
 ## 独立的 Mac 软件包与可重开交付
 
@@ -34,7 +34,7 @@ sciplot study . --serve --port 0 --no-open
 
 [最小可跑的三面板示例](skill/references/linked-paper.md)用两张表建立正文和 SI。一次配置样品和条件，曲线、散点、汇总柱、箱线和样品剖面热图可在同一工程里续作。同一次建图中登记的同一本 Excel 可一次换入，逐页检查后只更新实际变化。按表返修前可以用上次交付的摘要预报会动哪些面板、工作表和输出。外部统计有依赖时要复核，更新后再出整篇校样和源数据。
 
-请勿把 2.0 修改过的工程交还给 1.0.2 写入。首次用 2.0 的交付格式时，先另存新的整稿基准。
+请勿让旧版本覆盖返修后的工程。首次切换交付格式时，先另存新的整稿基准。
 
 ## 正文和补充图交稿
 
@@ -62,7 +62,7 @@ sciplot plot export Study.sciplot --output-dir Selected --tiff --json
 
 ## 工程与验证
 
-- [层次和写入边界](docs/ARCHITECTURE.md)及[精简计划和取舍](docs/SIMPLIFICATION.md)。
-- `src/sciplot_core` 为日用源码。开发区的 `./sciplot` 用源码和同级 research-plots 中的 Python、Qt 与原生扩展。系统的 `sciplot` 使用独立部署的版本。
-- [新验证说明](checks/README.md)涵盖独立打包、短测和全图种发布检查。执行验证不会切换 Mac 入口。原始第三方源码仅供开发，日用装配只带实际使用的后端子集。
+- [层次和写入边界](docs/ARCHITECTURE.md)。
+- `src/sciplot_core` 为日用源码。开发区的 `./sciplot` 使用当前仓库的 .venv、Qt 和原生扩展。系统的 `sciplot` 使用独立部署的版本。
+- [构建与验收](checks/README.md)涵盖独立打包、短测和全图种发布检查。执行验证不会切换 Mac 入口。原始第三方源码仅供开发，日用装配只带实际使用的后端子集。
 - [第三方许可](docs/THIRD_PARTY_NOTICES.md)和[项目许可](LICENSE)。

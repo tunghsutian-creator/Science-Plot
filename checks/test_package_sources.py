@@ -25,7 +25,8 @@ def package(tmp_path, monkeypatch):
         cache = root / "skill" / name
         cache.parent.mkdir(exist_ok=True)
         cache.write_text("generated")
-    snapshot = package_mac.source_snapshot(root)
+    inventory = {Path("src/sciplot_core/build/control.py"), Path("skill/SKILL.md")}
+    snapshot = package_mac.source_snapshot(root, inventory=inventory)
     copytree(root, stage, ignore=package_mac.ignore_generated)
     return package_mac, stage, snapshot, tmp_path / "test.zip"
 
@@ -67,3 +68,40 @@ def test_archive_rejects_missing_module(package):
     (stage / "src/sciplot_core/build/control.py").unlink()
     with pytest.raises(RuntimeError, match="Missing package source"):
         mac.archive(stage, output, snapshot)
+
+
+def test_only_tracked_files_enter_the_snapshot(package):
+    mac, stage, sources, _ = package
+    note = stage / "skill/review-notes.tmp"
+    note.write_text("local working note")
+    with pytest.raises(ValueError, match="review-notes.tmp"):
+        mac.source_snapshot(stage, inventory=set(sources))
+    note.unlink()
+    (stage / "skill/SKILL.md").unlink()
+    with pytest.raises(ValueError, match="SKILL.md"):
+        mac.source_snapshot(stage, inventory=set(sources))
+
+
+def test_compiler_is_independent_of_host_caches(package, tmp_path, monkeypatch):
+    import py_compile
+    import sys
+    import mac_runtime
+
+    base = (
+        Path(sys.base_prefix)
+        / "lib"
+        / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    )
+    jobs = [
+        (base / label, tmp_path / "built" / (label + "c"), label)
+        for label in ("ctypes/__init__.py", "functools.py")
+    ]
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "host"))
+    mac_runtime.compile_modules(jobs)
+    before = [out.read_bytes() for _, out, _ in jobs]
+    for src, _, label in jobs:
+        target = tmp_path / "host" / (label + "c")
+        target.parent.mkdir(exist_ok=True, parents=True)
+        py_compile.compile(str(src), str(target), doraise=True)
+    mac_runtime.compile_modules(jobs)
+    assert before == [out.read_bytes() for _, out, _ in jobs]

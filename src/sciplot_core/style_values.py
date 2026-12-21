@@ -38,7 +38,6 @@ def marker_transparency(opacity: float) -> int:
     return round((1 - opacity) * 100)
 
 
-PHYSICAL_SIZE_UNITS = ("pt", "mm", "cm", "in", "inch")
 _PHYSICAL_SIZE = re.compile(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*(pt|mm|cm|in|inch)\s*")
 
 
@@ -50,8 +49,6 @@ def normalize_physical_size(value: Any) -> str:
     return match[1] + match[2]
 
 
-def validate_physical_size(value: Any) -> None:
-    normalize_physical_size(value)
 
 
 def physical_size_points(value: str) -> float:
@@ -60,15 +57,3 @@ def physical_size_points(value: str) -> float:
     match = re.fullmatch(r"([0-9.]+)(pt|mm|cm|in|inch)", normalized)
     assert match is not None
     return float(match[1]) * {"pt": 1, "mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72, "inch": 72}[match[2]]
-
-
-def managed_color(value: str) -> str:
-    """Resolve the existing v1 Managed names/hex contract, without native IO."""
-    from sciplot_core.plot_document.errors import fail
-
-    colors = {"black": "#000000", "white": "#ffffff", "red": "#ff0000", "blue": "#0000ff",
-              "green": "#008000", "gray": "#808080", "grey": "#808080", "yellow": "#ffff00"}
-    result = colors.get(value.casefold(), value)
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", result):
-        fail("managed_color_unresolved", "Use an explicit hexadecimal color in the managed theme.", "/presentation/objects", "resolved_color")
-    return result.lower()

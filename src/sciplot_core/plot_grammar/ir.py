@@ -58,11 +58,9 @@ def _invalid(message: str, path: str, **details: Any) -> None:
     fail("figure_ir_reference", message, path, "resolved_reference", **details)
 
 
-def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None,
-              compiled_scalar_grids: dict[str, Any] | None = None) -> dict[str, Any]:
-    validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
-    assert isinstance(value, dict)
-    result = deepcopy(value)
+
+
+def _binding_styles(result):
     for field in ("rendering_contract", "composition_policy"):
         if field in result:
             require_binding(result[field])
@@ -85,8 +83,58 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
             require_style("annotation", annotation["style"])
     elif "composition_policy" in result:
         _invalid("Composition policy cannot be detached from its rendering contract.", "/composition_policy")
-    scales = {scale["id"]: scale for scale in result["scales"]}
-    views = {view["id"]: view for view in result["views"]}
+
+
+def _metric_axis(axis, scale, result):
+    required_style = {"major_tick_width_pt", "minor_tick_width_pt", "minor_tick_length_pt", "label_padding_pt",
+        "tick_label_padding_pt", "minor_tick_count", "tick_color", "grid_visible", "minor_grid_visible", "minor_ticks_visible"}
+    if "rendering_contract" not in result or not required_style <= set(axis["style"]) or not {"minor_ticks", "tick_notation"} <= set(axis):
+        _invalid("Metric flow requires complete resolved typography and a pinned contract.", "/views/axes")
+    if axis["style"].get("tick_notation", axis["tick_notation"]) != axis["tick_notation"]:
+        _invalid("Tick notation must agree with its resolved explicit style.", "/views/axes")
+    if {"tick_positions_mm", "label_position_mm", "label_angle", "tick_alignment"} & set(axis):
+        _invalid("Metric flow cannot retain ignored physical text anchors.", "/views/axes")
+    if (axis["tick_notation"] == "labels") != ("tick_labels" in axis):
+        _invalid("Explicit label mode requires labels; numeric mode cannot ignore supplied labels.", "/views/axes")
+    validate_axis_presentation(axis, scale, bound=True)
+
+
+def _axis_binding(axis, view, scales, bound, result):
+    if axis["view_id"] != view["id"] or axis["scale_id"] not in bound:
+        _invalid("Every axis guides an existing scale in its containing view.", "/views/axes")
+    scale = scales[axis["scale_id"]]
+    if scale["dimension"] != ("x" if axis["side"] in {"top", "bottom"} else "y"):
+        _invalid("Axis guide direction must equal its bound scale dimension.", "/views/axes")
+    if axis.get("text_layout") != "axis-metric-flow" and (len(axis["ticks"]) != len(axis.get("tick_labels", []))
+            or len(axis["ticks"]) != len(axis.get("tick_positions_mm", []))):
+        _invalid("Every resolved tick requires one exact text and physical anchor.", "/views/axes")
+    if axis.get("text_layout") == "axis-metric-flow":
+        _metric_axis(axis, scale, result)
+    if any(not scale["domain"][0] <= tick <= scale["domain"][1] for tick in axis["ticks"]):
+        _invalid("Resolved ticks must lie inside their scale domain.", "/views/axes")
+
+
+def _view_layers(view, scales, layers, ids, result):
+    ids.append(view["id"])
+    if "display_stack" in view:
+        validate_stack_view(view, scales)
+    bound = set()
+    for layer in view["layers"]:
+        ids += [layer["id"], *(mark["id"] for mark in layer["marks"])]
+        layers[layer["id"]] = (view["id"], layer)
+        for dimension in ("x", "y"):
+            scale = scales.get(layer[dimension + "_scale"])
+            if scale is None or scale["dimension"] != dimension or not scale_quantity_matches(scale, layer["mapping_semantics"][dimension]):
+                _invalid("Layers bind existing scales with matching dimensions and scientific quantities.", "/views/layers")
+            bound.add(layer[dimension + "_scale"])
+        if not mark_mappings_match(layer):
+            _invalid("Mark channel requirements must be represented exactly.", "/views/layers/mappings")
+    for axis in view["axes"]:
+        ids.append(axis["id"])
+        _axis_binding(axis, view, scales, bound, result)
+
+
+def _object_bindings(result, scales, views):
     ids = [result["figure"]["id"], *scales]
     ids += [guide["id"] for guide in result["guides"]] + [annotation["id"] for annotation in result["annotations"]]
     layers = {}
@@ -95,49 +143,16 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
         if low >= high or scale["transform"] == "log" and low <= 0:
             _invalid("Resolved scales require a valid increasing domain.", "/scales")
     for view in result["views"]:
-        ids.append(view["id"])
-        if "display_stack" in view:
-            validate_stack_view(view, scales)
-        bound = set()
-        for layer in view["layers"]:
-            ids += [layer["id"], *(mark["id"] for mark in layer["marks"])]
-            layers[layer["id"]] = (view["id"], layer)
-            for dimension in ("x", "y"):
-                scale = scales.get(layer[dimension + "_scale"])
-                if scale is None or scale["dimension"] != dimension or not scale_quantity_matches(scale, layer["mapping_semantics"][dimension]):
-                    _invalid("Layers bind existing scales with matching dimensions and scientific quantities.", "/views/layers")
-                bound.add(layer[dimension + "_scale"])
-            if not mark_mappings_match(layer):
-                _invalid("Mark channel requirements must be represented exactly.", "/views/layers/mappings")
-        for axis in view["axes"]:
-            ids.append(axis["id"])
-            if axis["view_id"] != view["id"] or axis["scale_id"] not in bound:
-                _invalid("Every axis guides an existing scale in its containing view.", "/views/axes")
-            scale = scales[axis["scale_id"]]
-            if scale["dimension"] != ("x" if axis["side"] in {"top", "bottom"} else "y"):
-                _invalid("Axis guide direction must equal its bound scale dimension.", "/views/axes")
-            if axis.get("text_layout") != "axis-metric-flow" and (len(axis["ticks"]) != len(axis.get("tick_labels", []))
-                    or len(axis["ticks"]) != len(axis.get("tick_positions_mm", []))):
-                _invalid("Every resolved tick requires one exact text and physical anchor.", "/views/axes")
-            if axis.get("text_layout") == "axis-metric-flow":
-                required_style = {"major_tick_width_pt", "minor_tick_width_pt", "minor_tick_length_pt", "label_padding_pt",
-                    "tick_label_padding_pt", "minor_tick_count", "tick_color", "grid_visible", "minor_grid_visible", "minor_ticks_visible"}
-                if "rendering_contract" not in result or not required_style <= set(axis["style"]) or not {"minor_ticks", "tick_notation"} <= set(axis):
-                    _invalid("Metric flow requires complete resolved typography and a pinned contract.", "/views/axes")
-                if axis["style"].get("tick_notation", axis["tick_notation"]) != axis["tick_notation"]:
-                    _invalid("Tick notation must agree with its resolved explicit style.", "/views/axes")
-                if {"tick_positions_mm", "label_position_mm", "label_angle", "tick_alignment"} & set(axis):
-                    _invalid("Metric flow cannot retain ignored physical text anchors.", "/views/axes")
-                if (axis["tick_notation"] == "labels") != ("tick_labels" in axis):
-                    _invalid("Explicit label mode requires labels; numeric mode cannot ignore supplied labels.", "/views/axes")
-                validate_axis_presentation(axis, scale, bound=True)
-            if any(not scale["domain"][0] <= tick <= scale["domain"][1] for tick in axis["ticks"]):
-                _invalid("Resolved ticks must lie inside their scale domain.", "/views/axes")
+        _view_layers(view, scales, layers, ids, result)
     if len(ids) != len(set(ids)) or len(scales) != len(result["scales"]):
         _invalid("All resolved semantic object identities must be unique.", "/")
     panels = result["layout"]["panels"]
     if {panel["view_id"] for panel in panels} != set(views) or len(panels) != len(views):
         _invalid("Every view requires exactly one resolved physical panel.", "/layout/panels")
+    return layers
+
+
+def _guide_bindings(result, views, layers):
     for guide in result["guides"]:
         if guide.get("text_layout") == "legend-metric-flow":
             if "rendering_contract" not in result or not {"key_length_mm", "margin_size", "frame_visible"} <= set(guide["style"]):
@@ -153,6 +168,9 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
             owner = layers.get(entry["layer_id"])
             if owner is None or local and owner[0] != guide["view_id"] or entry["marks"] != owner[1]["marks"]:
                 _invalid("Legend symbols must derive from their actual semantic layer marks.", "/guides/entries")
+
+
+def _annotation_bindings(result, views, scales):
     for annotation in result["annotations"]:
         if annotation["space"] != "figure" and annotation["view_id"] not in views:
             _invalid("Resolved annotations require their existing view frame.", "/annotations")
@@ -169,6 +187,9 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
             if (position != (annotation["anchor_mm"], annotation["position_mm"])
                     or any(annotation["style"][key] != value for key, value in peak_text_alignment(annotation["offset_mm"]).items())):
                 _invalid("Resolved observed peak geometry must derive from its exact point and physical offset.", "/annotations")
+
+
+def _projections(result, scales, compiled_display, compiled_scalar_grids):
     expected_scalar = (resolve_scalar_grids(result["views"], result["datasets"], result.get("rendering_contract"))
                        if compiled_scalar_grids is None else compiled_scalar_grids)
     supplied_scalar = result.get("scalar_grids", {})
@@ -186,6 +207,20 @@ def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | No
                         if compiled_display is None else compiled_display)
     if result.get("display_curves", {}) != expected_display:
         fail("figure_display_binding", "Display lines must be exactly derived from their declared original arrays and presentation settings.", "/display_curves", "exact_display_derivation")
+
+
+def _validate(value: Any, *, verify: bool, compiled_display: dict[str, Any] | None = None,
+              compiled_scalar_grids: dict[str, Any] | None = None) -> dict[str, Any]:
+    validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
+    assert isinstance(value, dict)
+    result = deepcopy(value)
+    _binding_styles(result)
+    scales = {scale["id"]: scale for scale in result["scales"]}
+    views = {view["id"]: view for view in result["views"]}
+    layers = _object_bindings(result, scales, views)
+    _guide_bindings(result, views, layers)
+    _annotation_bindings(result, views, scales)
+    _projections(result, scales, compiled_display, compiled_scalar_grids)
     qa = structural_publication_qa(result["layout"], annotations=result["annotations"])
     if qa["hard"] or result["layout_qa"]["hard"] or result["layout_qa"]["status"] != "passed":
         _invalid("Invalid resolved geometry cannot be sent to a backend.", "/layout", issues=qa["hard"])

@@ -9,7 +9,10 @@ from .state import install, read
 def register(study, req):
     with study.locked():
         state = read(study.state)
-        for key, field, folder in (("raw_files", "raw", "raw"), ("scripts", "scripts", "scripts")):
+        for key, field, folder in (
+            ("raw_files", "raw", "raw"),
+            ("scripts", "scripts", "scripts"),
+        ):
             for item in req.get(field, []):
                 name = item.get("id") or item[field.rstrip("s") + "_id"]
                 if not isinstance(name, str) or not name.strip():
@@ -31,10 +34,13 @@ def register(study, req):
                         or not isinstance(outputs, list)
                         or not outputs
                     ):
-                        raise ValueError("Declare registered inputs and prepared outputs.")
+                        raise ValueError(
+                            "Declare registered inputs and prepared outputs."
+                        )
                     paths = [study.path(p, "prepared", exists=False) for p in outputs]
                     data.update(
-                        inputs=inputs, outputs=[str(p.relative_to(study.root)) for p in paths]
+                        inputs=inputs,
+                        outputs=[str(p.relative_to(study.root)) for p in paths],
                     )
                 state[key][name] = data
         install(study.root, {study.state: state})
@@ -42,7 +48,9 @@ def register(study, req):
 
 
 def table_key(src):
-    return src.get("link", {}).get("table", "prepared/" + src["file"])
+    return src.get("link", {}).get(
+        "table", src.get("relative_path", "prepared/" + src["file"])
+    )
 
 
 def tables(doc, paths):
@@ -52,9 +60,15 @@ def tables(doc, paths):
         for src in f["sources"]:
             key = table_key(src)
             origin = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
-            saved = doc.get("paper", {}).get("tables", {}).get(key, {})
-            path = paths.get(key, "prepared/" + src["file"])
-            item = dict(path=path, sha256=saved.get("sha256", origin["sha256"]))
+            named = doc.get("paper", {}).get("tables", {})
+            if "link" not in src and key in named:
+                raise ValueError(
+                    "A table ID collides with an independent prepared path."
+                )
+            path = src.get("relative_path") or paths.get(key, "prepared/" + src["file"])
+            item = dict(
+                path=path, sha256=named.get(key, {}).get("sha256", origin["sha256"])
+            )
             if result.setdefault(key, item) != item:
                 raise ValueError(f"Use one prepared snapshot per table: {key}")
     return result
@@ -69,9 +83,13 @@ def graph(state, doc):
         rows = list(samples.panel_entries(f))
         keys = {table_key(s) for s in f["sources"]}
         files = {bound[k]["path"] for k in keys}
-        scripts = {k for k, v in state["scripts"].items() if files.intersection(v["outputs"])}
+        scripts = {
+            k for k, v in state["scripts"].items() if files.intersection(v["outputs"])
+        }
         raw = {name for key in scripts for name in state["scripts"][key]["inputs"]}
-        reviews = {by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r}
+        reviews = {
+            by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r
+        }
         colors = {}
         for row in rows:
             sid = row["sample_id"]
@@ -100,7 +118,8 @@ def impact(state, links, req):
     scripts = {
         name
         for name, data in state["scripts"].items()
-        if (key == "raw_id" and target in data["inputs"]) or (key == "script_id" and name == target)
+        if (key == "raw_id" and target in data["inputs"])
+        or (key == "script_id" and name == target)
     }
     paths = {p for name in scripts for p in state["scripts"][name]["outputs"]}
     if key == "table":
@@ -117,7 +136,9 @@ def impact(state, links, req):
         affected = {k for name in direct for k in links["panels"][name]["tables"]}
         paths = {links["tables"][k]["path"] for k in affected}
     review = {
-        name for name, data in links["panels"].items() if direct.intersection(data["reviews"])
+        name
+        for name, data in links["panels"].items()
+        if direct.intersection(data["reviews"])
     }
     return dict(
         affected_scripts=sorted(scripts),
@@ -136,8 +157,41 @@ def disk_hash(study, path):
         return None
 
 
+def ambiguous(study, state, doc):
+    """A legacy basename alone cannot distinguish two equally valid inputs."""
+    legacy = {}
+    for f in doc["figures"]:
+        for src in f["sources"]:
+            if "link" not in src and "relative_path" not in src:
+                legacy.setdefault(src["file"], set()).add(f["name"])
+    if not legacy:
+        return []
+    paths = {v["path"] for v in state["tables"].values()}
+    paths.update(path for s in state["scripts"].values() for path in s["outputs"])
+    paths.update(
+        p.relative_to(study.root).as_posix()
+        for p in (study.root / "prepared").rglob("*")
+        if p.is_file() and not p.is_symlink()
+    )
+    issues = []
+    for name, panels in legacy.items():
+        candidates = sorted(p for p in paths if Path(p).name == name)
+        if len(candidates) > 1:
+            issues.append(
+                dict(
+                    code="ambiguous_prepared",
+                    status="needs_refresh",
+                    path=name,
+                    prepared_paths=candidates,
+                    direct_panels=sorted(panels),
+                    review_panels=[],
+                )
+            )
+    return issues
+
+
 def detect_drift(study, state, doc, links):
-    drift = []
+    drift = ambiguous(study, state, doc)
     for entries, field, code, status in (
         (state["raw_files"], "raw_id", "raw_changed", "stale_upstream"),
         (state["scripts"], "script_id", "script_changed", "stale_script"),

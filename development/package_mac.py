@@ -11,14 +11,21 @@ import os
 import shutil
 import sys
 
-from build_candidate import GENERATED, ROOT, build, ignore_generated
-from mac_runtime import bundle
+from build_candidate import ROOT, build, ignore_generated
+from mac_runtime import bundle, check_build
 
 SOURCE_DIRS = (Path("src/sciplot_core"), Path("skill"))
 
 
-def source_snapshot(root):
-    """Inventory the two source trees shipped verbatim, relative to this checkout."""
+def tracked_files(root, *trees):
+    data = subprocess.check_output(["git", "ls-files", "-z", "--", *trees], cwd=root)
+    return {Path(os.fsdecode(p)) for p in data.split(b"\0") if p}
+
+
+def source_snapshot(root, *, inventory=None):
+    """The Git index owns membership. The working tree supplies the bytes."""
+    if inventory is None:
+        inventory = tracked_files(root, *SOURCE_DIRS)
     files = {}
     for tree in SOURCE_DIRS:
         for path in (root / tree).rglob("*"):
@@ -28,7 +35,12 @@ def source_snapshot(root):
             if path.is_symlink():
                 raise ValueError(f"Unexpected source link: {relative}")
             if path.is_file():
+                if relative not in inventory:
+                    raise ValueError(f"Untracked package source: {relative}")
                 files[relative] = sha256(path.read_bytes()).digest()
+    missing = inventory - files.keys()
+    if missing:
+        raise ValueError(f"Missing tracked source: {min(missing)}")
     return files
 
 
@@ -53,11 +65,14 @@ def renderer(target):
     for name in ("COPYING", "AUTHORS", "VERSION"):
         shutil.copyfile(original / name, target / name)
     for part in ("document", "datasets", "setting", "utils"):
-        shutil.copytree(
-            src / part,
-            dest / part,
-            ignore=shutil.ignore_patterns(*GENERATED, "vzsamp.py", "fitlm.py"),
-        )
+        for file in tracked_files(ROOT, src / part):
+            if file.name in {"vzsamp.py", "fitlm.py"}:
+                continue
+            if file.suffix != ".py" or (ROOT / file).is_symlink():
+                raise ValueError(f"Unexpected renderer source: {file}")
+            out = dest / file.relative_to(src.relative_to(ROOT))
+            out.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(ROOT / file, out)
     for part, names in PARTS.items():
         (dest / part).mkdir(exist_ok=True)
         for name in names.split():
@@ -102,7 +117,7 @@ def check_and_replace(stage, dest, sha):
         result = subprocess.run(
             command,
             cwd=home,
-            env={"HOME": home, "PATH": "/usr/bin:/bin"},
+            env={"HOME": home, "TMPDIR": home, "PATH": "/usr/bin:/bin"},
             capture_output=True,
             text=True,
             timeout=30,
@@ -136,12 +151,18 @@ def archive(stage, path, sources):
     pending = sources.copy()
     with ZipFile(path, "w") as bundle:
         for file in sorted(stage.rglob("*")):
+            if file.is_symlink():
+                raise ValueError(f"Unexpected archive link: {file}")
             if file.is_file():
                 relative = file.relative_to(stage)
                 if file.name == ".DS_Store" or "__pycache__" in relative.parts:
                     raise RuntimeError(f"Untracked cache in package: {relative}")
                 data = file.read_bytes()
-                if any(relative.is_relative_to(tree) for tree in SOURCE_DIRS):
+                if (
+                    relative.parts[0] == "src"
+                    and not relative.parts[1].endswith(".dist-info")
+                    or relative.parts[0] == "skill"
+                ):
                     if pending.pop(relative, None) != sha256(data).digest():
                         raise RuntimeError(
                             f"Unexpected or changed package source: {relative}"
@@ -163,6 +184,7 @@ def package():
     sys.path.insert(0, str(ROOT / "src"))
     from sciplot_core.foundation.file_hashing import package_sha256
 
+    check_build()
     sources = source_snapshot(ROOT)
     wheel = build()
     with TemporaryDirectory(dir=wheel.parent) as scratch:

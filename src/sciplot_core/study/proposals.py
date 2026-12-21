@@ -18,6 +18,7 @@ from sciplot_core.current import (
 )
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
+from sciplot_core.current.tables import ScopedSource
 from . import lineage, previews
 from .state import install, now, read
 
@@ -57,20 +58,20 @@ def listing(study, *, pending=False):
     )
 
 
-def inputs(study, data, paths):
+def inputs(study, data):
     """Resolve only declared study paths, never infer a source from a working directory."""
     if isinstance(data, list):
         for item in data:
-            inputs(study, item, paths)
+            inputs(study, item)
     elif isinstance(data, dict):
         for key, value in data.items():
             if key in ("source", "script") and isinstance(value, str):
                 full = study.path(value, "prepared" if key == "source" else "scripts")
-                data[key] = str(full)
-                if key == "source":
-                    paths["prepared/" + full.name] = str(full.relative_to(study.root))
+                data[key] = (
+                    ScopedSource(study.root, full) if key == "source" else str(full)
+                )
             elif key not in ("samples", "profiles", "edits", "units"):
-                inputs(study, value, paths)
+                inputs(study, value)
 
 
 def draw(study, doc, gen, req, grid, paths):
@@ -82,7 +83,15 @@ def draw(study, doc, gen, req, grid, paths):
                 k: v
                 for k, v in req.items()
                 if k
-                not in {"op", "title", "agent", "note", "grid_target", "kind", "base_generation"}
+                not in {
+                    "op",
+                    "title",
+                    "agent",
+                    "note",
+                    "grid_target",
+                    "kind",
+                    "base_generation",
+                }
             },
         )
     )
@@ -100,10 +109,15 @@ def draw(study, doc, gen, req, grid, paths):
             config["samples"] = styles
         if body.get("script"):
             body["script"] = str(study.path(body["script"], "scripts"))
-        inputs(study, body["figures"], paths)
+        inputs(study, body["figures"])
         for key, table in config.get("tables", {}).items():
-            inputs(study, table, paths)
-            paths[key] = str(Path(table["source"]).relative_to(study.root))
+            inputs(study, table)
+            path = Path(table["source"]).relative_to(study.root).as_posix()
+            if key in paths and paths[key] != path:
+                raise ValueError(
+                    f"{key}: refresh the named table before changing its path."
+                )
+            paths[key] = path
         added, _, _ = service.assemble(doc, body, body["figures"])
         target = req.get("grid_target", grid[0]["id"])
         group = next((g for g in grid if g["id"] == target), None)
@@ -123,12 +137,16 @@ def draw(study, doc, gen, req, grid, paths):
                 step["plot_id"] = existing[step.pop("panel")]["plot_id"]
             if "op" not in step:
                 step["op"] = (
-                    "bind" if "profiles" in step else "intent" if "prepared" in step else "revise"
+                    "bind"
+                    if "profiles" in step
+                    else "intent"
+                    if "prepared" in step
+                    else "revise"
                 )
             for row in step.get("refresh", []):
                 if "source" not in row:
                     row["source"] = paths[row["table"]]
-            inputs(study, step, paths)
+            inputs(study, step)
             for row in step.get("refresh", []):
                 paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
         changes.prepare("revise", dict(steps=steps), doc, gen)
@@ -148,8 +166,12 @@ def validate_grid(grid, doc):
     ):
         raise ValueError("Each group needs id, title and panels.")
     names = [p for g in grid for p in g["panels"]]
-    if len({g["id"] for g in grid}) != len(grid) or sorted(names) != sorted(previews.panels(doc)):
-        raise ValueError("Use distinct groups and place each project panel exactly once.")
+    if len({g["id"] for g in grid}) != len(grid) or sorted(names) != sorted(
+        previews.panels(doc)
+    ):
+        raise ValueError(
+            "Use distinct groups and place each project panel exactly once."
+        )
 
 
 def check_locks(state, names, grid):
@@ -157,7 +179,9 @@ def check_locks(state, names, grid):
         return {n: (g["id"], i) for g in groups for i, n in enumerate(g["panels"])}
 
     old, new = slots(state["grid"]), slots(grid)
-    blocked = [n for n in state["locked_panels"] if n in names or old.get(n) != new.get(n)]
+    blocked = [
+        n for n in state["locked_panels"] if n in names or old.get(n) != new.get(n)
+    ]
     if blocked:
         err = ValueError("Locked panels: " + ", ".join(blocked))
         err.reason_code = "panel_locked"
@@ -182,7 +206,9 @@ def properties(fig):
             result[guide["type"] + "." + k] = guide.get(k)
     for i, layer in enumerate(Panel(fig).layers.values(), 1):
         result[f"s{i}.label"] = layer["label"]
-        result[f"s{i}.n"] = len(fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"])
+        result[f"s{i}.n"] = len(
+            fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"]
+        )
         for m in layer["marks"]:
             for k, v in m["style"].items():
                 result[f"s{i}.{m['type']}.{k}"] = v
@@ -211,19 +237,38 @@ def compare(base, doc):
     }
 
 
-def check_base(study, state, obj):
+def check_base(study, state, obj, *, preview=False):
+    doc, gen = study.document()
+    adjust = obj["kind"] == "adjust"
     if (
-        study.document()[1] != obj["base_generation"]
+        gen != obj["base_generation"]
         or project.digest(state["grid"]) != obj["base_grid_hash"]
-        or project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
+        or (
+            not adjust
+            and project.digest([state["raw_files"], state["scripts"]])
+            != obj["registration_hash"]
+        )
     ):
         raise project.Conflict(
             "Paper or dependencies changed. Propose again from the latest generation."
         )
     check_locks(state, set(obj["panels"]).union(obj["review_panels"]), obj["grid"])
-    for path, digest in obj["inputs"].items():
+    files = obj["inputs"]
+    if adjust:
+        # A preview may show the accepted snapshot during a refresh. Never
+        # publish it without rechecking the actual dependencies, even for
+        # proposals saved before the input list was populated.
+        signature, expected = dependencies(state, doc, obj["edits"])
+        if signature != obj["dependencies"]:
+            raise project.Conflict("Panel dependencies changed.")
+        if preview:
+            return
+        files = {**files, **expected}
+    for path, digest in files.items():
         if lineage.disk_hash(study, path) != digest:
-            raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
+            raise project.Conflict(
+                f"{path} changed. Review the prepared data and propose again."
+            )
 
 
 def dependencies(state, doc, names):
@@ -234,7 +279,11 @@ def dependencies(state, doc, names):
     files = [
         state[source][key]
         for row in used
-        for target, source in (("tables", "tables"), ("raw", "raw_files"), ("scripts", "scripts"))
+        for target, source in (
+            ("tables", "tables"),
+            ("raw", "raw_files"),
+            ("scripts", "scripts"),
+        )
         for key in row[target]
     ]
     affected = set(names).union(*(r["reviews"] for r in used))
@@ -265,7 +314,9 @@ def propose(study, req, renderer=None, *, renew=None):
     if doc == base and grid == state["grid"]:
         raise ValueError("No change to review.")
     tables = lineage.tables(doc, paths)
-    inputs_used = {v["path"]: v["sha256"] for k, v in tables.items() if v != state["tables"].get(k)}
+    inputs_used = {
+        v["path"]: v["sha256"] for k, v in tables.items() if v != state["tables"].get(k)
+    }
     record = dict(
         status="pending",
         kind=req["kind"],
@@ -283,22 +334,30 @@ def propose(study, req, renderer=None, *, renew=None):
         tables=tables,
         inputs=inputs_used,
         warnings=[
-            dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
+            dict(code="statistics_pending", message=f"{name} 的统计表需要复核")
+            for name in reviews
         ],
     )
     if req["kind"] == "adjust":
         record["edits"] = req.get("request", req)["edits"]
-        record["dependencies"], linked_files = dependencies(state, base, record["edits"])
+        record["dependencies"], linked_files = dependencies(
+            state, base, record["edits"]
+        )
         if renew:
             if record["dependencies"] != renew["dependencies"] or set(affected) != set(
                 renew["panels"]
             ):
                 raise project.Conflict("Panel dependencies changed.")
-            record.update(created_at=renew["created_at"], renewed_from=renew["generation"])
-            record["inputs"].update(linked_files)
+            record.update(
+                created_at=renew["created_at"], renewed_from=renew["generation"]
+            )
+        record["inputs"].update(linked_files)
     if req["kind"] == "grid":
         record["before_grid"] = state["grid"]
-    with TemporaryDirectory(dir=study.meta) as tmp, publication.worker(renderer) as worker:
+    with (
+        TemporaryDirectory(dir=study.meta) as tmp,
+        publication.worker(renderer) as worker,
+    ):
         folder = Path(tmp) / "review"
         for child in ("figures", "before", "after"):
             (folder / child).mkdir(parents=True)
@@ -339,7 +398,7 @@ def propose(study, req, renderer=None, *, renew=None):
         (folder / "proposal.json").write_bytes(project.encode(record))
         with study.locked():
             latest = read(study.state)
-            check_base(study, latest, record)
+            check_base(study, latest, record, preview=renew is None)
             if renew:
                 if load(study, key) != renew:
                     raise project.Conflict("Review changed during renewal.")
@@ -368,7 +427,9 @@ def artifact(study, obj, name, side):
         digest = info["before_sha256"] if side == "before" else receipt["png_sha256"]
     if not path or Path(path).parent != Path(side):
         raise ValueError("No such preview.")
-    raw = study.path(f".sciplot/proposals/{obj['proposal_id']}/{path}", ".sciplot").read_bytes()
+    raw = study.path(
+        f".sciplot/proposals/{obj['proposal_id']}/{path}", ".sciplot"
+    ).read_bytes()
     if previews.sha(raw) != digest:
         raise ValueError("Reviewed files changed.")
     return raw
@@ -400,7 +461,13 @@ def decide(study, key, *, accept, reason=""):
                 if gen != obj["base_generation"]:
                     files[study.file] = raw
             validate_grid(obj["grid"], doc)
-            if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
+            if lineage.ambiguous(study, state, doc):
+                raise project.Conflict(
+                    "Rebind ambiguous prepared paths before accepting."
+                )
+            if compare(base, doc) != {
+                n: r["change_kinds"] for n, r in obj["panels"].items()
+            }:
                 raise ValueError("Changed panels do not match the review.")
             figures = previews.panels(doc)
             for name, info in obj["panels"].items():
@@ -412,9 +479,11 @@ def decide(study, key, *, accept, reason=""):
                     or evidence["scientific_audit"] != "passed"
                 ):
                     raise ValueError("Unaudited panel.")
-                files[previews.pdf_path(study, doc, f)] = artifact(study, obj, name, "figures")
-                files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
-                    study, obj, name, "after"
+                files[previews.pdf_path(study, doc, f)] = artifact(
+                    study, obj, name, "figures"
+                )
+                files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = (
+                    artifact(study, obj, name, "after")
                 )
                 state.setdefault("renders", {})[name] = evidence
             state.update(grid=obj["grid"], tables=obj["tables"])
@@ -461,7 +530,12 @@ def accept(study, key, renderer=None):
             continue
         req = {k: other[k] for k in ("kind", "edits", "title", "note", "agent")}
         try:
-            propose(study, dict(req, base_generation=result["generation"]), renderer, renew=other)
+            propose(
+                study,
+                dict(req, base_generation=result["generation"]),
+                renderer,
+                renew=other,
+            )
         except (ValueError, KeyError, RuntimeError, OSError):
             result["renewal_conflicts"].append(other["proposal_id"])
         else:

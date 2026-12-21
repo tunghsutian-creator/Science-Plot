@@ -155,10 +155,6 @@ def crossing_warnings(ir: dict[str, Any]) -> Iterator[dict[str, Any]]:
                     yield dict(code=f"partial_{kind}", semantic_id=layer["id"], primitive_count=n)
 
 
-def current_view_qa(spec: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Viewport checks follow actual marks; all-layer scientific checks run first."""
-    display = resolve_display_curves(spec["views"], datasets)
-    return _viewport_warnings(spec, _geometries(spec, datasets, display))
 
 
 def visible_window_intersections(spec: dict[str, Any], geometry: dict[str, list[Geometry]]

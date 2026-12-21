@@ -17,15 +17,9 @@ HELPERS = ("qtloops", "recordpaint", "qtmml", "threed")
 INTERFACES = ("QtCore", "QtGui", "QtXml", "QtWidgets")
 
 
-def build_helpers(output, qt, qt_version):
-    # Headers are a build input. Frameworks at runtime come from the staged wheel.
-    repo = Path(os.getenv("SCIPLOT_RUNTIME_REPO", ROOT.parent / "research-plots"))
+def checked_headers(qt_version):
+    repo = Path(os.getenv("SCIPLOT_RUNTIME_REPO", ROOT))
     headers = Path(os.getenv("SCIPLOT_QT_HEADERS", repo / ".local/runtime/qt/lib"))
-    bindings = Path(sysconfig.get_path("platlib")) / "PyQt6/bindings"
-    abi = tomllib.loads((bindings / "QtCore/QtCore.toml").read_text())[
-        "sip-abi-version"
-    ]
-    frameworks = [qt / f"{name}.framework/Versions/A" / name for name in INTERFACES]
     includes = [headers / f"{k}.framework/Headers" for k in INTERFACES]
     if not all(path.is_dir() for path in includes):
         raise RuntimeError("Select the build-time Qt headers with SCIPLOT_QT_HEADERS.")
@@ -36,6 +30,16 @@ def build_helpers(output, qt, qt_version):
             raise RuntimeError(
                 f"{name} headers must match the packaged Qt {qt_version}. Set SCIPLOT_QT_HEADERS."
             )
+    return headers, includes
+
+
+def build_helpers(output, qt, qt_version):
+    headers, includes = checked_headers(qt_version)
+    bindings = Path(sysconfig.get_path("platlib")) / "PyQt6/bindings"
+    abi = tomllib.loads((bindings / "QtCore/QtCore.toml").read_text())[
+        "sip-abi-version"
+    ]
+    frameworks = [qt / f"{name}.framework/Versions/A" / name for name in INTERFACES]
     target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
     rpath = "@loader_path/" + os.path.relpath(qt, output)
 

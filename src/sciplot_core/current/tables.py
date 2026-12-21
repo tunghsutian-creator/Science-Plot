@@ -14,6 +14,17 @@ from sciplot_core.rendering_contract.quantities import header
 
 
 @dataclass(frozen=True)
+class ScopedSource:
+    """Open the validated local path, persist only its portable name."""
+
+    root: Path
+    path: Path
+
+    def __fspath__(self):
+        return str(self.path)
+
+
+@dataclass(frozen=True)
 class Table:
     name: str
     sha256: str

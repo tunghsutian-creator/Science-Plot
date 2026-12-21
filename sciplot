@@ -2,7 +2,7 @@
 set -euo pipefail
 root="$(cd -P -- "$(/usr/bin/dirname "$0")" && pwd -P)"
 # Development only. The release launcher never needs this checkout.
-runtime="${SCIPLOT_RUNTIME_REPO:-$root/../research-plots}"
+runtime="${SCIPLOT_RUNTIME_REPO:-$root}"
 export SCIPLOT_VEUSZ_ROOT="${SCIPLOT_VEUSZ_ROOT:-$runtime/third_party/veusz}"
 python="$runtime/.venv/bin/python"
 [[ -x "$python" && -d "$SCIPLOT_VEUSZ_ROOT/veusz/document" ]] || { echo "Missing development runtime" >&2; exit 1; }

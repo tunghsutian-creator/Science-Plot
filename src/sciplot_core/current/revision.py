@@ -214,6 +214,9 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     new["id"] = origin["source_id"] = sid
     fig["datasets"][sid] = new
     old["file"] = src["file"]
+    old.pop("relative_path", None)
+    if "relative_path" in src:
+        old["relative_path"] = src["relative_path"]
     # A script from the previous table cannot claim a new series.
     if fig["script"]:
         for record in fig["sources"]:

@@ -15,8 +15,6 @@ def grammar_capabilities() -> dict[str, Any]:
             "scale_transforms": ["linear", "log"], "multi_view": True, "multiple_scales": True}
 
 
-def capability_profile() -> dict[str, Any]:
-    return grammar_capabilities()
 
 
 def validate_figure_capabilities(ir: dict[str, Any]) -> None:

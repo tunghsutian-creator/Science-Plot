@@ -4,7 +4,8 @@ from importlib.metadata import distribution
 import os
 from pathlib import Path
 import platform
-import py_compile
+import json
+import tomllib
 from tempfile import TemporaryDirectory
 import shutil
 from subprocess import check_output, run
@@ -12,7 +13,8 @@ import sys
 import sysconfig
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from build_native import build_helpers
+from build_native import build_helpers, checked_headers
+from build_candidate import ROOT
 
 # Distribution ownership is explicit. Never copy site-packages, .pth hooks or a venv.
 PACKAGES = {
@@ -99,16 +101,37 @@ def dependencies(*files):
     return result
 
 
-def compile_module(path, output, label):
-    # Private CPython is pinned. Use one deterministic module file, no host .pyc cache.
-    output.parent.mkdir(parents=True, exist_ok=True)
-    py_compile.compile(
-        str(path),
-        str(output),
-        dfile=label,
-        doraise=True,
-        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
-    )
+def check_build():
+    """Fail before staging a wheel when build inputs and Qt do not match."""
+    from packaging.requirements import Requirement
+
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    dependencies = config["project"]["optional-dependencies"]["mac-build"]
+    for item in config["build-system"]["requires"] + dependencies:
+        spec = Requirement(item)
+        version = distribution(spec.name).version
+        if version not in spec.specifier:
+            raise ValueError(f"Building requires {spec}, found {version}.")
+    checked_headers(distribution("PyQt6-Qt6").version)
+
+
+def compile_modules(jobs):
+    """Isolate CPython's interned strings from the caller and its bytecode cache."""
+    with TemporaryDirectory() as empty:
+        run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                "-S",
+                "-X",
+                f"pycache_prefix={empty}",
+                ROOT / "development/compile_modules.py",
+            ],
+            check=True,
+            input=json.dumps(jobs, default=os.fspath),
+            text=True,
+        )
 
 
 def interpreter(root):
@@ -127,18 +150,20 @@ def interpreter(root):
     # uncompressed so encodings can load before the zlib extension.
     archive = root / "lib" / (py.replace(".", "") + ".zip")
     with TemporaryDirectory() as tmp, ZipFile(archive, "w") as z:
-        bytecode = Path(tmp) / "module.pyc"
+        jobs = []
         for folder, dirs, files in os.walk(stdlib):
             dirs[:] = sorted(set(dirs) - EXCLUDE - STDLIB_SKIP)
             for name in sorted(files):
                 if name.endswith(".py"):
                     path = Path(folder) / name
                     label = path.relative_to(stdlib).as_posix()
-                    compile_module(path, bytecode, label)
-                    info = ZipInfo(label + "c")
-                    if not label.startswith(("encodings/", "codecs.", "io.")):
-                        info.compress_type = ZIP_DEFLATED
-                    z.writestr(info, bytecode.read_bytes())
+                    jobs.append((path, Path(tmp) / (label + "c"), label))
+        compile_modules(jobs)
+        for _, bytecode, label in jobs:
+            info = ZipInfo(label + "c")
+            if not label.startswith(("encodings/", "codecs.", "io.")):
+                info.compress_type = ZIP_DEFLATED
+            z.writestr(info, bytecode.read_bytes())
     for src in (stdlib / "lib-dynload").glob("*.so"):
         module = src.name.split(".")[0]
         if (
@@ -169,7 +194,7 @@ def image_libraries(dist):
 
 
 def modules(dest):
-    packages = {}
+    packages, jobs = {}, []
     for name, roots in PACKAGES.items():
         dist = distribution(name)
         packages[name] = dist.version
@@ -207,13 +232,14 @@ def modules(dest):
             if ".." in part.parts or part.is_absolute():
                 raise ValueError(f"Unexpected package member: {part}")
             if part.suffix == ".py" and name != "PyQt6":
-                compile_module(
-                    dist.locate_file(part), (dest / part).with_suffix(".pyc"), key
+                jobs.append(
+                    (dist.locate_file(part), (dest / part).with_suffix(".pyc"), key)
                 )
             else:
                 copy(dist.locate_file(part), dest / part)
         if not licenses:
             raise ValueError(f"Missing license for {name}")
+    compile_modules(jobs)
     return packages
 
 

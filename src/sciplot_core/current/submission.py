@@ -352,12 +352,6 @@ def audit(path, workbook, mapping):
     return dict(**result, generation=gen, reference_sha256=fingerprint)
 
 
-def _shows_summary(fig):
-    # Both native styles retain source:0. Only the mean ± SD view draws it.
-    return any(
-        layer["dataset_id"] == "source:0"
-        for layer in data_layers(fig["spec"]["views"][0])
-    )
 
 
 def sheet_rows(code, fig):

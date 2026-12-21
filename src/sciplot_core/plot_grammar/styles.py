@@ -71,10 +71,6 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
     return closed(fields, list(STYLE_FIELDS[kind]) if resolved else [])
 
 
-def line_marker_fields() -> dict[str, Any]:
-    """Common literal original-point controls for line/point curve producers."""
-    return {"marker_every": {"type": "integer", "minimum": 1, "maximum": 100000},
-            "line_only": {"const": True, "description": "Draw lines without markers; original values stay unchanged."}}
 
 
 def scope_schema(*, layer: bool = False) -> dict[str, Any]:

@@ -164,7 +164,8 @@ def bind(path, request):
 
 
 def restyle(edit, request):
-    from .linked import profiles, style_panel
+    from .linked import profiles
+    from .paper_style import style_panel
     from .figure import fit
 
     doc = edit.doc

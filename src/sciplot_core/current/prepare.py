@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
 from .contracts import quantity, resolve_axis
-from .tables import Table, dataset, index_for, normal, snapshot
+from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
     "source",
@@ -456,6 +456,9 @@ def measurements(request, name, rule, cache):
                     "Provide one externally computed box summary for each category."
                 )
             details["boxes"] = boxes
+        source = opts["source"]
+        if isinstance(source, ScopedSource):
+            details["relative_path"] = source.path.relative_to(source.root).as_posix()
         records.append(
             {
                 **details,

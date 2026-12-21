@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 图种、单位和表达 | `rendering_contract/rules.json`、`current/contracts.py` | 量名、别名、图种、单位、轴标题、方向、默认标记和允许的共轴组合 |
 | 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、生成含样式和轴策略的 FigureSpec。保存所选数据与来源摘要 |
-| 论文数据关系 | current/linked.py、records.py、samples.py | 具名表的快照、样品条件、量、输入行和面板关联。矩形曲线表与长表共用 measurements 和 FigureSpec |
+| 论文数据关系 | current/linked.py、link_options.py、records.py、paper_style.py、samples.py | 具名表的快照、样品条件、量、输入行和面板关联。矩形曲线表与长表共用 measurements 和 FigureSpec |
 | 复核与差异 | current/observations.py、external_stats.py、revision.py | 无写入的数值比较供换表、计划和校样复用。外部统计按标识和上游测量摘要关联 |
 | 交稿 | current/delivery_index.py、manuscript.py、submission.py、journal.py、proof.py | 计划和交付使用同一面板快照。submission 负责原表核对和内部追踪，journal 按正文图号投影入图数据，投稿表和校样共用交付 PDF 的预览渲染 |
 | 工程操作 | `current/service.py` | 创建、追加、打开、单图操作与投影。仅供本机 CLI 使用 |
@@ -64,3 +64,9 @@ current/snapshot.py 统一读取单文件工程与交付内的固定成员 inter
 一个工程只保存当前值、来源和最近一次换表摘要。跨多次返修的比较以外部已交付清单为准。正文和 SI 若仍在不同工程中，可以共同只读交付，不能跨文件原子写入。关联样品的名称、标记、条件颜色及同一物理量的单位在交付时复核。
 
 普通标量网格使用单个 Veusz 图像。样品剖面允许各行坐标不同，保留一个标量图元、共用色条和色域，按行向原生后端传入精确 X 中心和 Y 行带。数值核验从保存后重新加载的原生文档读取，逐行核对 X、Z 值和行带。用户的原始文本与表格不会被原生后端执行。
+
+## 课题来源与渲染模块
+
+新建独立表时，工作台把验证过的本地路径交给读取器，只将课题内相对路径写进来源记录。具名表仍由 table ID 定位。相同文件名和相同字节都无法证明两个实验共用一个来源。旧记录有多个候选路径时必须重新指定各分图的来源。调整方案预览可以基于上次采纳的数据，采纳和自动续期都要核对该图真实依赖的摘要。
+
+current/link_options.py 校验用于展开的选项，linked.py 负责表格与通道展开，paper_style.py 把样品契约投影到图层并复核。current/figure.py 将轴、图元和图例组装为统一图形。plot_grammar/compiler.py 按固定区域求解布局、限制物理宽度并生成渲染记录。plot_backends/scientific_keys.py 在同一版面和字体条件下分别绘制条件图例、右栏、雷达标注和点旁标签。
