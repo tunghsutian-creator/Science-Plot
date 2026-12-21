@@ -381,6 +381,23 @@ def test_loopback_sse_and_external_proposal(paper):
             with pytest.raises(HTTPError) as err:
                 api("grid", dict(grid=[], base_grid_hash="obsolete"))
             assert err.value.code == 409
+            base = api("state")
+            edit = dict(
+                base_generation=base["generation"],
+                base_grid_hash=base["grid_hash"],
+                group="Fig1",
+                cells=[dict(row=2, col=4, kind="panel", panel="Fig1a")],
+            )
+            saved = api("plate", edit)
+            with pytest.raises(HTTPError) as err:
+                api("plate", edit)
+            assert err.value.code == 409
+            assert not api("state")["reviews"]
+            undo = api("plate", dict(edit, base_grid_hash=saved["grid_hash"], cells=[]))
+            assert undo["grid_hash"] == base["grid_hash"]
+            with request("svg/Fig1a.svg") as vector:
+                assert vector.headers["Content-Type"] == "image/svg+xml"
+                assert b'id="axes"' in vector.read()
             assert png("preview/Fig1a.png") == (600, 550)
             assert png("detail/Fig1a.png") == (1800, 1650)
             with pytest.raises(HTTPError) as err:
@@ -647,7 +664,10 @@ def test_pin_contract_and_resolution(paper):
     for x in [-1, 1.1, True, "1"]:
         with pytest.raises(ValueError, match="coordinates"):
             edit(add_pin=dict(x=x, y=0, text="edge"))
-    (pin,) = edit(add_pin=dict(x=0, y=1, text="edge"))["Fig1b"]
+    with pytest.raises(ValueError, match="target"):
+        edit(add_pin=dict(x=0, y=1, text="edge", target="script"))
+    (pin,) = edit(add_pin=dict(x=0, y=1, text="edge", target="series-E2"))["Fig1b"]
+    assert pin["target"] == "series-E2"
     assert pin["created_at"]
     assert edit(update_pin=dict(id=pin["id"], text="fix"))["Fig1b"] == [dict(pin, text="fix")]
     assert edit(remove_pin=pin["id"]) == {}
@@ -801,6 +821,34 @@ def test_study_output_collection(paper):
     assert hist.exists() and not (meta / "cache/gone.png").exists()
 
 
+def test_manual_plate_save_and_undo(paper):
+    from sciplot_core.study import composer
+
+    study = Study(paper)
+    before = brief(study, sidebar=True)
+    request = dict(
+        base_generation=before["generation"],
+        base_grid_hash=before["grid_hash"],
+        group="Fig1",
+        cells=[dict(row=2, col=4, kind="panel", panel=NAMES[0])],
+    )
+    result = composer.save(study, request)
+    with pytest.raises(project.Conflict):
+        composer.save(study, request)
+    current = brief(study, sidebar=True)
+    assert current["grid_hash"] == result["grid_hash"]
+    assert current["grid"][0]["plate"][-1]["panel"] == NAMES[0]
+    assert current["reviews"] == before["reviews"] and current["history"] == before["history"]
+    mtime = study.state.stat().st_mtime_ns
+    request["base_grid_hash"] = result["grid_hash"]
+    assert composer.save(study, request) == result
+    with pytest.raises(ValueError, match="重叠"):
+        composer.save(study, dict(request, cells=request["cells"] + [composer.cell(2, 4)]))
+    assert study.state.stat().st_mtime_ns == mtime
+    assert composer.save(study, dict(request, cells=[]))["grid_hash"] == before["grid_hash"]
+    assert brief(study, sidebar=True)["grid"] == before["grid"]
+
+
 def test_compose_review_rollback(paper):
     from test_composer import check_page
 
@@ -860,3 +908,52 @@ def test_pending_edit_preserves_new_plate(paper):
     assert not brief(Study(paper), sidebar=True)["reviews"][0]["stale"]
     op(paper, "accept", proposal_id=pending["proposal_id"])
     assert op(paper, "brief")["grid"][0]["plate"] == plate["plates"][0]["after"]
+
+
+def test_vector_cache_and_retirement(paper, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from sciplot_core.study import previews
+    from sciplot_core.current import publication
+
+    study = Study(paper)
+    name = "Fig1b"
+    receipt = study.snapshot()[0]["renders"][name]
+    cache = study.meta / "cache"
+    path = cache / (receipt["pdf_sha256"] + ".svg")
+    paint = publication.render
+    calls = []
+
+    def count(*args, **kw):
+        calls.append(args[0]["name"])
+        return paint(*args, **kw)
+
+    monkeypatch.setattr(publication, "render", count)
+    with publication.worker() as engine, ThreadPoolExecutor(3) as pool:
+        payloads = list(pool.map(lambda _: previews.svg(study, engine, name), range(3)))
+        assert calls == [name] and payloads == [path.read_bytes()] * 3
+        stamp = path.stat().st_mtime_ns
+        assert previews.svg(study, engine, name) == payloads[0]
+        (cache / ("0" * 64 + ".svg")).touch()
+        assert op(paper, "gc")["cache"] == 1
+        result = op(paper, "export")
+        assert (Path(result["path"]) / "figures" / (name + ".svg")).read_bytes() == payloads[0]
+        assert calls.count(name) == 1 and path.stat().st_mtime_ns == stamp
+    key = op(paper, "propose", **ADJUST)["proposal_id"]
+    op(paper, "accept", proposal_id=key)
+    assert path.exists() == any(
+        r["pdf_sha256"] == path.stem for r in study.snapshot()[0]["renders"].values()
+    )
+    key = op(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})[
+        "proposal_id"
+    ]
+    op(paper, "accept", proposal_id=key)
+    assert not path.exists()
+
+
+def test_unchanged_note_does_not_write(paper):
+    study = Study(paper)
+    change = dict(selected_panel="Fig1b", note="keep")
+    study.focus(change)
+    stamp = study.context.stat().st_mtime_ns
+    study.focus(change)
+    assert study.context.stat().st_mtime_ns == stamp

@@ -48,55 +48,59 @@ function differences(info) {
   return changes ? `<details class="card parameters" ${info.before_size ? 'open' : ''}>
     <summary>参数变化</summary><ul class="change">${changes}</ul></details>` : ''
 }
+export function comparisonSwitch(mode,enabled) {
+  return `<div class="segment glass row" role="group" aria-label="对比方式">
+    <button data-mode="both" aria-pressed="${mode==='both'}">并排</button>
+    <button data-mode="curtain" aria-pressed="${mode==='curtain'}" ${enabled?'':'disabled title="仅适用于等尺寸对比"'}>卷帘</button></div>`
+}
+
+// Keep the same two images, the split position and any review text when switching.
+export function setComparison(root,mode) {
+  for(const button of root.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',button.dataset.mode===mode)
+  for(const pair of root.querySelectorAll('.compare')){
+    pair.classList.toggle('both',mode==='both')
+    pair.classList.toggle('wipe',mode==='curtain')
+  }
+}
+function pair(mode,key,name,views,ratio='1fr 1fr') {
+  const value=splits.get(key)??50
+  return `<div class="compare ${mode==='both'?'both':'wipe'}" style="--pair:${ratio};--split:${value}%">
+    ${views}<i><span class="glass">${icon('slide')}</span></i>
+    <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} 卷帘分割位置">
+  </div>`
+}
 function comparison(name, info, {key,title,mode,before,after,left='当前版',right='新方案'}) {
-  const width = side => parseInt(info[side + '_size']) || 60
-  const image = (side,caption) => `<img draggable="false" alt="${html(name)} ${caption}"
-    src="${html(side==='before' ? before : after)}" >`
-  const view = side => {
-    const size = info[side + '_size']
-    const caption = side === 'before' ? left : right
-    const sizeLabel = size && !aligned(info) ? ' · '+sizes(size)+' mm' : ''
-    return `<figure><figcaption>${caption}${sizeLabel}</figcaption>
-      ${size ? image(side,caption) : '<div class="empty">无此分图</div>'}</figure>`
+  const width=side=>parseInt(info[side+'_size'])||60
+  const view=(side,caption,src)=>{
+    const size=info[side+'_size']
+    const label=size&&!aligned(info)?' · '+sizes(size)+' mm':''
+    return `<figure><figcaption>${caption}${label}</figcaption>
+      ${size?`<img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">`:'<div class="empty">无此分图</div>'}</figure>`
   }
   const kind = !info.after_size ? '移除分图' : !info.before_size ? '新增分图' :
     info.change_kinds.includes('source') ? '含数据更新' : ''
-  const layout = mode === 'curtain' && !aligned(info) ? 'both' : mode
-  const value = splits.get(key) ?? 50
-  const curtain = () => `<figure><figcaption class="row between"><span>${left}</span><span>${right}</span></figcaption>
-    <div class="wipe" style="--split:${value}%">
-      ${image('after',right)}${image('before',left)}
-      <i><span class="glass">${icon('slide')}</span></i>
-      <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}"
-        aria-label="${html(name)} 卷帘分割位置">
-    </div></figure>`
-  return `<section><div class="row changes-label">${title.includes(name) ? '' : `<h3>${html(name)}</h3>`}
-    ${kind ? `<small class="tag">${kind}</small>` : ''}
-    ${layout !== mode ? '<small>尺寸不同，已切换双图</small>' : ''}</div>
-    <div class="proof ${layout}"><div class="compare ${layout}" style="--pair:${width('before')}fr ${width('after')}fr">
-      ${layout==='curtain' ? curtain() : (layout==='both' ? ['before','after'] : [layout]).map(view).join('')}
-    </div>${differences(info)}</div></section>`
+  const views=view('before',left,before)+view('after',right,after)
+  const ratio=`${width('before')}fr ${width('after')}fr`
+  const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`
+  return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
+    <div class="proof">${pair(mode,key,name,views,ratio)}${differences(info)}</div></section>`
 }
 
 export { comparison, aligned }
 
-export function review(p,reviews,mode,narrow,feedback,spec) {
+export function review(p,reviews,mode,feedback,spec) {
   if (!p) return '<section class="empty">暂无待审方案</section>'
   const groupList = grid => grid.map(g => `<p>${html(g.title)} · ${html(g.panels.join(' / ') || '空')}</p>`).join('')
   const items = Object.entries(p.panels)
   const plates=p.plates||[]
-  const canSlide = plates.length || items.some(([,item]) => aligned(item))
-  const modes = {before:'当前版',after:'新方案',both:narrow?'上下对比':'并排对比',curtain:'卷帘对比'}
-  if (!canSlide && mode==='curtain') mode = 'both'
-  const toggle = `<div class="segment glass row">${Object.entries(modes).map(([k,v]) =>
-    `<button data-mode="${k}" aria-pressed="${mode===k}" ${k==='curtain' && !canSlide ?
-      'disabled title="仅适用于新旧尺寸相同的分图"' : ''}>${v}</button>`).join('')}</div>`
+  const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
+  if(!canSlide)mode='both'
   return `<section class="review">
     ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="待审方案">${reviews.map(q =>
       `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${html(q.agent)} · ${html(q.title)}</option>`).join('')}</select>${icon('down')}</div>` : ''}
     <div class="row between review-top"><div><h2>${html(p.title)}</h2>
       </div>
-      ${items.length || plates.length ? toggle : ''}</div>
+      ${items.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}
     ${p.stale ? '<p class="danger">工程已更新，请基于最新版本重新提交。</p>' : ''}
@@ -114,16 +118,9 @@ export function review(p,reviews,mode,narrow,feedback,spec) {
   </section>`
 }
 
-export function plateReview(plate,key,spec,mode='curtain') {
-  const rows=Math.max(plateHeight(plate.before),plateHeight(plate.after))
-  const side=k=>board(plate[k],spec,undefined,rows)
-  const label=k=>k==='before'?'当前版':'新方案'
-  const id=html(key+plate.group),value=splits.get(key+plate.group)??50
-  return `<div class="plate-proof ${mode}"><h3>${html(plate.title)}</h3>
-    ${mode==='curtain'?`<figure><figcaption class="row between"><span>当前版</span><span>新方案</span></figcaption>
-      <div class="wipe" style="--split:${value}%">${side('after')}${side('before')}
-      <i><span class="glass">${icon('slide')}</span></i>
-      <input type="range" min="0" max="100" step=".1" value="${value}" data-split="${id}" aria-label="整页卷帘分割位置"></div></figure>`:
-      (mode==='both'?['before','after']:[mode]).map(k=>`<figure><figcaption>${label(k)}</figcaption>${side(k)}</figure>`).join('')}
-    </div>`
+export function plateReview(plate,key,spec,mode) {
+  const side=(cells,title)=>`<figure><figcaption>${title}</figcaption>${board(cells,spec)}</figure>`
+  const views=side(plate.before,'当前版')+side(plate.after,'新方案')
+  return `<div class="plate-proof"><h3>${html(plate.title)}</h3>
+    ${pair(mode,key+plate.group,plate.title,views)}</div>`
 }

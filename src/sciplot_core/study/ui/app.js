@@ -1,7 +1,7 @@
 import { menu, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
-import { review } from './comparison.js'
+import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
 import { $, html, url, icon } from './common.js'
 import { panelsView, navigate } from './gallery.js'
@@ -9,8 +9,8 @@ const mountComposer=composer()
 const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
-const narrow = matchMedia('(max-width: 649px)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
+let redrawGallery=false
 let tab = 'figures', mode = 'curtain', reviewId, current
 let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
 const flags = new Set()
@@ -49,7 +49,6 @@ $('#tools').onclick = () => {
     $('#search').focus({preventScroll:true})
   }
 }
-narrow.onchange = () => { if (tab === 'reviews') render() }
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header', entry.target.offsetHeight + 'px')
 }).observe($('header'))
@@ -108,15 +107,11 @@ function render() {
   $('#tools').classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   const offset = $('.jumps')?.scrollLeft || 0
-  if (tab==='figures') main.innerHTML = figures()
-  if(tab==='compose') mountComposer(main,state,{image:preview,request:api,report:notify,submit:async data=>{
-    return perform(main.querySelector('[data-op=submit]'),async()=>{
-      const result=await api('compose',data)
-      return ()=>choose(result.proposal_id)
-    })
-  }})
+  redrawGallery=tab==='figures'&&viewer.open
+  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
+  if(tab==='compose') mountComposer(main,state,{image:preview,request:api,report:notify,refresh})
   if (tab==='reviews') {
-    main.innerHTML = review(active(),reviews,mode,narrow.matches,feedback,state.plate_label)
+    main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
     paintBoard(main,preview).catch(err=>notify(err.message))
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
@@ -172,7 +167,11 @@ function figures() {
 
 const present=lightbox({
   files:true, write:context, report:notify,
-  image:(name,hd)=>preview(name,hd?'detail':'preview'),
+  image:async name=>{
+    const res=await fetch('/api/svg/'+url(name)+'.svg')
+    if(!res.ok)throw Error((await res.json()).message)
+    return res.text()
+  },
   step:delta=>openPanel(slides[slides.indexOf(current)+delta])
 })
 function inspect() {
@@ -188,6 +187,7 @@ function openPanel(name) {
 }
 viewer.onclose=()=>{
   if(viewer.open)return
+  if(redrawGallery)render()
   tileFor(current)?.focus({preventScroll:true})
   current=null
 }
@@ -333,7 +333,7 @@ document.addEventListener('click',e => {
   if (target) return selectTab(target)
   if (next) {
     mode = next
-    return render()
+    return setComparison(main,mode)
   }
   if (area) {
     scope = area

@@ -145,7 +145,7 @@ def draw(study, doc, gen, req, grid, paths):
                 paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
         changes.prepare("revise", dict(steps=steps), doc, gen)
     elif kind == "compose":
-        composer.compose(grid, body["group"], body["cells"], doc)
+        return composer.compose(grid, body["group"], body["cells"], doc)
     elif kind == "grid":
         plates = {g["id"]: g["plate"] for g in grid if "plate" in g}
         grid[:] = body["grid"]

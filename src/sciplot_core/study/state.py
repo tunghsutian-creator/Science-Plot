@@ -2,7 +2,9 @@
 
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from copy import deepcopy
 import os
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -16,7 +18,7 @@ GUIDE = """<!-- sciplot-study-3 -->
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
 查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
 从 context.panel_notes 读整图批注，context.panel_pins 按图列出定点批注。
-x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。采纳后更新分图的批注会自动消解。
+target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。采纳后更新分图的批注会自动消解。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
 保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
 所有建图、改图、刷新和图组调整通过 propose 提交，等待用户在侧边栏比较并采纳。
@@ -110,6 +112,13 @@ def edit_pins(ctx, req):
         return
     if action in {"add_pin", "update_pin"}:
         fields = {"x", "y", "text"} if action == "add_pin" else {"id", "text"}
+        if action == "add_pin" and isinstance(data, dict) and "target" in data:
+            target = data["target"]
+            if not isinstance(target, str) or not re.fullmatch(
+                r"series-[\w.-]+|legend|axes|inset", target
+            ):
+                raise ValueError("Unknown SVG pin target.")
+            fields.add("target")
         if not isinstance(data, dict) or data.keys() != fields:
             raise ValueError(f"Expected pin fields: {sorted(fields)}")
         text = data["text"]
@@ -233,6 +242,7 @@ class Study:
     def focus(self, req):
         with self.locked():
             state, ctx = read(self.state), read(self.context)
+            original = deepcopy(ctx)
             panels = {f["name"] for f in self.document()[0]["figures"]}
             locks = set(state["locked_panels"])
             for action in ("lock", "unlock"):
@@ -241,7 +251,7 @@ class Study:
                     if not set(names) <= panels:
                         raise ValueError("Select existing panels.")
                     (locks.update if action == "lock" else locks.difference_update)(names)
-            state["locked_panels"] = sorted(locks)
+            new_locks = sorted(locks)
             for key in ("selected_group", "selected_panel", "selected_sample", "selected_proposal"):
                 if key in req:
                     if req[key] is not None and not isinstance(req[key], str):
@@ -270,13 +280,16 @@ class Study:
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("Supply decision text.")
                 decisions[key] = dict(id=key, text=text, pinned=item.get("pinned", True))
-            state["decisions"] = list(decisions.values())
-            if req.keys() - {"op"}:
+            new_decisions = list(decisions.values())
+            files = {}
+            if ctx != original:
                 ctx["updated_at"] = now()
-                files = {self.context: ctx}
-                if req.keys() & {"lock", "unlock", "decisions"}:
-                    files[self.state] = state
-                install(self.root, files)
+                files[self.context] = ctx
+            if new_locks != state["locked_panels"] or new_decisions != state["decisions"]:
+                state.update(locked_panels=new_locks, decisions=new_decisions)
+                files[self.state] = state
+            if files:
+                install(self.meta, files)
             return dict(
                 context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"]
             )

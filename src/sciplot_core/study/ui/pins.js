@@ -51,7 +51,7 @@ export function annotations(write) {
     if(pin.id) {
       b.onpointermove=e=>{
         clearTimeout(hide)
-        if(e.pointerType==='mouse'&&!focused&&active!==pin)open(pin,false)
+        if(e.pointerType==='mouse'&&!focused&&active!==pin&&!frame.classList.contains('pointing'))open(pin,false)
       }
       b.onpointerleave=leave
       b.onclick=()=>open(pin,true)
@@ -83,8 +83,8 @@ export function annotations(write) {
   function submit() {
     const value=text.value.trim()
     if(!value)return text.focus()
-    const {id,x,y}=active
-    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,text:value}})
+    const {id,x,y,target}=active
+    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,text:value}})
   }
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
@@ -113,9 +113,10 @@ export function annotations(write) {
     place()
   }
   function anchor(e) {
-    if(active&&focused){close();return}
+    if(!frame.classList.contains('pointing'))return close()
     const r=photo.getBoundingClientRect()
-    open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,text:''},true)
+    const target=e.target.closest('g:is([id^="series-"],#axes,#legend,#inset)')?.id
+    open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,target,text:''},true)
   }
   function dismiss() {
     if(!active&&!frame.classList.contains('pointing'))return false

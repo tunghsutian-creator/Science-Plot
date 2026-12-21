@@ -43,7 +43,7 @@ def brief(study, *, sidebar=False):
         pending = proposals.listing(study, pending=True)
         if sidebar:
             recent = history.summary(study)
-            label_style = plate_labels.preview(study, state, doc)
+            label_style = plate_labels.style(doc)
     ctx.setdefault("panel_pins", {})
     links = lineage.graph(state, doc)
     drift = lineage.detect_drift(study, state, doc, links)

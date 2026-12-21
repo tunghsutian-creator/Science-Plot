@@ -7,10 +7,16 @@ from .state import install, read
 
 def orphans(study, state, doc):
     live = {f["name"] for f in doc["figures"]}
-    images = {r["pdf_sha256"] + ".png" for n, r in state.get("renders", {}).items() if n in live}
+    images = {r["pdf_sha256"] for n, r in state.get("renders", {}).items() if n in live}
     retained = {item["id"] for item in history.summary(study)}
-    for p in (study.meta / "cache").glob("*.png"):
-        if p.name in images or (p.name.startswith("hist-") and p.name.split("-", 2)[1] in retained):
+    for p in (study.meta / "cache").iterdir():
+        if p.suffix not in {".png", ".svg"} or p.stem in images:
+            continue
+        if (
+            p.suffix == ".png"
+            and p.name.startswith("hist-")
+            and p.name.split("-", 2)[1] in retained
+        ):
             continue
         if not p.is_symlink() and p.is_file():
             yield p
@@ -44,10 +50,11 @@ def collect(study):
                 state["renewals"].pop(folder.name, None)
             if done:
                 files[study.state] = state
-        install(study.meta, files, retire=done)
+        if files or done:
+            install(study.meta, files, retire=done)
         return dict(
             proposals=len(done),
-            cache=sum(p.suffix == ".png" for p in files),
+            cache=sum(p.parent == study.meta / "cache" for p in files),
             figures=sum(p.parent == study.root / "figures" for p in files),
             bytes_removed=count,
         )

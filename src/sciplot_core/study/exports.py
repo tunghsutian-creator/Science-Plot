@@ -10,8 +10,8 @@ from . import ensure_current, plate_labels, plates, previews, source_data
 from .state import install, read
 
 
-def raster(source, height):
-    from PyQt6.QtCore import QSize
+def raster(data, target, height):
+    from PyQt6.QtCore import QBuffer, QIODevice, QSize
     from PyQt6.QtPdf import QPdfDocument
     from PyQt6.QtWidgets import QApplication
     from PyQt6.QtGui import QImage
@@ -19,7 +19,11 @@ def raster(source, height):
 
     _app = QApplication.instance() or QApplication([])
     doc = QPdfDocument(None)
-    if doc.load(str(source)) != QPdfDocument.Error.None_:
+    buffer = QBuffer()
+    buffer.setData(data)
+    buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+    doc.load(buffer)
+    if doc.status() != QPdfDocument.Status.Ready:
         raise ValueError("整页 PDF 无法打开。")
     size = QSize(round(180 * 300 / 25.4), round(height * 300 / 25.4))
     image = doc.render(0, size).convertToFormat(QImage.Format.Format_RGBA8888)
@@ -28,10 +32,11 @@ def raster(source, height):
     overlay = Image.frombytes("RGBA", (size.width(), size.height()), raw)
     canvas = Image.new("RGB", overlay.size, "white")
     canvas.paste(overlay, mask=overlay.getchannel("A"))
-    canvas.save(source.with_suffix(".tiff"), dpi=(300, 300), compression="tiff_lzw")
+    canvas.save(target, dpi=(300, 300), compression="tiff_lzw")
 
 
-def vectors(stage, doc, grid, formats, worker):
+def vectors(study, stage, doc, state, formats, worker):
+    grid = state["grid"]
     plan = plates.planned(grid)
     spec = plate_labels.style(doc)
     placed = {c["panel"] for items in plan.values() for _, c in items if c["kind"] == "panel"}
@@ -39,38 +44,44 @@ def vectors(stage, doc, grid, formats, worker):
     source_data.write(stage / "Source Data.xlsx", doc, mapping)
     figures = stage / "figures"
     figures.mkdir()
-    gallery = {}
-    internal = formats | ({"pdf"} if plan else set())
+    sources = {"pdf": {}, "svg": {}}
     for fig in doc["figures"]:
         stem = mapping[fig["name"]].replace(" ", "")
-        with TemporaryDirectory(dir=stage) as temp:
-            path = Path(temp)
-            audit = publication.render(fig, path, "tiff" in formats, worker, svg="svg" in formats)
-            if audit["scientific_audit"] != "passed" or audit["publication_qa"] != "passed":
-                raise ValueError(f"{stem} 未通过绘图核验。")
-            for ext in internal:
-                (path / ("figure." + ext)).rename(figures / (stem + "." + ext))
-        if fig["name"] in placed:
-            image = previews.png(stage, stem, fig)
-            spec["offsets"][fig["name"]] = plate_labels.safe_left(image, spec["size"])
-        gallery[fig["name"]] = stem
+        receipt = state["renders"][fig["name"]]
+        if receipt["publication_qa"] != "passed" or receipt["scientific_audit"] != "passed":
+            raise ValueError(f"{stem} 未通过绘图核验。")
+        pdf = previews.pdf_path(study, doc, fig).read_bytes()
+        if previews.sha(pdf) != receipt["pdf_sha256"]:
+            raise project.Conflict(f"{stem} 的 PDF 已变化，请同步分图。")
+        if fig["name"] in placed and formats & {"pdf", "tiff"}:
+            sources["pdf"][fig["name"]] = pdf
+        if "pdf" in formats:
+            (figures / (stem + ".pdf")).write_bytes(pdf)
+        if formats & {"svg", "tiff"}:
+            svg = previews.artwork(
+                study,
+                worker,
+                fig,
+                receipt,
+                vector="svg" in formats,
+                tiff=figures / (stem + ".tiff") if "tiff" in formats else None,
+            )
+            if svg is not None:
+                (figures / (stem + ".svg")).write_bytes(svg)
+                if fig["name"] in placed:
+                    sources["svg"][fig["name"]] = svg
     if plan:
         (stage / "plates").mkdir()
     for code, items in plan.items():
-        for ext, assemble in (("svg", plates.svg), ("pdf", plates.pdf)):
-            if ext not in formats and not (ext == "pdf" and "tiff" in formats):
-                continue
-            sources = {
-                c["panel"]: (figures / (gallery[c["panel"]] + "." + ext)).read_bytes()
-                for _, c in items
-                if c["kind"] == "panel"
-            }
-            (stage / "plates" / f"Figure{code}.{ext}").write_bytes(assemble(items, sources, spec))
-        if "tiff" in formats:
-            raster(stage / "plates" / f"Figure{code}.pdf", plates.height(items))
-    if "pdf" not in formats:
-        for temp_pdf in stage.rglob("*.pdf"):
-            temp_pdf.unlink()
+        stem = stage / "plates" / f"Figure{code}"
+        if "svg" in formats:
+            stem.with_suffix(".svg").write_bytes(plates.svg(items, sources["svg"], spec))
+        if formats & {"pdf", "tiff"}:
+            page = plates.pdf(items, sources["pdf"], spec)
+            if "pdf" in formats:
+                stem.with_suffix(".pdf").write_bytes(page)
+            if "tiff" in formats:
+                raster(page, stem.with_suffix(".tiff"), plates.height(items))
     return plan
 
 
@@ -122,7 +133,7 @@ def export(study, req, renderer):
         stage = Path(tmp) / "export"
         stage.mkdir()
         with publication.worker(renderer) as worker:
-            plan = vectors(stage, doc, state["grid"], formats, worker)
+            plan = vectors(study, stage, doc, state, formats, worker)
         digest = fingerprint(stage)
         with study.locked():
             latest = read(study.state)

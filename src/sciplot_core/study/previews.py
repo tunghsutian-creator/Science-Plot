@@ -1,4 +1,4 @@
-"""Only render managed figures. Every preview is a raster of its audited PDF."""
+"""Serve audited PDF rasters and a shared content-addressed semantic SVG."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -52,7 +52,7 @@ def cached(study, doc, fig, entry, ir):
     raw = path.read_bytes()
     if sha(raw) != entry["pdf_sha256"]:
         return None
-    cache = study.meta / "cache" / (sha(raw) + ".png")
+    cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
     image = cache.read_bytes() if cache.is_file() and not cache.is_symlink() else b""
     if sha(image) != entry["png_sha256"]:
         with paint_lock:
@@ -74,12 +74,13 @@ def render(study, doc, fig, renderer, entry=None):
         target.mkdir()
         receipt = renderer.paint(ir, target, False)
         raw = (target / "figure.pdf").read_bytes()
+        digest = sha(raw)
         if (
             receipt["scientific_audit"]["status"] != "passed"
             or receipt["publication_qa"]["status"] != "passed"
             or receipt["scientific_hash"] != ir["scientific_hash"]
             or receipt["ir_hash"] != ir["ir_hash"]
-            or receipt["pdf_sha256"] != sha(raw)
+            or receipt["pdf_sha256"] != digest
         ):
             raise ValueError("Unverified native rendering.")
         image = png(root, "figure", fig)
@@ -87,7 +88,7 @@ def render(study, doc, fig, renderer, entry=None):
 
     evidence = dict(
         ir_hash=ir["ir_hash"],
-        pdf_sha256=sha(raw),
+        pdf_sha256=digest,
         png_sha256=sha(image),
         scientific_audit="passed",
         publication_qa="passed",
@@ -129,7 +130,7 @@ def ensure(study, renderer, name=None, *, hd=False):
                     study.meta,
                     {
                         pdf_path(study, doc, f): raw,
-                        study.meta / "cache" / (sha(raw) + ".png"): image,
+                        study.meta / "cache" / (evidence["pdf_sha256"] + ".png"): image,
                         study.state: latest,
                     },
                 )
@@ -144,14 +145,59 @@ def ensure(study, renderer, name=None, *, hd=False):
     return result
 
 
-def svg(study, renderer, name):
+def preview(study, renderer, name):
+    """Thumbnails use the verified, immutable raster; only repair a missing or damaged file."""
+    with study.locked():
+        receipt = read(study.state)["renders"].get(name)
+        if receipt:
+            path = study.path(
+                f".sciplot/cache/{receipt['pdf_sha256']}.png", ".sciplot", exists=False
+            )
+            if path.exists():
+                raw = path.read_bytes()
+                if sha(raw) == receipt["png_sha256"]:
+                    return raw
+    return sync(study, renderer, name)[name][1]
+
+
+def vector_path(study, receipt):
+    return study.path(f".sciplot/cache/{receipt['pdf_sha256']}.svg", ".sciplot", exists=False)
+
+
+def artwork(study, renderer, fig, receipt, *, vector, tiff=None):
+    """Reuse the approved PDF's vector. A TIFF request can fill a cold cache in the same pass."""
     from sciplot_core.current.publication import render
 
-    _, _, doc, generation = study.snapshot()
-    fig = panels(doc)[name]
-    with TemporaryDirectory(dir=study.meta) as temp, paint_lock:
-        render(fig, Path(temp), False, renderer, svg=True)
-        data = Path(temp, "figure.svg").read_bytes()
-    if study.document()[1] != generation:
-        raise project.Conflict("The paper changed while exporting SVG.")
-    return data
+    cache = study.meta / "cache"
+    path = vector_path(study, receipt)
+    with project.directory_lock(cache):
+        create = vector and not path.exists()
+        if create or tiff:
+            with TemporaryDirectory(dir=study.meta) as temp:
+                stage = Path(temp)
+                audit = render(fig, stage, tiff is not None, renderer, svg=create)
+                if (
+                    audit["ir_hash"] != receipt["ir_hash"]
+                    or audit["scientific_audit"] != "passed"
+                    or audit["publication_qa"] != "passed"
+                ):
+                    raise ValueError(f"{fig['name']} 未通过绘图核验。")
+                with study.locked():
+                    if read(study.state)["renders"].get(fig["name"]) != receipt:
+                        raise project.Conflict("分图已变化，请重新打开。")
+                    if create:
+                        (stage / "figure.svg").replace(path)
+                    if tiff:
+                        (stage / "figure.tiff").replace(tiff)
+        if vector:
+            return path.read_bytes()
+
+
+def svg(study, renderer, name):
+    with study.locked():
+        receipt = read(study.state)["renders"][name]
+        path = vector_path(study, receipt)
+        if path.exists():
+            return path.read_bytes()
+        fig = panels(study.document()[0])[name]
+    return artwork(study, renderer, fig, receipt, vector=True)

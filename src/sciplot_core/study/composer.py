@@ -1,8 +1,15 @@
 """Physical plate geometry. Cell coordinates are zero-based, in 30 × 55 mm units."""
 
+from sciplot_core.current import project
 from sciplot_core.current.panel import panel_size
+from .state import install, read
 
 COLS = 6
+ROW_GAP_MM = 2.5
+
+
+def height_mm(rows):
+    return 55 * rows + ROW_GAP_MM * (rows - 1)
 
 
 def cell(row, col, col_span=2, row_span=1, kind="empty", **fields):
@@ -51,10 +58,8 @@ def lettering(index):
 
 
 def labeled(plate):
-    return [
-        (lettering(i), c)
-        for i, c in enumerate((c for c in ordered(plate) if c["kind"] != "empty"), 1)
-    ]
+    last = max((bounds(c)[0] for c in plate if c["kind"] != "empty"), default=0)
+    return [(lettering(i), c) for i, c in enumerate(ordered(plate), 1) if c["row"] < last]
 
 
 def layout(cells, dimensions):
@@ -110,13 +115,16 @@ def layout(cells, dimensions):
 
 def validate(grid, doc):
     dimensions = sizes(doc)
+    for group in grid:
+        if "plate" in group and layout(group["plate"], dimensions) != group["plate"]:
+            raise ValueError("Incomplete plate geometry.")
+    check_unique(grid)
+
+
+def check_unique(grid):
     used = set()
     for group in grid:
-        if "plate" not in group:
-            continue
-        cells = group["plate"]
-        if layout(cells, dimensions) != cells:
-            raise ValueError("Incomplete plate geometry.")
+        cells = group.get("plate", [])
         names = {c["panel"] for c in cells if c["kind"] == "panel"}
         if used & names:
             raise ValueError("同一分图只能放入一张拼版。")
@@ -127,8 +135,27 @@ def compose(grid, group, cells, doc):
     target = next((g for g in grid if g["id"] == group), None)
     if not target:
         raise ValueError("请选择图组。")
+    if cells == []:
+        target.pop("plate", None)
+        return
     target["plate"] = layout(cells, sizes(doc))
-    validate(grid, doc)
+    check_unique(grid)
+
+
+def save(study, data):
+    """A manual edit is bound to both the paper and the exact grid shown in the editor."""
+    with study.locked():
+        state = read(study.state)
+        doc, generation = study.document()
+        grid = state["grid"]
+        base = project.digest(grid)
+        if data["base_generation"] != generation or data["base_grid_hash"] != base:
+            raise project.Conflict("论文或拼版已更新，请刷新后重试。")
+        compose(grid, data["group"], data["cells"], doc)
+        current = project.digest(grid)
+        if base != current:
+            install(study.meta, {study.state: state})
+        return dict(grid_hash=current)
 
 
 def edit(cells, dimensions, action, ids, *, panel=None, note=""):

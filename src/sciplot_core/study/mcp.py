@@ -26,7 +26,7 @@ ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
     tool(
         "study_brief",
-        "Read active panel, panel_notes, panel_pins (normalized x/y from top left), locks, drift and pending proposals. Use scope=full for all samples and panels.",
+        "Read active panel, panel_notes, panel_pins (normalized x/y from top left, optional SVG target), locks, drift and pending proposals. Use scope=full for all samples and panels.",
         dict(scope=dict(enum=["focus", "full"])),
     ),
     tool(
@@ -104,7 +104,16 @@ TOOLS.extend(
             "Workbench callbacks.",
             dict(
                 action=dict(
-                    enum=["view", "image", "context", "accept", "reject", "plate_edit", "compose"]
+                    enum=[
+                        "view",
+                        "image",
+                        "vector",
+                        "context",
+                        "accept",
+                        "reject",
+                        "plate_edit",
+                        "plate",
+                    ]
                 ),
                 panel=STRING,
                 selected_panel=STRING,
@@ -115,7 +124,6 @@ TOOLS.extend(
                 edit=OBJECT,
                 base_generation=dict(type=["string", "null"]),
                 base_grid_hash=STRING,
-                hd=dict(type="boolean"),
                 proposal_id=STRING,
                 side=dict(enum=["before", "after"]),
                 note=STRING,

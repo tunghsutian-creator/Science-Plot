@@ -81,12 +81,9 @@ async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
     mountAppComposer(content,{...study,project_file:paper},{request:tool,image:async panel=>(await tool('image',{panel})).src,
-      report:message=>$('#notice').textContent=message,submit:async data=>{
-        const result=await tool('compose',data)
+      report:message=>$('#notice').textContent=message,refresh:async()=>{
         study=await tool('view')
-        reviewID=result.proposal_id
-        show('review')
-        return true
+        if(mode==='compose')show(mode)
       }})
     return
   }
@@ -102,9 +99,11 @@ async function renderApp(ticket) {
     },'待审方案')
     else content.innerHTML=`<h2 id="task">${html(r.title)}</h2>`
     const proposal_id=r.proposal_id
-    let body=''
+    let body='',canSlide,layout
     if(r.plates.length){
-      body=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label)).join('')
+      canSlide=r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
+      layout=canSlide?'curtain':'both'
+      body=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
     }else if(names.length){
       const name=names.includes(selected)?selected:names[0]
       if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},'切换分图')
@@ -112,12 +111,17 @@ async function renderApp(ticket) {
       const image=async side=>info[side+'_size']?(await tool('image',{panel:name,proposal_id,side})).src:''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
-      body=comparison(name,info,{title:r.title,key:proposal_id+name,mode:aligned(info)?'curtain':'both',before,after})
+      canSlide=aligned(info)
+      layout=canSlide?'curtain':'both'
+      body=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
     }else{
       content.insertAdjacentHTML('beforeend','<div class="empty">请在工作台核对图组顺序</div>')
       return
     }
-    content.insertAdjacentHTML('beforeend',body)
+    content.insertAdjacentHTML('beforeend',comparisonSwitch(layout,canSlide)+body)
+    content.querySelector('.segment').onclick=e=>{
+      if(e.target.dataset.mode)setComparison(content,e.target.dataset.mode)
+    }
     if(r.plates.length)await paintBoard(content,async panel=>(await tool('image',{panel})).src)
     if(ticket!==epoch)return
     content.insertAdjacentHTML('beforeend',`<div class="footer glass">
@@ -168,7 +172,7 @@ function openDetail(name) {
 }
 const presentApp=lightbox({
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
-  image:async(panel,hd)=>(await tool('image',{panel,hd})).src,
+  image:async panel=>(await tool('vector',{panel})).svg,
   report:message=>alertError(Error(message)),
   write(data,done){
     const ticket=epoch
@@ -183,7 +187,7 @@ const presentApp=lightbox({
   }
 })
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
-rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.1.1'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'5.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   theme(result.hostContext||{})
   send({method:'ui/notifications/initialized',params:{}})
 }).catch(alertError)

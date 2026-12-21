@@ -15,7 +15,7 @@ from sciplot_core.cli.entrypoint import _failure
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
-from . import Study, brief, handle, history, preflight, previews, proposals, recent
+from . import composer, Study, brief, handle, history, preflight, previews, proposals, recent
 
 UI = Path(__file__).with_name("ui")
 STATIC = {
@@ -29,6 +29,7 @@ STATIC = {
             "app",
             "pins",
             "comparison",
+            "vector",
             "viewer",
             "switcher",
             "menu",
@@ -140,10 +141,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if kind == "image/svg+xml":
+            self.send_header(
+                "Content-Security-Policy", "sandbox; default-src 'none'; img-src data:"
+            )
         if kind.startswith("text/html"):
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
                 "object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
             )
         if raw is not None:
@@ -206,7 +211,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(
                     200, previews.svg(w, self.server.renderer, item[:-4]), "image/svg+xml"
                 )
-            case ["api", view, item] if view in ("pdf", "preview", "detail"):
+            case ["api", "preview", item] if item.endswith(".png"):
+                return self.send(
+                    200, previews.preview(w, self.server.renderer, item[:-4]), "image/png"
+                )
+            case ["api", view, item] if view in ("pdf", "detail"):
                 pdf = view == "pdf"
                 if item.endswith(".pdf" if pdf else ".png") and len(item) > 4:
                     name = item[:-4]
@@ -260,8 +269,8 @@ class Handler(BaseHTTPRequestHandler):
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
             case ["api", "plate_edit"]:
                 req = dict(data, op="plate_edit")
-            case ["api", "compose"]:
-                req = dict(data, op="propose", kind="compose", agent="SciPlot", title="调整拼版")
+            case ["api", "plate"]:
+                return composer.save(self.server.study, data)
             case ["api", "theme"]:
                 req = dict(
                     op="propose",

@@ -14,7 +14,7 @@ from pypdf.generic import (
     RectangleObject,
 )
 
-from .composer import bounds, labeled
+from .composer import ROW_GAP_MM, bounds, height_mm, labeled
 from . import plate_labels
 from .plate_labels import PT
 
@@ -39,13 +39,17 @@ def planned(grid):
 
 
 def height(items):
-    return 55 * max(bounds(c)[0] for _, c in items)
+    return height_mm(max(bounds(c)[0] for _, c in items if c["kind"] != "empty"))
 
 
 def rectangle(cell):
-    return tuple(
-        x * PT
-        for x in (cell["col"] * 30, cell["row"] * 55, cell["col_span"] * 30, cell["row_span"] * 55)
+    rows = cell["row_span"]
+    h = 55 * rows if cell["kind"] == "panel" else height_mm(rows)
+    return (
+        cell["col"] * 30 * PT,
+        cell["row"] * (55 + ROW_GAP_MM) * PT,
+        cell["col_span"] * 30 * PT,
+        h * PT,
     )
 
 
@@ -55,7 +59,7 @@ def svg(items, panels, spec):
         "svg",
         xmlns=NS,
         width="180mm",
-        height=f"{mm}mm",
+        height=f"{mm:g}mm",
         viewBox=f"0 0 {180 * PT:.6f} {mm * PT:.6f}",
     )
     ET.SubElement(page, "rect", id="paper", width="100%", height="100%", fill="#ffffff")
@@ -86,7 +90,7 @@ def svg(items, panels, spec):
             artwork.set("width", artwork.get("viewBox").split()[2])
             artwork.set("height", artwork.get("viewBox").split()[3])
             ET.SubElement(page, "g", id="panel-" + label).append(artwork)
-        else:
+        elif c["kind"] == "placeholder":
             rect = ET.SubElement(
                 frames,
                 "rect",
@@ -100,7 +104,7 @@ def svg(items, panels, spec):
                 **{"stroke-width": "0.5", "stroke-dasharray": "3 3"},
             )
             ET.SubElement(rect, "title").text = c.get("note", "")
-        lx, ly = plate_labels.position(spec, c, x, y)
+        lx, ly = plate_labels.position(spec, x, y)
         ET.SubElement(labels, "text", x=str(lx), y=str(ly)).text = label
     if len(frames):
         page.append(frames)
@@ -158,9 +162,9 @@ def pdf(items, panels, spec):
                     f"1 0 0 1 {x - float(box.left):.6f} {top - y - float(box.top):.6f} cm /{label} Do"
                 ],
             )
-        else:
+        elif c["kind"] == "placeholder":
             frames.append(f"{x + 0.5:.5f} {top - y - h + 0.5:.5f} {w - 1:.5f} {h - 1:.5f} re S")
-        labels.append((label, *plate_labels.position(spec, c, x, y)))
+        labels.append((label, *plate_labels.position(spec, x, y)))
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
     overlay = form_object("Labels", plate_labels.layer(spec, labels, 180 * PT, top))

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import brief, handle, previews, proposals
+from . import composer, brief, handle, previews, proposals
 
 URI = "ui://sciplot/workbench.html"
 RESOURCE = dict(
@@ -34,7 +34,8 @@ def resource():
         )
 
     scripts = "\n".join(
-        inline(k) for k in ("common", "composer", "comparison", "pins", "viewer", "bridge")
+        inline(k)
+        for k in ("common", "composer", "comparison", "pins", "vector", "viewer", "bridge")
     )
     page = (
         (UI / "embedded.html")
@@ -47,13 +48,15 @@ def resource():
 
 def image(raw, width):
     with Image.open(BytesIO(raw)) as loaded:
-        tile = loaded
-        tile.thumbnail((width, width))
-        out = BytesIO()
-        if width <= 80:
-            tile = tile.convert("RGB").quantize(colors=16, dither=Image.Dither.NONE)
-        tile.save(out, "PNG", optimize=True)
-    return "data:image/png;base64," + b64encode(out.getvalue()).decode()
+        if max(loaded.size) > width:
+            tile = loaded
+            tile.thumbnail((width, width))
+            if width <= 80:
+                tile = tile.convert("RGB").quantize(colors=16, dither=Image.Dither.NONE)
+            out = BytesIO()
+            tile.save(out, "PNG")
+            raw = out.getvalue()
+    return "data:image/png;base64," + b64encode(raw).decode()
 
 
 def attachment(study, worker, name=None, proposal=None):
@@ -65,7 +68,7 @@ def attachment(study, worker, name=None, proposal=None):
             side = "after" if proposal["panels"][name]["after_size"] else "before"
             raw = proposals.artifact(study, proposal, name, side)
     elif name:
-        raw = previews.sync(study, worker, name)[name][1]
+        raw = previews.preview(study, worker, name)
     if name:
         app.update(panel=name, thumbnail=image(raw, 72))
     return app
@@ -105,6 +108,8 @@ def action(study, worker, args):
     op = args.pop("action")
     if op == "view":
         return view(study)
+    if op == "vector":
+        return dict(svg=previews.svg(study, worker, args["panel"]).decode("utf-8"))
     if op == "image":
         name = args["panel"]
         if "proposal_id" in args:
@@ -113,16 +118,10 @@ def action(study, worker, args):
                 raise ValueError("Proposal already reviewed.")
             raw = proposals.artifact(study, record, name, args["side"])
         else:
-            raw = previews.sync(study, worker, name, hd=args.get("hd", False))[name][1]
-        return dict(src=image(raw, 1800 if args.get("hd") else 720))
-    if op == "compose":
-        return dict(
-            proposal_id=handle(
-                study.root,
-                dict(args, op="propose", kind="compose", title="调整拼版", agent="SciPlot"),
-                renderer=worker,
-            )["proposal_id"]
-        )
+            raw = previews.preview(study, worker, name)
+        return dict(src=image(raw, 720))
+    if op == "plate":
+        return composer.save(study, args)
     if op == "context":
         return study.focus(dict(args, op=op))
     return handle(study.root, dict(args, op=op), renderer=worker)
