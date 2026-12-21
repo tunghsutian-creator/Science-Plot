@@ -20,6 +20,7 @@ def house(digest):
     ("fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47", 89, 1.2, "sciplot_cividis"),
     ("cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30", 102, 1, "sciplot_cividis"),
     ("e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e", 113, 1, "viridis"),
+    ("33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1", 112, 1, "viridis"),
 ])
 def test_snapshot_is_self_contained(monkeypatch, digest, count, width, palette):
     monkeypatch.setattr(styles, "_WRITERS", {})
@@ -31,7 +32,7 @@ def test_snapshot_is_self_contained(monkeypatch, digest, count, width, palette):
     assert styles.contract_value("line.width_pt", binding) == width
     assert styles.capabilities(binding).field_palette == palette
     assert styles.render_value("box.lane_fraction", binding) > 0
-    if count < 113:
+    if count <= 102:
         with pytest.raises(KeyError):
             styles.contract_value("box.lane_fraction", binding)
         with pytest.raises(KeyError):

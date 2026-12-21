@@ -160,7 +160,7 @@ def mark_data_geometry(data: dict[str, list[Any]], mark: dict[str, Any], *,
                 if low is not None and high is not None:
                     result.append(Geometry("path", ((x, low), (x, high)), mark.get("id")))
             elif kind == "rule":
-                result.append(Geometry(mark["orientation"], ((x, y),)))
+                result.append(Geometry(mark["orientation"], ((x, y),), mark.get("id")))
             else:  # text anchors
                 result.append(Geometry("point", ((x, y),)))
     return result

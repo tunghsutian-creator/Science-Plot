@@ -57,7 +57,7 @@ sciplot task create --request suite.json --json
 
 执行 `sciplot plot remember Study.sciplot --request plan.json --json`。核对 previous、saved、scope，确认与用户授权一致后，把返回的 apply_request 原样保存为 apply.json，再执行 `sciplot plot remember Study.sciplot --request apply.json --json`。不要自行扩大字段或替用户确认。撤销时在 plan 里加 `"reset":true`，同样先核对再提交。
 
-- 作用范围由具体图种、横轴物理量、纵轴物理量集合和绘制方式共同确定。曲线可记 line_width_pt，点线图还可记 marker_size_pt。多系列取值不一致时不能推广。柱图可记 bar_panel_fraction，按绘图区宽度占比和类别间距上限重新计算。已经限宽的柱图不能反推初始比例。
+- 作用范围由具体图种、横轴物理量、纵轴物理量集合和绘制方式共同确定。曲线可记 line_width_pt，点线图还可记 marker_size_pt。多系列取值不一致时不能推广。柱图可记 bar_panel_fraction，按绘图区宽度占比和类别间距上限重新计算。新图保存请求比例 panel_fraction。检查时看 rendered_width_mm 和限宽原因 width_limit，勿把声明值 width_data 当作毫米数。旧图没有原始比例时按样品槽恢复，已截宽且无法反推时会提示。
 - 在同一工程追加图会自动沿用。单张图可以显式指定 line_width_pt、marker_size_pt 或 bar_panel_fraction 覆盖对应字段。min_width_mm 只给本图设置最小画幅，程序从已有尺寸里选择。普通手调端点、步长、颜色和标签不随偏好迁移。箱线、热图和普通 XY 不支持保存偏好。
 - 新建工程时可给 create 加 `--style-from Study.sciplot` 或在请求顶层指定 style_from。只复制已保存的偏好，不复制原数据、图或脚本。两个工程随后独立。用 2.0 修改的工程继续在 2.0 中操作。
 - open 的 preferences 是今后生效的默认值。style_origin 记录建图时实际沿用的字段、源工程、源图和修订号。之后的单图编辑以当前 series 的样式为准。重开和导出已有图不会重新套用偏好。

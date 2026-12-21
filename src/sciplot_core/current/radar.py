@@ -108,6 +108,8 @@ def extent(axes, panel_size, contract):
     half = 25 if panel_size == "120x55" else 17
     from sciplot_core.plot_layout.physical import template
     frame = template(contract)
+    if frame and "radar_single_mm" in frame and panel_size == "60x55":
+        return half / frame["radar_single_mm"][2]
     if frame and panel_size == "120x55":
         return half / frame["radar_mm"][2]
 

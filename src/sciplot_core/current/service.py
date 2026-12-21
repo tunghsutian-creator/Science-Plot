@@ -282,12 +282,13 @@ def edit_target(fig, change):
                 axis["ticks_mode"] = "automatic"
             elif (
                 isinstance(value, list)
+                and value
                 and all(type(v) in (int, float) for v in value)
                 and value == sorted(set(value))
             ):
                 axis.update(ticks=value, ticks_mode="fixed")
             else:
-                raise ValueError("Use increasing numeric ticks or auto.")
+                raise ValueError("Use a nonempty list of increasing numeric ticks or auto.")
             return
     for scale in spec["scales"]:
         if target not in {scale["id"], "axis:" + scale["dimension"]}:
@@ -328,6 +329,8 @@ def edit_target(fig, change):
                                 marker_density="physical", marker_thin_factor=1
                             )
                             return
+                    if kind == "errorbar" and key == "line_color":
+                        mark.pop("auto_contrast", None)
                     mark["style"][key] = value
                     return
     raise ValueError(

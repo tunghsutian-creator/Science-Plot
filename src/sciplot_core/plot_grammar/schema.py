@@ -57,7 +57,9 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     for kind in MARK_TYPES:
         fields: dict[str, Any] = {"id": IDENTIFIER, "type": {"const": kind}, "style": style_schema(kind, resolved=resolved)}
         if kind == "bar":
-            fields.update(baseline=NUMBER, width_data=POSITIVE)
+            fields.update(baseline=NUMBER, width_data=POSITIVE, panel_fraction=POSITIVE)
+        elif kind == "errorbar":
+            fields["auto_contrast"] = BOOL
         elif kind == "boxplot":
             fields.update(position=NUMBER, width_data=POSITIVE,
                           summary=closed({key:NUMBER for key in ("whisker_low","q1","median","q3","whisker_high","mean")}))
@@ -71,7 +73,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 "colors":{"type":"array","minItems":2,"maxItems":1024,"items":COLOR}})
         elif kind == "text":
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
-        branches.append(closed(fields, [k for k in fields if k != "field_palette"]))
+        branches.append(closed(fields, [k for k in fields if k not in ("field_palette", "panel_fraction", "auto_contrast")]))
     return {"oneOf": branches}
 
 

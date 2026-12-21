@@ -1,6 +1,6 @@
 """Lower compact series keys, point captions and polar grids to measured native nodes."""
 
-from sciplot_core.rendering_contract.registry import render_value
+from sciplot_core.rendering_contract.registry import capabilities, render_value
 from .key_layout import Ink, advance
 from sciplot_core.plot_layout.physical import template
 from math import sin, cos, tau, ceil
@@ -96,6 +96,7 @@ def decorations(ir, view, panel, page):
     size = legend["font_size_pt"]
     visible = guide and guide["visible"]
     frame = template(ir.get("rendering_contract"))
+    preflight = capabilities(ir.get("rendering_contract")).ink_aware
     row = size * 25.4 / 72 * 1.32
 
     def text(label, x, y, align="left", role="legend", bold=False):
@@ -291,6 +292,8 @@ def decorations(ir, view, panel, page):
                 raise ValueError("Right legend exceeds the fixed rows. Shorten the list or use a taller canvas.")
         start = y - dy / 2
         for name, items in groups.items():
+            if preflight and (x < px + w or x + advance(name, legend) > width - 0.5):
+                raise ValueError("Shorten the legend or select a wider panel.")
             text(name, x, y, bold=not frame)
             y += dy
             for i, (label, layer) in enumerate(items.items()):
@@ -314,13 +317,17 @@ def decorations(ir, view, panel, page):
             lines = [*wrap(axis["name"], 18), f"({axis['unit']})"]
             unit = row * 0.9
             align = "left" if x > 0.2 else "right" if x < -0.2 else "center"
-            text(
-                f"{axis['outer']:g}",
-                a + x * 1.85,
-                b - y * 2.15,
-                align,
-                role="tick_label",
-            )
+            tick = f"{axis['outer']:g}"
+            tx = a + x * 1.85
+            if preflight:
+                extent = advance(tick, legend)
+                left = tx - extent * {"left": 0, "center": 0.5, "right": 1}[align]
+                limit = width - (column * columns + 1.5 if groups and not wide else 0)
+                if left < 0.1 or left + extent > limit - 0.1:
+                    raise ValueError("Radar outer values exceed their slot. Shorten units or use 120x55.")
+                if polar and len(spokes) == 5 and not x and len(lines) > 2:
+                    raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
+            text(tick, tx, b - y * 2.15, align, role="tick_label")
             lw = max(advance(line, legend) for line in lines)
             u = max(
                 1 + lw / 2,

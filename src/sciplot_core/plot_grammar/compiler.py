@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.style_values import luminance
 from sciplot_core.rendering_contract import contract_value, require_binding
 from sciplot_core.rendering_contract.registry import capabilities, render_value
 from sciplot_core.plot_layout import resolve_axis_text, resolve_guides, solve_layout, structural_publication_qa
@@ -18,11 +19,6 @@ from .peak_annotations import peak_positions, peak_text_alignment
 from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
 
 
-def _linear_channel(c):
-    c /= 255
-    return c/12.92 if c <= 0.04045 else ((c+0.055)/1.055)**2.4
-
-
 def _curve_depth(layers):
     """Only redistribute implicit measurement slots. Legend and data order stay intact."""
     peers = []
@@ -32,7 +28,7 @@ def _curve_depth(layers):
         line = next((m["style"] for m in layer["marks"] if m["type"] == "line"), None)
         if line and line.get("line_style", "solid") == "solid":
             rgb = bytes.fromhex(line["line_color"][1:])
-            light = sum(w * _linear_channel(c) for w,c in zip((0.2126,0.7152,0.0722),rgb[:3],strict=True))
+            light = luminance(rgb[:3])
             peers.append((-light, i))
     for (_, z), (_, index) in zip(peers, sorted(peers), strict=True):
         layers[index]["z_order"] = z

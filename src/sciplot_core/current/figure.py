@@ -125,7 +125,15 @@ def grid_values(cols, *, profiles=False):
 
 def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):
     if grid:
-        from sciplot_core.policy.visual_identity import field_palette
+        from sciplot_core.policy.visual_identity import field_palette, published_palette
+        palette = {}
+        caps = capabilities(contract)
+        if "field_palette" in options:
+            palette["field_palette"] = field_palette(options["field_palette"])
+        elif caps.ink_aware:
+            digest = contract_value("field.default_colors_sha256", contract)
+            colors = published_palette(caps.field_palette, digest)
+            palette["field_palette"] = dict(id=caps.field_palette, colors=colors, sha256=digest)
         zs = columns["z"]["values"]
         return [
             {
@@ -133,7 +141,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
                 "type": "scalar_grid",
                 "style": {},
                 "grid": grid,
-                **({"field_palette":field_palette(options["field_palette"])} if "field_palette" in options else {}),
+                **palette,
                 "automatic_color_range": "color_range" not in options,
                 "color_range": options.get("color_range", [min(zs), max(zs)]),
             }
@@ -159,15 +167,17 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
     if kind == "bar":
         bar = catalog()["bar_style"]
         slots = slots or len(columns["x"]["values"])
+        fraction = options.get("bar_panel_fraction", bar["panel_fraction"])
         items = [
             {
                 "id": identifier + ":bar",
                 "type": "bar",
                 "style": {"border_width_pt": contract_value("bar.border_width_pt", contract)},
                 "baseline": 0.0,
+                **({"panel_fraction": fraction} if capabilities(contract).ink_aware else {}),
                 "width_data": min(
                     bar["max_slot_fraction"],
-                    slots * options.get("bar_panel_fraction", bar["panel_fraction"]),
+                    slots * fraction,
                 ),
             }
         ]
@@ -207,7 +217,11 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             if kind == "bar"
             else {}
         )
-        items.append({"id": identifier + ":error", "type": "errorbar", "style": style})
+        error = {"id": identifier + ":error", "type": "errorbar", "style": style}
+        if kind == "bar" and capabilities(contract).ink_aware:
+            error["auto_contrast"] = True
+            style["line_color"] = contract_value("bar.error_color", contract)
+        items.append(error)
     return items
 
 
@@ -300,6 +314,21 @@ def summary(fig, *, full=False):
         for axis, scale in zip(view["axes"], spec["scales"], strict=True)
     ]
     layers = []
+    widths = {}
+    if any(m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]):
+        ir = compile_plot(fig)
+        frame = ir["layout"]["panels"][0]["plot_mm"]
+        lo, hi = next(s["domain"] for s in ir["scales"] if s["dimension"] == "x")
+        widths = {m["id"]: m["width_data"]
+                  for layer in ir["views"][0]["layers"] for m in layer["marks"] if m["type"] == "bar"}
+
+    def bar_summary(mark):
+        width = widths[mark["id"]]
+        result = dict(mark, rendered_width_mm=width * frame[2] / (hi - lo))
+        if width < mark["width_data"]:
+            result["width_limit"] = "bar.max_width_mm"
+        return result
+
     for layer in data_layers(view):
         cols = fig["datasets"][layer["dataset_id"]]["columns"]
         layers.append(
@@ -312,6 +341,7 @@ def summary(fig, *, full=False):
                         "style": {**layer["style"].get("band", {}), **mark["style"]},
                     }
                     if mark["type"] == "band"
+                    else bar_summary(mark) if mark["type"] == "bar"
                     else mark
                     for mark in layer["marks"]
                 ],

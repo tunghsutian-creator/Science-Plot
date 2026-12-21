@@ -6,7 +6,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract.quantities import normalize_label
-from sciplot_core.policy.visual_identity import FIELD_PALETTES
+from sciplot_core.policy.visual_identity import published_palette
 from sciplot_core.rendering_contract.registry import capabilities
 
 
@@ -76,7 +76,6 @@ def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[s
                 z = columns[layer["mappings"]["z"]]
                 caps = capabilities(binding)
                 palette = caps.field_palette
-                colors = list(FIELD_PALETTES[palette])
                 if custom := mark.get("field_palette"):
                     from sciplot_core.foundation.json_hashing import canonical_json_sha256
                     from sciplot_core.scalar_visual import normalize_opaque_colormap_colors
@@ -84,6 +83,8 @@ def resolve_scalar_grids(views: list[dict[str, Any]], datasets: dict[str, dict[s
                     if not caps.physical_layout or custom["sha256"] != canonical_json_sha256(colors):
                         raise ValueError("Field palette binding mismatch.")
                     palette = custom["id"]
+                else:
+                    colors = published_palette(palette)
                 result[mark["id"]] = {key: grid[key] for key in ("x_values", "y_values", "z_values", "grid_shape")}
                 if profiles:
                     result[mark["id"]]["profile_rows"] = True

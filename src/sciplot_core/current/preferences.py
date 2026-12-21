@@ -146,13 +146,19 @@ def record(edit, request):
                 # Save the requested fraction before the final frame caps its physical width.
                 declared = data_layers(fig["spec"]["views"][0])
                 bar = next(m for m in declared[0]["marks"] if m["type"] == "bar")
-                if bar["width_data"] >= catalog()["bar_style"]["max_slot_fraction"]:
-                    raise ValueError(
-                        "Capped bar width is ambiguous. Choose an uncapped panel."
-                    )
-                value = bar["width_data"] / sum(
-                    len(d["columns"]["x"]["values"]) for d in fig["datasets"].values()
-                )
+                value = bar.get("panel_fraction")
+                if value is None:
+                    # Each condition shares the same set of sample slots.
+                    links = [s.get("link", {}) for s in fig["sources"]]
+                    slots = len({link["slot"] for link in links if "slot" in link})
+                    if not slots:
+                        slots = len({x for d in fig["datasets"].values()
+                                     for x in d["columns"]["x"]["values"] if x is not None})
+                    parts = max((link.get("parts", 1) for link in links if not link.get("stacked")), default=1)
+                    cap = min(catalog()["bar_style"]["max_slot_fraction"], 0.71 / parts)
+                    if not slots or bar["width_data"] >= cap:
+                        raise ValueError("Capped bar width is ambiguous. Choose an uncapped panel.")
+                    value = bar["width_data"] / slots
             else:
                 mark_type = "line" if field == "line_width_pt" else "point"
                 values = {
