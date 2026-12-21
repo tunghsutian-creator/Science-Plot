@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from sciplot_core.delivery.install import figure_stage, install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.managed import Renderer
+from sciplot_core.rendering_contract.registry import capabilities
 from . import project
 from .delivery_index import table
 from .snapshot import writable
@@ -104,9 +105,11 @@ def render(fig, workspace, tiff, renderer, *, watch=None):
     }
 
 
-def panel_data(panel, evidence):
+def panel_data(panel, evidence, *, include_width=False):
     fig = panel.figure
-    state = summary(fig)
+    # Inspection can evolve. The serialized evidence must retain its bound schema.
+    physical = capabilities(fig["spec"].get("rendering_contract")).ink_aware
+    state = summary(fig, physical_width=physical or include_width)
     if evidence["scientific_hash"] != state["scientific_hash"]:
         raise ValueError("Render and submitted data differ.")
     return {
@@ -144,14 +147,21 @@ def source_files(panel, evidence, files):
         yield files["csv"], table(panel.figure)
 
 
-def expected_hashes(panel, evidence, files):
+def expected_hashes(panel, evidence, files, *, recorded=None):
     result = {
         name: evidence[role + "_sha256"]
         for role, name in files.items()
         if role in ("pdf", "tiff_300")
     }
     for name, raw in source_files(panel, evidence, files):
-        result[name] = sha256(raw).hexdigest()
+        digest = sha256(raw).hexdigest()
+        if (recorded and name == files.get("json") and recorded.get(name) != digest
+                and not capabilities(panel.figure["spec"].get("rendering_contract")).ink_aware):
+            # An interim exporter included physical widths when re-exporting
+            # older bars. Rebuild those exact bytes too, never trust supplied fields.
+            extended = project.encode(panel_data(panel, evidence, include_width=True))
+            digest = sha256(extended).hexdigest()
+        result[name] = digest
     return result
 
 
