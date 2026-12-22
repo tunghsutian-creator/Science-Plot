@@ -9,7 +9,7 @@ def template(binding):
     return None
 
 
-def regions(frame, canvas, margins, first, with_key, column):
+def regions(frame, canvas, margins, first, with_key, column, plan=None):
     width, height = canvas["width_mm"], canvas["height_mm"]
     side = None
     if first.get("facet"):
@@ -39,6 +39,11 @@ def regions(frame, canvas, margins, first, with_key, column):
             top=cy - half,
             bottom=height - cy - half,
         )
+    if plan:
+        if "field" in plan:
+            margins["right"] += 15
+        if plan.get("waterfall", {}).get("labels", "inline") == "right":
+            margins["right"] += 16
     return margins, side
 
 
@@ -63,7 +68,9 @@ def projection(spec, properties):
     layout, margins = resolved_layout_input(spec)
     key = any(g["visible"] for g in spec["guides"])
     first = layers[0]
-    margins, _ = regions(frame, layout, margins, first, key, value("canvas.width_mm"))
+    margins, _ = regions(
+        frame, layout, margins, first, key, value("canvas.width_mm"), spec.get("composite")
+    )
     w = layout["width_mm"] - margins["left"] - margins["right"]
     h = layout["height_mm"] - margins["top"] - margins["bottom"]
     x, y = (next(s["quantity"] for s in spec["scales"] if s["dimension"] == d) for d in "xy")
@@ -136,6 +143,11 @@ def projection(spec, properties):
         )
         for j in (2 * i, 2 * i + 1):
             pad[j] = max(pad[j], half_axis + gap + pt * ink)
+    bridges = [
+        d for d in spec.get("composite", {}).get("decorations", []) if d["type"] == "bracket"
+    ]
+    for bridge in bridges:
+        pad[3] = max(pad[3], bridge.get("tip_mm", 1.1) + 3.8)
     result = {
         "x": (w, *pad[:2]),
         "y": (h, *pad[2:]),

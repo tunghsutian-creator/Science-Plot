@@ -250,7 +250,7 @@ def extra_columns(headers, opts, grid):
     return cols
 
 
-def measurements(request, name, rule, cache, *, independent=None):
+def measurements(request, name, rule, cache, *, independent=None, channels=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
@@ -258,6 +258,8 @@ def measurements(request, name, rule, cache, *, independent=None):
         cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
         grid = rule.get("marks") == "grid"
         cols.update(extra_columns(headers, opts, grid))
+        if channels:
+            cols.update({k: index_for(headers, v) for k, v in channels[i].items()})
         start, sr, ur = _metadata(table, cols, opts)
         if (
             rule.get("sample_blocks")

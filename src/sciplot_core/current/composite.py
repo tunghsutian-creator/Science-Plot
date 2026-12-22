@@ -7,8 +7,9 @@ from .prepare import COLUMNS, only_keys, measurements, archive_script
 from .figure import _figure_axes, _series_layers, _finish_figure, marks
 
 BINDINGS = COLUMNS - {"series_role", "z", "z_unit"}
-DATA = {"line", "scatter", "errorbar", "band", "bar", "box", "fit"}
+DATA = {"polygon", "contour", "line", "scatter", "errorbar", "band", "bar", "box", "fit"}
 DECORATIONS = {
+    "bracket": {"x1", "x2", "text", "y", "tip_mm", "derived"},
     "region": {"axis", "range"},
     "rule": {"axis", "value"},
     "annotation": {"text", "at", "arrow_to"},
@@ -16,7 +17,7 @@ DECORATIONS = {
 
 
 def build_composite(req, doc, cache, contract, rule):
-    layouts = {"stack", "inset", "axis_break"} & req.keys()
+    layouts = {"stack", "inset", "axis_break", "waterfall"} & req.keys()
     only_keys(
         req,
         BINDINGS
@@ -36,23 +37,51 @@ def build_composite(req, doc, cache, contract, rule):
         | layouts,
     )
     if len(layouts) > 1:
-        raise ValueError("Choose one of inset, stack and axis_break.")
+        raise ValueError("Choose a single layout.")
     plan = {k: deepcopy(req[k]) for k in layouts}
     if "axis_break" in plan and plan["axis_break"]["axis"] not in {"x", "y"}:
         raise ValueError("Choose x or y.")
     plan["decorations"] = []
     inputs = []
+    channels = []
     definitions = []
     for layer in req["layers"]:
         kind = layer["type"]
         if kind in DECORATIONS:
             only_keys(layer, DECORATIONS[kind] | {"type"})
-            plan["decorations"].append(layer)
+            plan["decorations"].append(deepcopy(layer))
             continue
         if kind not in DATA:
             raise ValueError(f"Unknown layer type: {kind}")
-        only_keys(layer, BINDINGS | {"type"} | ({"boxes"} if kind == "box" else set()))
+        extras = {
+            "box": {"boxes"},
+            "polygon": {"group", "opacity"},
+            "contour": {"z", "levels", "z_label", "triangles"},
+        }
+        only_keys(layer, BINDINGS | {"type", "derived"} | extras.get(kind, set()))
+        sid = f"source:{len(inputs)}"
+        channels.append({k: layer[k] for k in ("z", "group") if k in layer})
+        if kind in ("polygon", "contour"):
+            path = {"type": kind}
+            if kind == "contour":
+                if "z" not in layer or "field" in plan or layouts:
+                    raise ValueError("Use a single z field in a single view.")
+                plan["field"] = sid
+                path.update({k: layer[k] for k in ("levels", "z_label", "triangles") if k in layer})
+            else:
+                path["opacity"] = layer.get("opacity", 0.32)
+                if ("low" in layer or "high" in layer) and not ("y" in layer or "y" in req):
+                    if not {"low", "high"} <= layer.keys():
+                        raise ValueError("Specify both envelope limits.")
+                    path["envelope"] = True
+                    channels[-1]["upper"] = layer["high"]
+                if not 0 <= path["opacity"] <= 1:
+                    raise ValueError("Polygon opacity must be a fraction.")
+            plan.setdefault("paths", {})[sid] = path
         row = {k: v for k, v in layer.items() if k in BINDINGS}
+        if "upper" in channels[-1]:
+            row["y"] = row.pop("low")
+            row.pop("high")
         row.setdefault("label", str(row.get("sample_id") or row.get("y") or req.get("y") or kind))
         if any(r["label"] == row["label"] for r in inputs):
             if "label" in layer:
@@ -69,7 +98,9 @@ def build_composite(req, doc, cache, contract, rule):
     name = "composite_plot"
     stack = plan.get("stack")
     independent = {"x": "y", "y": "x"}[stack["share"]] if stack else None
-    data, records, coords, _ = measurements(query, name, rule, cache, independent=independent)
+    data, records, coords, _ = measurements(
+        query, name, rule, cache, independent=independent, channels=channels
+    )
     if stack:
         from .contracts import _check_axis
         from sciplot_core.rendering_contract.quantities import unit_suffix
@@ -97,17 +128,37 @@ def build_composite(req, doc, cache, contract, rule):
             facet.update(label=label, unit=unit)
         # The parent frame has no common scientific unit along the partition.
         coords[independent].update(unit="", label=independent.upper(), label_runs=None)
-    columns = [ds["columns"] for ds in data.values()]
+    dependencies(plan, definitions, data)
+    columns = [
+        {k: c for k, c in ds["columns"].items() if k not in {"z", "group", "upper"}}
+        for ds in data.values()
+    ]
     categories = []
     for d in definitions:
         if d["type"] == "box":
             coords["x"].update(quantity="category", label="Sample")
             categories = list(d["boxes"])
     scales, axes = _figure_axes(query, name, coords, columns, rule, categories, {}, None)
+    if "waterfall" in plan:
+        only_keys(plan["waterfall"], {"labels", "offset_fraction", "reverse"})
+        if (
+            any(d["type"] != "line" for d in definitions)
+            or len(data) < 2
+            or plan["waterfall"].get("labels", "inline") not in ("inline", "right")
+            or coords["y"]["scale"] != "linear"
+        ):
+            raise ValueError("Waterfall needs two or more lines on one linear intensity scale.")
+        axes[1].update(ticks=[], ticks_mode="fixed", style={"minor_ticks_visible": False})
+    if any(d["type"] == "bracket" for d in plan["decorations"]) and layouts:
+        raise ValueError("A bracket needs a single continuous Cartesian frame.")
     layers = _series_layers(query, records, columns, coords, [], {}, "line", None, contract)
     for layer, col, d in zip(layers, columns, definitions, strict=True):
         kind = d["type"]
-        if ("y_low" in col) != (kind in {"band", "errorbar"}):
+        if kind == "polygon" and "y_low" in col:
+            plan["paths"][layer["dataset_id"]]["envelope"] = True
+            layer["mappings"] = {"x": "x", "y": "y"}
+            layer["marks"] = [m for m in layer["marks"] if m["type"] == "line"]
+        elif ("y_low" in col) != (kind in {"band", "errorbar"}):
             raise ValueError("Only band and errorbar require low and high columns.")
         if kind in ("band", "errorbar"):
             layer["marks"] = [
@@ -134,7 +185,13 @@ def build_composite(req, doc, cache, contract, rule):
                 contract=contract,
             )
     guide = view_legend(
-        visible=req.get("legend", len(inputs) > 1 and not layouts),
+        visible=req.get(
+            "legend",
+            len(inputs) > 1
+            and not layouts
+            and "paths" not in plan
+            and not any(d["type"] == "bracket" for d in plan["decorations"]),
+        ),
         columns=req.get("legend_columns", 1),
     )
     spec = single_view_figure(
@@ -176,3 +233,78 @@ def project_positions(data, dim):
         )
         for k, ds in data.items()
     }
+
+
+def dependencies(plan, layers, datasets):
+    from .project import digest
+
+    for i, item in enumerate(layers + plan["decorations"]):
+        info = item.get("derived")
+        if info is None and item["type"] not in {"bracket", "box", "fit"}:
+            continue
+        if info is None:
+            info = {
+                "method": item["type"],
+                "inputs": [i + 1]
+                if item["type"] == "box"
+                else [
+                    n for n, d in enumerate(layers, 1) if d["type"] != "fit" and "derived" not in d
+                ],
+            }
+        only_keys(info, {"method", "inputs", "params"})
+        refs = [f"source:{j - 1}" for j in info["inputs"]]
+        if (
+            not info["method"]
+            or not set(refs) <= datasets.keys()
+            or (not refs and "derived" in item)
+        ):
+            raise ValueError("Give the method and 1-based input layer indices.")
+        if not refs:
+            continue
+        key = f"source:{i}" if i < len(layers) else f"decoration:{i - len(layers)}"
+        plan.setdefault("dependencies", {})[key] = dict(
+            method=info["method"],
+            params=info.get("params", {}),
+            inputs={k: digest(datasets[k]["columns"]) for k in refs},
+            observed=item["type"] == "box",
+        )
+        if i >= len(layers):
+            item.pop("derived", None)
+
+
+def projection(spec, data, composition):
+    """Only display coordinates are transformed. Keep the recorded observation columns intact."""
+    plan = dict(composition)
+    if br := plan.get("axis_break"):
+        policy = next(s["domain_rule"] for s in spec["scales"] if s["dimension"] == br["axis"])
+        plan["auto_bounds"] = [k for k in ("minimum", "maximum") if policy[k]["mode"] == "auto"]
+    if any(item.get("envelope") for item in plan.get("paths", {}).values()):
+        data = deepcopy(data)
+        for sid, path in plan["paths"].items():
+            if path.get("envelope"):
+                cols = data[sid]["columns"]
+                high = cols["upper" if "upper" in cols else "y_high"]
+                low = cols["y" if "upper" in cols else "y_low"]
+                if high["unit"] != low["unit"] or any(
+                    a > b for a, b in zip(low["values"], high["values"], strict=True)
+                ):
+                    raise ValueError("Polygon envelope must have ordered bounds in the same unit.")
+                for col in cols.values():
+                    col["values"] = col["values"] + col["values"][::-1]
+                cols["y"]["values"] = (
+                    low["values"][: len(low["values"]) // 2]
+                    + high["values"][len(high["values"]) // 2 :]
+                )
+    if "waterfall" in plan:
+        wf = plan["waterfall"]
+        cols = [v["columns"]["y"]["values"] for v in data.values()]
+        low = min(map(min, cols))
+        span = max(map(max, cols)) - low
+        step = wf.get("offset_fraction", 0.85) * span
+        if step <= 0:
+            raise ValueError("Waterfall requires a positive intensity span and offset.")
+        data = deepcopy(data)
+        for i, ds in enumerate(data.values()):
+            k = len(cols) - 1 - i if wf.get("reverse", False) else i
+            ds["columns"]["y"]["values"] = [y + k * step for y in cols[i]]
+    return dict(spec, composite=plan), data

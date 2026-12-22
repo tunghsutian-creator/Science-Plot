@@ -108,6 +108,8 @@ def mark_geometry(
 ) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
+    if layer["dataset_id"] in ir.get("vector_paths", {}):
+        return ir["vector_paths"][layer["dataset_id"]]
     if kind == "point" and mark["style"].get("marker_density") == "physical":
         return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
     if kind == "line" and "model_span" in layer:
@@ -405,6 +407,25 @@ def mark_nodes(
     nodes = []
     for index, geometry in enumerate(mark_geometry(ir, view, layer, mark)):
         settings, node_type = {**base, **geometry}, native_type
+        if layer["dataset_id"] in ir.get("vector_paths", {}):
+            if "xPos" in geometry:
+                field = "Fill/color" in geometry
+                opt = ir["composite"]["paths"][layer["dataset_id"]]
+                node_type = "polygon"
+                settings = {
+                    "xAxis": base["xAxis"],
+                    "yAxis": base["yAxis"],
+                    "positioning": "axes",
+                    "Fill/color": style["line_color"],
+                    "Fill/hide": False,
+                    "Fill/transparency": 0 if field else round(100 * (1 - opt["opacity"])),
+                    "Line/hide": field,
+                    "Line/color": style["line_color"],
+                    "Line/width": number_unit(style["line_width_pt"], "pt"),
+                    **geometry,
+                }
+            else:
+                settings.update({"PlotLine/color": "#25252B", "PlotLine/width": "0.4pt"})
         if kind == "errorbar" and "Fill/color" in geometry:
             node_type = "polygon"
             settings = {

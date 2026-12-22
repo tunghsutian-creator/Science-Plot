@@ -51,7 +51,23 @@ def frames(ir):
     ids = list(range(1, len(ir["views"][0]["layers"]) + 1))
     domains = [list(s["domain"]) for s in ir["scales"]]
     for d in plan["decorations"]:
-        if d["type"] == "annotation":
+        if d["type"] == "bracket":
+            from .mark_geometry import fraction
+
+            a, b = interval([d["x1"], d["x2"]])
+            tip = d.get("tip_mm", 1.1)
+            numbers([d["y"], tip], 2)
+            sx, sy = ir["scales"]
+            clearance = (1 - fraction(d["y"], sy)) * h
+            if (
+                not isinstance(d["text"], str)
+                or not d["text"].strip()
+                or tip <= 0
+                or not domains[0][0] <= a < b <= domains[0][1]
+                or not tip + 3.2 <= clearance <= h
+            ):
+                raise ValueError("Bracket needs visible endpoints, text and physical headroom.")
+        elif d["type"] == "annotation":
             numbers(d["at"], 2)
             if not isinstance(d["text"], str) or not d["text"].strip():
                 raise ValueError("Supply annotation text.")
@@ -192,6 +208,11 @@ def materialize(ir):
     """Project the sealed composition to Veusz views shared by audit and export."""
     if "composite" not in ir:
         return ir
+    from .isolines import paths
+
+    if "paths" in ir["composite"]:
+        ir = dict(ir)
+        ir["vector_paths"] = paths(ir)
     units = frames(ir)
     old = ir["views"][0]
     layout = ir["layout"]

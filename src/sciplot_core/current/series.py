@@ -49,6 +49,10 @@ def style_parts(link, color, contract, publication_marks):
 
 def drawing(fig, *, fitting=False):
     spec, data = fig["spec"], render_data(fig)
+    if "composition" in fig:
+        from .composite import projection
+
+        spec, data = projection(spec, data, fig["composition"])
     if "stack" in fig.get("composition", {}):
         from .composite import facet_axis, project_positions
 

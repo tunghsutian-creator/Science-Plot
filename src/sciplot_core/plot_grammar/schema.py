@@ -448,6 +448,7 @@ def figure_spec_schema() -> dict[str, Any]:
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
     }
+    fields["composite"] = {"type": "object"}
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
@@ -456,6 +457,7 @@ def figure_spec_schema() -> dict[str, Any]:
         [
             key
             for key in fields
-            if key not in {"composition_policy", "axis_layout_policy", "publication_spacing"}
+            if key
+            not in {"composite", "composition_policy", "axis_layout_policy", "publication_spacing"}
         ],
     )

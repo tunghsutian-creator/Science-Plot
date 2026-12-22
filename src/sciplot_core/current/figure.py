@@ -261,6 +261,7 @@ def fit(fig, *, auto_columns=False):
     fitted["views"][0]["layers"] = [
         item for item in fitted["views"][0]["layers"] if not item["id"].startswith("aux:")
     ]
+    fitted.pop("composite", None)
     fig["spec"] = fitted
     return warnings
 
@@ -375,22 +376,6 @@ def compile_plot(fig):
         scientific_hash=tok["scientific_hash"],
         presentation_hash=tok["presentation_hash"],
     )
-    if "composition" in fig:
-        from sciplot_core.plot_grammar.ir import validate_ir_v2
-        from sciplot_core.plot_grammar.composite import frames
-
-        plan = dict(fig["composition"])
-        if br := plan.get("axis_break"):
-            policy = next(
-                q["domain_rule"] for q in fig["spec"]["scales"] if q["dimension"] == br["axis"]
-            )
-            plan["auto_bounds"] = [
-                end for end in ("minimum", "maximum") if policy[end]["mode"] == "auto"
-            ]
-        ir["composite"] = plan
-        ir.pop("ir_hash")
-        frames(ir)
-        return validate_ir_v2(ir)
     return ir
 
 

@@ -21,10 +21,10 @@ def ornaments(ir, view, panel, graphs, foreground):
     def point(pt):
         return x + w * fraction(pt[0], scales[0]), y + h * (1 - fraction(pt[1], scales[1]))
 
-    def stroke(name, a, b, *, dash=False, arrow=False):
+    def stroke(name, a, b, *, dash=False, arrow=False, pen=0.85):
         style = dict(
             line_color="#56565A" if dash else "#161616",
-            line_width_pt=0.6 if dash or arrow else 0.85,
+            line_width_pt=0.6 if dash or arrow else pen,
             line_style="dashed" if dash else "solid",
         )
         foreground.append(
@@ -87,8 +87,69 @@ def ornaments(ir, view, panel, graphs, foreground):
                 angle=-90 if i else 0,
             )
         )
+
+    def label(name, text, pos, align="center", angle=0, role="axis_label", size=6):
+        style = dict(view["axes"][0]["style"], align_h=align, align_v="center", font_size_pt=size)
+        foreground.append(
+            page_label(name, text, pos, style, layout, role=role, angle=angle, view_id=view["id"])
+        )
+
+    if "waterfall" in plan:
+        right = plan["waterfall"].get("labels", "inline") == "right"
+        for i, layer in enumerate(view["layers"]):
+            cols = ir["datasets"][layer["dataset_id"]]["columns"]
+            px, py = point([cols[k]["values"][-1] for k in "xy"])
+            label(
+                f"trace-{i}",
+                layer["label"],
+                [x + w + 1 if right else px - 1, py if right else py - 1.8],
+                "left" if right else "right",
+            )
+    if "color_key" in ir:
+        key = ir["color_key"]
+        levels = key["limits"]
+
+        def level_y(z):
+            return y + h * (levels[-1] - z) / (levels[-1] - levels[0])
+
+        for i, color in enumerate(key["colors"]):
+            top, bottom = level_y(levels[i + 1]), level_y(levels[i])
+            foreground.append(
+                dict(
+                    type="rect",
+                    path=f"/page1/swatch{i}",
+                    role="colorbar",
+                    settings={
+                        "positioning": "relative",
+                        "xPos": [(x + w + 4) / width],
+                        "yPos": [1 - (top + bottom) / (2 * height)],
+                        "width": [3 / width],
+                        "height": [(bottom - top) / height],
+                        "Fill/hide": False,
+                        "Fill/color": color,
+                        "Border/hide": True,
+                    },
+                )
+            )
+        last = -10
+        for i, z in enumerate(levels):
+            pos = level_y(z)
+            if i and i < len(levels) - 1 and (last - pos < 3.1 or pos - y < 3.1):
+                continue
+            last = pos
+            label(f"scale-{i}", f"{z:.3g}", [x + w + 6.4, pos], "left")
+        label("scale-title", key["title"], [width - 2.6, y + h / 2], angle=-90)
     for j, d in enumerate(plan["decorations"]):
         name = f"guide{j}"
+        if d["type"] == "bracket":
+            left, base = point([d["x1"], d["y"]])
+            right, _ = point([d["x2"], d["y"]])
+            top = base - d.get("tip_mm", 1.1)
+            stroke(name + "a", (left, base), (left, top), pen=0.8)
+            stroke(name + "b", (left, top), (right, top), pen=0.8)
+            stroke(name + "c", (right, top), (right, base), pen=0.8)
+            label(name, d["text"], [(left + right) / 2, top - 1.45], role="annotation")
+            continue
         if d["type"] == "annotation":
             p = point(d["at"])
             if not (x <= p[0] <= x + w and y <= p[1] <= y + h):

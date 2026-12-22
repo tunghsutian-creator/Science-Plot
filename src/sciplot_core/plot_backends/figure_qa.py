@@ -356,6 +356,8 @@ def _native_mark_geometry(
             columns = ir["datasets"][layer["dataset_id"]]["columns"]
             paired = {role: columns[layer["mappings"][role]]["values"] for role in ("x", "y")}
             display = ir.get("display_curves", {}).get(identity, {}).get("curve")
+            if layer["dataset_id"] in ir.get("vector_paths", {}):
+                paired = {"x": settings["xData"], "y": settings["yData"]}
             parts = mark_data_geometry(paired, mark, display=display)
         elif node["type"] == "boxplot":
             parts = mark_data_geometry(coordinates(ir, layer), mark)
@@ -373,7 +375,7 @@ def _native_mark_geometry(
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
             parts = (
                 [Geometry("polygon", points, identity)]
-                if mark["type"] == "errorbar"
+                if mark["type"] == "errorbar" or layer["dataset_id"] in ir.get("vector_paths", {})
                 else polygon_appearance(points, mark)
             )
 

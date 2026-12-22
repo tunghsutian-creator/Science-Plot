@@ -392,6 +392,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
             first,
             any(g["visible"] for g in composite),
             contract_value("canvas.width_mm", resolver.binding),
+            spec.get("composite"),
         )
     if "spokes" in first:
         resolver.resolve("radar:outline", "line", scopes, {})
@@ -620,7 +621,7 @@ def _compile_projected(
         )
     background = _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_grids)
     # The seal owns the detached IR snapshot, including its scientific arrays.
-    return _seal_compiled_figure(
+    ir = _seal_compiled_figure(
         {
             "kind": "sciplot_plot_ir",
             "schema_version": 2,
@@ -631,6 +632,7 @@ def _compile_projected(
                 "background_color": spec["theme"].get("background_color", background).lower(),
             },
             "datasets": datasets,
+            **({"composite": spec["composite"]} if "composite" in spec else {}),
             "scales": [
                 {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
                 for scale in spec["scales"]
@@ -659,3 +661,8 @@ def _compile_projected(
         display,
         scalar_grids,
     )
+    if "composite" in ir:
+        from .composite import frames
+
+        frames(ir)
+    return ir

@@ -75,6 +75,12 @@ def _apply_domains(
             if layer.get("visible", True) and layer[dimension + "_scale"] == scale["id"]
             for value in extent_values(geometries[layer["id"]], dimension)
         ]
+        if dimension == "y":
+            values.extend(
+                d["y"]
+                for d in spec.get("composite", {}).get("decorations", [])
+                if d["type"] == "bracket"
+            )
         rule = scale["domain_rule"]
         automatic = any(rule[endpoint]["mode"] != "fixed" for endpoint in ("minimum", "maximum"))
         if automatic and not values:

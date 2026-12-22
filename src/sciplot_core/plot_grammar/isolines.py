@@ -1,0 +1,165 @@
+"""Piecewise-linear contours. Trace common edges once, preserve holes and missing cells."""
+
+from collections import defaultdict
+from itertools import pairwise
+from math import isfinite
+
+from sciplot_core.policy.visual_identity import VIRIDIS
+from .domain_values import linear_ticks
+
+
+def mesh(points, triangles):
+    if len({p[:2] for p in points}) != len(points):
+        raise ValueError("Field coordinates must be unique.")
+    if triangles is not None:
+        seen = set()
+        for face in triangles:
+            if (
+                len(set(face)) != 3
+                or len(face) != 3
+                or any(type(i) is not int or i < 0 or i >= len(points) for i in face)
+                or tuple(sorted(face)) in seen
+            ):
+                raise ValueError("Use distinct triangles of three zero-based point indices.")
+            seen.add(tuple(sorted(face)))
+            p, q, r = (points[i] for i in face)
+            cross = (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])
+            if abs(cross) < 1e-14:
+                raise ValueError("Degenerate triangular cell.")
+            yield (p, q, r) if cross > 0 else (p, r, q)
+        return
+    grid = {p[:2]: p for p in points}
+    xs, ys = (sorted({p[k] for p in points}) for k in (0, 1))
+    for x, u in pairwise(xs):
+        for y, v in pairwise(ys):
+            keys = [(x, y), (u, y), (u, v), (x, v)]
+            if not all(key in grid for key in keys):
+                continue
+            corners = [grid[key] for key in keys]
+            center = tuple(sum(col) / 4 for col in zip(*corners, strict=True))
+            for a, b in pairwise(corners + [corners[0]]):
+                yield a, b, center
+
+
+def crossing(p, q, z):
+    lo, hi = sorted((p, q), key=lambda p: p[2])
+    if z == hi[2]:
+        return hi[:2]
+    t = (z - lo[2]) / (hi[2] - lo[2])
+    return tuple(lo[k] + t * (hi[k] - lo[k]) for k in (0, 1))
+
+
+def boundaries(faces, level):
+    edges = {}
+    lines = {}
+    for face in faces:
+        corners = []
+        cut = []
+        for a, b in pairwise((*face, face[0])):
+            if a[2] >= level:
+                corners.append(a[:2])
+            if (a[2] >= level) != (b[2] >= level):
+                pt = crossing(a, b, level)
+                corners.append(pt)
+                cut.append(pt)
+        if len(set(corners)) < 3:
+            continue
+        if cut and cut[0] != cut[1]:
+            lines[tuple(sorted(cut))] = None
+        for a, b in pairwise(corners + [corners[0]]):
+            if a == b:
+                continue
+            if (b, a) in edges:
+                del edges[b, a]
+            elif (a, b) in edges:
+                raise ValueError("Overlapping mesh faces.")
+            else:
+                edges[a, b] = None
+    return edges, lines
+
+
+def trace(edges, closed):
+    adjacency = defaultdict(dict)
+    for a, b in edges:
+        adjacency[a][b] = None
+        if not closed:
+            adjacency[b][a] = None
+    starts = sorted(adjacency, key=lambda p: len(adjacency[p]))
+    for first in starts:
+        while adjacency[first]:
+            chain = [first]
+            while adjacency[chain[-1]]:
+                prev = chain[-1]
+                curr = next(iter(adjacency[prev]))
+                del adjacency[prev][curr]
+                if not closed:
+                    del adjacency[curr][prev]
+                chain.append(curr)
+                if curr == first:
+                    break
+            if closed and chain[-1] != first:
+                raise ValueError("Non-manifold contour boundary.")
+            yield chain
+
+
+def field(cols, options):
+    points = list(zip(*(cols[k]["values"] for k in "xyz"), strict=True))
+    faces = list(mesh(points, options.get("triangles")))
+    values = cols["z"]["values"]
+    lo, hi = min(values), max(values)
+    if not faces or lo == hi:
+        raise ValueError("Contours require a varying scalar and at least one complete cell.")
+    levels = options.get("levels")
+    if levels is None:
+        levels = [t for t in linear_ticks([lo, hi]) if lo < t < hi]
+    limits = [lo, *levels, hi]
+    if not all(isfinite(a) and a < b for a, b in pairwise(limits)):
+        raise ValueError("Contour levels must increase strictly inside the measured range.")
+    colors = [VIRIDIS[round(255 * ((a + b) * 0.5 - lo) / (hi - lo))] for a, b in pairwise(limits)]
+    fills, lines = [], []
+    for z, color in zip(limits[:-1], colors, strict=True):
+        edges, segments = boundaries(faces, z)
+        polygon = []
+        # Opposite traversals of the same bridge cancel in the filled compound path.
+        for ring in trace(edges, True):
+            polygon.extend(ring + [polygon[0]] if polygon else ring)
+        if polygon:
+            fills.append((polygon, color))
+        lines.extend(trace(segments, False))
+    return (
+        fills,
+        lines,
+        dict(limits=limits, colors=colors, title=options.get("z_label", cols["z"]["label"])),
+    )
+
+
+def paths(ir):
+    shapes = {}
+    for sid, option in ir["composite"].get("paths", {}).items():
+        cols = ir["datasets"][sid]["columns"]
+        if option["type"] == "contour":
+            fills, lines, ir["color_key"] = field(cols, option)
+        else:
+            xs = cols["x"]["values"]
+            groups = cols["group"]["values"] if "group" in cols else [0] * len(xs)
+            polygons = defaultdict(list)
+            for i, g in enumerate(groups):
+                polygons[g].append(i)
+            fills, lines = [], []
+            for indices in polygons.values():
+                points = [(xs[i], cols["y"]["values"][i]) for i in indices]
+                if len(set(points)) < 3:
+                    raise ValueError("Each polygon needs three distinct vertices.")
+                fills.append((points, None))
+        shapes[sid] = [
+            {"xData": [p[0] for p in line], "yData": [p[1] for p in line]} for line in lines
+        ]
+        for ring, color in reversed(fills):
+            shapes[sid].append(
+                dict(
+                    xPos=[p[0] for p in ring],
+                    yPos=[p[1] for p in ring],
+                    **({"Fill/color": color} if color else {}),
+                )
+            )
+    return shapes
