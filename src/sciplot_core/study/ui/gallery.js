@@ -1,21 +1,29 @@
 import { html, icon, url } from './common.js'
 
-export function panelsView(groups,state) {
-  function tile(p,anchor) {
-    const name = p.name
-    const [w,h] = p.panel_size.split('x')
-    const note = state.context.panel_notes[name] || state.context.panel_pins[name]?.length
-    const locked = state.locked_panels.includes(name)
-    const status = {stale:'待刷新',statistics_pending:'待复核'}[p.status]
-    return `<button class="tile" data-panel="${html(name)}" ${anchor}
-      title="${html(name)}" aria-label="${html(name)}${locked?' 已锁定':''}${note?' 有批注':''}" style="--span:${p.span}">
-      <img loading="lazy" width="${w*10}" height="${h*10}" alt="" draggable="false"
-        src="/api/preview/${url(name)}.png?v=${state.generation}">
-      <span class="caption row"><b>${html(name)}</b>
-        <span class="badges row">${note ? icon('note') : ''}${locked ? icon('lock') : ''}
-        ${status ? `<span class="danger">${status}</span>` : ''}</span></span></button>`
+function cardInfo(p,state) {
+  const name=p.name
+  const note=state.context.panel_notes[name] || state.context.panel_pins[name]?.length
+  const locked=state.locked_panels.includes(name)
+  const status={stale:'待刷新',statistics_pending:'待复核'}[p.status]
+  return {
+    label:name+(locked?' 已锁定':'')+(note?' 有批注':''),
+    caption:`<b>${html(name)}</b><span class="badges row">${note?icon('note'):''}${locked?icon('lock'):''}
+      ${status?`<span class="danger">${status}</span>`:''}</span>`
   }
-  const rows=groups.map(g=>g.panels.map((p,j)=>tile(p,j?'':`id="g${g.index}"`)).join(''))
+}
+
+export function panelCard(p,state,anchor='',src='') {
+  const [w,h]=p.panel_size.split('x')
+  const info=cardInfo(p,state)
+  return `<button class="tile" data-panel="${html(p.name)}" ${anchor}
+      title="${html(p.name)}" aria-label="${html(info.label)}" style="--span:${p.span}">
+      <img loading="lazy" width="${w*10}" height="${h*10}" alt="" draggable="false" ${src?`src="${src}"`:''}>
+      <span class="caption row">${info.caption}</span></button>`
+}
+
+export function panelsView(groups,state) {
+  const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
+    `/api/preview/${url(p.name)}.png?v=${state.generation}`)).join(''))
   return `<div class="grid">${rows.join('')}</div>`
 }
 

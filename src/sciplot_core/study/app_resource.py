@@ -35,7 +35,16 @@ def resource():
 
     scripts = "\n".join(
         inline(k)
-        for k in ("common", "composer", "comparison", "pins", "vector", "viewer", "bridge")
+        for k in (
+            "common",
+            "gallery",
+            "composer",
+            "comparison",
+            "pins",
+            "vector",
+            "viewer",
+            "bridge",
+        )
     )
     page = (
         (UI / "embedded.html")

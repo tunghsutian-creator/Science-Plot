@@ -115,6 +115,10 @@ def prepare(study, base, generation, changeset):
     return doc
 
 
+def signature(state, gen, drift):
+    return project.digest([gen, state["grid"], state["scripts"], state["raw_files"], drift])
+
+
 def rebuild(study, renderer):
     # Serialize duplicate rebuild requests without holding the study's publication lock.
     with project.directory_lock(study.proposals):
@@ -127,12 +131,10 @@ def rebuild(study, renderer):
         if blocked:
             return dict(status="blocked", issues=blocked)
         changeset = {r["table"]: r for r in drift}
-        signature = project.digest(
-            [gen, state["grid"], state["scripts"], state["raw_files"], drift]
-        )
+        key = signature(state, gen, drift)
         with study.locked():
             for other in proposals.listing(study, pending=True):
-                if other.get("rebuild") == signature:
+                if other.get("rebuild") == key:
                     proposals.check_base(study, state, other)
                     return summary(other)
         try:
@@ -166,7 +168,7 @@ def rebuild(study, renderer):
             base_generation=gen,
             base_grid_hash=project.digest(state["grid"]),
         )
-        record = proposals.propose(study, req, renderer, rebuild=(candidate, signature, changeset))
+        record = proposals.propose(study, req, renderer, rebuild=(candidate, key, changeset))
         return summary(record)
 
 

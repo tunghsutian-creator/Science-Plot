@@ -106,6 +106,46 @@ function selectTab(next) {
   render()
   window.scrollTo(0,0)
 }
+let rebuildIssue
+function showUpstream(){
+  const bar=$('#upstream'), key=state.rebuild_key
+  const changes=state.drift.filter(d=>['prepared_changed','statistics_pending'].includes(d.code))
+  const review=key&&state.reviews.find(r=>r.rebuild===key&&!r.stale)
+  if(rebuildIssue?.key!==key)rebuildIssue=null
+  bar.hidden=!changes.length || !!(review&&tab==='reviews'&&active()===review)
+  if(bar.hidden)return
+  const stats=changes.find(d=>d.code==='statistics_pending')
+  const blocked=state.drift.find(d=>d.code!=='prepared_changed'||d.actual===null)
+  if(stats)bar.textContent=`${stats.name} 的统计结果待复核`
+  else if(blocked)bar.textContent=`请先核对上游文件 · ${blocked.path}`
+  else if(review)bar.innerHTML=`数据更新待审<button data-rebuild="${review.proposal_id}">查看对比</button>`
+  else if(rebuildIssue)bar.textContent=rebuildIssue.message
+  else bar.innerHTML='上游数据已更新<button data-rebuild="">一键增量重建</button>'
+}
+$('#upstream').onclick=e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  if(b.dataset.rebuild)return choose(b.dataset.rebuild)
+  const key=state.rebuild_key
+  perform(b,async()=>{
+    const result=await api('rebuild',{})
+    return ()=>{
+      if(result.status==='pending'){
+        const row=state.reviews.find(r=>r.proposal_id===result.proposal_id)
+        if(row&&!row.stale)choose(row.proposal_id)
+        return
+      }
+      if(key!==state.rebuild_key||result.status==='current')return
+      const message=result.status==='locked_conflict'?
+        `${result.locked_panels.join('、')} 已锁定，无法同步更新`:
+        result.status==='statistics_pending'?
+          `${[...new Set(result.issues.map(i=>i.name))].join('、')} 的统计结果待复核`:
+          '请先核对上游文件'
+      rebuildIssue={key,message}
+      showUpstream()
+    }
+  })
+}
 function render() {
   const field = document.activeElement
   const focus = field.dataset.panel
@@ -118,13 +158,20 @@ function render() {
   if(!$('#options').matches(':popover-open'))$('#options').innerHTML=menu(state)
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
+  showUpstream()
+  const groups=state.grid.filter(g=>g.panels.length)
+  const scopes=groups.some(isSI)&&groups.some(g=>!isSI(g))
+  if(!scopes)scope='all'
+  const todos=groups.reduce((n,g)=>n+g.panels.filter(p=>annotated(p.name)).length,0)
+  if(!todos)flags.delete('note')
+  if(!state.locked_panels.length)flags.delete('lock')
   $('#tools').hidden = tab !== 'figures'
   $('#tools').setAttribute('aria-expanded',expanded)
   $('#tools').classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
-  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
+  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures(scopes,todos)
   if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
     image:preview,save:savePlate,report:notify,inspect:openPanel,exportPage
   })
@@ -170,16 +217,16 @@ function gallery() {
   if (!state.figure_count) return '<section class="empty">等待提交建图方案</section>'
   return items || '<section class="empty">没有匹配的分图 <button data-action="reset">清除筛选</button></section>'
 }
-function figures() {
-  const todos = state.grid.flatMap(g=>g.panels).filter(p=>annotated(p.name)).length
+function figures(scopes,todos) {
+  const jumps=state.grid.map((g,i)=>!g.panels.length||isSI(g)!==(scope==='si') ? '' :
+    `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).filter(Boolean)
   return `<div class="toolbar row ${expanded ? 'expanded glass' : ''}">
-    <div class="scope">${Object.entries({all:'全部',body:'正文',si:'SI'}).map(([id,text]) =>
-      `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>
-    <div class="jumps">${state.grid.map((g,i) => !g.panels.length || isSI(g) && scope!=='si' || !isSI(g) && scope==='si' ? '' :
-      `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).join('')}</div>
+    ${scopes?`<div class="scope">${Object.entries({all:'全部',body:'正文',si:'SI'}).map(([id,text]) =>
+      `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>`:''}
+    ${jumps.length>1?`<div class="jumps">${jumps.join('')}</div>`:''}
     <div class="filters">
       <label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>
-      ${['note','lock'].map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
+      ${['note','lock'].filter(k=>k==='note'?todos:state.locked_panels.length).map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
     </div></div><div id="groups">${gallery()}</div>`
 }
 

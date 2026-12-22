@@ -233,3 +233,43 @@ def test_independent_plate_export(tmp_path, monkeypatch):
         with pytest.raises(HTTPError, match="409"):
             request(server, "plate/export", base)
         assert svg.read_bytes() == b"external"
+
+
+def test_rebuild_from_workbench(tmp_path):
+    from sciplot_core.study import handle
+
+    handle(tmp_path, dict(op="init"))
+    source = tmp_path / "prepared/data.csv"
+    source.write_text("x,y\n1,2\n2,3\n3,4\n")
+    panel = dict(
+        name="A",
+        rule_id="composite_plot",
+        source="prepared/data.csv",
+        x="x",
+        y="y",
+        layers=[dict(type="line")],
+    )
+    q = handle(tmp_path, dict(op="propose", kind="create", figures=[panel]))
+    handle(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
+    with running(tmp_path) as server:
+
+        def call(route="rebuild", args=None):
+            return json.load(request(server, route, {} if route == "rebuild" else args))
+
+        assert call()["status"] == "current"
+        source.write_text("x,y\n1,2.0\n2,3\n3,4\n")
+        assert call()["status"] == "current" and not call("state")["drift"]
+        source.write_text("x,y\n1,5\n2,3\n3,4\n")
+        call("lock", dict(lock="A"))
+        assert call()["status"] == "locked_conflict"
+        call("lock", dict(unlock="A"))
+        change = call()
+        assert change["status"] == "pending" and change == call()
+        state = call("state")
+        assert len(state["reviews"]) == 1
+        assert state["reviews"][0]["rebuild"] == state["rebuild_key"]
+        assert not state["reviews"][0]["stale"]
+        source.write_text("x,y\n1,6\n2,3\n3,4\n")
+        assert call("state")["reviews"][0]["stale"]
+        source.unlink()
+        assert call()["status"] == "blocked"

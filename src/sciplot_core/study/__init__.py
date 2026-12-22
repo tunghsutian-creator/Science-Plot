@@ -86,14 +86,25 @@ def brief(study, *, sidebar=False):
         ],
     )
     if sidebar:
+        from .rebuild import signature
+
+        key = signature(state, gen, drift) if drift else None
         result.update(
+            rebuild_key=key,
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
             initial_plate=composer.initial(),
             plate_label=label_style,
             grid_hash=project.digest(state["grid"]),
-            reviews=[dict(p, stale=proposals.stale(state, gen, p)) for p in pending],
+            reviews=[
+                dict(
+                    p,
+                    stale=proposals.stale(state, gen, p)
+                    or ("rebuild" in p and p["rebuild"] != key),
+                )
+                for p in pending
+            ],
             lineage=dict(**links, raw=state["raw_files"], scripts=state["scripts"]),
             figures_path=str(study.root / "figures"),
             delivery=preflight.delivery(study, state, gen),

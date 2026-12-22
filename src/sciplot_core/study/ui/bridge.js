@@ -146,26 +146,21 @@ async function renderApp(ticket) {
     }
     return
   }
-  const group=study.grid[groupIndex]
-  if(!group || !study.grid.some(g=>g.panels.length)){
+  const groups=study.grid.filter(g=>g.panels.length)
+  const group=groups.find(g=>g===study.grid[groupIndex])||groups[0]
+  if(!group){
     content.innerHTML='<div class="empty">等待建图</div>';return
   }
-  select(study.grid.map(g=>g.title),groupIndex,i=>{groupIndex=i;selected=null;show(mode)})
-  if(!group.panels.length){content.textContent='暂无分图';return}
+  if(groups.length>1)select(groups.map(g=>g.title),groups.indexOf(group),i=>{
+    groupIndex=study.grid.indexOf(groups[i]);selected=null;show(mode)
+  })
   content.className='grid'
-  for(const p of group.panels){
-    const b=document.createElement('button')
-    b.className='tile'
-    b.title=p.name
-    b.style.setProperty('--span',p.span)
-    b.style.setProperty('--ratio',p.panel_size.replace('x','/'))
-    b.onclick=()=>openDetail(p.name)
-    content.append(b)
-  }
+  content.innerHTML=group.panels.map(p=>panelCard(p,study)).join('')
+  for(const b of content.children)b.onclick=()=>openDetail(b.dataset.panel)
   for(const b of content.children){
-    const {src}=await tool('image',{panel:b.title})
+    const {src}=await tool('image',{panel:b.dataset.panel})
     if(ticket!==epoch)return
-    b.innerHTML=`<img alt="${html(b.title)}" src="${html(src)}">`
+    b.querySelector('img').src=src
   }
 }
 let slides=[],writing=Promise.resolve()
@@ -188,6 +183,14 @@ const presentApp=lightbox({
       study.context=result.context
       study.locked_panels=result.locked_panels
       done?.()
+      const name=data.selected_panel||data.lock||data.unlock
+      const card=document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
+      if(card){
+        const panel=study.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+        const info=cardInfo(panel,study)
+        card.setAttribute('aria-label',info.label)
+        card.querySelector('.caption').innerHTML=info.caption
+      }
       if($('#viewer').open)presentApp(study,selected,slides)
     }).catch(alertError)
   }

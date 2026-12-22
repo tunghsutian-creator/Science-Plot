@@ -288,6 +288,8 @@ class Handler(BaseHTTPRequestHandler):
                 return exports.page_export(self.server.study, data, self.server.renderer)
             case ["api", "plate"]:
                 return composer.save(self.server.study, data)
+            case ["api", "rebuild"]:
+                req = dict(op="rebuild")
             case ["api", "theme"]:
                 req = dict(
                     op="propose",
