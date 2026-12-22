@@ -1,0 +1,39 @@
+# SciPlot-Bench
+
+All inputs are generated locally. Use a development environment with the dependencies from the repository root, including PyMuPDF for verification. The study fixture sets its own home and is deleted on exit.
+
+```sh
+mkdir -p .tmp_verify
+PYTHONPATH=src python -m benchmarks.sciplot_bench.run .tmp_verify 1
+PYTHONPATH=src python -m benchmarks.sciplot_bench.run .tmp_verify 4
+```
+
+Each invocation starts a fresh process. Three basic tasks cover tensile mechanics, powder diffraction and Raman spectroscopy. Five composite tasks cover a distribution, polar order, a scalar field, a ternary mesh and offset spectra. Assembly, a no-op rebuild, a single-table rebuild and a theme change complete the twelve tasks. Every task gets one attempt. The assertions check eight single-panel vectors and one plate, including physical dimensions, group IDs, text and the absence of bitmap artwork. The five example sheets must exactly reproduce the supplied observations.
+
+On the development Apple silicon Mac, three interleaved runs per worker setting gave the following medians in seconds. The creation timer covers the two create proposals for eight figures, including worker startup. Total time includes other proposals, review, file verification, exports, temporary data and shutdown. The shorter workload pays for worker startup more than once.
+
+| Workers | Cold creation | Full suite | First pass | Layered SVG |
+|---|---:|---:|---:|---:|
+| 1 | 3.015 | 6.144 | 12/12 | 9/9 |
+| 4 | 2.759 | 6.467 | 12/12 | 9/9 |
+
+## MCP tokens
+
+```sh
+python -m benchmarks.sciplot_bench.tokens .tmp_verify /path/to/v4/skill/scripts/sciplot /path/to/v5/skill/scripts/sciplot /path/to/v6/skill/scripts/sciplot
+```
+
+The optional measurement script uses tiktoken 0.14.0 with o200k_base. Each build opens a separate four-row tensile study, selects its only panel, requests the default brief and unfiltered catalog, then proposes a width change from 60 to 120 mm. Both counts include the exact tool output, once as joined text blocks and once as the compact UTF-8 JSON result including structured data, app attachments and the error flag. The JSON-RPC envelope is excluded. SKILL.md is counted once as plain text in either comparison. This measures fixture payload size. Host billing depends on how the host handles tool outputs. IDs and temporary paths can shift counts slightly.
+
+| Item | 4.0.0 text / full | 5.1.3 text / full | 6.0.0 text / full |
+|---|---:|---:|---:|
+| SKILL.md | 1910 / 1910 | 341 / 341 | 371 / 371 |
+| brief | 314 / 344 | 13 / 802 | 13 / 806 |
+| rules_catalog | 3995 / 4342 | 11 / 878 | 11 / 878 |
+| propose | 907 / 946 | 20 / 603 | 19 / 600 |
+
+The full brief grew relative to 4.0.0 because it carries a selected-panel thumbnail. The unfiltered catalog in 6.0 returns an index. Request one rule to retrieve its complete contract.
+
+## Public release checks
+
+Run `python scripts/public_release.py --policy LOCAL_JSON --history --package ZIP --snapshot NEW_ZIP` from the root. Keep the local policy outside distributed files. Supply nonempty arrays named `terms` (private identifiers and distinctive row fragments) and `digests` (protected SHA-256 hashes). Optional `vendor_binaries` maps previously reviewed binary SHA-256 values to the specific build home prefixes they contain. Unknown matches block export. Exit 2 isolates historical findings from a clean snapshot. Exit 1 blocks an unsafe source tree or archive. Review rendered images individually as well as their metadata. The snapshot includes the audited source and excludes the Git database and local policy.

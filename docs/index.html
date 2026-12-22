@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SciPlot 6 · The figure atlas</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color-scheme:light;--bg:#f5f5f7;--ink:#1d1d1f;--muted:#626268;--card:#fff;--tint:#0071e3;--line:#15152415;--glass:#ffffffbf;--lift:0 1px 2px #00000009,0 12px 42px #0000000c;--ease:cubic-bezier(.22,1,.36,1)}
+:root[data-mode=dark]{color-scheme:dark;--bg:#111113;--ink:#f5f5f7;--muted:#acacb5;--card:#222226;--tint:#61adff;--line:#ffffff20;--glass:#222226bd;--lift:0 1px 0 #ffffff0a inset,0 14px 36px #0005}
+body{margin:0;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+header,main,footer{width:min(1112px,92%);margin:auto}
+header,nav,.links,.row,footer{display:flex;align-items:center;gap:10px}
+header,footer{justify-content:space-between}
+header{height:82px}
+a,button{font:inherit;color:inherit;text-decoration:none;cursor:pointer;touch-action:manipulation}
+button{border:0;background:none;padding:0}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--tint);outline-offset:4px}
+.logo{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:660;letter-spacing:-.045em}
+.logo svg{width:33px;height:33px}
+nav{font-size:14px;font-weight:500;gap:24px}
+nav a:hover,footer a:hover{color:var(--tint)}
+.glass{background:var(--glass);border-radius:99px;box-shadow:inset 0 1px 0 #fff4,inset 0 0 0 1px #ffffff16,0 5px 20px #0000000c;-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
+#theme,.close{display:grid;place-items:center;width:38px;height:38px}
+#theme svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+[data-mode=light] .sun,[data-mode=dark] .moon{display:none}
+#cover{display:grid;grid-template-columns:45fr 55fr;gap:42px;align-items:center;min-height:640px;padding:30px 0 52px}
+.overline{display:block;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--muted)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{letter-spacing:-.048em;line-height:1.04}
+h1{font-size:clamp(58px,6.2vw,84px);margin:19px 0 25px;letter-spacing:-.064em}
+h1 span{display:block;color:var(--muted)}
+p{color:var(--muted);text-wrap:pretty}
+.intro p{font-size:21px;line-height:1.42;max-width:390px;letter-spacing:-.02em}
+.links{flex-wrap:wrap;margin-top:30px}
+.pill{display:inline-flex;justify-content:center;align-items:center;gap:7px;background:var(--card);box-shadow:0 1px 4px #0001;border-radius:50px;padding:11px 20px;font-size:15px;font-weight:530;transition:transform .3s var(--ease)}
+.primary{background:#0071e3;color:white}
+.pill:hover{transform:translateY(-2px)}
+.print{background:white;display:grid;place-items:center;width:100%;min-width:0;cursor:zoom-in;border-radius:20px;box-shadow:var(--lift);overflow:hidden;padding:10px}
+.print img{display:block;width:100%;max-width:100%;height:auto}
+.hero{max-width:568px;justify-self:end;position:relative}
+.hero:before{content:"";position:absolute;inset:-6% -5%;background:radial-gradient(ellipse at 30% 55%,#31b3cd27,transparent 66%),radial-gradient(ellipse at 74% 43%,#7474ef27,transparent 68%);z-index:-1;filter:blur(30px)}
+section{padding:78px 0}
+#explore{border-top:1px solid var(--line);padding-top:54px}
+h2{font-size:clamp(36px,4.2vw,54px)}
+.row{justify-content:space-between;flex-wrap:wrap}
+#tabs{padding:5px;display:flex;flex-wrap:wrap;gap:2px}
+#tabs button{font-size:14px;font-weight:540;color:var(--muted);padding:9px 16px;border-radius:99px}
+#tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#stage{margin-top:32px;display:grid;grid-template-columns:minmax(0,2.2fr) minmax(260px,1fr);gap:50px;align-items:center}
+#detail{height:420px}
+#detail img{max-height:395px;object-fit:contain}
+h3{font-size:34px;margin:12px 0 18px}
+#stage p{font-size:17px}
+#stage .links{margin-top:23px}
+details{margin-top:20px;font-size:14px}
+summary{color:var(--tint);font-weight:550;cursor:pointer}
+pre{padding:18px;background:var(--card);border-radius:14px;max-height:280px;overflow:auto;font-size:12px}
+#bench{display:grid;grid-template-columns:1fr 1.6fr;gap:42px;align-items:center;border-top:1px solid var(--line)}
+#bench p{margin-top:22px;font-size:18px}
+#bench img{display:block;width:100%;border-radius:18px;box-shadow:var(--lift)}
+footer{border-top:1px solid var(--line);padding:28px 0 42px;color:var(--muted);font-size:14px;flex-wrap:wrap}
+dialog{padding:0;border:none;border-radius:18px;max-width:96vw;max-height:95vh;background:white}
+dialog img{display:block;max-height:94vh;width:94vw;object-fit:contain}
+dialog::backdrop{background:#11111b88;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.close{position:fixed;top:18px;right:18px;font-size:23px;color:var(--ink)}
+@media(max-width:920px){
+ #cover{min-height:0;gap:25px}h1{font-size:52px}.intro p{font-size:18px}
+ #stage{gap:30px}#detail{height:340px}#detail img{max-height:316px}
+ #tabs{margin-top:18px}#bench{grid-template-columns:1fr 1.3fr}
+}
+@media(max-width:720px){
+ header,main,footer{width:calc(100% - 36px)}header{height:68px}.logo{font-size:20px}.logo svg{width:30px;height:30px}nav{gap:15px}
+ #cover,#stage,#bench{display:flex;flex-direction:column;align-items:stretch}
+ #cover{padding:32px 0 42px;gap:32px}.intro{text-align:center}.intro p{font-size:17px;max-width:340px;margin:auto}
+ h1{font-size:clamp(46px,12.4vw,62px);margin:11px 0 17px}
+ .intro .links{justify-content:center;margin-top:21px}.pill{font-size:14px;padding:10px 17px}
+ .hero{margin:auto}.print{border-radius:15px;padding:6px}
+ #explore,section{padding:42px 0}#tabs{display:grid;grid-template-columns:repeat(3,1fr);width:100%;border-radius:20px;margin-top:12px}
+ #tabs button{padding:9px 7px;font-size:13px}#stage{margin-top:24px;gap:22px}#detail{height:auto;min-height:206px}#detail img{max-height:360px}
+ h3{font-size:30px;margin:8px 0 11px}#stage p{font-size:16px}#bench{gap:28px}
+ footer{font-size:13px}pre{font-size:11px}
+}
+@media(max-width:390px){nav a:first-child{display:none}}
+</style>
+<script src="assets/specs.js"></script>
+</head>
+<body>
+<header>
+<a class="logo" href="#cover"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><g stroke="var(--bg)" stroke-linecap="round" fill="none"><path d="M7 26C16 26 14 13 20 13S24 26 33 26" stroke-width="2.5"/><path d="M7 30C18 30 22 10 33 10" stroke-width="1.7" opacity=".65"/></g></svg>SciPlot</a>
+<nav><a href="#explore">Atlas</a><a href="#bench">Workbench</a><button class="glass" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24"><path class="moon" d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button></nav>
+</header>
+<main>
+<section id="cover">
+<div class="intro">
+<span class="overline">SciPlot 6.0 for Apple silicon</span>
+<h1>Five figures.<span>One sheet.</span></h1>
+<p>Explore the observations, drawing instructions and editable vectors behind a 180 × 170 mm plate.</p>
+<div class="links"><a class="pill primary" href="#explore">Explore figures</a><a class="pill" href="assets/showcase_plate.pdf" download>Download PDF</a></div>
+</div>
+<button class="print hero" aria-label="Enlarge the complete plate"><img src="assets/showcase_plate.svg" alt="Five synthetic experiments at their original print sizes" width="180" height="170"></button>
+</section>
+<section id="explore">
+<div class="row"><h2>Figure atlas</h2><div id="tabs" class="glass" role="group" aria-label="Choose a figure"></div></div>
+<div id="stage">
+<button class="print" id="detail" aria-label="Enlarge this figure"><img alt="" id="plot"></button>
+<div aria-live="polite">
+<span class="overline" id="dimensions"></span><h3 id="title"></h3><p id="summary"></p>
+<div class="links"><a class="pill" download id="svg">SVG</a><a class="pill" download id="pdf">PDF</a><a class="pill" href="assets/Source%20Data.xlsx" download>Data</a></div>
+<details><summary>View declaration</summary><pre id="code" tabindex="0"></pre></details>
+</div></div>
+</section>
+<section id="bench">
+<div><h2>Review the work.</h2><p>Pin a comment to a curve. Check the next proposal against the original. Lock the figure when it’s ready.</p>
+<div class="links"><a class="pill primary" download href="assets/atlas.zip">Get the example project</a></div></div>
+<img src="assets/workbench.png" width="1280" alt="Local SciPlot workbench with five synthetic panels">
+</section>
+</main>
+<footer><span>SciPlot 6.0 · Synthetic data only</span><a href="https://github.com/tunghsutian-creator/Science-Plot">Source on GitHub ↗</a></footer>
+<dialog><img alt=""><button class="glass close" aria-label="Close">×</button></dialog>
+<script>
+const $ = s=>document.querySelector(s)
+const root=document.documentElement
+root.dataset.mode=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
+$('#theme').onclick=()=>root.dataset.mode=root.dataset.mode==='light'?'dark':'light'
+const panels=[
+ ['Raincloud','raincloud','A distribution in three layers','Each group has 12 observations. The half curves use a Gaussian kernel. The bridge compares the first and last groups by an exact two-sided permutation test (p < 0.001).'],
+ ['Polar','orientation','A preferred direction','The 120 angles are sampled every 3°. The radius records order on a common scale from zero to one.'],
+ ['Contour','phase','A scalar field','Colour bands connect equal values on a 26 × 21 grid. A reference ellipse outlines the first region.'],
+ ['Ternary','ternary','Three components','Each of the 45 compositions sums to eight parts. The triangle shows percentages, while the workbook keeps each original component and yield.'],
+ ['Spectra','spectra','One intensity scale','Six synthetic spectra span 25–150 °C. A constant offset separates the traces. The shaded interval tracks a moving peak.'],
+ ['Plate','showcase_plate','The complete plate','Five panels fit the six-column grid at native size. Two 2.5 mm gaps separate the rows. The lettering follows reading order.']
+]
+function select(i){
+ const [short,name,title,description]=panels[i]
+ const figure=requests[0].figures[i]
+ $('#plot').src='assets/'+name+'.svg'
+ $('#plot').alt=title
+ $('#svg').href=$('#plot').src
+ $('#pdf').href='assets/'+name+'.pdf'
+ $('#dimensions').textContent=(figure?'Fig. 1'+String.fromCharCode(97+i)+' · '+figure.panel_size.replace('x',' × '):'Fig. 1 · 180 × 170')+' mm'
+ $('#title').textContent=title
+ $('#summary').textContent=description
+ $('#code').textContent=JSON.stringify(figure||requests[1],null,2)
+ $('details').open=false
+ for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.textContent===short)
+}
+panels.forEach(([label],i)=>{
+ const b=document.createElement('button')
+ b.textContent=label
+ b.onclick=()=>select(i)
+ $('#tabs').append(b)
+})
+select(0)
+const modal=$('dialog')
+for(const b of document.querySelectorAll('.print'))b.onclick=()=>{
+ const image=b.querySelector('img')
+ modal.querySelector('img').src=image.src
+ modal.querySelector('img').alt=image.alt
+ modal.showModal()
+}
+modal.onclick=()=>modal.close()
+</script>
+</body>
+</html>

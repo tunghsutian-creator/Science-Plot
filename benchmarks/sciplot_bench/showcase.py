@@ -285,7 +285,29 @@ def publish(root, figures, target):
             if not path.exists() or payload != path.read_bytes():
                 path.write_bytes(payload)
     shutil.copyfile(folder / "Source Data.xlsx", target / "Source Data.xlsx")
-    (target / "specs.json").write_text(json.dumps(figures, ensure_ascii=False, indent=2) + "\n")
+    from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+    from io import BytesIO
+
+    specs = [
+        dict(op="propose", kind="create", figures=figures),
+        dict(op="propose", kind="compose", group="Fig1", cells=CELLS),
+    ]
+    (target / "specs.js").write_text(
+        "const requests = " + json.dumps(specs, ensure_ascii=False, indent=2) + ";\n"
+    )
+    archive = BytesIO()
+    with ZipFile(archive, "w") as bundle:
+        for path in sorted((root / "prepared").glob("*.csv")):
+            bundle.writestr(
+                ZipInfo("prepared/" + path.name), path.read_bytes(), compress_type=ZIP_DEFLATED
+            )
+        for spec in specs:
+            bundle.writestr(
+                ZipInfo(spec["kind"] + ".json"),
+                json.dumps(spec, ensure_ascii=False, indent=2),
+                compress_type=ZIP_DEFLATED,
+            )
+    (target / "atlas.zip").write_bytes(archive.getvalue())
 
 
 if __name__ == "__main__":
