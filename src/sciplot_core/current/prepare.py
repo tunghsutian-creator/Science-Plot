@@ -250,16 +250,18 @@ def extra_columns(headers, opts, grid):
     return cols
 
 
-def measurements(request, name, rule, cache, *, independent=None, channels=None):
+def measurements(request, name, rule, cache, *, independent=None, layers=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
+    used_labels = set()
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
         cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
         grid = rule.get("marks") == "grid"
         cols.update(extra_columns(headers, opts, grid))
-        if channels:
-            cols.update({k: index_for(headers, v) for k, v in channels[i].items()})
+        if layers:
+            kind, channels = layers[i]
+            cols.update({k: index_for(headers, v) for k, v in channels.items()})
         start, sr, ur = _metadata(table, cols, opts)
         if (
             rule.get("sample_blocks")
@@ -333,11 +335,17 @@ def measurements(request, name, rule, cache, *, independent=None, channels=None)
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
         )
-        sample = str(opts.get("label") or region.get("sample_value") or Path(table.name).stem)
+        if layers and "label" not in opts:
+            sample = str(opts.get("sample_id") or region.get("sample_value") or headers[cols["y"]])
+            if sample in used_labels:
+                sample = f"{sample} · {kind} {i + 1}"
+        else:
+            sample = str(opts.get("label") or region.get("sample_value") or Path(table.name).stem)
         if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
             sample += " (fit)"
-        if not sample.strip() or any(item["sample"] == sample for item in records):
+        if not sample.strip() or sample in used_labels:
             raise ValueError("Provide a distinct nonempty label for every series.")
+        used_labels.add(sample)
         if "y_low" in values and any(
             not lo <= y <= hi
             for lo, y, hi in zip(

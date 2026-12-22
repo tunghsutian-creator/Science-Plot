@@ -165,6 +165,56 @@ def test_same_sample_keeps_series_in_workbooks(tmp_path, layout):
             assert ("Sample", "Series", "Time (s)", "Intensity") in sheet
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_layer_labels_follow_selected_sample_rows(tmp_path, explicit):
+    data = (
+        "Time (s),Force (N),Time (s),Force (N)\nNylon,Nylon,PET,PET\n0,1,0,10\n1,2,1,20\n2,4,2,40\n"
+    )
+    layers = [dict(type="line", x=i, y=i + 1) for i in (0, 2)]
+    if explicit:
+        layers[0].update(sample_id="A", label="Control")
+        layers[1].update(sample_id="B")
+    page = make(tmp_path, data, sample_row=1, panel_size="120x55", layers=layers)
+    labels = ("Control", "B") if explicit else ("Nylon", "PET")
+    samples = ("A", "B") if explicit else labels
+    words = {word[4] for word in page.get_text("words")}
+    assert set(labels) <= words
+    handle(tmp_path, dict(op="export", formats=["pdf"]))
+    assert handle(tmp_path, dict(op="deliver"))["verified"] == 1
+    for path in ("exports/submission/Source Data.xlsx", "delivery/source-data.xlsx"):
+        book = load_workbook(tmp_path / path, read_only=True)
+        try:
+            rows = [
+                tuple(v for v in row if v is not None)
+                for row in book.active.values
+                if row[0] in samples
+            ]
+        finally:
+            book.close()
+        assert rows == [
+            (samples[j], i, v)
+            for j, group in enumerate([[1, 2, 4], [10, 20, 40]])
+            for i, v in enumerate(group)
+        ]
+
+
+def test_sample_row_overlay_preserves_single_measured_set(tmp_path):
+    make(
+        tmp_path,
+        "X,Y\nNylon,Nylon\n0,1\n1,2\n2,4\n",
+        x=0,
+        y=1,
+        sample_row=1,
+        layers=[dict(type="line"), dict(type="scatter")],
+    )
+    handle(tmp_path, dict(op="export", formats=["pdf"]))
+    book = load_workbook(tmp_path / "exports/submission/Source Data.xlsx", read_only=True)
+    try:
+        assert list(book.active.values)[1:] == [("Nylon", 0, 1), ("Nylon", 1, 2), ("Nylon", 2, 4)]
+    finally:
+        book.close()
+
+
 def test_numeric_sample_column(tmp_path):
     make(
         tmp_path,

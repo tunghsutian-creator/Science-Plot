@@ -65,7 +65,7 @@ def build_composite(req, doc, cache, contract, rule):
             plan["polar"] = options
     plan["decorations"] = []
     inputs = []
-    channels = []
+    bindings = []
     definitions = []
     for layer in req["layers"]:
         kind = layer["type"]
@@ -90,11 +90,11 @@ def build_composite(req, doc, cache, contract, rule):
             extras["line"] = {"closed"}
         only_keys(layer, BINDINGS | {"type", "derived", *dims} | extras.get(kind, set()))
         sid = f"source:{len(inputs)}"
-        channels.append({k: layer[k] for k in ("z", "group") if k in layer})
+        channels = {k: layer[k] for k in ("z", "group") if k in layer}
         if mode == "ternary":
             if kind == "contour" and not layer.get("triangles"):
                 raise ValueError("Declare ternary contour triangles explicitly.")
-            channels[-1]["c"] = layer.get("c", req.get("c"))
+            channels["c"] = layer.get("c", req.get("c"))
         if layer.get("closed"):
             plan.setdefault("closed", []).append(sid)
         if kind in ("polygon", "contour"):
@@ -116,7 +116,7 @@ def build_composite(req, doc, cache, contract, rule):
                     if not {"low", "high"} <= layer.keys():
                         raise ValueError("Specify both envelope limits.")
                     path["envelope"] = True
-                    channels[-1]["upper"] = layer["high"]
+                    channels["upper"] = layer["high"]
                 if not 0 <= path["opacity"] <= 1:
                     raise ValueError("Polygon opacity must be a fraction.")
             plan.setdefault("paths", {})[sid] = path
@@ -132,14 +132,10 @@ def build_composite(req, doc, cache, contract, rule):
                     for role, dim in zip("xy", dims[:2], strict=True)
                 }
             )
-        if "upper" in channels[-1]:
+        if "upper" in channels:
             row["y"] = row.pop("low")
             row.pop("high")
-        row.setdefault("label", str(row.get("sample_id") or row.get("y") or req.get("y") or kind))
-        if any(r["label"] == row["label"] for r in inputs):
-            if "label" in layer:
-                raise ValueError("Provide unique layer labels.")
-            row["label"] += f" · {kind} {len(inputs) + 1}"
+        bindings.append((kind, channels))
         if kind == "fit":
             row["series_role"] = "fit"
         inputs.append(row)
@@ -157,7 +153,7 @@ def build_composite(req, doc, cache, contract, rule):
     stack = plan.get("stack")
     independent = {"x": "y", "y": "x"}[stack["share"]] if stack else None
     data, records, coords, _ = measurements(
-        query, name, rule, cache, independent=independent, channels=channels
+        query, name, rule, cache, independent=independent, layers=bindings
     )
     if stack:
         from .contracts import _check_axis
