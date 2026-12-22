@@ -165,9 +165,15 @@ function render() {
   const todos=groups.reduce((n,g)=>n+g.panels.filter(p=>annotated(p.name)).length,0)
   if(!todos)flags.delete('note')
   if(!state.locked_panels.length)flags.delete('lock')
-  $('#tools').hidden = tab !== 'figures'
-  $('#tools').setAttribute('aria-expanded',expanded)
-  $('#tools').classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
+  const tools=$('#tools')
+  tools.hidden = tab !== 'figures' || !groups.length
+  const searchOnly=groups.length===1 && !todos && !state.locked_panels.length
+  tools.classList.toggle('search-only',searchOnly)
+  tools.innerHTML=icon(searchOnly?'search':'filter')
+  tools.title=searchOnly?'搜索分图（/）':'搜索、跳转与筛选'
+  tools.setAttribute('aria-label',tools.title)
+  tools.setAttribute('aria-expanded',expanded)
+  tools.classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
@@ -218,6 +224,7 @@ function gallery() {
   return items || '<section class="empty">没有匹配的分图 <button data-action="reset">清除筛选</button></section>'
 }
 function figures(scopes,todos) {
+  if(!state.figure_count)return gallery()
   const jumps=state.grid.map((g,i)=>!g.panels.length||isSI(g)!==(scope==='si') ? '' :
     `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).filter(Boolean)
   return `<div class="toolbar row ${expanded ? 'expanded glass' : ''}">
@@ -265,7 +272,7 @@ document.addEventListener('keydown', e => {
   if(viewer.open)return
   if(key==='escape'&&expanded)$('#tools').click()
   if(tab!=='figures'||e.target.matches('textarea,input,select'))return
-  if (key==='/') {
+  if (key==='/' && state.figure_count) {
     e.preventDefault()
     if (!expanded && $('#tools').offsetWidth) $('#tools').click()
     $('#search').focus()

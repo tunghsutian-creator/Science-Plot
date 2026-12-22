@@ -96,10 +96,9 @@ export function review(p,reviews,mode,feedback,spec) {
   const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
   if(!canSlide)mode='both'
   return `<section class="review">
-    ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="待审方案">${reviews.map(q =>
-      `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${html(q.agent)} · ${html(q.title)}</option>`).join('')}</select>${icon('down')}</div>` : ''}
-    <div class="row between review-top"><div><h2>${html(p.title)}</h2>
-      </div>
+    <div class="row between review-top">
+      ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="待审方案">${reviews.map(q =>
+        `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${html(q.agent)} · ${html(q.title)}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(p.title)}</h2>`}
       ${items.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}

@@ -92,6 +92,9 @@ select { appearance: none; width: 100%; padding-right: 29px; text-overflow: elli
   background:var(--card);color:var(--ink);border-radius:25px;font-size:13px;
   box-shadow:var(--sheen),0 2px 9px #0001}
 #toast button {flex:none;background:var(--soft);font-weight:580}
+@media(min-width:871px) {
+  body:has(.composer) > #toast:has(button) {left:auto;right:var(--gap);max-width:318px}
+}
 
 /* Navigation and finder */
 header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: center; gap: 18px; border-radius: 24px; padding: 13px 17px }
@@ -122,6 +125,13 @@ header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: ce
 .actions button, .viewer-bar button { padding: 0; width: 36px; height: 36px; color: var(--ink) }
 .actions svg { width: 20px; height: 20px }
 #tools { display: none }
+#tools.search-only { display:inline-flex }
+body:has(#tools.search-only) .toolbar:not(.expanded) { display:none }
+@media(min-width:701px) {
+  body:has(#tools.search-only) .toolbar {margin-left:auto;width:min(360px,100%);border-radius:24px;padding:5px}
+  .toolbar .filters:only-child, .filters .search:only-child input {width:100%}
+}
+.filters .search:only-child {flex:1;margin:0}
 #tools.filtered, #tools[aria-expanded=true], .filters button[aria-pressed=true] { color: var(--accent); background: var(--soft) }
 #upstream {margin:18px auto 0;max-width:min(100%,720px);width:fit-content;padding:9px 16px;
   gap:12px;border-radius:22px;justify-content:center;flex-wrap:wrap;text-align:center}
@@ -143,7 +153,8 @@ header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: ce
 .grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; align-items: start }
 .tile { display: block; grid-column: span var(--span); border-radius: 18px; background: var(--card); box-shadow: var(--shade); padding: 0; text-align: left }
 .tile[data-panel] { align-self:stretch; display:flex; flex-direction:column }
-.tile[data-panel] .caption { margin-top:auto; width:100% }
+.tile[data-panel] img { flex:auto; object-fit:contain }
+.tile[data-panel] .caption { width:100% }
 .tile img { border-radius: 18px 18px 0 0 }
 .caption { padding: 14px 18px; gap: 12px }
 .caption b { font-size: 16px; letter-spacing: -.02em }
@@ -238,7 +249,8 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 
 /* Review */
 .review { display:flex; flex-direction:column; min-height:calc(100dvh - var(--header) - 64px) }
-.review > .select { max-width: 490px; margin-bottom: 14px }
+.review-top .select { max-width:min(490px,100% - 124px);flex:1 }
+.review-top select {font-size:15px;font-weight:600}
 .review-top { margin-bottom: 10px }
 .review h2 { font-size: 25px }
 .review > p { color: var(--quiet) }
@@ -461,12 +473,13 @@ figcaption {margin-bottom:10px;font-weight:530}
   .selection {gap:8px}
   .tray {display:flex;overflow-x:auto;max-height:none;scroll-snap-type:x mandatory}
   .tray button {flex:none;width:max(107px,calc((100% - 18px)/3));height:90px}
-  .desk {width:min(100%,45dvh);align-self:center}
+  .desk {width:min(100%,45dvh);align-self:center;container-type:inline-size}
   .desk-top {gap:9px;margin-bottom:8px}
   .desk-top select {font-size:16px}
   .desk-top .select {max-width:36%}
   .desk-top .row {gap:4px}
-  .desk-top:has([data-op=trim], [data-op=export]) small {display:none}
+  .desk-top:has([data-op=trim], [data-op=undo]) small {display:none}
+  @container (width < 370px) { .desk-top small {display:none} }
   .desk-top {flex-wrap:wrap}
   .desk-top .row {margin-left:auto}
   .desk-top:has([data-op=export]) [data-op=undo] svg {display:none}
