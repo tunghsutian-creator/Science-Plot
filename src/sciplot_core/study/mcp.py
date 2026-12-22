@@ -151,6 +151,8 @@ TOOLS.extend(
                 note=STRING,
                 reason=STRING,
                 restore_missing=dict(type="boolean"),
+                base_note=STRING,
+                base_pin_text=STRING,
                 add_pin=OBJECT,
                 update_pin=OBJECT,
                 remove_pin=STRING,

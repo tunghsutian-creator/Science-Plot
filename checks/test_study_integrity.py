@@ -166,6 +166,20 @@ def test_mixed_rollback_in_app(paper):
     assert review["warnings"][0]["code"] == "prepared_changed"
 
 
+def test_thumbnail_checks_panel_identity(paper):
+    from sciplot_core.study import previews
+    from sciplot_core.study.state import install
+
+    accept(paper, create(paper, panel(), panel("Fig1b", "Z")))
+    state = paper.snapshot()[0]
+    state["renders"]["Fig1a"] = state["renders"]["Fig1b"]
+    with paper.locked():
+        install(paper.meta, {paper.state: state})
+    for read_image in (previews.preview, previews.svg):
+        with pytest.raises(project.Conflict, match="Fig1a"):
+            read_image(paper, None, "Fig1a")
+
+
 def test_sealed_vector_cache(paper):
     from sciplot_core.plot_backends.managed import Renderer
     from sciplot_core.study import previews
@@ -457,7 +471,81 @@ def test_deleted_panel_has_no_orphaned_context(paper):
         note="late",
         add_pin=dict(x=0.5, y=0.5, text="late"),
     )
+    with pytest.raises(project.Conflict, match="批注"):
+        accept(paper, change)
+    assert paper.snapshot()[1]["panel_notes"]["Fig1b"] == "late"
+    change = run(paper, "rollback", history_id=run(paper, "history")["history"][0]["id"])
     accept(paper, change)
     ctx = paper.snapshot()[1]
     assert ctx["selected_panel"] is None
     assert not ctx["panel_notes"] and not ctx["panel_pins"]
+
+
+def test_concurrent_annotations_and_locked_drift(paper):
+    from sciplot_core.study.app_resource import view
+
+    accept(paper, create(paper, panel()))
+    gen = paper.document()[1]
+    data = dict(selected_panel="Fig1a", base_generation=gen)
+    paper.focus(dict(**data, note="first", add_pin=dict(x=0.1, y=0.1, text="one")))
+    pin = paper.snapshot()[1]["panel_pins"]["Fig1a"][0]["id"]
+    paper.focus(
+        dict(
+            **data,
+            note="second",
+            base_note="first",
+            update_pin=dict(id=pin, text="two"),
+            lock="Fig1a",
+        )
+    )
+    with pytest.raises(project.Conflict):
+        paper.focus(dict(**data, note="", base_note="first"))
+    with pytest.raises(project.Conflict):
+        paper.focus(dict(**data, remove_pin=pin, base_pin_text="one"))
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("2,2,4", "2,4,4"))
+    state = view(paper)
+    assert state["locked_panels"] == ["Fig1a"]
+    assert state["grid"][0]["panels"][0]["status"] == "stale"
+    assert state["context"]["panel_notes"]["Fig1a"] == "second"
+    assert state["context"]["panel_pins"]["Fig1a"][0]["text"] == "two"
+
+
+def test_mixed_grid_review_and_locked_letter(paper):
+    from sciplot_core.study import composer
+    from sciplot_core.study.app_resource import view
+
+    accept(paper, create(paper, panel(), panel("Fig1b", "Z")))
+    grid = [
+        dict(id="Fig1", title="Figure 1", panels=["Fig1a"]),
+        dict(id="SI", title="SI", panels=["Fig1b"]),
+    ]
+    accept(paper, run(paper, "propose", kind="grid", grid=grid))
+    key = run(paper, "history")["history"][0]["id"]
+    accept(paper, run(paper, "propose", kind="adjust", edits={"Fig1b": {"panel.size": "120x55"}}))
+    undo = run(paper, "rollback", history_id=key)
+    review = view(paper)["reviews"][0]
+    assert review["before_grid"] == grid and "Fig1b" in review["grid"][0]["panels"]
+    assert "Fig1b" in review["panels"]
+    run(paper, "reject", proposal_id=undo["proposal_id"], reason="retain")
+    accept(
+        paper,
+        run(
+            paper,
+            "propose",
+            kind="compose",
+            group="Fig1",
+            cells=[dict(kind="panel", panel="Fig1a", row=0, col=2)],
+        ),
+    )
+    paper.focus(dict(lock="Fig1a"))
+    state = view(paper)
+    with pytest.raises(ValueError, match="Locked"):
+        composer.save(
+            paper,
+            dict(
+                group="Fig1",
+                edit=dict(action="split", ids=["r0c0"]),
+                base_generation=state["generation"],
+                base_grid_hash=state["grid_hash"],
+            ),
+        )

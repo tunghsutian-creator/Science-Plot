@@ -1,6 +1,5 @@
 """Collect only unreferenced study outputs while holding the publication lease."""
 
-from sciplot_core.current.dialogue import _panel_slug
 from . import history
 from .state import install, read
 
@@ -20,11 +19,6 @@ def orphans(study, state, doc):
             continue
         if not p.is_symlink() and p.is_file():
             yield p
-    stems = {_panel_slug(f, doc).casefold() for f in doc["figures"]}
-    for p in (study.root / "figures").iterdir():
-        if p.suffix.lower() in {".pdf", ".svg"} and p.stem.casefold() not in stems:
-            if not p.is_symlink() and p.is_file():
-                yield p
 
 
 def collect(study):

@@ -103,6 +103,7 @@ def composite_rows(fig):
 
     plan = fig["composition"]
     records = {}
+    bindings = {}
     headers = ["Sample"]
     for source in measured_sources(fig):
         key = source["dataset_id"]
@@ -126,6 +127,11 @@ def composite_rows(fig):
                 if (c := ds["columns"].get(k)) is not None
             ),
         )
+        # Repeated headings within one table still identify distinct measurement columns.
+        # Across revisions a column can move, so keep the ordinal among equal headings.
+        positions = tuple(ref["column_indices"].get(k) for k in ("x", "y", "c"))
+        peers = bindings.setdefault((identity, ref["sha256"]), {})
+        identity = identity, peers.setdefault(positions, len(peers))
         cols = {
             k: ds["columns"][k]
             for k in ("x", "y", "c", "z", "y_low", "y_high", "upper", "group")

@@ -300,7 +300,8 @@ def test_stream_sibling_handles_and_no_new_projects(tmp_path):
         "Paper.sciplot",
         "figures",
     }
-    assert {f.name for f in (tmp_path / "figures").iterdir()} == {
+    assert {f.name for f in (tmp_path / "figures").iterdir()} == {path.stem}
+    assert {f.name for f in (tmp_path / "figures" / path.stem).iterdir()} == {
         "Fig1a.pdf",
         "Fig1b.pdf",
     }

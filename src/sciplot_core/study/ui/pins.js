@@ -93,7 +93,7 @@ export function annotations(write) {
     if(saving===target)return
     saving=target
     try{
-      await write({selected_panel:panel,...data},()=>{if(active===target)close()})
+      await write({selected_panel:panel,...data,...(target.id?{base_pin_text:target.text}:{})},()=>{if(active===target)close()})
     }finally{
       if(saving===target)saving=null
     }

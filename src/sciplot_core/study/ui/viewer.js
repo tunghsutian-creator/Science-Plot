@@ -40,21 +40,23 @@ export function lightbox({write,step,image,report,files=false}) {
   let generation
   const save=(data,done)=>write({...data,base_generation:generation},done)
   const pins=annotations(save), canvas=canvasView(step,pins), drafts=new Map()
-  let name, revision, feedback, draftKey
+  let name, revision, feedback, draftKey, savedNote
   $('#exit-view').onclick=()=>dialog.close()
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
   lock.onclick=()=>save({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
   function changed() {
-    drafts.set(draftKey,note.value)
+    drafts.set(draftKey,{text:note.value,base:drafts.get(draftKey)?.base??savedNote})
     clear.hidden=!note.value
   }
   function saveNote() {
     if(!drafts.has(draftKey))return
-    const target=name, key=draftKey, draft=note.value
-    save({selected_panel:target,note:draft.trim()},()=>{
-      if(drafts.get(key)===draft)drafts.delete(key)
-      if(key!==draftKey||note.value!==draft)return
+    const target=name, key=draftKey, draft=drafts.get(key)
+    save({selected_panel:target,note:draft.text.trim(),base_note:draft.base},()=>{
+      const pending=drafts.get(key)
+      if(pending===draft)drafts.delete(key)
+      else if(pending)pending.base=draft.text.trim()
+      if(key!==draftKey||note.value!==draft.text)return
       $('#annotation > svg').outerHTML=icon('tick')
       clearTimeout(feedback)
       feedback=setTimeout(()=>{$('#annotation > svg').outerHTML=icon('note')},1100)
@@ -132,7 +134,8 @@ export function lightbox({write,step,image,report,files=false}) {
       $('#annotation > svg').outerHTML=icon('note')
       load(id)
     }
-    const value=drafts.get(draftKey)??state.context.panel_notes[name]??''
+    savedNote=state.context.panel_notes[name]??''
+    const value=drafts.get(draftKey)?.text??savedNote
     if(note.value!==value)note.value=value
     clear.hidden=!value
     pins.sync(name,state.context.panel_pins[name]??[])

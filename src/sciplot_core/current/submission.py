@@ -39,6 +39,17 @@ def resolve_region(doc, region):
     return matches[0]
 
 
+def response_header(fig, layer, title):
+    """A shared axis may denote several quantities. A workbook column denotes just one."""
+    from sciplot_core.rendering_contract.quantities import catalog, unit_suffix
+
+    scale = fig["spec"]["scales"][1]
+    if len(scale.get("quantity_members", ())) <= 1:
+        return title
+    quantity = layer["mapping_semantics"]["y"]
+    return catalog()["axes"][quantity][0] + unit_suffix(scale["unit"])
+
+
 def block(fig, region=None, *, observations_only=False):
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
@@ -155,9 +166,9 @@ def block(fig, region=None, *, observations_only=False):
                             yield [names.get(c, c), text, r["sample_id"], v]
     elif (
         "mean_evidence" in src
-        or all(set(data["columns"]) == {"x", "y"} for data in fig["datasets"].values())
+        or all(set(fig["datasets"][s["dataset_id"]]["columns"]) == {"x", "y"} for s in sources)
     ) and "categories" not in src:
-        columns, titles = [], []
+        columns, titles, headings = [], [], []
         mode = region.get("sample_headers", "display")
         layers = {layer["dataset_id"]: layer for layer in data_layers(view)}
         for s in sources:
@@ -175,9 +186,15 @@ def block(fig, region=None, *, observations_only=False):
             else:
                 raise ValueError("Keep sample and condition unambiguous in paired headers.")
             titles.extend([title, None])
+            headings.extend(
+                [
+                    labels[0],
+                    response_header(fig, layer, labels[1]) if observations_only else labels[1],
+                ]
+            )
             columns.extend([cols[k]["values"] for k in ("x", "y")])
         yield titles
-        yield labels * len(sources)
+        yield headings
         yield from zip_longest(*columns)
     else:
         raise ValueError("Map a paired curve, a summary, an individual or a by_condition block.")

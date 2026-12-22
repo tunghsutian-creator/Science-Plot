@@ -18,6 +18,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 
 from sciplot_core.rendering_contract.quantities import header, unit_suffix
 from .panel import data_layers
+from .observations import measured_sources
 from . import submission
 
 PUBLIC = "source-data.xlsx"
@@ -94,7 +95,9 @@ def scope(codes, titles=None):
 def _block(fig):
     """Project actual mark channels, including the measurements underlying statistical summaries."""
     view = fig["spec"]["views"][0]
-    sources = fig["sources"]
+    sources = measured_sources(fig)
+    by_id = {layer["dataset_id"]: layer for layer in data_layers(view)}
+    layers = [by_id[s["dataset_id"]] for s in sources]
     first = sources[0]
     axes = view["axes"]
     x, y = [a["label"] for a in axes]
@@ -105,7 +108,7 @@ def _block(fig):
         return 1, "Performance", list(submission.block(fig))
     if fig["rule_id"] == "performance_comparison" and "material" in first.get("link", {}):
         rows = [["Sample", "Material", x, y]]
-        for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
+        for layer, s, c in zip(layers, sources, cols, strict=True):
             rows.extend(
                 [layer["label"], s["link"]["material"], a, b]
                 for a, b in zip(c["x"]["values"], c["y"]["values"], strict=True)
@@ -146,7 +149,7 @@ def _block(fig):
             title.extend(["Lower · " + y, "Upper · " + y])
         rows = [title]
         specimens = []
-        for layer, s, c in zip(data_layers(view), sources, cols, strict=True):
+        for layer, s, c in zip(layers, sources, cols, strict=True):
             for n, slot in enumerate(c["x"]["values"]):
                 # A single condition can be omitted on an axis, but matters in a data table.
                 label = layer["label"] if "link" in s else labels[int(slot) - 1]
@@ -166,14 +169,15 @@ def _block(fig):
         return 1, y, rows
     # Explicit numeric intervals accompany the actual plotted points.
     pairs, headers, values = [], [], []
-    for layer, c in zip(data_layers(view), cols, strict=True):
+    for layer, c in zip(layers, cols, strict=True):
+        response = submission.response_header(fig, layer, y)
         fields = [
             (k, n)
             for k, n in (
                 ("x", x),
-                ("y", y),
-                ("y_low", "Lower · " + y),
-                ("y_high", "Upper · " + y),
+                ("y", response),
+                ("y_low", "Lower · " + response),
+                ("y_high", "Upper · " + response),
             )
             if k in c
         ]

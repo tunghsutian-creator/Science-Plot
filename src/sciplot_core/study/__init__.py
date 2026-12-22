@@ -69,6 +69,8 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
     )
     if focus:
         result["context"] = {k: ctx[k] for k in ("selected_panel", "panel_notes", "panel_pins")}
+        if ctx.get("last_feedback"):
+            result["context"]["last_feedback"] = ctx["last_feedback"]
         result["preflight_errors"] = errors
         return result
     health = {}
@@ -84,7 +86,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             rule_id=f["rule_id"],
             panel_size=size,
             span=int(size.split("x")[0]) // 60,
-            status="locked" if name in locked else health.get(name, "ok"),
+            status=health.get(name, "locked" if name in locked else "ok"),
             samples=links["panels"][name]["samples"],
         )
 
@@ -131,6 +133,8 @@ def ensure_current(study, state, doc):
 
 
 def deliver(study, req):
+    from .source_data import WORKBOOK_SCHEMA
+
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
     dest = study.root / Path(req.get("output_dir", "delivery"))
@@ -146,7 +150,11 @@ def deliver(study, req):
     baseline = {}
     if old.get("delivery") == str(dest) and dest.is_dir():
         previous = manuscript.receipt(dest, old["manifest_sha256"])
-        if old["generation"] == gen and previous["tiff"] == req.get("tiff", False):
+        if (
+            old["generation"] == gen
+            and previous["tiff"] == req.get("tiff", False)
+            and old.get("workbook_schema") == WORKBOOK_SCHEMA
+        ):
             with study.locked():
                 latest = read(study.state)
                 if study.document()[1] != gen or latest.get("delivery") != old:
@@ -175,7 +183,13 @@ def deliver(study, req):
         report = manuscript.run(request, output_dir=stage, **baseline)
         digest = report["manifest_sha256"]
         verified = manuscript.run(request, verify=stage, manifest_sha256=digest)["verified"]
-        result = dict(generation=gen, verified=verified, delivery=str(dest), manifest_sha256=digest)
+        result = dict(
+            generation=gen,
+            verified=verified,
+            delivery=str(dest),
+            manifest_sha256=digest,
+            workbook_schema=WORKBOOK_SCHEMA,
+        )
         with study.locked(), study.publish():
             latest = read(study.state)
             if study.document()[1] != gen or latest.get("delivery", {}) != old:

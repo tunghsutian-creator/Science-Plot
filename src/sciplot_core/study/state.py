@@ -85,6 +85,8 @@ def edit_pins(ctx, req):
     pin = next((row for row in rows if row["id"] == key), None)
     if pin is None:
         raise ValueError("Unknown pin.")
+    if req.get("base_pin_text", pin["text"]) != pin["text"]:
+        raise project.Conflict("定点批注已更新，请刷新后重试。")
     if action == "update_pin":
         pin["text"] = text
     else:
@@ -126,7 +128,11 @@ class Study:
     def document(self):
         if self.file.is_symlink():
             raise ValueError("Paper.sciplot must be local.")
-        return project.read(self.file) if self.file.exists() else (project.new(), None)
+        if self.file.exists():
+            return project.read(self.file)
+        if self.state.exists() and any(group["panels"] for group in read(self.state)["grid"]):
+            raise project.Conflict("Paper.sciplot is missing. Restore the project before syncing.")
+        return project.new(), None
 
     @contextmanager
     def locked(self, *, init=False):
@@ -155,8 +161,11 @@ class Study:
         with self.locked(init=True):
             files = {}
             if not self.state.exists():
-                doc, _ = self.document()
+                from . import lineage, previews, proposals
+
+                doc, generation = self.document()
                 names = [f["name"] for f in doc["figures"]]
+                composition = self.root / "composition.json"
                 files[self.state] = dict(
                     format="sciplot-study-3",
                     output_layout="exports-v1",
@@ -171,11 +180,37 @@ class Study:
                         dict(id="SI", title="Supporting Information", panels=[]),
                     ],
                 )
+                if generation and composition.exists():
+                    if composition.is_symlink():
+                        raise ValueError("Linked composition file.")
+                    saved = read(composition)
+                    if saved["generation"] != generation:
+                        raise project.Conflict(
+                            "Composition belongs to a different project version."
+                        )
+                    proposals.validate_grid(saved["grid"], doc)
+                    bound = lineage.tables(doc, saved.get("paths", {}))
+                    for table in bound.values():
+                        self.path(table["path"], "prepared", exists=False)
+                    renders = saved.get("renders", {})
+                    if renders:
+                        for fig in doc["figures"]:
+                            previews.check_receipt(fig, renders[fig["name"]])
+                    files[self.state].update(
+                        grid=saved["grid"],
+                        tables=bound,
+                        renders=renders,
+                        equivalent_inputs=saved.get("equivalent_inputs", {}),
+                    )
+                elif names:
+                    files[self.state]["tables"] = lineage.tables(doc, {})
             elif read(self.state).get("format") != "sciplot-study-3":
                 raise ValueError("Use a new paper directory for a 3.0 study.")
             if not self.context.exists():
                 files[self.context] = dict(
-                    selected_group="Fig1",
+                    selected_group=(files[self.state] if self.state in files else read(self.state))[
+                        "grid"
+                    ][0]["id"],
                     selected_panel=None,
                     selected_sample=None,
                     selected_proposal=None,
@@ -184,12 +219,8 @@ class Study:
                     updated_at=now(),
                 )
             guide = self.root / "AGENTS.md"
-            if not guide.is_symlink():
-                existing = guide.read_bytes() if guide.exists() else None
-                if existing is None or (
-                    existing.startswith(b"<!-- sciplot-study-3 -->") and existing != GUIDE.encode()
-                ):
-                    files[guide] = GUIDE.encode()
+            if not guide.exists() and not guide.is_symlink():
+                files[guide] = GUIDE.encode()
             if files:
                 install(self.meta, files)
         from . import recent
@@ -225,6 +256,9 @@ class Study:
                     ctx[key] = req[key]
             notes = dict(req.get("panel_notes", {}))
             if "note" in req:
+                current = ctx["panel_notes"].get(ctx["selected_panel"], "")
+                if req.get("base_note", current) != current and req["note"] != current:
+                    raise project.Conflict("整图批注已更新，请刷新后重试。")
                 notes[ctx["selected_panel"]] = req["note"]
             if not set(notes) <= panels or (
                 ctx["selected_panel"] and ctx["selected_panel"] not in panels

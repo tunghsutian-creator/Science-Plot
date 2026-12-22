@@ -302,3 +302,76 @@ def test_sidecar_grid_and_feedback(tmp_path):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_create_tracks_upstream_files_and_owns_only_declared_outputs(tmp_path):
+    from sciplot_core.current import project
+    from sciplot_core.study import handle
+
+    w = setup(tmp_path)
+    guide = tmp_path / "AGENTS.md"
+    guide.write_text(guide.read_text() + "\nLocal instructions.\n")
+    external = tmp_path / "figures/diagram.svg"
+    external.write_text("other")
+    w.init()
+    assert guide.read_text().endswith("Local instructions.\n")
+    lineage.register(w, register_args())
+    proposal = handle(tmp_path, dict(op="propose", kind="create", **creation()))
+    raw = tmp_path / "raw/r.csv"
+    raw.write_text("changed")
+    with pytest.raises(project.Conflict, match="r.csv"):
+        handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    raw.write_text("raw")
+    handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    assert external.read_text() == "other"
+    pdf = tmp_path / "figures/Fig1a.pdf"
+    pdf.write_bytes(b"editor version")
+    w.file.rename(tmp_path / "temporarily-unavailable")
+    with pytest.raises(project.Conflict, match="missing"):
+        handle(tmp_path, dict(op="sync"))
+    assert pdf.read_bytes() == b"editor version"
+
+
+def test_unpacked_project_roundtrips_nested_named_table_and_plate(tmp_path):
+    from zipfile import ZipFile
+    from sciplot_core.study import handle
+
+    w = setup(tmp_path / "original")
+    config = creation()
+    folder = w.root / "prepared/run"
+    folder.mkdir()
+    (w.root / "prepared/curves.csv").rename(folder / "curves.csv")
+    config["paper"]["tables"]["curve"]["source"] = "prepared/run/curves.csv"
+    for req in (
+        dict(kind="create", **config),
+        dict(kind="compose", group="Fig1", cells=[dict(kind="panel", panel="Fig1a", row=1, col=2)]),
+    ):
+        proposal = handle(w.root, dict(op="propose", **req))
+        handle(w.root, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    data = folder / "curves.csv"
+    data.write_text(
+        "\n".join(
+            row + (",extra" if i == 0 else ",1")
+            for i, row in enumerate(data.read_text().splitlines())
+        )
+        + "\n"
+    )
+    assert handle(w.root, dict(op="rebuild"))["status"] == "current"
+    root = tmp_path / "collaboration"
+    original = handle(w.root, dict(op="export", archive=True))
+    with ZipFile(original["path"]) as package:
+        package.extractall(root)
+    handle(root, dict(op="init"))
+    restored = Study(root).snapshot()[0]
+    assert not handle(root, dict(op="brief"))["drift"]
+    assert restored["grid"] == w.snapshot()[0]["grid"]
+    assert restored["tables"] == w.snapshot()[0]["tables"]
+    handle(root, dict(op="propose", kind="adjust", edits={"Fig1a": {"panel.size": "60x55"}}))
+    copy = handle(root, dict(op="export", archive=True))
+    assert copy["plates"] == 1
+    with ZipFile(copy["path"]) as package:
+        assert package.read("prepared/run/curves.csv") == (folder / "curves.csv").read_bytes()
+        assert {"plates/Figure1.pdf", "plates/Figure1.svg"} <= set(package.namelist())
+    extracted = root / "prepared/run/curves.csv"
+    extracted.write_text(extracted.read_text().replace("A,2,7", "A,2,9"))
+    assert handle(root, dict(op="brief"))["drift"][0]["code"] == "prepared_changed"

@@ -150,9 +150,9 @@ def compose(grid, group, cells, doc):
 
 def positions(groups):
     placed = {
-        c["panel"]: (index, g["id"], c["row"], c["col"], bounds(c))
+        c["panel"]: (index, g["id"], letter, c["row"], c["col"], bounds(c))
         for index, g in enumerate(groups)
-        for c in g.get("plate", [])
+        for letter, c in labeled(g.get("plate", []))
         if c["kind"] == "panel"
     }
     return {

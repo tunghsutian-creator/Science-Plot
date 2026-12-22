@@ -211,6 +211,8 @@ def build_composite(req, doc, cache, contract, rule):
                 if req["label_orientation"] not in ("parallel", "horizontal"):
                     raise ValueError("Choose parallel or horizontal ternary titles.")
                 plan["label_orientation"] = req["label_orientation"]
+        if mode == "polar":
+            plan["radial_title"] = axes[1]["label"]
         for scale, axis in zip(scales, axes, strict=True):
             lo = -1 if mode == "polar" else 0
             scale.update(

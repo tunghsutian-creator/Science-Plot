@@ -303,6 +303,12 @@ def validate_labels(fig):
         # On shared modulus axes, a legend can be the only link between
         # a trace and its quantity. Sample IDs such as G2 are not symbols.
         if source["y_quantity"] in {"g1", "g2", "e1", "e2"}:
+            behavior = re.findall(r"\b(storage|loss)[ _-]+modulus\b", label, re.I)
+            if any(
+                (term.lower() == "storage") != source["y_quantity"].endswith("1")
+                for term in behavior
+            ):
+                raise ValueError("Legend quantity contradicts the response quantity.")
             for symbol in _MODULUS.findall(label):
                 if quantity(fig["rule_id"], symbol) != source["y_quantity"]:
                     raise ValueError("Legend symbol contradicts the response quantity.")

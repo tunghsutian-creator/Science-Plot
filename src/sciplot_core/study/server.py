@@ -369,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
                 req = dict(data, op="context")
             case ["api", "lock"]:
                 req = dict(op="context")
+                if "base_generation" in data:
+                    req["base_generation"] = data["base_generation"]
                 if "panel" in data:
                     req["lock" if data["locked"] else "unlock"] = data["panel"]
                 else:

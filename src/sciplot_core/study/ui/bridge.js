@@ -148,6 +148,7 @@ async function renderApp(ticket) {
       r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
     const layout=canSlide?compareMode:'both'
     let body=r.warnings.map(w=>`<p class="warning">${html(w.message??JSON.stringify(w))}</p>`).join('')
+    body+=groupChange(r)
     body+=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
     if(names.length){
       const name=names.includes(selected)?selected:names[0]
@@ -157,12 +158,13 @@ async function renderApp(ticket) {
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
       body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
-    }else if(!r.plates.length){
+    }else if(!r.plates.length&&!r.before_grid){
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
     }
-    content.insertAdjacentHTML('beforeend',comparisonSwitch(layout,canSlide)+body)
-    content.querySelector('.segment').onclick=e=>{
+    const images=names.length||r.plates.length
+    content.insertAdjacentHTML('beforeend',(images?comparisonSwitch(layout,canSlide):'')+body)
+    if(images)content.querySelector('.segment').onclick=e=>{
       if(e.target.dataset.mode){compareMode=e.target.dataset.mode;setComparison(content,compareMode)}
     }
     if(r.plates.length)await paintBoard(content,imageFor,r)

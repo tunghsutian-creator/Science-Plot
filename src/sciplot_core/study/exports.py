@@ -405,12 +405,33 @@ class Publication:
         with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
             z.write(self.study.file, self.study.file.name)
             z.writestr(
-                "composition.json", project.encode(dict(grid=self.state["grid"], generation=gen))
+                "composition.json",
+                project.encode(
+                    dict(
+                        grid=self.state["grid"],
+                        generation=gen,
+                        paths={k: v["path"] for k, v in self.state["tables"].items()},
+                        renders=self.receipts,
+                        equivalent_inputs={
+                            key: proof
+                            for key, proof in self.state.get("equivalent_inputs", {}).items()
+                            if key in self.state["tables"]
+                            and tables[self.state["tables"][key]["path"]] == proof[1]
+                        },
+                    )
+                ),
             )
             for path in tables:
                 z.write(self.study.path(path, "prepared"), path)
+            # An extracted project uses native panel names, independently of plate lettering.
+            native = {
+                stem: previews.pdf_path(self.study, self.doc, self.figures[name]).stem
+                for name, stem in self.stems.items()
+            }
             for path in sorted(self.files):
-                z.writestr(path, self.get(path))
+                stem, _, fmt = path.rpartition(".")
+                dest = f"figures/{native[stem]}.{fmt}" if stem in native else path
+                z.writestr(dest, self.get(path))
         return buf.getvalue()
 
 

@@ -174,6 +174,20 @@ async function embedded(){
   assert.equal(await app.locator('.footer').count(),0)
   await app.locator('#review').click()
   await app.locator('.footer').waitFor()
+  const moved=path.join(tmp,'Grouped')
+  setup(moved,'Grouped','Y')
+  const groups=[{id:'Fig1',title:'Body',panels:[]},{id:'SI',title:'Extra',panels:['Fig1a']}]
+  const change=study(moved,'propose',{kind:'grid',grid:groups})
+  study(moved,'accept',{proposal_id:change.proposal_id})
+  const history_id=study(moved,'history').history[0].id
+  const resize=study(moved,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':'120x55'}}})
+  study(moved,'accept',{proposal_id:resize.proposal_id})
+  study(moved,'rollback',{history_id})
+  await open(moved,'Grouped')
+  await app.locator('#review').click()
+  await app.locator('.footer').waitFor()
+  const diff=await app.locator('#content .columns').first().innerText()
+  assert(diff.includes('Extra')&&diff.includes('Figure 1')&&diff.includes('Fig1a'))
   const notes=path.join(tmp,'Notes')
   setup(notes,'Notes','Y')
   const f={name:'Fig1b',panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]}

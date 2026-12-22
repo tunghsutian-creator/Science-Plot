@@ -89,6 +89,11 @@ def view(study):
                 stale=row["stale"],
                 warnings=row["warnings"],
                 plates=row.get("plates", []),
+                **{
+                    k: proposals.panel_groups(row[k])
+                    for k in ("before_grid", "grid")
+                    if "before_grid" in row
+                },
             )
         )
     return dict(

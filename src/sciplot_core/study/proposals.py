@@ -411,7 +411,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             record["inputs"].setdefault(v["path"], v["sha256"])
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
-    if req["kind"] == "revise" and not rebuild:
+    if req["kind"] in {"create", "revise"} and not rebuild:
         _, _, inputs = dependency_files(dict(state, tables=tables), doc, affected)
         record["inputs"].update(inputs)
     if req["kind"] == "adjust":
@@ -643,6 +643,8 @@ def prepare_panel_files(study, state, base, doc, changed, files):
             raw = source.read_bytes()
             if previews.sha(raw) != state.get("renders", {}).get(name, {}).get("pdf_sha256"):
                 raise project.Conflict(f"{name} 的 PDF 已变化，请备份改稿后再同步。")
+            if source != target:
+                files[source] = None
             if target and target not in files:
                 files[target] = raw
         elif target and target not in files:
@@ -705,9 +707,9 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     state.get("renders", {}).pop(name, None)
             remaining = previews.panels(doc)
             for name in () if "rebuild" in obj else obj["panels"]:
-                if name in remaining and annotations(ctx, name) != obj.get("annotations", {}).get(
-                    name
-                ):
+                if annotations(ctx, name) != obj.get("annotations", {}).get(name):
+                    if name not in remaining:
+                        raise project.Conflict(f"{name} 的批注已更新，请重新审阅删除操作。")
                     continue
                 resolved += int(ctx["panel_notes"].pop(name, None) is not None)
                 resolved += len(ctx.get("panel_pins", {}).pop(name, ()))

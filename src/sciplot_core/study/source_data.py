@@ -11,7 +11,7 @@ from sciplot_core.current.submission import block
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label
 from . import composer, plates
 
-WORKBOOK_SCHEMA = "observed-columns-v3"
+WORKBOOK_SCHEMA = "observed-columns-v4"
 
 
 def numbers(grid, plan):
@@ -49,7 +49,9 @@ def signature(figures, mapping):
         extra = fig.get("composition", {})
         if "composition" in fig:
             regions = [
-                d["provenance"]["sources"][0]["table_selection"] for d in fig["datasets"].values()
+                [source["table_selection"], source["column_indices"]]
+                for d in fig["datasets"].values()
+                for source in d["provenance"]["sources"]
             ]
             cols = ["observations-v2", cols, regions]
         return [

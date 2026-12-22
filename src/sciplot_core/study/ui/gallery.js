@@ -7,7 +7,7 @@ function cardInfo(p,state) {
   const locked=state.locked_panels.includes(name)
   const status={stale:t('待刷新'),statistics_pending:t('待复核')}[p.status]
   return {
-    label:name+(locked?' ' + t('已锁定'):'')+(note?' ' + t('有批注'):''),
+    label:name+(locked?' ' + t('已锁定'):'')+(note?' ' + t('有批注'):'')+(status?' '+status:''),
     caption:`<b>${html(name)}</b><span class="badges row">${note?icon('note'):''}${locked?icon('lock'):''}
       ${status?`<span class="danger">${status}</span>`:''}</span>`
   }

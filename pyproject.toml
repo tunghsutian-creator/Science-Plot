@@ -46,6 +46,11 @@ extend-select = [
 [tool.pytest.ini_options]
 testpaths = ["checks"]
 addopts = "--strict-markers"
+# PyMuPDF's SWIG bindings emit these CPython diagnostics on import and finalization.
+filterwarnings = [
+  'ignore:^builtin type (SwigPyPacked|SwigPyObject|swigvarlink) has no __module__ attribute$:DeprecationWarning:^importlib\._bootstrap$',
+  'ignore:^builtin type swigvarlink has no __module__ attribute$:DeprecationWarning:^sys$',
+]
 
 [tool.setuptools.dynamic]
 version = {attr = "sciplot_core.__version__"}

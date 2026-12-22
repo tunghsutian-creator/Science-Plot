@@ -63,6 +63,8 @@ def grid(ir, view, frame, graphs, label):
             )
     else:
         radius = plan["radius"]
+        if "radial_title" in plan:
+            label("radius-title", plan["radial_title"], pos(0.5, 0, dy=6.5), size=7)
         for degree in range(0, 360, 45):
             t = direction(degree, plan["polar"])
             cs, sn = cos(t), sin(t)

@@ -50,6 +50,7 @@ def test_angle_units(tmp_path):
     with pytest.raises(ValueError, match="angle|angular"):
         make(tmp_path, data, polar=dict(unit="deg"), **opts)
     page = make(tmp_path, data, polar=dict(radius=1.25), **opts)
+    assert "R (mm)" in page.get_text()
 
     def angle(b):
         d = (b.tl + b.br - page.rect.br) / 2
@@ -128,3 +129,69 @@ def test_numeric_sample_column(tmp_path):
     handle(tmp_path, dict(op="export", formats=["pdf"]))
     rows = list(load_workbook(tmp_path / "exports/submission/Source Data.xlsx").active.values)
     assert [r[1:] for r in rows[1:]] == [(10, 6), (20, 7), (30, 8)]
+
+
+def delivered_values(paper):
+    assert handle(paper, dict(op="deliver"))["verified"] == 1
+    book = load_workbook(paper / "delivery/source-data.xlsx", read_only=True)
+    try:
+        return [cell for row in book.active.values for cell in row if cell is not None]
+    finally:
+        book.close()
+
+
+@pytest.mark.parametrize("response", [4, 9])
+def test_duplicate_channel_headings_retain_both_experiments(tmp_path, response):
+    make(
+        tmp_path,
+        f"Time (s),Force (N),Time (s),Force (N)\n1,2,1,2\n2,4,2,{response}\n3,6,3,6\n",
+        layers=[
+            dict(type="line", x=0, y=1, label="Sample A"),
+            dict(type="line", x=2, y=3, label="Sample B"),
+        ],
+    )
+    cells = delivered_values(tmp_path)
+    assert cells.count("Sample A") == cells.count("Sample B") == 3
+    assert [n for n in cells if type(n) in (float, int)] == [
+        1,
+        2,
+        2,
+        4,
+        3,
+        6,
+        1,
+        2,
+        2,
+        response,
+        3,
+        6,
+    ]
+
+
+def test_interval_source_data_drops_model_output(tmp_path):
+    make(
+        tmp_path,
+        "Strain (%),Tensile stress (MPa),Low,High,Fit\n0,1,0.5,1.5,1.1\n1,4,3,5,3.9\n2,6,5,7,6.5\n",
+        rule_id="tensile_curve",
+        x=0,
+        series=[dict(y=1, low=2, high=3, label="A"), dict(y=4, label="A (fit)", series_role="fit")],
+    )
+    cells = delivered_values(tmp_path)
+    assert "A (fit)" not in cells
+    assert [n for n in cells if type(n) in (float, int)] == [0, 1, 0.5, 1.5, 1, 4, 3, 5, 2, 6, 5, 7]
+
+
+def test_shared_axis_exports_distinct_response_quantities(tmp_path):
+    data = "Frequency (Hz),G′ (Pa),G″ (Pa)\n1,5,2\n10,8,4\n100,7,5\n"
+    settings = dict(rule_id="rheology_frequency_sweep", x=0)
+    with pytest.raises(ValueError, match="Legend"):
+        make(
+            tmp_path,
+            data,
+            series=[dict(y=1, label="Loss modulus"), dict(y=2, label="Storage modulus")],
+            **settings,
+        )
+    make(tmp_path, data, series=[dict(y=1, label="A"), dict(y=2, label="B")], **settings)
+    cells = delivered_values(tmp_path)
+    assert "G′ (Pa)" in cells and "G″ (Pa)" in cells
+    assert "G′, G″ (Pa)" not in cells

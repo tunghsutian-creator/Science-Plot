@@ -95,9 +95,16 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
 
 export { comparison, aligned }
 
+export function groupChange(p){
+  const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
+  if(!p.before_grid)return ''
+  const before=groupList(p.before_grid), after=groupList(p.grid)
+  return before===after?'':`<section class="columns"><div class="card"><h3>${t('当前图组')}</h3>${before}</div>
+      <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
+}
+
 export function review(p,reviews,mode,feedback,spec) {
   if (!p) return `<section class="empty">${t('暂无待审方案')}</section>`
-  const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
   const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = Object.entries(p.panels)
   const plates=p.plates||[]
@@ -111,8 +118,7 @@ export function review(p,reviews,mode,feedback,spec) {
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}
     ${p.stale ? `<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>` : ''}
-    ${p.before_grid && groupList(p.before_grid)!==groupList(p.grid) ? `<section class="columns"><div class="card"><h3>${t('当前图组')}</h3>${groupList(p.before_grid)}</div>
-      <div class="card"><h3>${t('新图组')}</h3>${groupList(p.grid)}</div></section>` : ''}
+    ${groupChange(p)}
     ${plates.map(plate=>plateReview(plate,p.proposal_id,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
       mode, title:p.title, key:p.proposal_id+n,

@@ -78,7 +78,7 @@ def install(root, replacements, *, retire=(), private=False):
             if target.is_symlink():
                 raise ValueError("Linked state file.")
             if data is None:
-                target.unlink()
+                target.unlink(missing_ok=True)
             else:
                 with TemporaryDirectory(dir=root) as tmp:
                     new = Path(tmp) / "new"
@@ -124,7 +124,7 @@ def install(root, replacements, *, retire=(), private=False):
         sync(root)
         for source, target in swaps:
             if source is None:
-                target.unlink()
+                target.unlink(missing_ok=True)
             else:
                 os.replace(source, target)
         for parent in {p.parent for p in (*replacements, *retire)}:

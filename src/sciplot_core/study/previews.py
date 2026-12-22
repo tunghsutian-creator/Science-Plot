@@ -207,6 +207,7 @@ def preview(study, renderer, name):
     with study.locked():
         receipt = read(study.state)["renders"].get(name)
         if receipt:
+            check_receipt(panels(study.view_document()[0])[name], receipt)
             path = study.path(
                 f".sciplot/cache/{receipt['pdf_sha256']}.png", ".sciplot", exists=False
             )

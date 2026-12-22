@@ -575,6 +575,7 @@ def test_history_pruning_grid_and_invalid_snapshots(paper):
         op(paper, "accept", proposal_id=change["proposal_id"])
         if index == 0:
             first = op(paper, "history")["history"][0]["id"]
+            (paper / ".sciplot/history" / (first + ".sciplot")).unlink()
     rows = op(paper, "history")["history"]
     assert [entry["title"] for entry in rows] == [str(i) for i in range(15, 0, -1)]
     folder = paper / ".sciplot/history"
@@ -814,12 +815,13 @@ def test_study_output_collection(paper):
     for ext in ["pdf", "svg", "txt"]:
         (paper / "figures" / ("old." + ext)).write_bytes(b"x")
     removed = op(paper, "gc")
-    assert (removed["proposals"], removed["cache"], removed["figures"]) == (1, 1, 2)
-    assert (paper / "figures/old.txt").exists()
+    assert (removed["proposals"], removed["cache"], removed["figures"]) == (1, 1, 0)
+    for ext in ["pdf", "svg", "txt"]:
+        assert (paper / "figures" / ("old." + ext)).read_bytes() == b"x"
     assert op(paper, "gc")["bytes_removed"] == 0
     (paper / "figures/stray.pdf").touch()
     op(paper, "accept", proposal_id=pending)
-    assert not (paper / "figures/stray.pdf").exists()
+    assert (paper / "figures/stray.pdf").exists()
     assert not list((meta / "proposals").iterdir())
     after = {p.name for p in (meta / "cache").glob("*.png")}
     renders = Study(paper).snapshot()[0]["renders"]
