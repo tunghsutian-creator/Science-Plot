@@ -9,9 +9,9 @@ def test_reference_sheet(tmp_path, study_home):
     root = tmp_path / "atlas"
     showcase.build(root)
     public = Path(__file__).resolve().parents[1] / "docs/assets"
-    verify.geometry(root / "投稿文件")
+    verify.geometry(root / "exports/submission")
     verify.geometry(public, published=True)
-    for folder in (root / "投稿文件", public):
+    for folder in (root / "exports/submission", public):
         verify.source_data(folder, root / "prepared")
     study = Study(root)
 

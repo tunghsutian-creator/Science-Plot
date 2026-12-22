@@ -18,7 +18,7 @@ header { justify-content:space-between }
 #tools-app { min-width:0 }
 #task { max-width:720px; margin:0 auto 18px; text-align:center; font-size:18px }
 #content>.segment {margin:0 auto 14px}
-#stage .proof { display:block; max-width:710px; margin:auto }
+
 #stage .footer { margin-top:16px }
 #stage .compare.both { gap:10px }
 #notice { text-align:center; padding:10px; color:var(--alert) }
@@ -26,8 +26,8 @@ dialog #notice {position:absolute;bottom:125px;z-index:3;justify-self:center;bac
 #notice:empty {display:none}
 @media(max-width:700px){ header { display:flex; flex-direction:column; align-items:stretch } header nav.segment {width:100%} h1 {text-align:center} }
 </style>
-<header class="glass"><h1>SciPlot</h1><nav class="segment glass row">
-<button id="sheets">分图</button><button id="compose">拼版</button><button id="review" hidden>待审对比 <span id="review-count"></span></button>
+<header class="glass"><h1>SciPlot</h1><nav class="segment row">
+<button id="sheets">分图</button><button id="compose">拼版</button><button id="review" hidden>待审 <span id="review-count"></span></button>
 </nav></header>
 <div id="notice" role="alert"></div>
 <main id="stage">

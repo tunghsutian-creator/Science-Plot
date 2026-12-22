@@ -11,7 +11,7 @@ const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
 const operations = new Set()
-let redrawGallery=false
+let redrawGallery=false, settling=0
 let tab = 'figures', mode = 'curtain', reviewId, current
 let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
 const flags = new Set()
@@ -168,10 +168,8 @@ function render() {
   if(!state.locked_panels.length)flags.delete('lock')
   const tools=$('#tools')
   tools.hidden = tab !== 'figures' || !groups.length
-  const searchOnly=groups.length===1 && !todos && !state.locked_panels.length
-  tools.classList.toggle('search-only',searchOnly)
-  tools.innerHTML=icon(searchOnly?'search':'filter')
-  tools.title=searchOnly?'搜索分图（/）':'搜索、跳转与筛选'
+  tools.innerHTML=icon('search')
+  tools.title='搜索分图（/）'
   tools.setAttribute('aria-label',tools.title)
   tools.setAttribute('aria-expanded',expanded)
   tools.classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
@@ -228,14 +226,19 @@ function figures(scopes,todos) {
   if(!state.figure_count)return gallery()
   const jumps=state.grid.map((g,i)=>!g.panels.length||isSI(g)!==(scope==='si') ? '' :
     `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).filter(Boolean)
-  return `<div class="toolbar row ${expanded ? 'expanded glass' : ''}">
+  const filtered = query || flags.size || scope!=='all'
+  const galleryContent=gallery()
+  const toolbar = expanded || scopes || jumps.length>1 || todos || state.locked_panels.length || filtered
+  if(!toolbar)return `<div id="groups">${galleryContent}</div>`
+  return `<div class="toolbar row ${expanded ? 'expanded' : ''}">
     ${scopes?`<div class="scope">${Object.entries({all:'全部',body:'正文',si:'SI'}).map(([id,text]) =>
       `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>`:''}
     ${jumps.length>1?`<div class="jumps">${jumps.join('')}</div>`:''}
     <div class="filters">
-      <label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>
+      ${expanded?`<label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>`:''}
       ${['note','lock'].filter(k=>k==='note'?todos:state.locked_panels.length).map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
-    </div></div><div id="groups">${gallery()}</div>`
+    </div>
+    ${!expanded && filtered && visible.length?'<button class="clear" data-action="reset">清除筛选</button>':''}</div><div id="groups">${galleryContent}</div>`
 }
 
 const present=lightbox({
@@ -271,7 +274,12 @@ document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
   const key = e.key.toLowerCase()
   if(viewer.open)return
-  if(key==='escape'&&expanded)$('#tools').click()
+  if(key==='escape'&&expanded) {
+    e.preventDefault()
+    $('#tools').click()
+    $('#tools').focus({preventScroll:true})
+    return
+  }
   if(tab!=='figures'||e.target.matches('textarea,input,select'))return
   if (key==='/' && state.figure_count) {
     e.preventDefault()
@@ -323,12 +331,21 @@ function choose(key) {
   selectTab('reviews')
   if (key && state.context.selected_proposal !== key) context({selected_proposal:key})
 }
-// Invalidate a preflight that started before this edit. Defer incoming
-// state notifications until the editor has its new grid hash.
+async function publishing(control,message,path,data) {
+  const timer=setTimeout(()=>{
+    control.classList.add('working')
+    notify(message)
+  },250)
+  try { return await api(path,data) }
+  finally {
+    clearTimeout(timer)
+    control.classList.remove('working')
+  }
+}
 function exportPage(button,group){
   return perform(button,async()=>{
-    const {figure}=await api('plate/export',{group,base_generation:state.generation,base_grid_hash:state.grid_hash})
-    return ()=>notify(`已导出 ${figure} · SVG 和 PDF`,'plate',figure)
+    const {figure,target}=await publishing(button,'正在导出本页…','plate/export',{group,base_generation:state.generation,base_grid_hash:state.grid_hash})
+    return ()=>notify(`${figure}.pdf · ${figure}.svg`,target,figure)
   })
 }
 async function savePlate(data) {
@@ -352,8 +369,13 @@ async function perform(button, run) {
     await writes
     const after = await run()
     pending = false
-    await refresh()
-    after?.()
+    settling++
+    try {
+      await refresh()
+      after?.()
+    } finally {
+      settling--
+    }
     return true
   } catch (err) {
     notify(err.message)
@@ -407,15 +429,13 @@ document.addEventListener('click',e => {
       $('#options').hidePopover()
       const control=$('#more')
       control.disabled=true
-      control.classList.add('working')
-      notify(archive?'正在打包工程…':'正在导出投稿文件…')
+      const message=archive?'正在打包工程…':'正在导出投稿文件…'
       try {
-        const result=await api('export',{formats,archive})
+        const result=await publishing(control,message,'export',{formats,archive})
         return ()=>notify(archive?'已导出完整工程包':`已导出 ${result.panels} 张分图${result.plates?'、'+result.plates+' 张拼版':''}`,
-          archive?'archive':'投稿文件')
+          archive?'archive':'submission')
       } finally {
         control.disabled=false
-        control.classList.remove('working')
       }
     })
   }
@@ -497,10 +517,10 @@ document.addEventListener('click',e => {
 // Do not let a redundant SSE read race the state read following a decision.
 async function sync() {
   pending = true
-  if (busy || refreshing) return
+  if (busy || refreshing || settling) return
   refreshing = true
   try {
-    while (pending && !busy && !composing) {
+    while (pending && !busy && !composing && !settling) {
       pending = false
       await refresh()
     }

@@ -350,28 +350,11 @@ class Handler(BaseHTTPRequestHandler):
             case ["api", "recent", "remove"]:
                 return dict(recent=recent.papers(remove=data["path"]))
             case ["api", "reveal"]:
-                target = data["target"]
-                if target == "plate":
-                    from .state import read
-
-                    stem = data["figure"]
-                    if stem not in read(study.state).get("page_exports", {}):
-                        raise ValueError("请先导出本页。")
-                    path = study.path(f"{exports.PAGE_DIR}/{stem}.pdf", exports.PAGE_DIR)
-                    subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
-                    return {}
-                if target == "archive":
-                    path = study.root / "完整工程.zip"
-                    if path.is_symlink() or not path.is_file():
-                        raise ValueError("请先导出工程包。")
-                    subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
-                    return {}
-                if target not in ("delivery", "delivery/figures", "figures", "投稿文件"):
-                    raise ValueError("请选择交付或分图目录。")
-                folder = study.root / target
-                if folder.resolve() != folder or not folder.is_dir():
-                    raise ValueError("请选择论文中的现有目录。")
-                subprocess.run(["/usr/bin/open", str(folder)], check=True)
+                path = exports.reveal(study, data["target"], data.get("figure"))
+                command = ["/usr/bin/open"]
+                if path.is_file():
+                    command.append("-R")
+                subprocess.run([*command, str(path)], check=True)
                 return {}
             case ["api", "context"]:
                 req = dict(data, op="context")

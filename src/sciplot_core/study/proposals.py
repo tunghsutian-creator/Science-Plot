@@ -532,10 +532,15 @@ def stage_accept(study, state, base, obj, folder):
     files = {}
     candidate = folder / "candidate.sciplot"
     if "submission_hash" in obj and "submission_keys" not in state:
-        from .exports import Publication
+        from .exports import Publication, location
 
         state["submission_keys"] = Publication(
-            study, state, base, set(state["submission_formats"]), study.root / "投稿文件", {}
+            study,
+            state,
+            base,
+            set(state["submission_formats"]),
+            location(study, state, "submission"),
+            {},
         ).keys
     doc = base
     if obj["generation"] and obj["generation"] != obj["base_generation"]:

@@ -91,7 +91,7 @@ def test_atomic_submission(tmp_path):
     )
     run(op="accept", proposal_id=p["proposal_id"])
     run(op="export")
-    folder = tmp_path / "投稿文件"
+    folder = tmp_path / "exports/submission"
     page = folder / "plates/Figure1.svg"
     old = page.read_bytes()
     source = path.read_text()
@@ -245,3 +245,37 @@ def test_export_skips_unchanged_files(tmp_path, monkeypatch):
     assert all(f.stat().st_mtime_ns == t for f, t in before.items() if "Fig1a" not in f.name)
     assert not handle(tmp_path, dict(op="export", archive=True))["reused"]
     assert handle(tmp_path, dict(op="export", archive=True))["reused"]
+
+
+def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sciplot_core.study import brief, composer, plates, exports
+
+    init(tmp_path)
+    w = Study(tmp_path)
+    s = brief(w, sidebar=True)
+    edit = dict(group="Fig1", base_generation=s["generation"], base_grid_hash=s["grid_hash"])
+    edit["base_grid_hash"] = composer.save(
+        w, dict(edit, cells=[dict(row=0, col=0, kind="panel", panel="Fig1a")])
+    )["grid_hash"]
+    result = handle(tmp_path, dict(op="export"))
+    assert Path(result["path"]) == tmp_path / "exports/submission"
+
+    def reject(*a, **kw):
+        pytest.fail("unexpected plate assembly")
+
+    monkeypatch.setattr(plates, "pdf", reject)
+    monkeypatch.setattr(plates, "svg", reject)
+    r = exports.page_export(w, edit, None)
+    assert r["reused"] and r["target"] == "submitted_page"
+    assert not (tmp_path / "exports/plates").exists()
+    folder = tmp_path / "exports/submission"
+    assert exports.reveal(w, "submitted_page", r["figure"]) == folder / "plates/Figure1.pdf"
+    assert exports.reveal(w, "submission") == folder
+    assert exports.location(w, {}, "submission") == tmp_path / "投稿文件"
+    assert exports.location(w, {}, "plate") == tmp_path / "拼版导出"
+    assert exports.location(w, {}, "archive") == tmp_path / "完整工程.zip"
+    assert (
+        Path(handle(tmp_path, dict(op="export", archive=True))["path"])
+        == tmp_path / "exports/Project.zip"
+    )

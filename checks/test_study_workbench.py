@@ -95,14 +95,11 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
         assert opened == [
             ["/usr/bin/open", str(study.root / name)] for name in ("figures", "delivery")
         ]
-        (study.root / "投稿文件").mkdir()
-        (study.root / "完整工程.zip").touch()
-        for target in ("投稿文件", "archive"):
-            request(server, "reveal", dict(target=target))
-        assert opened[2:] == [
-            ["/usr/bin/open", str(study.root / "投稿文件")],
-            ["/usr/bin/open", "-R", str(study.root / "完整工程.zip")],
-        ]
+        (study.root / "exports/submission").mkdir(parents=True)
+        (study.root / "exports/Project.zip").touch()
+        for target in ("submission", "archive"):
+            with pytest.raises(HTTPError):
+                request(server, "reveal", dict(target=target))
         with pytest.raises(HTTPError) as denied:
             request(server, "reveal", dict(target="delivery"), False)
         assert denied.value.code == 403
@@ -110,7 +107,7 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
         for target in ("raw", "../figures", str(study.root / "figures"), "delivery/figures"):
             with pytest.raises(HTTPError):
                 request(server, "reveal", dict(target=target))
-        assert len(opened) == 4
+        assert len(opened) == 2
 
 
 def test_mcp_streamable(tmp_path):
@@ -211,10 +208,10 @@ def test_independent_plate_export(tmp_path, monkeypatch):
         base["base_grid_hash"] = updated["grid_hash"]
         result = json.load(request(server, "plate/export", base))
         assert not result["reused"] and result["figure"] == "Figure1"
-        folder = tmp_path / "拼版导出"
+        folder = tmp_path / "exports/plates"
         svg, pdf = folder / "Figure1.svg", folder / "Figure1.pdf"
         assert sorted(folder.iterdir()) == [pdf, svg] and b"panel-i" in svg.read_bytes()
-        assert not (tmp_path / "投稿文件").exists()
+        assert not (tmp_path / "exports/submission").exists()
 
         def snapshots():
             return {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*") if p.is_file()}

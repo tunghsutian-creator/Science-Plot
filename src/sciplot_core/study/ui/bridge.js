@@ -112,7 +112,7 @@ async function renderApp(ticket) {
     }else if(names.length){
       const name=names.includes(selected)?selected:names[0]
       if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},'切换分图')
-      const info={...r.panels[name],changes:[]}
+      const info=r.panels[name]
       const image=async side=>info[side+'_size']?(await tool('image',{panel:name,proposal_id,side})).src:''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
@@ -130,8 +130,8 @@ async function renderApp(ticket) {
     if(r.plates.length)await paintBoard(content,async panel=>(await tool('image',{panel})).src)
     if(ticket!==epoch)return
     content.insertAdjacentHTML('beforeend',`<div class="footer glass">
-      <input placeholder="驳回意见（可选）"><button value="reject">驳回</button>
-      <button value="accept" class="primary" ${r.stale?'disabled':''}>采纳${names.length>1?'整组':''}</button></div>`)
+      <input aria-label="驳回意见" placeholder="驳回意见（可选）"><div class="row controls"><button value="reject">驳回</button>
+      <button value="accept" class="primary" ${r.stale?'disabled':''}>采纳${names.length>1?'整组':''}</button></div></div>`)
     $('.footer').onclick=async e=>{
       if(e.target.tagName!=='BUTTON')return
       const action=e.target.value

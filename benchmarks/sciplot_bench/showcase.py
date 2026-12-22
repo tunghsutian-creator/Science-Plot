@@ -275,7 +275,7 @@ def build(root):
 
 
 def publish(root, figures, target):
-    folder = root / "投稿文件"
+    folder = root / "exports/submission"
     target.mkdir(exist_ok=True, parents=True)
     for base, name in zip(
         [*(f"figures/{f['name']}" for f in figures), "plates/Figure1"],

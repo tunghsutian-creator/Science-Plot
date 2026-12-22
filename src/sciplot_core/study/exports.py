@@ -43,7 +43,62 @@ def approved_pdf(study, doc, fig, receipt):
     return pdf
 
 
-PAGE_DIR = "拼版导出"
+def location(study, state, kind):
+    layout = state.get("output_layout")
+    if layout == "exports-v1":
+        base = study.root / "exports"
+        if base.is_symlink():
+            raise ValueError("输出目录不能是链接。")
+        return (
+            base / {"submission": "submission", "plate": "plates", "archive": "Project.zip"}[kind]
+        )
+    if layout is None:
+        return (
+            study.root
+            / {"submission": "投稿文件", "plate": "拼版导出", "archive": "完整工程.zip"}[kind]
+        )
+    raise ValueError("Unknown export layout.")
+
+
+def reveal(study, target, stem=None):
+    state = read(study.state)
+    if target in ("delivery", "delivery/figures", "figures"):
+        folder = study.root / target
+        if folder.resolve() != folder or not folder.is_dir():
+            raise ValueError("请选择论文中的现有目录。")
+        return folder
+    if target == "archive":
+        path = location(study, state, "archive")
+        if not state.get("archive_hash") or archive_hash(path) != state["archive_hash"]:
+            raise ValueError("请先导出工程包。")
+        return path
+    if target in ("plate", "submitted_page"):
+        doc, _ = study.document()
+        plan = plates.planned(state["grid"])
+        pages = {"Figure" + key: items for key, items in plan.items()}
+        if stem not in pages:
+            raise project.Conflict("拼版已变化，请重新导出。")
+        current = page_key(pages[stem], plate_labels.style(doc), state["renders"])
+    if target == "plate":
+        record = state.get("page_exports", {}).get(stem)
+        if not record or record.get("key") != current:
+            raise ValueError("请先导出本页。")
+        path = location(study, state, "plate") / (stem + ".pdf")
+        if path.resolve() != path or archive_hash(path) != record["pdf"]:
+            raise ValueError("请先导出本页。")
+        return path
+    if target in ("submission", "submitted_page", "投稿文件"):
+        root = location(study, state, "submission")
+        if not state.get("submission_hash"):
+            raise ValueError("请先导出投稿文件。")
+        files = existing(root, state)
+        if target == "submitted_page":
+            key = f"plates/{stem}.pdf"
+            if key not in files or state["submission_keys"].get("plates/" + stem) != current:
+                raise ValueError("请先导出本页。")
+            return root / key
+        return root
+    raise ValueError("请选择交付或分图目录。")
 
 
 def page_export(study, req, renderer):
@@ -68,16 +123,19 @@ def page_export(study, req, renderer):
     receipts = {n: state["renders"][n] for n in names}
     signature = page_key(items, spec, receipts)
     stem = f"Figure{code}"
-    paths = {
-        k: study.path(f"{PAGE_DIR}/{stem}.{k}", PAGE_DIR, exists=False) for k in ("pdf", "svg")
-    }
+    folder = location(study, state, "plate")
+    if folder.is_symlink():
+        raise ValueError("输出目录不能是链接。")
+    paths = {k: folder / (stem + "." + k) for k in ("pdf", "svg")}
     previous = state.get("page_exports", {}).get(stem, {})
 
     def outputs():
         found = {}
         for fmt, path in paths.items():
+            if path.is_symlink():
+                raise ValueError("输出不能是链接。")
             if path.exists():
-                digest = publication.file_sha256(study.path(path, PAGE_DIR))
+                digest = publication.file_sha256(path)
                 if digest != previous.get(fmt):
                     raise project.Conflict(f"{path.name} 已在外部修改，请先移走该文件。")
                 found[fmt] = digest
@@ -94,12 +152,24 @@ def page_export(study, req, renderer):
                 raise ValueError("本页有上游数据变化，请先核对。")
 
     check_inputs(state)
-    existing = outputs()
-    missing = paths.keys() - existing.keys() if previous.get("key") == signature else paths.keys()
+    source = location(study, state, "submission")
+    verified = {}
+    prior = {}
+    prefix = "plates/" + stem
+    if state.get("submission_keys", {}).get(prefix) == signature:
+        verified = existing(source, state)
+        prior = {
+            fmt: source / (prefix + "." + fmt) for fmt in paths if prefix + "." + fmt in verified
+        }
+        if len(prior) == len(paths):
+            return dict(figure=stem, target="submitted_page", reused=True)
+    found = outputs()
+    missing = paths.keys() - found.keys() if previous.get("key") == signature else paths.keys()
     if not missing:
-        return dict(figure=stem, reused=True)
+        return dict(figure=stem, target="plate", reused=True)
     pdfs = {n: approved_pdf(study, doc, figures[n], receipts[n]) for n in names}
-    data = {}
+    data = {fmt: path.read_bytes() for fmt, path in prior.items() if fmt in missing}
+    missing = missing - data.keys()
     if "svg" in missing:
         art = {
             n: previews.artwork(study, renderer, doc, figures[n], receipts[n], vector=True)["svg"]
@@ -116,23 +186,26 @@ def page_export(study, req, renderer):
             or any(latest[k] != state[k] for k in ("scripts", "raw_files", "tables"))
             or any(latest["renders"].get(n) != r for n, r in receipts.items())
             or latest.get("page_exports", {}).get(stem, {}) != previous
-            or outputs() != existing
+            or outputs() != found
+            or (prior and existing(source, latest) != verified)
         ):
             raise project.Conflict("拼版或输出已变化，请重新导出。")
         check_inputs(latest)
-        (study.root / PAGE_DIR).mkdir(exist_ok=True)
-        result = dict(existing, key=signature)
+        result = dict(found, key=signature)
         files = {}
         for fmt, payload in data.items():
             result[fmt] = previews.sha(payload)
-            if result[fmt] != existing.get(fmt):
-                files[study.path(paths[fmt], PAGE_DIR, exists=False)] = payload
+            if result[fmt] != found.get(fmt):
+                files[paths[fmt]] = payload
         if result != previous:
             latest.setdefault("page_exports", {})[stem] = result
             files[study.state] = latest
         with study.publish():
+            if folder.resolve() != folder:
+                raise ValueError("输出目录不能是链接。")
+            folder.mkdir(exist_ok=True, parents=True)
             install(study.meta, files)
-    return dict(figure=stem, reused=False)
+    return dict(figure=stem, target="plate", reused=False)
 
 
 def hashes(folder):
@@ -349,8 +422,8 @@ def publish(study, req, renderer):
         raise ValueError("请选择 SVG 或 PDF。")
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
-    root = study.root / "投稿文件"
-    target = study.root / "完整工程.zip" if bundle else root
+    root = location(study, state, "submission")
+    target = location(study, state, "archive") if bundle else root
     grid = project.digest(state["grid"])
     if bundle:
         old_archive = archive_hash(target)
@@ -400,13 +473,15 @@ def publish(study, req, renderer):
             raise project.Conflict("工程包或输入已变化。")
         with study.publish():
             for folder in {p.parent for p in files}:
+                if folder.resolve() != folder:
+                    raise ValueError("输出目录不能是链接。")
                 folder.mkdir(exist_ok=True, parents=True)
             install(study.meta, {**files, study.state: dict(latest, **update)})
     return dict(result, reused=False)
 
 
 def verify_submission(study, state, obj):
-    root = study.root / "投稿文件"
+    root = location(study, state, "submission")
     if root.is_symlink() or not root.is_dir():
         raise project.Conflict("Submission directory changed.")
     checks = hashes(root)

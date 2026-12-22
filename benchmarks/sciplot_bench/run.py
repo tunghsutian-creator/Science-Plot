@@ -81,7 +81,7 @@ def run(home, engine):
             p = request("propose", kind="compose", group="Fig1", cells=showcase.CELLS)
             request("accept", proposal_id=p["proposal_id"])
         request("export", formats=["pdf", "svg"])
-        output = root / "投稿文件"
+        output = root / "exports/submission"
         if name == "atlas":
             verify.geometry(output)
             verify.source_data(output, root / "prepared")

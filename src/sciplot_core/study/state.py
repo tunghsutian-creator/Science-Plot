@@ -207,6 +207,7 @@ class Study:
                 names = [f["name"] for f in doc["figures"]]
                 files[self.state] = dict(
                     format="sciplot-study-3",
+                    output_layout="exports-v1",
                     title=title or self.root.name,
                     raw_files={},
                     scripts={},
