@@ -15,11 +15,11 @@ COMPOSITE = {
         ],
     },
     "layers": "Ordered bottom to top. Data layers inherit source, x, y, x_unit, y_unit. Optional sample_id, unique label. Use x_label and y_label including units. Linear or log via x_scale, y_scale. panel_size e.g. 120x55. legend boolean.",
-    "coordinate": "cartesian (default); ternary: a,b,c columns, optional labels[3], nonnegative; polar: theta,r and polar:{unit:deg|rad,clockwise?,origin_deg?,radius?}. Both single view: scatter, line (closed?), polygon. Ternary also contour with explicit triangles.",
+    "coordinate": "cartesian (default); ternary: a,b,c columns, nonnegative, labels[3]?, label_orientation:parallel|horizontal; polar: theta,r and polar:{unit:deg|rad,clockwise?,origin_deg?,radius?}. Both single view: scatter, line (closed?), polygon. Ternary also contour with explicit triangles.",
     "derived": "For computed layers give derived:{inputs:[1-based data layer indices],method,params}. Never submit jittered or offset observations.",
     "types": {
         "polygon": "x,y closed per numeric group? or x,low,high envelope; opacity?",
-        "contour": "x,y,z; levels? ascending interior cuts, z_label?, triangles? zero-based triples. Missing cells are blank.",
+        "contour": "x,y,z; levels? ascending interior cuts, color_range?:[min,max] enclosing z, z_label?, triangles? zero-based triples. Missing cells are blank.",
         "bracket": "x1,x2,y (tip base),text,tip_mm?; single frame",
         "waterfall": "layout for lines only: {offset_fraction?,labels:inline|right,reverse?}; one intensity scale",
         "line": "x,y",

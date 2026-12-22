@@ -29,7 +29,7 @@ def build_composite(req, doc, cache, contract, rule):
             "coordinate",
             *dims,
             *({"polar"} if mode == "polar" else set()),
-            *({"labels"} if mode == "ternary" else set()),
+            *({"labels", "label_orientation"} if mode == "ternary" else set()),
             "rule_id",
             "name",
             "layers",
@@ -83,7 +83,7 @@ def build_composite(req, doc, cache, contract, rule):
         extras = {
             "box": {"boxes"},
             "polygon": {"group", "opacity"},
-            "contour": {"z", "levels", "z_label", "triangles"},
+            "contour": {"z", "levels", "z_label", "triangles", "color_range"},
         }
         if kind == "line" and dims:
             extras["line"] = {"closed"}
@@ -102,7 +102,13 @@ def build_composite(req, doc, cache, contract, rule):
                 if "z" not in layer or "field" in plan or layouts:
                     raise ValueError("Use a single z field in a single view.")
                 plan["field"] = sid
-                path.update({k: layer[k] for k in ("levels", "z_label", "triangles") if k in layer})
+                path.update(
+                    {
+                        k: layer[k]
+                        for k in ("levels", "z_label", "triangles", "color_range")
+                        if k in layer
+                    }
+                )
             else:
                 path["opacity"] = layer.get("opacity", 0.32)
                 if ("low" in layer or "high" in layer) and not ("y" in layer or "y" in req):
@@ -142,7 +148,8 @@ def build_composite(req, doc, cache, contract, rule):
     query = {
         k: v
         for k, v in req.items()
-        if k not in layouts | {"layers", "coordinate", "polar", "labels", *dims}
+        if k
+        not in layouts | {"layers", "coordinate", "polar", "labels", "label_orientation", *dims}
     }
     query.update(series=inputs, x_quantity="abscissa", y_quantity="ordinate")
     name = "composite_plot"
@@ -197,6 +204,10 @@ def build_composite(req, doc, cache, contract, rule):
             if len(names) != 3 or not all(isinstance(n, str) and n.strip() for n in names):
                 raise ValueError("Supply three component headings.")
             plan["labels"] = names
+            if "label_orientation" in req:
+                if req["label_orientation"] not in ("parallel", "horizontal"):
+                    raise ValueError("Choose parallel or horizontal ternary titles.")
+                plan["label_orientation"] = req["label_orientation"]
         for scale, axis in zip(scales, axes, strict=True):
             lo = -1 if mode == "polar" else 0
             scale.update(

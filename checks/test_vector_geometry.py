@@ -182,3 +182,20 @@ def test_vector_style_replay(project):
         assert token(f)["scientific_hash"] == token(original)["scientific_hash"]
         with Renderer() as worker:
             assert b"series-" in previews.svg(Study(project), worker, "Fig1a")
+
+
+def test_contour_color_range_is_display_only():
+    cols = {
+        "x": dict(values=[0, 1, 0, 1]),
+        "y": dict(values=[0, 0, 1, 1]),
+        "z": dict(label="Order", values=[0.0111, 0.35, 0.76, 0.998]),
+    }
+    cuts = [i / 10 for i in range(1, 10)]
+    default = field(cols, dict(levels=cuts))[2]
+    assert default["limits"] == [0.0111, *cuts, 0.998]
+    key = field(cols, dict(levels=cuts, color_range=[0, 1]))[2]
+    assert key["limits"] == [0, *cuts, 1] and len(key["colors"]) == 10
+    assert cols["z"]["values"] == [0.0111, 0.35, 0.76, 0.998]
+    for bounds in ([0.1, 1], [0, 0.9], [1, 0], [0], [False, 1], [0, float("inf")]):
+        with pytest.raises(ValueError, match="color_range"):
+            field(cols, dict(color_range=bounds))

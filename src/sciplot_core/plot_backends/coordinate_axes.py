@@ -58,7 +58,7 @@ def grid(ir, view, frame, graphs, label):
                 f"title-{i}",
                 plan["labels"][i],
                 pos(*at(a, b, 0.5), dx * 7, dy * 7),
-                angle=[-60, 0, 60][i],
+                angle=0 if plan.get("label_orientation") == "horizontal" else [-60, 0, 60][i],
                 size=7,
             )
     else:

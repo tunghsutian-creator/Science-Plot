@@ -151,6 +151,7 @@ def phase(folder):
                 z="Order",
                 z_label="Order",
                 label="Field",
+                color_range=[0, 1],
                 levels=[i / 10 for i in range(1, 10)],
             ),
             dict(
@@ -188,6 +189,7 @@ def ternary(folder):
     )
     return dict(
         coordinate="ternary",
+        label_orientation="horizontal",
         source="prepared/mixtures.csv",
         a="A",
         b="B",
@@ -198,7 +200,8 @@ def ternary(folder):
                 label="Yield",
                 z="Yield",
                 triangles=faces,
-                levels=[0.15, 0.3, 0.45, 0.6, 0.75, 0.9],
+                color_range=[0, 1],
+                levels=[i / 10 for i in range(1, 10)],
             ),
             dict(type="scatter", label="Compositions"),
         ],

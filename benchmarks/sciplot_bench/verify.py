@@ -28,11 +28,28 @@ def vector(stem, w, h=55):
     return root
 
 
+def verify_key(root, name):
+    text = root.findall(".//{*}text")
+    title, count = ("Order", 10) if name == "phase" else ("Yield", 5)
+    right = next(float(t.get("x")) for t in text if t.text == title)
+    ticks = sorted((float(t.text), float(t.get("y"))) for t in text if float(t.get("x")) > right)
+    assert [v for v, _ in ticks] == [i / count for i in range(count + 1)]
+    low, high = ticks[0][1], ticks[-1][1]
+    assert all(isclose(y, low + v * (high - low), abs_tol=0.02) for v, y in ticks)
+    if name == "ternary":
+        labels = {t.text: t for t in text if t.text in ("A", "B", "C")}
+        assert set(labels) == set("ABC") and all(
+            "transform" not in t.attrib for t in labels.values()
+        )
+
+
 def geometry(folder, published=False):
     for name, width, cell in zip(NAMES, WIDTHS, CELLS, strict=True):
         stem = folder / name if published else folder / "figures" / cell["panel"]
         panel = vector(stem, width)
         ids = [g.get("id") for g in panel]
+        if name in ("phase", "ternary"):
+            verify_key(panel, name)
         if name == "phase":
             assert ids.index("series-Field") < ids.index("series-Domain")
         if name == "raincloud":

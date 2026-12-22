@@ -132,12 +132,22 @@ def field(cols, options):
     lo, hi = min(values), max(values)
     if not faces or lo == hi:
         raise ValueError("Contours require a varying scalar and at least one complete cell.")
+    if "color_range" in options:
+        bounds = options["color_range"]
+        if not (
+            isinstance(bounds, list)
+            and len(bounds) == 2
+            and all(type(x) in (int, float) and isfinite(x) for x in bounds)
+            and bounds[0] <= lo < hi <= bounds[1]
+        ):
+            raise ValueError("color_range must enclose all scalar observations.")
+        lo, hi = bounds
     levels = options.get("levels")
     if levels is None:
         levels = [t for t in linear_ticks([lo, hi]) if lo < t < hi]
     limits = [lo, *levels, hi]
     if not all(isfinite(a) and a < b for a, b in pairwise(limits)):
-        raise ValueError("Contour levels must increase strictly inside the measured range.")
+        raise ValueError("Contour levels must increase strictly inside the color range.")
     colors = [VIRIDIS[round(255 * ((a + b) * 0.5 - lo) / (hi - lo))] for a, b in pairwise(limits)]
     fills, lines = [], []
     for z, color in zip(limits[:-1], colors, strict=True):

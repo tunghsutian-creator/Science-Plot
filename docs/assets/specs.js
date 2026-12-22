@@ -133,6 +133,10 @@ const requests = [
             "z": "Order",
             "z_label": "Order",
             "label": "Field",
+            "color_range": [
+              0,
+              1
+            ],
             "levels": [
               0.1,
               0.2,
@@ -183,6 +187,7 @@ const requests = [
         "panel_size": "60x55",
         "legend": false,
         "coordinate": "ternary",
+        "label_orientation": "horizontal",
         "source": "prepared/mixtures.csv",
         "a": "A",
         "b": "B",
@@ -514,12 +519,19 @@ const requests = [
                 43
               ]
             ],
+            "color_range": [
+              0,
+              1
+            ],
             "levels": [
-              0.15,
+              0.1,
+              0.2,
               0.3,
-              0.45,
+              0.4,
+              0.5,
               0.6,
-              0.75,
+              0.7,
+              0.8,
               0.9
             ]
           },
