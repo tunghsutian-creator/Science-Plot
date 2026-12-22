@@ -4,6 +4,7 @@ from copy import deepcopy
 from uuid import uuid4
 from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
 from .prepare import COLUMNS, only_keys, measurements, archive_script
+from .panel import data_layers
 from .figure import _figure_axes, _series_layers, _finish_figure, marks
 
 BINDINGS = COLUMNS - {"series_role", "z", "z_unit"}
@@ -379,16 +380,18 @@ def projection(spec, data, composition):
                 )
     if "waterfall" in plan:
         wf = plan["waterfall"]
-        cols = [v["columns"]["y"]["values"] for v in data.values()]
+        ids = [layer["dataset_id"] for layer in data_layers(spec["views"][0])]
+        if wf.get("reverse"):
+            ids.reverse()
+        cols = [data[key]["columns"]["y"]["values"] for key in ids]
         low = min(map(min, cols))
         span = max(map(max, cols)) - low
         step = wf.get("offset_fraction", 0.85) * span
         if step <= 0:
             raise ValueError("Waterfall requires a positive intensity span and offset.")
         data = deepcopy(data)
-        for i, ds in enumerate(data.values()):
-            k = len(cols) - 1 - i if wf.get("reverse", False) else i
-            ds["columns"]["y"]["values"] = [y + k * step for y in cols[i]]
+        for i, key in enumerate(ids):
+            data[key]["columns"]["y"]["values"] = [y + i * step for y in cols[i]]
     if "coordinate" in plan:
         from sciplot_core.plot_grammar.coordinates import projected
 

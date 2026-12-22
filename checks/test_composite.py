@@ -94,6 +94,41 @@ def test_views_and_history(paper):
     assert list(handle(paper, dict(op="rollback", history_id=key))["panels"]) == ["Fig1a"]
 
 
+@pytest.mark.parametrize("count,reverse", [(10, False), (11, False), (11, True)])
+def test_waterfall_preserves_layer_order_after_reopening(paper, count, reverse):
+    names = [f"Y{i}" for i in range(count)]
+    (paper / "prepared/sample.csv").write_text(
+        "Dose,"
+        + ",".join(names)
+        + "\n"
+        + "".join(
+            f"{j}," + ",".join(str(j % 7 + i * 0.002) for i in range(count)) + "\n"
+            for j in range(32)
+        )
+    )
+    (fig,) = create(
+        paper,
+        [
+            dict(
+                panel_size="180x110",
+                legend=False,
+                y_label="Intensity",
+                layers=[dict(type="line", y=name, label=f"S{i}") for i, name in enumerate(names)],
+                waterfall=dict(labels="right", offset_fraction=1, reverse=reverse),
+            )
+        ],
+    )
+    _, projected = figure.drawing(fig)
+    span = 6 + (count - 1) * 0.002
+    for i, src in enumerate(fig["sources"]):
+        key = src["dataset_id"]
+        raw = fig["datasets"][key]["columns"]["y"]["values"][0]
+        assert raw == pytest.approx(i * 0.002)
+        offset = count - 1 - i if reverse else i
+        assert projected[key]["columns"]["y"]["values"][0] == pytest.approx(raw + offset * span)
+    assert handle(paper, dict(op="deliver"))["verified"] == 1
+
+
 def test_mark_families(paper):
     layers = [dict(type=k, low="Low", high="High") for k in ("band", "errorbar")]
     layers.extend(
