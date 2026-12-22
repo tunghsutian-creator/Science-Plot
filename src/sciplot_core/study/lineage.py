@@ -233,9 +233,10 @@ def alternatives(state, doc, tables, inputs):
     return result
 
 
-def detect_drift(study, state, doc, links):
+def detect_drift(study, state, doc, links, *, scanned=None):
     drift = ambiguous(study, state, doc)
-    scanned = {}
+    if scanned is None:
+        scanned = {}
     for entries, field, code, status in (
         (state["raw_files"], "raw_id", "raw_changed", "stale_upstream"),
         (state["scripts"], "script_id", "script_changed", "stale_script"),

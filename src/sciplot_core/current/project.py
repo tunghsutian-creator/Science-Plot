@@ -199,12 +199,16 @@ def unpack(blob):
 
 
 def read(path):
+    return unpack(read_bytes(path))
+
+
+def read_bytes(path):
     path = project_path(path)
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES + 1024 * 1024:
             raise ValueError("Expected a regular SciPlot project within the size limit.")
-        return unpack(stream.read(info.st_size + 1))
+        return stream.read(info.st_size + 1)
 
 
 @contextmanager

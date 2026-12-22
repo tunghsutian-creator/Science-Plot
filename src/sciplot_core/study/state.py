@@ -122,8 +122,11 @@ class Study:
             raise ValueError(f"Expected a regular file: {path}")
         return full
 
-    def view_document(self):
-        return self.view.document(self) if self.view else self.document()
+    def view_document(self, expected=None):
+        doc, generation = self.view.document(self) if self.view else self.document()
+        if expected is not None and expected != generation:
+            raise project.Conflict("分图已更新，请刷新后重试。")
+        return doc, generation
 
     def document(self):
         if self.file.is_symlink():
@@ -139,7 +142,7 @@ class Study:
         if init:
             self.root.mkdir(exist_ok=True, parents=True)
         with project.directory_lock(self.root):
-            if not self.meta.is_symlink():
+            if self.meta.is_dir() and not self.meta.is_symlink():
                 recover(self.meta)
             if (
                 not init

@@ -17,6 +17,7 @@ from sciplot_core.cli.entrypoint import _failure
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
+from .state import read
 from . import (
     lineage,
     composer,
@@ -300,10 +301,7 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(self.path).query)
         if "epoch" in query and query["epoch"] != [epoch]:
             raise project.Conflict("论文已切换，请刷新后重试。")
-        if "v" in query:
-            with w.locked():
-                if query["v"] != [w.view_document()[1]]:
-                    raise project.Conflict("分图已更新，请刷新后重试。")
+        (expected,) = query.get("v", [None])
         if route == "/api/delivery/proof.pdf":
             return self.send(200, preflight.proof(w), "application/pdf")
         if route == "/api/state":
@@ -326,15 +324,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, raw, "image/png")
             case ["api", "svg", item] if item.endswith(".svg"):
                 return self.send(
-                    200, previews.svg(w, self.server.renderer, item[:-4]), "image/svg+xml"
+                    200, previews.svg(w, self.server.renderer, item[:-4], expected), "image/svg+xml"
                 )
             case ["api", "preview", item] if item.endswith(".png"):
                 return self.send(
-                    200, previews.preview(w, self.server.renderer, item[:-4]), "image/png"
+                    200, previews.preview(w, self.server.renderer, item[:-4], expected), "image/png"
                 )
             case ["api", "pdf", item] if item.endswith(".pdf") and len(item) > 4:
                 name = item[:-4]
-                raw, _ = previews.ensure(w, self.server.renderer, name)[name]
+                with w.locked():
+                    doc, _ = w.view_document(expected)
+                    fig = previews.panels(doc)[name]
+                    receipt = read(w.state)["renders"][name]
+                    previews.check_receipt(fig, receipt)
+                    raw = exports.approved_pdf(w, doc, fig, receipt)
                 return self.send(200, raw, "application/pdf")
         self.send_error(404)
 

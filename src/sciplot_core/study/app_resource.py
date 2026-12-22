@@ -110,16 +110,18 @@ def view(study):
     )
 
 
-def vector(study, worker, panel, cursor):
+def vector(study, worker, panel, cursor, expected):
     """Page only the embedded transport. Later chunks read the same sealed file by offset."""
     # Valid XML needs at most two JSON bytes per UTF-8 byte, including escaped quotes.
     limit = mcp_results.BUDGET // 2 - 256
     start = 0
     if not cursor:
-        raw = previews.svg(study, worker, panel)
+        raw = previews.svg(study, worker, panel, expected)
         if len(raw) <= limit:
             return dict(svg=raw.decode())
     with study.locked():
+        if cursor and expected is not None:
+            study.view_document(expected)
         receipt = read(study.state)["renders"][panel]
         path = previews.vector_path(study, receipt)
         stat = path.stat()
@@ -159,21 +161,21 @@ def action(study, worker, args):
     op = args.pop("action")
     if op == "view":
         return view(study)
-    if op in ("vector", "image") and "base_generation" in args:
-        with study.locked():
-            if study.view_document()[1] != args["base_generation"]:
-                raise project.Conflict("分图已更新，请刷新后重试。")
+    expected = args.get("base_generation")
     if op == "vector":
-        return vector(study, worker, args["panel"], args.get("vector_cursor"))
+        return vector(study, worker, args["panel"], args.get("vector_cursor"), expected)
     if op == "image":
         name = args["panel"]
         if "proposal_id" in args:
-            record = proposals.load(study, args["proposal_id"])
-            if record["status"] != "pending":
-                raise ValueError("Proposal already reviewed.")
-            raw = proposals.artifact(study, record, name, args["side"])
+            with study.locked():
+                if expected is not None:
+                    study.view_document(expected)
+                record = proposals.load(study, args["proposal_id"])
+                if record["status"] != "pending":
+                    raise ValueError("Proposal already reviewed.")
+                raw = proposals.artifact(study, record, name, args["side"])
         else:
-            raw = previews.preview(study, worker, name)
+            raw = previews.preview(study, worker, name, expected)
         return dict(src=image(raw, 720))
     if op == "plate":
         return composer.save(study, args)

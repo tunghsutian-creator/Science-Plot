@@ -4,11 +4,21 @@ from pathlib import Path
 import os
 import shutil
 import re
-from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json
+
+
+class CleanupFailed(OSError):
+    """Published changes are durable. Only the retired files remain."""
+
+    reason_code = "cleanup_failed"
+    state = "installed"
+
+    def __init__(self, generation):
+        super().__init__("修改已生效，临时文件未清理。请检查目录权限，勿重复提交。")
+        self.generation = generation
 
 
 def sync(directory):
@@ -62,7 +72,10 @@ def rollback(folder):
 
 def recover(meta):
     """Complete any interrupted rollback before exposing a project snapshot."""
-    for folder in meta.glob(".commit-*"):
+    for folder in meta.iterdir():
+        if re.fullmatch(r"\.write-[a-f0-9]{32}", folder.name):
+            folder.unlink()
+            continue
         if not re.fullmatch(r"\.commit-[a-f0-9]{32}", folder.name):
             continue
         if folder.is_symlink() or not folder.is_dir():
@@ -71,7 +84,7 @@ def recover(meta):
         shutil.rmtree(folder)
 
 
-def install(root, replacements, *, retire=(), private=False):
+def install(root, replacements, *, retire=(), private=False, generation=None):
     """A single rename is atomic. Multi-file changes require a durable undo record."""
     if not retire and len(replacements) <= 1:
         for target, data in replacements.items():
@@ -80,11 +93,17 @@ def install(root, replacements, *, retire=(), private=False):
             if data is None:
                 target.unlink(missing_ok=True)
             else:
-                with TemporaryDirectory(dir=root) as tmp:
-                    new = Path(tmp) / "new"
+                new = root / (".write-" + uuid4().hex)
+                try:
                     write(new, data, private)
                     os.replace(new, target)
-            sync(target.parent)
+                except BaseException:
+                    new.unlink(missing_ok=True)
+                    raise
+            try:
+                sync(target.parent)
+            except OSError as exc:
+                raise project.SyncFailed(generation) from exc
         return
     folder = root / (".commit-" + uuid4().hex)
     folder.mkdir(mode=0o700)
@@ -130,10 +149,16 @@ def install(root, replacements, *, retire=(), private=False):
         for parent in {p.parent for p in (*replacements, *retire)}:
             sync(parent)
         undo.unlink()
-        sync(folder)
     except BaseException:
         rollback(folder)
+        shutil.rmtree(folder)
         raise
-    finally:
-        if not undo.exists():
-            shutil.rmtree(folder)
+    # The undo record is gone. Failures below cannot roll the publication back.
+    try:
+        sync(folder)
+    except OSError as exc:
+        raise project.SyncFailed(generation) from exc
+    try:
+        shutil.rmtree(folder)
+    except OSError as exc:
+        raise CleanupFailed(generation) from exc

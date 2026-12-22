@@ -549,3 +549,135 @@ def test_mixed_grid_review_and_locked_letter(paper):
                 base_grid_hash=state["grid_hash"],
             ),
         )
+
+
+def test_rebuild_checks_actual_bytes(paper, monkeypatch):
+    from sciplot_core.study import rebuild
+
+    accept(paper, create(paper, panel()))
+    table = paper.root / "prepared/in.csv"
+    revised = INITIAL.replace("2,2,4", "2,7,4")
+    table.write_text(revised)
+    prepare = rebuild.prepare
+
+    def intervening_read(*args):
+        table.write_text(INITIAL)
+        try:
+            return prepare(*args)
+        finally:
+            table.write_text(revised)
+
+    monkeypatch.setattr(rebuild, "prepare", intervening_read)
+    with pytest.raises(project.Conflict):
+        run(paper, "rebuild")
+    assert run(paper, "brief")["drift"][0]["code"] == "prepared_changed"
+
+
+def test_archive_checks_actual_bytes(paper, monkeypatch):
+    from sciplot_core.study import exports
+    from zipfile import ZipFile
+
+    accept(paper, create(paper, panel()))
+    table = paper.root / "prepared/in.csv"
+    archive = exports.Publication.archive
+
+    def intervening_read(*args):
+        table.write_text(INITIAL.replace("2,2,4", "2,7,4"))
+        try:
+            return archive(*args)
+        finally:
+            table.write_text(INITIAL)
+
+    monkeypatch.setattr(exports.Publication, "archive", intervening_read)
+    try:
+        path = run(paper, "export", archive=True)["path"]
+    except project.Conflict:
+        assert not (paper.root / "exports/Project.zip").exists()
+    else:
+        with ZipFile(path) as z:
+            assert z.read("prepared/in.csv") == INITIAL.encode()
+
+
+def test_versioned_read(paper, monkeypatch):
+    from sciplot_core.study import app_resource, previews
+    from sciplot_core.study.server import Handler
+    from types import SimpleNamespace
+
+    accept(paper, create(paper, panel()))
+    gen = paper.document()[1]
+    draft = run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
+    preview = previews.preview
+
+    def changed(*args, **kwargs):
+        accept(paper, draft)
+        return preview(*args, **kwargs)
+
+    monkeypatch.setattr(previews, "preview", changed)
+    route = "/api/preview/Fig1a.png"
+    server = SimpleNamespace(active=lambda: (paper, "epoch"), renderer=None)
+    request = SimpleNamespace(server=server, path=route + "?v=" + gen, send=lambda *args: args)
+    with pytest.raises(project.Conflict):
+        Handler.get(request, route, route.strip("/").split("/"))
+    monkeypatch.setattr(previews, "preview", preview)
+    for route in ("/api/preview/Fig1a.png", "/api/svg/Fig1a.svg", "/api/pdf/Fig1a.pdf"):
+        request.path = f"{route}?v={gen}"
+        with pytest.raises(project.Conflict):
+            Handler.get(request, route, route.strip("/").split("/"))
+    for action in ("image", "vector"):
+        with pytest.raises(project.Conflict):
+            app_resource.action(
+                paper, None, dict(action=action, base_generation=gen, panel="Fig1a")
+            )
+
+
+def test_committed_decision_survives_renewal_failure(paper, monkeypatch):
+    from sciplot_core.study import proposals
+
+    proposal = create(paper, panel())
+    listing = proposals.listing
+
+    def fail_after_commit(*args, **kwargs):
+        if not (paper.proposals / proposal["proposal_id"]).exists():
+            raise OSError("renewal read")
+        return listing(*args, **kwargs)
+
+    monkeypatch.setattr(proposals, "listing", fail_after_commit)
+    result = accept(paper, proposal)
+    assert result["status"] == "accepted"
+    assert result["generation"] == paper.document()[1]
+    assert "renewal read" in result["renewal_error"]
+
+
+@pytest.mark.parametrize("when", ["before", "sync", "cleanup"])
+def test_published_state(paper, monkeypatch, when):
+    from sciplot_core.study import transaction
+
+    proposal = create(paper, panel())
+    gen = paper.document()[1]
+    sync = transaction.sync
+    clean = transaction.shutil.rmtree
+
+    def disrupt(path):
+        if path.name.startswith(".commit-") and paper.file.exists():
+            if when == "sync" and not (path / "undo.json").exists():
+                raise OSError("sync after")
+        if when == "before" and path == paper.root and paper.file.exists():
+            raise OSError("before commit")
+        return sync(path)
+
+    def cleanup(path, *args, **kwargs):
+        if when == "cleanup" and Path(path).name.startswith(".commit-"):
+            raise OSError("cleanup")
+        return clean(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(transaction, "sync", disrupt)
+        m.setattr(transaction.shutil, "rmtree", cleanup)
+        with pytest.raises(OSError) as err:
+            accept(paper, proposal)
+    if when == "before":
+        assert paper.document()[1] == gen
+    else:
+        assert err.value.generation == paper.document()[1] != gen
+        assert err.value.state == ("installed_not_synced" if when == "sync" else "installed")
+        assert run(paper, "brief")["pending_proposals"] == []

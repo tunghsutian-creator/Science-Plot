@@ -739,12 +739,13 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     if parent.resolve() != parent:
                         raise ValueError("输出目录不能是链接。")
                     parent.mkdir(parents=True, exist_ok=True)
-            install(study.meta, files, retire=[folder])
+            generation = obj["generation"] if accept else study.view_document()[1]
+            install(study.meta, files, retire=[folder], generation=generation)
     return obj, dict(
         proposal_id=key,
         status="accepted" if accept else "rejected",
         resolved_annotations=resolved,
-        generation=obj["generation"] if accept else obj["base_generation"],
+        generation=generation,
     )
 
 
@@ -753,8 +754,12 @@ def accept(study, key, renderer=None, *, restore=False):
     # Do not hold the publication lease while redrawing unrelated candidates.
     result["renewed"] = []
     result["renewal_conflicts"] = []
-    with study.locked():
-        pending = listing(study, pending=True)
+    try:
+        with study.locked():
+            pending = listing(study, pending=True)
+    except (OSError, ValueError, KeyError) as exc:
+        result["renewal_error"] = str(exc)
+        return result
     for other in pending:
         if (
             "edits" not in other

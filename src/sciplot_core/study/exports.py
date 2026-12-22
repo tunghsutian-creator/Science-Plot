@@ -400,10 +400,10 @@ class Publication:
             submission_grid=project.digest(self.state["grid"]),
         )
 
-    def archive(self, gen, tables):
+    def archive(self, gen, tables, paper):
         buf = BytesIO()
         with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
-            z.write(self.study.file, self.study.file.name)
+            z.writestr(self.study.file.name, paper)
             z.writestr(
                 "composition.json",
                 project.encode(
@@ -421,8 +421,11 @@ class Publication:
                     )
                 ),
             )
-            for path in tables:
-                z.write(self.study.path(path, "prepared"), path)
+            for path, digest in tables.items():
+                raw = self.study.path(path, "prepared").read_bytes()
+                if previews.sha(raw) != digest:
+                    raise project.Conflict(f"{path} 已变化，请重新导出。")
+                z.writestr(path, raw)
             # An extracted project uses native panel names, independently of plate lettering.
             native = {
                 stem: previews.pdf_path(self.study, self.doc, self.figures[name]).stem
@@ -475,8 +478,14 @@ def publish(study, req, renderer):
     formats = {"pdf", "svg"} if bundle else set(req.get("formats", ["svg", "pdf"]))
     if formats - {"svg", "pdf", "tiff"} or not formats & {"pdf", "svg"}:
         raise ValueError("请选择 SVG 或 PDF。")
-    state, _, doc, gen = study.snapshot()
-    ensure_current(study, state, doc)
+    with study.locked():
+        state = read(study.state)
+        if bundle:
+            paper = project.read_bytes(study.file)
+            doc, gen = project.unpack(paper)
+        else:
+            doc, gen = study.document()
+    scanned = ensure_current(study, state, doc)
     for fig in doc["figures"]:
         previews.check_receipt(fig, state["renders"][fig["name"]])
     root = location(study, state, "submission")
@@ -486,7 +495,7 @@ def publish(study, req, renderer):
         old_archive = archive_hash(target)
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
-        tables = {t["path"]: lineage.disk_hash(study, t["path"]) for t in state["tables"].values()}
+        tables = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
         key = project.digest([gen, grid, tables, source_data.WORKBOOK_SCHEMA])
         if old_archive and key == state.get("archive_key"):
             return dict(
@@ -507,7 +516,7 @@ def publish(study, req, renderer):
         job.build(worker)
     files = {}
     if bundle:
-        data = job.archive(gen, tables)
+        data = job.archive(gen, tables, paper)
         files[target] = data
         update = dict(archive_hash=previews.sha(data), archive_key=key)
     else:
@@ -525,11 +534,8 @@ def publish(study, req, renderer):
             or existing(root, latest, restore=restore) != previous
         ):
             raise project.Conflict("论文已更新，请重新导出。")
-        ensure_current(study, latest, doc)
-        if bundle and (
-            archive_hash(target) != old_archive
-            or any(lineage.disk_hash(study, p) != h for p, h in tables.items())
-        ):
+        current = ensure_current(study, latest, doc)
+        if bundle and (archive_hash(target) != old_archive or current != scanned):
             raise project.Conflict("工程包或输入已变化。")
         with study.publish():
             for folder in {p.parent for p in files}:

@@ -126,10 +126,14 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
 
 
 def ensure_current(study, state, doc):
-    if not doc["figures"] or lineage.detect_drift(study, state, doc, lineage.graph(state, doc)):
+    scanned = {}
+    if not doc["figures"] or lineage.detect_drift(
+        study, state, doc, lineage.graph(state, doc), scanned=scanned
+    ):
         raise ValueError(
             "Add panels and resolve upstream drift and statistics reviews before delivering."
         )
+    return scanned
 
 
 def deliver(study, req):

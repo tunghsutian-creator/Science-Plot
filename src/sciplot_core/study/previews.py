@@ -166,9 +166,11 @@ def batch(renderer, names, task):
         del app
 
 
-def ensure(study, renderer, name=None, *, repair=False):
+def ensure(study, renderer, name=None, *, repair=False, expected=None):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
+    if expected is not None and expected != gen:
+        raise project.Conflict("分图已更新，请刷新后重试。")
     figures = panels(doc)
     names = [name] if name else list(figures)
 
@@ -202,12 +204,13 @@ def ensure(study, renderer, name=None, *, repair=False):
     return result
 
 
-def preview(study, renderer, name):
+def preview(study, renderer, name, expected=None):
     """Thumbnails use the verified, immutable raster; only repair a missing or damaged file."""
     with study.locked():
+        doc, gen = study.view_document(expected)
         receipt = read(study.state)["renders"].get(name)
         if receipt:
-            check_receipt(panels(study.view_document()[0])[name], receipt)
+            check_receipt(panels(doc)[name], receipt)
             path = study.path(
                 f".sciplot/cache/{receipt['pdf_sha256']}.png", ".sciplot", exists=False
             )
@@ -215,7 +218,7 @@ def preview(study, renderer, name):
                 raw = path.read_bytes()
                 if sha(raw) == receipt["png_sha256"]:
                     return raw
-    return ensure(study, renderer, name)[name][1]
+    return ensure(study, renderer, name, expected=gen)[name][1]
 
 
 def vector_path(study, receipt):
@@ -290,10 +293,10 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
     return outputs
 
 
-def svg(study, renderer, name):
+def svg(study, renderer, name, expected=None):
     with study.locked():
+        doc, _ = study.view_document(expected)
         receipt = read(study.state)["renders"][name]
-        doc = study.view_document()[0]
         fig = panels(doc)[name]
         check_receipt(fig, receipt)
         path = vector_path(study, receipt)

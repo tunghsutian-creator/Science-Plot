@@ -12,12 +12,15 @@ class StatisticsPending(ValueError):
     """An external summary cannot be reconstructed by a renderer."""
 
 
-def rebind(edit, study, f, src, path):
+def rebind(edit, study, f, src, change):
     """Use the exact stored column names, units and row policies; never infer new channels."""
     ds = f["datasets"][src["dataset_id"]]
     ref = ds["provenance"]["sources"][0]
     rows = ref["table_selection"]
+    path = change["path"]
     table = snapshot(study.path(path, "prepared"), rows["sheet"], edit.cache)
+    if table.sha256 != change["actual"]:
+        raise project.Conflict(f"{path}: table changed during rebuild.")
     old = ds["columns"]
     indices = {}
     for key, column in old.items():
@@ -96,6 +99,10 @@ def prepare(study, base, generation, changeset):
     ]
     if refresh:
         revision.refresh(edit, dict(refresh=refresh))
+        for item in refresh:
+            key = item["table"]
+            if named[key]["sha256"] != changeset[key]["actual"]:
+                raise project.Conflict(f"{key}: table changed during rebuild.")
     checked = {}
     for f in doc["figures"]:
         modified = set()
@@ -103,8 +110,7 @@ def prepare(study, base, generation, changeset):
             key = lineage.table_key(src)
             if "link" in src or key not in changeset:
                 continue
-            row = changeset[key]
-            if rebind(edit, study, f, src, row["path"]):
+            if rebind(edit, study, f, src, changeset[key]):
                 modified.add(src["dataset_id"])
             ref = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
             checked.setdefault(key, set()).add(ref["sha256"])
