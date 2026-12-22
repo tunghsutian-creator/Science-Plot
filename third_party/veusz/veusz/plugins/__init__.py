@@ -22,13 +22,12 @@ from . import field
 from . import datasetplugin
 from . import importplugin
 from . import toolsplugin
-from . import votable
+# SciPlot 2026-12-23: offscreen rendering does not register the VO reader.
 
 from .field import *
 from .datasetplugin import *
 from .importplugin import *
 from .toolsplugin import *
-from .votable import *
 
 # backward compatibility
 ImportDataset1D = Dataset1D

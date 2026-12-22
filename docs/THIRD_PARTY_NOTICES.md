@@ -14,6 +14,8 @@ document creation, native read-back and export. The selection and edits
 are in development/package_mac.py. The vendored Python and native extension
 sources remain in third_party/veusz, including sources for the four helper
 modules. The installed subset is specific to the local Python and Qt ABI.
+As of 2026-12-23, the development renderer also omits VO table reader
+registration in veusz/plugins/__init__.py, matching the installed subset.
 No official Veusz application or endorsement is implied.
 
 SciPlot 3.3.1 also coalesces contiguous equal-colour runs in single-row

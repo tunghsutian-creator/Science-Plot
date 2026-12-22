@@ -94,9 +94,7 @@ def renderer(target):
                 line = line.split(",")[0]
                 if line.split()[-1] not in PARTS[part].split():
                     continue
-            if part == "plugins" and any(
-                x in line for x in ("importplugin", "toolsplugin", "votable")
-            ):
+            if part == "plugins" and any(x in line for x in ("importplugin", "toolsplugin")):
                 continue
             if part == "utils" and "from .fitlm" in line:
                 continue

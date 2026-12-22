@@ -1,4 +1,4 @@
-# SciPlot 6.0.3
+# SciPlot 6.0.4
 
 [English](README.md) · [交互图鉴](docs/index.html) · [合成示例](docs/assets/atlas.zip) · [分层 SVG](docs/assets/showcase_plate.svg) · [整页 PDF](docs/assets/showcase_plate.pdf) · [观测数据](docs/assets/Source%20Data.xlsx)
 
@@ -13,7 +13,7 @@
 **1 · 安装**　在 Apple Silicon Mac 上下载同一版本的源码和可信安装包。从解压的源码目录运行，以下示例假设安装包在下载文件夹。
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.3-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.4-macos-arm64.zip"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

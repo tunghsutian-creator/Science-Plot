@@ -28,9 +28,15 @@ def run(folder, *args, good=True):
         check=False,
     )
     assert bool(r.returncode) == (not good), (r.stdout[:800], r.stderr[-800:])
+    if good:
+        assert r.stderr == ""
     result = json.loads(r.stdout)
     assert result["ok"] == good, result
     return result
+
+
+def test_doctor_reports_ready_without_startup_noise(tmp_path):
+    assert run(tmp_path, "doctor")["status"] == "ready"
 
 
 def roundtrip(folder):

@@ -1,4 +1,4 @@
-# SciPlot 6.0.3
+# SciPlot 6.0.4
 
 [中文](README_CN.md) · [Interactive atlas](docs/index.html) · [Example inputs](docs/assets/atlas.zip) · [Layered SVG](docs/assets/showcase_plate.svg) · [PDF](docs/assets/showcase_plate.pdf) · [Source Data.xlsx](docs/assets/Source%20Data.xlsx)
 
@@ -13,7 +13,7 @@ Build a figure at its final print size. Review proposed changes in a local workb
 **1 · Install** on an Apple silicon Mac. Download the source snapshot and a trusted Mac archive for the same release. Run these commands inside the unpacked source directory.
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.3-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.4-macos-arm64.zip"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
