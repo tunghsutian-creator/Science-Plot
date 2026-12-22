@@ -310,9 +310,9 @@ def test_export_skips_unchanged_files(tmp_path, monkeypatch):
     assert handle(tmp_path, dict(op="export", archive=True))["reused"]
 
 
-def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
+def submitted_plate(tmp_path):
     from pathlib import Path
-    from sciplot_core.study import brief, composer, plates, exports
+    from sciplot_core.study import brief, composer
 
     init(tmp_path)
     w = Study(tmp_path)
@@ -323,6 +323,14 @@ def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
     )["grid_hash"]
     result = handle(tmp_path, dict(op="export"))
     assert Path(result["path"]) == tmp_path / "exports/submission"
+    return w, edit
+
+
+def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sciplot_core.study import plates, exports
+
+    w, edit = submitted_plate(tmp_path)
 
     def reject(*a, **kw):
         pytest.fail("unexpected plate assembly")
@@ -342,6 +350,51 @@ def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
         Path(handle(tmp_path, dict(op="export", archive=True))["path"])
         == tmp_path / "exports/Project.zip"
     )
+
+
+@pytest.mark.parametrize("missing", ["xlsx", "svg", "pdf", "directory"])
+def test_plate_only_needs_current_page_files(tmp_path, monkeypatch, missing):
+    from sciplot_core.current import project
+    from sciplot_core.study import exports, plates
+
+    w, edit = submitted_plate(tmp_path)
+    root = tmp_path / "exports/submission"
+    page = root / "plates/Figure1.pdf"
+    files = {fmt: page.with_suffix("." + fmt) for fmt in ("pdf", "svg")}
+    originals = {fmt: path.read_bytes() for fmt, path in files.items()}
+    if missing == "directory":
+        root.rename(tmp_path / "moved")
+    elif missing == "xlsx":
+        (root / exports.BOOK).unlink()
+    else:
+        files[missing].unlink()
+
+    def snapshot():
+        return {p: p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()}
+
+    def reject(*args):
+        pytest.fail("assembled an existing format")
+
+    for fmt in files:
+        if missing not in (fmt, "directory"):
+            monkeypatch.setattr(plates, fmt, reject)
+    before = snapshot()
+    result = exports.page_export(w, edit, None)
+    target = "submitted_page" if missing == "xlsx" else "plate"
+    assert result["target"] == target
+    output = exports.reveal(w, target, "Figure1")
+    assert output == (page if missing == "xlsx" else tmp_path / "exports/plates/Figure1.pdf")
+    for fmt, raw in originals.items():
+        assert output.with_suffix("." + fmt).read_bytes() == raw
+    assert exports.page_export(w, edit, None)["reused"]
+    assert snapshot() == before
+    with pytest.raises(exports.MissingOutputs):
+        exports.reveal(w, "submission")
+    if missing == "xlsx":
+        page.write_bytes(b"edited externally")
+        with pytest.raises(project.Conflict):
+            exports.page_export(w, edit, None)
+        assert page.read_bytes() == b"edited externally"
 
 
 def test_fitted_line_requires_explicit_recheck(tmp_path):

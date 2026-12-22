@@ -60,6 +60,29 @@ def location(study, state, kind):
     raise ValueError("Unknown export layout.")
 
 
+def submitted_page(study, state, stem, signature):
+    """Bind only the two files used by this proof. The submission stays read-only."""
+    prefix = "plates/" + stem
+    if state.get("submission_keys", {}).get(prefix) != signature:
+        return {}
+    root = location(study, state, "submission")
+    checks = state.get("submission_files")
+    if checks is None:
+        # Older receipts cover the whole publication, without individual file digests.
+        checks = existing(root, state, restore=True)
+    page = {}
+    folder = root.relative_to(study.root)
+    for fmt in ("pdf", "svg"):
+        name = prefix + "." + fmt
+        path = study.path(folder / name, folder.parts[0], exists=False)
+        if path.exists():
+            raw = path.read_bytes()
+            if previews.sha(raw) != checks.get(name):
+                raise project.Conflict(f"{path.name} 已在外部修改，请先移走该文件。")
+            page[fmt] = raw
+    return page
+
+
 def reveal(study, target, stem=None):
     state = read(study.state)
     if target in ("delivery", "delivery/figures", "figures"):
@@ -91,12 +114,11 @@ def reveal(study, target, stem=None):
         root = location(study, state, "submission")
         if not state.get("submission_hash"):
             raise ValueError("请先导出投稿文件。")
-        files = existing(root, state)
         if target == "submitted_page":
-            key = f"plates/{stem}.pdf"
-            if key not in files or state["submission_keys"].get("plates/" + stem) != current:
+            if "pdf" not in submitted_page(study, state, stem, current):
                 raise ValueError("请先导出本页。")
-            return root / key
+            return root / "plates" / f"{stem}.pdf"
+        existing(root, state)
         return root
     raise ValueError("请选择交付或分图目录。")
 
@@ -154,23 +176,15 @@ def page_export(study, req, renderer):
                 raise ValueError("本页有上游数据变化，请先核对。")
 
     check_inputs(state)
-    source = location(study, state, "submission")
-    verified = {}
-    prior = {}
-    prefix = "plates/" + stem
-    if state.get("submission_keys", {}).get(prefix) == signature:
-        verified = existing(source, state)
-        prior = {
-            fmt: source / (prefix + "." + fmt) for fmt in paths if prefix + "." + fmt in verified
-        }
-        if len(prior) == len(paths):
-            return dict(figure=stem, target="submitted_page", reused=True)
+    prior = submitted_page(study, state, stem, signature)
+    if prior.keys() == paths.keys():
+        return dict(figure=stem, target="submitted_page", reused=True)
     found = outputs()
     missing = paths.keys() - found.keys() if previous.get("key") == signature else paths.keys()
     if not missing:
         return dict(figure=stem, target="plate", reused=True)
     pdfs = {n: approved_pdf(study, doc, figures[n], receipts[n]) for n in names}
-    data = {fmt: path.read_bytes() for fmt, path in prior.items() if fmt in missing}
+    data = {fmt: prior[fmt] for fmt in missing & prior.keys()}
     missing = missing - data.keys()
     if "svg" in missing:
         art = {
@@ -189,7 +203,7 @@ def page_export(study, req, renderer):
             or any(latest["renders"].get(n) != r for n, r in receipts.items())
             or latest.get("page_exports", {}).get(stem, {}) != previous
             or outputs() != found
-            or (prior and existing(source, latest) != verified)
+            or (prior and submitted_page(study, latest, stem, signature) != prior)
         ):
             raise project.Conflict("拼版或输出已变化，请重新导出。")
         check_inputs(latest)
