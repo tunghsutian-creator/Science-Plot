@@ -21,6 +21,13 @@ def projected(data, plan):
     polar = plan["coordinate"] == "polar"
     if polar:
         opt = plan["polar"]
+        bound = {ds["columns"]["x"]["unit"] for ds in data.values()}
+        if len(bound) != 1 or not bound <= {"", "rad", "°"}:
+            raise ValueError("Use a consistent angular unit in degrees or radians.")
+        unit = bound.pop()
+        angle_unit = opt.get("unit", "rad" if unit == "rad" else "deg")
+        if unit and (unit == "rad") != (angle_unit == "rad"):
+            raise ValueError("Polar angle unit disagrees with the measurement column.")
         peak = max(max(ds["columns"]["y"]["values"]) for ds in data.values())
         radius = opt.get("radius")
         if radius is None:
@@ -42,9 +49,7 @@ def projected(data, plan):
                 raise ValueError("Negative radii are not supported.")
             from math import degrees
 
-            angles = [
-                direction(degrees(t) if opt.get("unit", "deg") == "rad" else t, opt) for t in X
-            ]
+            angles = [direction(degrees(t) if angle_unit == "rad" else t, opt) for t in X]
             points = [
                 (r * cos(t) / radius, r * sin(t) / radius) for t, r in zip(angles, Y, strict=True)
             ]

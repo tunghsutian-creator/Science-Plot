@@ -90,9 +90,7 @@ def _summary(table, rows, col, sid, link, kind):
                 f"{sid}: supply measured values, external whiskers, quartiles, median and mean."
             )
         order = [min(values), *(stats[k] for k in keys), max(values)]
-        if sorted(order) != order or not isclose(
-            stats["mean"], mean(values), rel_tol=1e-9, abs_tol=1e-12
-        ):
+        if sorted(order) != order or not isclose(stats["mean"], mean(values), rel_tol=1e-9):
             raise ValueError(
                 f"{sid}: box order, range or supplied mean differs from the measurements."
             )

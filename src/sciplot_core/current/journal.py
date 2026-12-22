@@ -16,6 +16,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.worksheet.hyperlink import Hyperlink
 
+from sciplot_core.rendering_contract.quantities import header, unit_suffix
 from .panel import data_layers
 from . import submission
 
@@ -117,11 +118,14 @@ def _block(fig):
         return 2, rows[1][1], rows
     if "z" in cols[0]:
         z = cols[0]["z"]
+        title = z["label"]
+        if header(title)[1] is None:
+            title += unit_suffix(z["unit"])
         return (
             1,
-            z["label"],
+            title,
             [
-                [x, y, z["label"]],
+                [x, y, title],
                 *zip(*(cols[0][k]["values"] for k in ("x", "y", "z")), strict=True),
             ],
         )

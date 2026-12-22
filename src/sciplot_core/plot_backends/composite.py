@@ -136,13 +136,17 @@ def ornaments(ir, view, panel, graphs, foreground):
                     },
                 )
             )
+        for precision in range(3, 18):
+            labels = [f"{v:.{precision}g}" for v in levels]
+            if len(set(labels)) == len(levels):
+                break
         last = -10
         for i, z in enumerate(levels):
             pos = level_y(z)
             if i and i < len(levels) - 1 and (last - pos < 3.1 or pos - y < 3.1):
                 continue
             last = pos
-            label(f"scale-{i}", f"{z:.3g}", [key_x + 2.4, pos], "left")
+            label(f"scale-{i}", labels[i], [key_x + 2.4, pos], "left")
         label("scale-title", key["title"], [key_x + 2, y - 2.8])
     for j, d in enumerate(plan["decorations"]):
         name = f"guide{j}"

@@ -194,7 +194,10 @@ def build_composite(req, doc, cache, contract, rule):
     for d in definitions:
         if d["type"] == "box":
             coords["x"].update(quantity="category", label=req.get("x_label", "Sample"))
-            categories = list(d["boxes"])
+            labels = [str(i) for i in range(1, len(d["boxes"]) + 1)]
+            if set(labels) != d["boxes"].keys() or categories and labels != categories:
+                raise ValueError("Use the same consecutive box positions starting at 1.")
+            categories = labels
     scales, axes = _figure_axes(query, name, coords, columns, rule, categories, {}, None)
     if dims:
         if mode == "ternary":
@@ -250,9 +253,7 @@ def build_composite(req, doc, cache, contract, rule):
             if kind == "box" and set(col["x"]["values"]) != set(range(1, len(d["boxes"]) + 1)):
                 raise ValueError("Supply measured box positions starting at 1.")
             options = (
-                {"boxes": {str(i): d["boxes"][str(i)] for i in range(1, len(d["boxes"]) + 1)}}
-                if kind == "box"
-                else {}
+                {"boxes": {key: d["boxes"][key] for key in categories}} if kind == "box" else {}
             )
             layer["marks"] = marks(
                 layer["id"],

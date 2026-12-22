@@ -67,7 +67,10 @@ def observations(fig, src):
     if quantity and not cols["y"]["unit"] and not quantity[1]:
         labels["y"] = f"{quantity[0]} (1)"
     headings = {
-        k: title if list(labels.values()).count(title) == 1 else f"{k} · {title}"
+        k: title
+        if title not in {"Sample", "Condition", "Component"}
+        and list(labels.values()).count(title) == 1
+        else f"{k} · {title}"
         for k, title in labels.items()
     }
     link = src.get("link", {})

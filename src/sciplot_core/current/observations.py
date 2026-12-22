@@ -17,8 +17,8 @@ def validate_statistics(item):
     ):
         raise ValueError("Supply numeric replicates, mean and nonnegative sample SD.")
     if not (
-        isclose(mean(values), item["mean"], rel_tol=1e-9, abs_tol=1e-12)
-        and isclose(stdev(values), item["sd"], rel_tol=1e-9, abs_tol=1e-12)
+        isclose(mean(values), item["mean"], rel_tol=1e-9)
+        and isclose(stdev(values), item["sd"], rel_tol=1e-9)
     ):
         raise ValueError("External mean or sample SD differs from the observations.")
 
@@ -128,6 +128,7 @@ def composite_rows(fig):
         names = {k: normalize_label(c["label"], unit=c["unit"]) for k, c in cols.items()}
         if "waterfall" in plan:
             names["y"] = fig["spec"]["views"][0]["axes"][1]["label"]
+        names = {k: f"{k} · {v}" if v == "Sample" else v for k, v in names.items()}
         if len(set(names.values())) != len(names):
             raise ValueError("Use distinguishable measurement headings.")
         for name in names.values():

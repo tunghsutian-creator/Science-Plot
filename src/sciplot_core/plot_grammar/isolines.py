@@ -5,6 +5,7 @@ from itertools import pairwise
 from math import isfinite
 
 from sciplot_core.policy.visual_identity import VIRIDIS
+from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .domain_values import linear_ticks
 
 
@@ -162,11 +163,15 @@ def field(cols, options):
         else:
             fills.extend((ring, color) for ring in rings)
         lines.extend(trace(segments, False))
-    return (
-        fills,
-        lines,
-        dict(limits=limits, colors=colors, title=options.get("z_label", cols["z"]["label"])),
-    )
+    z = cols["z"]
+    title = options.get("z_label", z["label"])
+    unit = z.get("unit", "")
+    given = header(title)[1]
+    if given is not None and canonical_unit(given) != unit:
+        raise ValueError("Colorbar unit must match the bound scalar column.")
+    if given is None:
+        title += unit_suffix(unit)
+    return fills, lines, dict(limits=limits, colors=colors, title=title)
 
 
 def paths(ir):

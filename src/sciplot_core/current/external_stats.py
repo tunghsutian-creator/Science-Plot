@@ -67,7 +67,7 @@ def matches(cols, i, record):
     sd = record["sd"]
     return (
         all(
-            k in cols and isclose(cols[k]["values"][i], v, rel_tol=1e-9, abs_tol=1e-12)
+            k in cols and isclose(cols[k]["values"][i], v, rel_tol=1e-9)
             for k, v in (("y", m), ("y_low", m - sd), ("y_high", m + sd))
         )
         and cols["y"]["unit"] == record["unit"]

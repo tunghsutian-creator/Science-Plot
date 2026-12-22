@@ -181,7 +181,7 @@ def block(fig, region=None):
 
 def equal(a, b):
     if type(a) in (int, float):
-        return type(b) in (int, float) and isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+        return type(b) in (int, float) and isclose(a, b, rel_tol=1e-12)
     return a == b
 
 

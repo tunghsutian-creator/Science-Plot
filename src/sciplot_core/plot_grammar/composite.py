@@ -170,13 +170,28 @@ def frames(ir):
                 for v in col["values"]
                 if v is not None
             ]
+            bars = dim == "y" and any(
+                mark["type"] == "bar" for j in f["layers"] for mark in layers[j - 1]["marks"]
+            )
+            if bars:
+                values.append(0)
             lo, hi = min(values), max(values)
             if ir["scales"][i]["transform"] == "log":
+                if bars:
+                    raise ValueError("A bar facet requires a linear zero baseline.")
                 lo, hi = log10(lo), log10(hi)
                 pad = (hi - lo or 1) * 0.1
                 ranges[i] = [10 ** (lo - pad), 10 ** (hi + pad)]
             else:
-                ranges[i] = publication_bounds(lo, hi, "curve", 0, frame[3], None, True)[0]
+                ranges[i] = publication_bounds(
+                    lo,
+                    hi,
+                    "bar" if bars else "curve",
+                    0,
+                    frame[3],
+                    0 if bars and lo == 0 else None,
+                    True,
+                )[0]
             result.append(
                 dict(
                     box=frame,

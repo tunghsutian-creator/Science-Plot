@@ -1,0 +1,130 @@
+"""Read the publication independently of the figure and its generation checks."""
+
+from math import atan2, degrees, pi
+
+import pymupdf
+import pytest
+from openpyxl import Workbook, load_workbook
+
+from sciplot_core.current import observations, submission, tables
+from sciplot_core.study import handle
+
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
+def make(paper, data, **settings):
+    handle(paper, {"op": "init"})
+    (paper / "prepared/data.csv").write_text(data)
+    spec = dict(name="Fig1a", source="prepared/data.csv", rule_id="composite_plot") | settings
+    draft = handle(paper, dict(op="propose", kind="create", figures=[spec]))
+    handle(paper, dict(op="accept", proposal_id=draft["proposal_id"]))
+    return pymupdf.open(paper / "figures/Fig1a.pdf")[0]
+
+
+def test_box_identity(tmp_path):
+    def stats(y):
+        return dict(whisker_low=y - 2, q1=y - 1, median=y, q3=y + 1, whisker_high=y + 2, mean=y)
+
+    page = make(
+        tmp_path,
+        "X,Y\n1,2\n1,4\n1,6\n2,16\n2,18\n2,20\n",
+        x="X",
+        y="Y",
+        layers=[dict(type="box", boxes={"2": stats(18), "1": stats(4)})],
+    )
+    boxes = sorted(
+        (d["rect"] for d in page.get_drawings() if d["fill"] and len(set(d["fill"])) > 1),
+        key=lambda b: b.x0,
+    )
+    assert len(boxes) == 2 and boxes[0].y0 > boxes[1].y1
+    words = page.get_text("words")
+    assert [min(words, key=lambda w: abs(w[0] + w[2] - b.x0 - b.x1))[4] for b in boxes] == [
+        "1",
+        "2",
+    ]
+
+
+def test_angle_units(tmp_path):
+    opts = dict(coordinate="polar", theta="Theta", r="R", layers=[dict(type="scatter")])
+    data = f"Theta (rad),R (mm)\n0,1\n{pi / 3},1\n{2 * pi / 3},1\n"
+    with pytest.raises(ValueError, match="angle|angular"):
+        make(tmp_path, data, polar=dict(unit="deg"), **opts)
+    page = make(tmp_path, data, polar=dict(radius=1.25), **opts)
+
+    def angle(b):
+        d = (b.tl + b.br - page.rect.br) / 2
+        return round(degrees(atan2(-d.y, d.x)))
+
+    assert [angle(d["rect"]) for d in page.get_drawings() if d["type"] == "fs"] == [0, 60, 120]
+
+
+def test_no_lost_formula_tail(tmp_path):
+    b = Workbook()
+    for row in (["X", "Y"], [0, 0], [1, 2], ["=A3+1", "=B3+2"]):
+        b.active.append(row)
+    path = tmp_path / "values.xlsx"
+    b.save(path)
+    with pytest.raises(ValueError, match="A4"):
+        tables.snapshot(path, None, {})
+
+
+def test_facet_bar_height_ratio(tmp_path):
+    page = make(
+        tmp_path,
+        "X,A,B\n1,198,4\n2,203,3\n3,196,7\n",
+        x="X",
+        layers=[dict(type="bar", y="A"), dict(type="bar", y="B")],
+        stack={"share": "x", "facets": [{"layers": [1]}, {"layers": [2]}]},
+    )
+    bars = sorted(
+        [d["rect"] for d in page.get_drawings() if d["type"] == "fs" and d["rect"].y0 < 148],
+        key=lambda r: r.x0,
+    )
+    assert len(bars) == 3
+    assert bars[1].height / bars[2].height == pytest.approx(203 / 196, abs=0.001)
+
+
+def test_colorbar_units_and_precision(tmp_path):
+    data = "X,Y,Stress (MPa)\n0,0,1.001\n0,1,1.002\n1,0,1.003\n1,1,1.004\n"
+    layer = dict(type="contour", z="Stress", levels=[1.002, 1.003])
+    with pytest.raises(ValueError, match="unit"):
+        make(tmp_path, data, x="X", y="Y", layers=[dict(layer, z_label="Stress (kPa)")])
+    page = make(tmp_path, data, x="X", y="Y", layers=[layer])
+    assert {"1.001", "1.002", "1.003", "1.004", "Stress (MPa)"} <= set(page.get_text().splitlines())
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-14, 1e-24])
+def test_scale_invariant_comparison(scale):
+    assert not submission.equal(scale, 0.0)
+    with pytest.raises(ValueError, match="mean"):
+        observations.validate_statistics(
+            dict(values=[scale, 2 * scale, 3 * scale], mean=0.0, sd=0.0)
+        )
+
+
+def test_z_unit(tmp_path):
+    make(
+        tmp_path,
+        "X,Y,Stress\n1,1,1\n1,2,2\n2,1,3\n2,2,4\n",
+        rule_id="heatmap",
+        x="X",
+        y="Y",
+        z="Stress",
+        z_unit="MPa",
+    )
+    handle(tmp_path, dict(op="deliver"))
+    sheet = load_workbook(tmp_path / "delivery/source-data.xlsx").active
+    assert ("X", "Y", "Stress (MPa)") in sheet.iter_rows(max_col=3, values_only=True)
+
+
+def test_numeric_sample_column(tmp_path):
+    make(
+        tmp_path,
+        "Sample,Z (m)\n10,6\n20,7\n30,8\n",
+        x="Sample",
+        y="Z",
+        layers=[dict(type="scatter")],
+    )
+    handle(tmp_path, dict(op="export", formats=["pdf"]))
+    rows = list(load_workbook(tmp_path / "exports/submission/Source Data.xlsx").active.values)
+    assert [r[1:] for r in rows[1:]] == [(10, 6), (20, 7), (30, 8)]

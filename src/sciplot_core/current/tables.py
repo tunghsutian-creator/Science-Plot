@@ -87,15 +87,40 @@ def _parse(path, sheet, raw, digest):
     elif suffix == ".xlsx":
         from openpyxl import load_workbook
 
-        book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
+        book = load_workbook(io.BytesIO(raw), read_only=True, keep_links=False)
         try:
             if sheet is None and len(book.sheetnames) == 1:
                 sheet = book.sheetnames[0]
             if sheet not in book.sheetnames:
                 raise ValueError(f"Select one worksheet explicitly from {book.sheetnames}.")
-            rows = list(book[sheet].values)
+            rows = []
+            formulas = {}
+            for cells in book[sheet]:
+                for cell in cells:
+                    if cell.data_type == "f":
+                        formulas.setdefault(cell.row, []).append(cell.column)
+                rows.append([cell.value for cell in cells])
         finally:
             book.close()
+        if formulas:
+            # Excel stores the expression and its last calculated value separately.
+            # Bind both views to the same immutable input bytes.
+            values = load_workbook(
+                io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
+            )
+            try:
+                for i, cells in enumerate(values[sheet], 1):
+                    for j in formulas.get(i, ()):
+                        cell = cells[j - 1]
+                        if cell.value is None or cell.data_type == "e":
+                            from openpyxl.utils import get_column_letter
+
+                            raise ValueError(
+                                f"{sheet}!{get_column_letter(j)}{i}: recalculate and save the workbook."
+                            )
+                        rows[i - 1][j - 1] = cell.value
+            finally:
+                values.close()
     else:
         raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
     if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
@@ -104,15 +129,14 @@ def _parse(path, sheet, raw, digest):
 
 
 def number(value, row, column):
+    message = f"Expected a finite measurement at row {row + 1}, column {column + 1}."
     try:
-        if isinstance(value, bool):
-            raise TypeError
         parsed = float(value)
-        if isfinite(parsed):
-            return parsed
-    except (ValueError, TypeError, OverflowError):
-        pass
-    raise ValueError(f"Expected a finite measurement at row {row + 1}, column {column + 1}.")
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(message) from exc
+    if isinstance(value, bool) or not isfinite(parsed):
+        raise ValueError(message)
+    return parsed
 
 
 def index_for(names, selector):
