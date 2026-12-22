@@ -120,6 +120,7 @@ class Renderer:
         self.process = None
         self.panels = self.starts = self.cache_hits = 0
         self.lease = RLock()
+        self.batch_lock = Lock()
         self.workers = None
 
     def stats(self):

@@ -1,6 +1,7 @@
 """Serve audited PDF rasters and a shared content-addressed semantic SVG."""
 
 from hashlib import sha256
+import fcntl
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -66,7 +67,7 @@ def cached(study, doc, fig, entry, ir):
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None, *, vector=None):
+def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
     ir = figure.compile_plot(fig)
     if hit := cached(study, doc, fig, entry, ir):
         return hit
@@ -77,7 +78,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None):
         from sciplot_core.current.publication import sample_names
 
         receipt = renderer.paint(
-            ir, target, False, **({"svg": sample_names(fig)} if vector else {})
+            ir, target, tiff is not None, **({"svg": sample_names(fig)} if vector else {})
         )
         raw = (target / "figure.pdf").read_bytes()
         digest = sha(raw)
@@ -89,6 +90,8 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None):
             or receipt["pdf_sha256"] != digest
         ):
             raise ValueError("Unverified native rendering.")
+        if tiff:
+            (target / "figure.tiff").replace(tiff)
         if vector:
             (target / "figure.svg").replace(vector)
         with paint_lock:
@@ -105,6 +108,8 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None):
         + receipt["publication_qa"].get("soft", [])
         + list(crossing_warnings(ir)),
     )
+    if tiff:
+        evidence["tiff_300_sha256"] = receipt["tiff_300_sha256"]
     if vector:
         evidence["svg_sha256"] = receipt["svg_sha256"]
     return raw, image, evidence
@@ -128,7 +133,8 @@ def batch(renderer, names, task):
     app = QApplication.instance() or QApplication([])
     pool = RendererPool(renderer.workers)
     try:
-        return pool.map(names, task, parent=renderer)
+        with renderer.batch_lock:
+            return pool.map(names, task, parent=renderer)
     finally:
         # Keep the application alive until all per-thread PDF readers are gone.
         del app
@@ -190,34 +196,38 @@ def read_vector(study, path):
     return vector
 
 
-def artwork(study, renderer, fig, receipt, *, vector, tiff=None):
-    """Reuse the approved PDF's vector. A TIFF request can fill a cold cache in the same pass."""
+def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
+    """Only requests for the same approved PDF wait on its file lease."""
     from sciplot_core.current.publication import render
 
-    cache = study.meta / "cache"
     path = vector_path(study, receipt)
-    with project.directory_lock(cache):
+    outputs = {}
+    with pdf_path(study, doc, fig).open("rb") as pdf:
+        fcntl.flock(pdf, fcntl.LOCK_EX)
         create = vector and not path.exists()
         if create or tiff:
             with TemporaryDirectory(dir=study.meta) as temp:
                 stage = Path(temp)
-                audit = render(fig, stage, tiff is not None, renderer, svg=create)
+                audit = render(fig, stage, tiff, renderer, svg=create)
                 if (
                     audit["ir_hash"] != receipt["ir_hash"]
                     or audit["scientific_audit"] != "passed"
                     or audit["publication_qa"] != "passed"
                 ):
                     raise ValueError(f"{fig['name']} 未通过绘图核验。")
-                with study.locked():
-                    if read(study.state)["renders"].get(fig["name"]) != receipt:
-                        raise project.Conflict("分图已变化，请重新打开。")
-                    if create:
-                        (stage / "figure.svg").replace(path)
-                    if tiff:
-                        (stage / "figure.tiff").replace(tiff)
+                if tiff:
+                    outputs["tiff"] = (stage / "figure.tiff").read_bytes()
+                    if sha(outputs["tiff"]) != audit["tiff_300_sha256"]:
+                        raise ValueError("Unverified TIFF.")
+                if create:
+                    with study.locked():
+                        if read(study.state)["renders"].get(fig["name"]) != receipt:
+                            raise project.Conflict("分图已变化，请重新打开。")
+                        with study.publish():
+                            (stage / "figure.svg").replace(path)
         if vector:
-            with study.locked():
-                return read_vector(study, path)
+            outputs["svg"] = read_vector(study, path)
+    return outputs
 
 
 def svg(study, renderer, name):
@@ -226,5 +236,6 @@ def svg(study, renderer, name):
         path = vector_path(study, receipt)
         if path.exists():
             return read_vector(study, path)
-        fig = panels(study.document()[0])[name]
-    return artwork(study, renderer, fig, receipt, vector=True)
+        doc = study.document()[0]
+        fig = panels(doc)[name]
+    return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]

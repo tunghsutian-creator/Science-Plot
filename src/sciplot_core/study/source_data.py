@@ -1,6 +1,7 @@
 """Specimen-level publication tables. The audited internal workbook remains separate."""
 
 import re
+from itertools import chain
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
@@ -34,6 +35,24 @@ def numbers(grid, plan):
             used.add(number)
             mapping[name] = number
     return mapping
+
+
+def signature(figures, mapping):
+    """Only scientific columns, observation metadata and sheet order affect the workbook."""
+    from sciplot_core.current import project
+
+    def inputs(fig):
+        cols = {k: v["columns"] for k, v in fig["datasets"].items()}
+        axes = fig["spec"]["views"][0]["axes"]
+        extra = fig.get("composition", {})
+        return [
+            cols,
+            fig["sources"],
+            extra.get("dependencies"),
+            axes[1]["label"] if "waterfall" in extra else None,
+        ]
+
+    return project.digest([(title, inputs(figures[n])) for n, title in mapping.items()])
 
 
 def observations(fig, src):
@@ -95,23 +114,27 @@ def rows(fig):
         yield from block(fig)
         return
 
-    def data():
-        for source in fig["sources"]:
-            yield from observations(fig, source)
-
-    fields = list(
-        dict.fromkeys(
-            key
-            for row in data()
-            for key, value in row.items()
-            if value is not None and (not isinstance(value, str) or value.strip())
-        )
-    )
+    # A bound source has one schema and constant condition/component metadata.
+    # Peek one record per source; each observation is then consumed exactly once.
+    streams = []
+    fields = {}
+    for src in fig["sources"]:
+        stream = observations(fig, src)
+        first = next(stream, None)
+        if first:
+            streams.append(chain((first,), stream))
+            for key, value in first.items():
+                if (
+                    key not in {"Condition", "Component"}
+                    or value is not None
+                    and str(value).strip()
+                ):
+                    fields[key] = None
     order = {"Sample": 0, "Condition": 1, "Component": 2}
-    fields.sort(key=lambda key: order.get(key, 3))
-    yield fields
-    for row in data():
-        yield [row.get(k) for k in fields]
+    columns = sorted(fields, key=lambda key: order.get(key, 3))
+    yield columns
+    for row in chain.from_iterable(streams):
+        yield [row.get(k) for k in columns]
 
 
 def write(path, doc, mapping):

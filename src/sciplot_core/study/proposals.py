@@ -431,10 +431,18 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 before = previews.render(
                     study, base, prev, lane, state.get("renders", {}).get(name)
                 )[1]
-            vector = None
-            if cascade and "svg" in state.get("submission_formats", ["pdf", "svg"]):
-                vector = folder / "figures" / (previews.pdf_path(study, doc, f).stem + ".svg")
-            return before, previews.render(study, doc, f, lane, vector=vector) if f else None
+            if not f:
+                return before, None
+            formats = state.get("submission_formats", []) if cascade else []
+            dest = folder / "figures" / previews.pdf_path(study, doc, f).stem
+            return before, previews.render(
+                study,
+                doc,
+                f,
+                lane,
+                vector=dest.with_suffix(".svg") if "svg" in formats else None,
+                tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
+            )
 
         painted = previews.batch(worker, affected, render_pair) if affected else []
         for (name, kinds), (old_image, output) in zip(affected.items(), painted, strict=True):
@@ -523,6 +531,12 @@ def stage_accept(study, state, base, obj, folder):
     """Validate private artifacts and prepare expensive derived outputs without a write lease."""
     files = {}
     candidate = folder / "candidate.sciplot"
+    if "submission_hash" in obj and "submission_keys" not in state:
+        from .exports import Publication
+
+        state["submission_keys"] = Publication(
+            study, state, base, set(state["submission_formats"]), study.root / "投稿文件", {}
+        ).keys
     doc = base
     if obj["generation"] and obj["generation"] != obj["base_generation"]:
         raw = study.path(candidate, ".sciplot").read_bytes()

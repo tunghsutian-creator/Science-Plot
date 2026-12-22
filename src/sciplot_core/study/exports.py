@@ -2,8 +2,7 @@
 
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
-from tempfile import TemporaryDirectory
-import os
+from io import BytesIO
 
 from sciplot_core.current import publication, project
 from . import composer, ensure_current, lineage, plate_labels, plates, previews, source_data
@@ -32,7 +31,7 @@ def raster(data, target, height, width=180):
     overlay = Image.frombytes("RGBA", (size.width(), size.height()), raw)
     canvas = Image.new("RGB", overlay.size, "white")
     canvas.paste(overlay, mask=overlay.getchannel("A"))
-    canvas.save(target, dpi=(300, 300), compression="tiff_lzw")
+    canvas.save(target, format="TIFF", dpi=(300, 300), compression="tiff_lzw")
 
 
 def approved_pdf(study, doc, fig, receipt):
@@ -42,52 +41,6 @@ def approved_pdf(study, doc, fig, receipt):
     if previews.sha(pdf) != receipt["pdf_sha256"]:
         raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请同步分图。")
     return pdf
-
-
-def vectors(study, stage, doc, state, formats, worker):
-    grid = state["grid"]
-    plan = plates.planned(grid)
-    spec = plate_labels.style(doc)
-    placed = {c["panel"] for items in plan.values() for _, c in items if c["kind"] == "panel"}
-    mapping = source_data.numbers(grid, plan)
-    source_data.write(stage / "Source Data.xlsx", doc, mapping)
-    figures = stage / "figures"
-    figures.mkdir()
-    sources = {"pdf": {}, "svg": {}}
-    for fig in doc["figures"]:
-        stem = mapping[fig["name"]].replace(" ", "")
-        receipt = state["renders"][fig["name"]]
-        pdf = approved_pdf(study, doc, fig, receipt)
-        if fig["name"] in placed and formats & {"pdf", "tiff"}:
-            sources["pdf"][fig["name"]] = pdf
-        if "pdf" in formats:
-            (figures / (stem + ".pdf")).write_bytes(pdf)
-        if formats & {"svg", "tiff"}:
-            svg = previews.artwork(
-                study,
-                worker,
-                fig,
-                receipt,
-                vector="svg" in formats,
-                tiff=figures / (stem + ".tiff") if "tiff" in formats else None,
-            )
-            if svg is not None:
-                (figures / (stem + ".svg")).write_bytes(svg)
-                if fig["name"] in placed:
-                    sources["svg"][fig["name"]] = svg
-    if plan:
-        (stage / "plates").mkdir()
-    for code, items in plan.items():
-        stem = stage / "plates" / f"Figure{code}"
-        if "svg" in formats:
-            stem.with_suffix(".svg").write_bytes(plates.svg(items, sources["svg"], spec))
-        if formats & {"pdf", "tiff"}:
-            page = plates.pdf(items, sources["pdf"], spec)
-            if "pdf" in formats:
-                stem.with_suffix(".pdf").write_bytes(page)
-            if "tiff" in formats:
-                raster(page, stem.with_suffix(".tiff"), plates.height(items))
-    return plan
 
 
 PAGE_DIR = "拼版导出"
@@ -113,7 +66,7 @@ def page_export(study, req, renderer):
     figures = previews.panels(doc)
     spec = plate_labels.style(doc)
     receipts = {n: state["renders"][n] for n in names}
-    signature = project.digest([items, spec, {n: r["pdf_sha256"] for n, r in receipts.items()}])
+    signature = page_key(items, spec, receipts)
     stem = f"Figure{code}"
     paths = {
         k: study.path(f"{PAGE_DIR}/{stem}.{k}", PAGE_DIR, exists=False) for k in ("pdf", "svg")
@@ -149,7 +102,7 @@ def page_export(study, req, renderer):
     data = {}
     if "svg" in missing:
         art = {
-            n: previews.artwork(study, renderer, figures[n], receipts[n], vector=True)
+            n: previews.artwork(study, renderer, doc, figures[n], receipts[n], vector=True)["svg"]
             for n in names
         }
         data["svg"] = plates.svg(items, art, spec)
@@ -192,92 +145,264 @@ def hashes(folder):
     return files
 
 
-def fingerprint(folder):
-    return project.digest(hashes(folder))
+def panel_key(receipt):
+    return project.digest([receipt["ir_hash"], receipt["pdf_sha256"]])
 
 
-def archive(study, stage, state, gen):
-    target = study.root / "完整工程.zip"
-    path = stage.parent / target.name
-    if (
-        target.is_symlink()
-        or target.exists()
-        and publication.file_sha256(target) != state.get("archive_hash")
-    ):
-        raise ValueError("已有同名外部文件，请先移走完整工程.zip。")
-    with ZipFile(path, "w", compression=ZIP_DEFLATED) as bundle:
-        bundle.write(study.file, study.file.name)
-        bundle.writestr(
-            "composition.json", project.encode(dict(grid=state["grid"], generation=gen))
+def page_key(items, spec, receipts):
+    names = [c["panel"] for _, c in items if c["kind"] == "panel"]
+    return project.digest([items, spec, {name: receipts[name]["pdf_sha256"] for name in names}])
+
+
+BOOK = "Source Data.xlsx"
+
+
+class Publication:
+    """The same dependency plan drives manual exports, archives and accepted rebuilds."""
+
+    def __init__(self, study, state, doc, formats, root, previous):
+        self.study, self.state, self.doc = study, state, doc
+        self.formats, self.root, self.previous = formats, root, previous
+        self.plan = plates.planned(state["grid"])
+        self.mapping = source_data.numbers(state["grid"], self.plan)
+        self.figures = previews.panels(doc)
+        self.spec = plate_labels.style(doc)
+        self.outputs = {}
+        self.receipts = state["renders"]
+        self.stems = {n: "figures/" + v.replace(" ", "") for n, v in self.mapping.items()}
+        self.keys = {BOOK: source_data.signature(self.figures, self.mapping)}
+        for name, stem in self.stems.items():
+            self.keys[stem] = panel_key(self.receipts[name])
+        for code, items in self.plan.items():
+            self.keys["plates/Figure" + code] = page_key(items, self.spec, self.receipts)
+        old = state.get("submission_keys", {})
+        reuse = {}
+        for path in previous:
+            stem, _, fmt = path.rpartition(".")
+            key = old.get(BOOK if path == BOOK else stem)
+            if key:
+                reuse[key, fmt] = path
+        self.files = {BOOK}
+        for stem in self.keys.keys() - {BOOK}:
+            self.files.update(stem + "." + fmt for fmt in formats)
+        self.known = {}
+        for path in self.files:
+            stem, _, fmt = path.rpartition(".")
+            source = reuse.get((self.keys[BOOK if path == BOOK else stem], fmt))
+            if source:
+                self.known[path] = source
+        self.missing = self.files - self.known.keys()
+
+    def get(self, path):
+        if path in self.outputs:
+            return self.outputs[path]
+        source = self.known[path]
+        raw = (self.root / source).read_bytes()
+        if previews.sha(raw) != self.previous[source]:
+            raise project.Conflict("Submission changed during export.")
+        return raw
+
+    def panels(self, worker, candidate):
+        pdfs = {}
+        jobs = {}
+        for name, stem in self.stems.items():
+            fig = self.figures[name]
+            receipt = self.receipts[name]
+            if candidate and name in candidate["panels"]:
+                pdfs[name] = candidate["files"][previews.pdf_path(self.study, self.doc, fig)]
+            else:
+                pdfs[name] = approved_pdf(self.study, self.doc, fig, receipt)
+            if stem + ".pdf" in self.missing:
+                self.outputs[stem + ".pdf"] = pdfs[name]
+            todo = {fmt for fmt in ("svg", "tiff") if stem + "." + fmt in self.missing}
+            if not todo:
+                continue
+            if candidate:
+                if name not in candidate["panels"]:
+                    raise project.Conflict(
+                        "Submission inputs changed. Export again before rebuilding."
+                    )
+                info = candidate["panels"][name]
+                slug = Path(info["after_png"]).stem
+                for fmt in todo:
+                    path = candidate["folder"] / "figures" / (slug + "." + fmt)
+                    raw = self.study.path(path, ".sciplot").read_bytes()
+                    if (
+                        previews.sha(raw)
+                        != receipt["svg_sha256" if fmt == "svg" else "tiff_300_sha256"]
+                    ):
+                        raise project.Conflict("Reviewed artwork changed.")
+                    if fmt == "svg":
+                        candidate["files"][previews.vector_path(self.study, receipt)] = raw
+                    self.outputs[stem + "." + fmt] = raw
+            else:
+                cached = previews.vector_path(self.study, receipt)
+                if "svg" in todo and cached.exists():
+                    self.outputs[stem + ".svg"] = previews.read_vector(self.study, cached)
+                    todo.remove("svg")
+                if todo:
+                    jobs.setdefault((self.keys[stem], frozenset(todo)), []).append(name)
+
+        def render(lane, key):
+            name = jobs[key][0]
+            return previews.artwork(
+                self.study,
+                lane,
+                self.doc,
+                self.figures[name],
+                self.receipts[name],
+                vector="svg" in key[1],
+                tiff="tiff" in key[1],
+            )
+
+        if jobs:
+            for key, outputs in zip(jobs, previews.batch(worker, jobs, render), strict=True):
+                for name in jobs[key]:
+                    for fmt, payload in outputs.items():
+                        self.outputs[self.stems[name] + "." + fmt] = payload
+        return pdfs
+
+    def build(self, worker=None, candidate=None):
+        pdfs = self.panels(worker, candidate)
+        for code, items in self.plan.items():
+            stem = "plates/Figure" + code
+            names = [c["panel"] for _, c in items if c["kind"] == "panel"]
+            if stem + ".svg" in self.missing:
+                art = {n: self.get(self.stems[n] + ".svg") for n in names}
+                self.outputs[stem + ".svg"] = plates.svg(items, art, self.spec)
+            if stem + ".pdf" in self.missing or stem + ".tiff" in self.missing:
+                page = (
+                    self.get(stem + ".pdf")
+                    if stem + ".pdf" in self.known
+                    else plates.pdf(items, {n: pdfs[n] for n in names}, self.spec)
+                )
+                if stem + ".pdf" in self.missing:
+                    self.outputs[stem + ".pdf"] = page
+                if stem + ".tiff" in self.missing:
+                    buf = BytesIO()
+                    raster(page, buf, plates.height(items))
+                    self.outputs[stem + ".tiff"] = buf.getvalue()
+        if BOOK in self.missing:
+            buf = BytesIO()
+            source_data.write(buf, self.doc, self.mapping)
+            self.outputs[BOOK] = buf.getvalue()
+
+    def changes(self, gen, files):
+        checks = {}
+        for path in self.files:
+            source = self.known.get(path)
+            digest = self.previous[source] if source else previews.sha(self.outputs[path])
+            checks[path] = digest
+            if digest != self.previous.get(path):
+                files[self.root / path] = self.get(path)
+        for path in self.previous.keys() - checks.keys():
+            files[self.root / path] = None
+        return dict(
+            submission_keys=self.keys,
+            submission_hash=project.digest(checks),
+            submission_formats=sorted(self.formats),
+            submission_generation=gen,
+            submission_grid=project.digest(self.state["grid"]),
         )
-        for table in sorted({t["path"] for t in state["tables"].values()}):
-            bundle.write(study.path(table, "prepared"), table)
-        for p in sorted(stage.rglob("*")):
-            if p.is_file():
-                bundle.write(p, p.relative_to(stage))
-    digest = publication.file_sha256(path)
-    install(study.meta, {target: path.read_bytes(), study.state: dict(state, archive_hash=digest)})
-    return target
+
+    def archive(self, gen, tables):
+        buf = BytesIO()
+        with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
+            z.write(self.study.file, self.study.file.name)
+            z.writestr(
+                "composition.json", project.encode(dict(grid=self.state["grid"], generation=gen))
+            )
+            for path in tables:
+                z.write(self.study.path(path, "prepared"), path)
+            for path in sorted(self.files):
+                z.writestr(path, self.get(path))
+        return buf.getvalue()
+
+
+def existing(root, state):
+    if root.is_symlink() or root.exists() and not root.is_dir():
+        raise ValueError("输出目录不能是链接或文件。")
+    files = hashes(root)
+    if (files or state.get("submission_hash")) and project.digest(files) != state.get(
+        "submission_hash"
+    ):
+        raise ValueError("投稿文件已在外部修改，请先保留副本并恢复原文件。")
+    return files
+
+
+def archive_hash(target):
+    if target.is_symlink() or target.exists() and not target.is_file():
+        raise ValueError("工程包路径无效。")
+    return publication.file_sha256(target) if target.exists() else None
 
 
 def export(study, req, renderer):
-    formats = set(req.get("formats", ["svg", "pdf"]))
+    # Serialize duplicate exports for this paper only. No workspace write lock during drawing.
+    with project.directory_lock(study.root / "figures"):
+        return publish(study, req, renderer)
+
+
+def publish(study, req, renderer):
     bundle = req.get("archive", False)
-    if bundle:
-        formats = {"pdf", "svg"}
-    if formats - {"svg", "pdf", "tiff"} or not formats & {"svg", "pdf"}:
+    formats = {"pdf", "svg"} if bundle else set(req.get("formats", ["svg", "pdf"]))
+    if formats - {"svg", "pdf", "tiff"} or not formats & {"pdf", "svg"}:
         raise ValueError("请选择 SVG 或 PDF。")
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
-    target = study.root / "投稿文件"
-    with TemporaryDirectory(dir=study.meta) as tmp:
-        stage = Path(tmp) / "export"
-        stage.mkdir()
-        with publication.worker(renderer) as worker:
-            plan = vectors(study, stage, doc, state, formats, worker)
-        digest = fingerprint(stage)
-        with study.locked(), study.publish():
-            latest = read(study.state)
-            if study.document()[1] != gen or latest["grid"] != state["grid"]:
-                raise project.Conflict("论文已更新，请重新导出。")
-            ensure_current(study, latest, doc)
-            if bundle:
-                path = archive(study, stage, latest, gen)
-                return dict(path=str(path), panels=len(doc["figures"]), plates=len(plan))
-            backup = Path(tmp) / "previous"
-            if target.is_symlink():
-                raise ValueError("输出目录不能是链接。")
-            if target.exists():
-                if (
-                    not target.is_dir()
-                    or any(target.iterdir())
-                    and fingerprint(target) != latest.get("submission_hash")
-                ):
-                    raise ValueError("投稿文件已在外部修改，请先移走该目录。")
-                os.replace(target, backup)
-            try:
-                os.replace(stage, target)
-                install(
-                    study.meta,
-                    {
-                        study.state: dict(
-                            latest,
-                            submission_hash=digest,
-                            submission_formats=sorted(formats),
-                            submission_generation=gen,
-                            submission_grid=project.digest(state["grid"]),
-                        )
-                    },
-                )
-            except BaseException:
-                if not stage.exists():
-                    os.replace(target, stage)
-                if backup.exists():
-                    os.replace(backup, target)
-                raise
-        return dict(
-            path=str(target), panels=len(doc["figures"]), plates=len(plan), formats=sorted(formats)
-        )
+    root = study.root / "投稿文件"
+    target = study.root / "完整工程.zip" if bundle else root
+    grid = project.digest(state["grid"])
+    if bundle:
+        old_archive = archive_hash(target)
+        if old_archive and old_archive != state.get("archive_hash"):
+            raise ValueError("完整工程包已在外部修改。")
+        tables = {t["path"]: lineage.disk_hash(study, t["path"]) for t in state["tables"].values()}
+        key = project.digest([gen, grid, tables])
+        if old_archive and key == state.get("archive_key"):
+            return dict(
+                path=str(target),
+                panels=len(doc["figures"]),
+                plates=len(plates.planned(state["grid"])),
+                reused=True,
+            )
+    previous = existing(root, state)
+    job = Publication(study, state, doc, formats, root, previous)
+    result = dict(
+        path=str(target), panels=len(job.figures), plates=len(job.plan), formats=sorted(formats)
+    )
+    with publication.worker(renderer) as worker:
+        job.build(worker)
+    files = {}
+    if bundle:
+        data = job.archive(gen, tables)
+        files[target] = data
+        update = dict(archive_hash=previews.sha(data), archive_key=key)
+    else:
+        update = job.changes(gen, files)
+        if not files and all(state.get(k) == v for k, v in update.items()):
+            return dict(result, reused=True)
+    with study.locked():
+        latest = read(study.state)
+        if (
+            study.document()[1] != gen
+            or any(
+                latest.get(k) != state.get(k)
+                for k in ("grid", "renders", "tables", "raw_files", "scripts", "submission_hash")
+            )
+            or existing(root, latest) != previous
+        ):
+            raise project.Conflict("论文已更新，请重新导出。")
+        ensure_current(study, latest, doc)
+        if bundle and (
+            archive_hash(target) != old_archive
+            or any(lineage.disk_hash(study, p) != h for p, h in tables.items())
+        ):
+            raise project.Conflict("工程包或输入已变化。")
+        with study.publish():
+            for folder in {p.parent for p in files}:
+                folder.mkdir(exist_ok=True, parents=True)
+            install(study.meta, {**files, study.state: dict(latest, **update)})
+    return dict(result, reused=False)
 
 
 def verify_submission(study, state, obj):
@@ -294,75 +419,7 @@ def verify_submission(study, state, obj):
 
 
 def cascade(study, state, doc, obj, folder, files):
-    """Include only affected outputs in the proposal's rollback-capable commit."""
     root, checks = verify_submission(study, state, obj)
-    plan = plates.planned(state["grid"])
-    spec = plate_labels.style(doc)
-    mapping = source_data.numbers(state["grid"], plan)
-    figures = previews.panels(doc)
-    formats = set(state["submission_formats"])
-
-    def save(path, raw):
-        relative = path.relative_to(root).as_posix()
-        checksum = previews.sha(raw)
-        if checks[relative] != checksum:
-            files[path] = raw
-            checks[relative] = checksum
-
-    def output(name, fmt):
-        return root / "figures" / (mapping[name].replace(" ", "") + "." + fmt)
-
-    def current(name, fmt):
-        path = output(name, fmt)
-        if path in files:
-            return files[path]
-        if fmt == "pdf":
-            path = previews.pdf_path(study, doc, figures[name])
-            if path in files:
-                return files[path]
-        raw = path.read_bytes()
-        if fmt == "pdf" and previews.sha(raw) != state["renders"][name]["pdf_sha256"]:
-            raise project.Conflict("An approved panel changed.")
-        return raw
-
-    from io import BytesIO
-    from sciplot_core.current.panel import panel_size
-
-    book = BytesIO()
-    source_data.write(book, doc, mapping)
-    save(root / "Source Data.xlsx", book.getvalue())
-    for name, info in obj["panels"].items():
-        pdf = files[previews.pdf_path(study, doc, figures[name])]
-        if "pdf" in formats:
-            save(output(name, "pdf"), pdf)
-        if "svg" in formats:
-            path = folder / "figures" / (Path(info["after_png"]).stem + ".svg")
-            raw = study.path(path, ".sciplot").read_bytes()
-            if previews.sha(raw) != info["receipt"]["svg_sha256"]:
-                raise project.Conflict("Reviewed SVG changed.")
-            files[previews.vector_path(study, info["receipt"])] = raw
-            save(output(name, "svg"), raw)
-        if "tiff" in formats:
-            width, height = map(int, panel_size(figures[name]).split("x"))
-            img = BytesIO()
-            raster(pdf, img, height, width)
-            save(output(name, "tiff"), img.getvalue())
-    for code, items in plan.items():
-        names = {row["panel"] for _, row in items if row["kind"] == "panel"}
-        if not names & obj["panels"].keys():
-            continue
-        stem = root / "plates" / f"Figure{code}"
-        if "svg" in formats:
-            save(
-                stem.with_suffix(".svg"),
-                plates.svg(items, {n: current(n, "svg") for n in names}, spec),
-            )
-        if formats & {"pdf", "tiff"}:
-            page = plates.pdf(items, {n: current(n, "pdf") for n in names}, spec)
-            if "pdf" in formats:
-                save(stem.with_suffix(".pdf"), page)
-            if "tiff" in formats:
-                img = BytesIO()
-                raster(page, img, plates.height(items))
-                save(stem.with_suffix(".tiff"), img.getvalue())
-    state.update(submission_hash=project.digest(checks), submission_generation=obj["generation"])
+    job = Publication(study, state, doc, set(state["submission_formats"]), root, checks)
+    job.build(candidate=dict(panels=obj["panels"], files=files, folder=folder))
+    state.update(job.changes(obj["generation"], files))
