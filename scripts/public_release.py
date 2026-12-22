@@ -132,6 +132,19 @@ class Audit:
         )
 
 
+def tree_names(payload, oid_bytes):
+    """Inspect path components without interpreting binary object IDs as text."""
+    names = []
+    start = 0
+    while start < len(payload):
+        end = payload.index(b"\0", start)
+        names.append(payload[start:end].split(b" ", 1)[1])
+        start = end + 1 + oid_bytes
+    if start != len(payload):
+        raise ValueError("Truncated Git tree.")
+    return b"\0".join(names)
+
+
 def history(audit):
     # Old unreachable objects are readable until pruned. Include them in release checks.
     audit.inspect("refs", git("for-each-ref", "--format=%(refname)"), "refs")
@@ -145,6 +158,8 @@ def history(audit):
             payload = proc.stdout.read(int(size))
             if len(payload) != int(size) or proc.stdout.read(1) != b"\n":
                 raise ValueError("Incomplete Git object.")
+            if kind == b"tree":
+                payload = tree_names(payload, len(key) // 2)
             audit.inspect(key.decode(), payload, kind.decode())
         if proc.wait():
             raise ValueError("Git history audit failed.")

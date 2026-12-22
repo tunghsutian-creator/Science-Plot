@@ -2,7 +2,7 @@ from hashlib import sha256
 from io import BytesIO
 from zipfile import ZipFile
 
-from scripts.public_release import Audit
+from scripts.public_release import Audit, tree_names
 
 
 def test_nested_public_audit():
@@ -34,3 +34,8 @@ def test_unknown_build_path_fails():
     assert report.report()["hits"] == 0
     report.inspect("different", payload + b"!")
     assert report.report()["hits"] == 1
+
+
+def test_git_tree_distinguishes_names_from_binary_ids():
+    raw = b"100644 first name\0" + b"private".ljust(20) + b"40000 folder\0" + bytes(20)
+    assert tree_names(raw, 20) == b"first name\0folder"
