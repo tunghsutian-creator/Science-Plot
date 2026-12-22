@@ -28,8 +28,8 @@ nav a:hover,footer a:hover{color:var(--tint)}
 #cover{display:grid;grid-template-columns:45fr 55fr;gap:42px;align-items:center;min-height:640px;padding:30px 0 52px}
 .overline{display:block;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--muted)}
 h1,h2,h3,p{margin:0}
-h1,h2,h3{letter-spacing:-.048em;line-height:1.04}
-h1{font-size:clamp(58px,6.2vw,84px);margin:19px 0 25px;letter-spacing:-.064em}
+h1,h2,h3{letter-spacing:-.032em;line-height:1.04}
+h1{font-size:clamp(58px,6.2vw,84px);margin:19px 0 25px;letter-spacing:-.043em}
 h1 span{display:block;color:var(--muted)}
 p{color:var(--muted);text-wrap:pretty}
 .intro p{font-size:21px;line-height:1.42;max-width:390px;letter-spacing:-.02em}
@@ -62,8 +62,10 @@ pre{padding:18px;background:var(--card);border-radius:14px;max-height:280px;over
 #bench img{display:block;width:100%;border-radius:18px;box-shadow:var(--lift)}
 footer{border-top:1px solid var(--line);padding:28px 0 42px;color:var(--muted);font-size:14px;flex-wrap:wrap}
 dialog{padding:0;border:none;border-radius:18px;max-width:96vw;max-height:95vh;background:white}
-dialog img{display:block;max-height:94vh;width:94vw;object-fit:contain}
-dialog::backdrop{background:#11111b88;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+dialog img{display:block;max-height:92vh;width:min(94vw,calc(92vh * var(--ratio)));object-fit:contain;padding:9px}
+dialog::backdrop{background:#f5f5f7dc;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+[data-mode=dark] dialog::backdrop{background:#111113ec}
+dialog{box-shadow:var(--lift)}
 .close{position:fixed;top:18px;right:18px;font-size:23px;color:var(--ink)}
 @media(max-width:920px){
  #cover{min-height:0;gap:25px}h1{font-size:52px}.intro p{font-size:18px}
@@ -96,7 +98,7 @@ dialog::backdrop{background:#11111b88;-webkit-backdrop-filter:blur(20px);backdro
 <div class="intro">
 <span class="overline">SciPlot 6.0 for Apple silicon</span>
 <h1>Five figures.<span>One sheet.</span></h1>
-<p>Explore the observations, drawing instructions and editable vectors behind a 180 × 170 mm plate.</p>
+<p>Explore the observations, drawing instructions and editable vectors behind a <span style="white-space:nowrap">180 × 170 mm</span> plate.</p>
 <div class="links"><a class="pill primary" href="#explore">Explore figures</a><a class="pill" href="assets/showcase_plate.pdf" download>Download PDF</a></div>
 </div>
 <button class="print hero" aria-label="Enlarge the complete plate"><img src="assets/showcase_plate.svg" alt="Five synthetic experiments at their original print sizes" width="180" height="170"></button>
@@ -113,7 +115,7 @@ dialog::backdrop{background:#11111b88;-webkit-backdrop-filter:blur(20px);backdro
 </section>
 <section id="bench">
 <div><h2>Review the work.</h2><p>Pin a comment to a curve. Check the next proposal against the original. Lock the figure when it’s ready.</p>
-<div class="links"><a class="pill primary" download href="assets/atlas.zip">Get the example project</a></div></div>
+<div class="links"><a class="pill primary" download href="assets/atlas.zip">Download example data</a></div></div>
 <img src="assets/workbench.png" width="1280" alt="Local SciPlot workbench with five synthetic panels">
 </section>
 </main>
@@ -156,6 +158,7 @@ select(0)
 const modal=$('dialog')
 for(const b of document.querySelectorAll('.print'))b.onclick=()=>{
  const image=b.querySelector('img')
+ modal.style.setProperty('--ratio',image.naturalWidth/image.naturalHeight)
  modal.querySelector('img').src=image.src
  modal.querySelector('img').alt=image.alt
  modal.showModal()

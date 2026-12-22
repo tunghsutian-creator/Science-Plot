@@ -42,16 +42,15 @@ def test_corner_metrics_match_exhaustive_distances(clearance):
             )
 
 
-def test_rejected_compilation_never_submits_a_panel(monkeypatch, tmp_path):
+@pytest.mark.parametrize("warm", [False, True])
+def test_rejected_compilation_never_submits_a_panel(monkeypatch, tmp_path, warm):
     process = Mock()
     process.poll.return_value = 0
     start = Mock(return_value=process)
     monkeypatch.setattr(managed.subprocess, "Popen", start)
 
     def reject(fig):
-        start.assert_called_once()
-        renderer.prepare()
-        start.assert_called_once()
+        assert start.call_count == int(warm)
         raise ValueError("invalid figure")
 
     monkeypatch.setattr(publication, "compile_plot", reject)
@@ -59,9 +58,12 @@ def test_rejected_compilation_never_submits_a_panel(monkeypatch, tmp_path):
         pytest.raises(ValueError, match="invalid figure"),
         managed.Renderer() as renderer,
     ):
+        if warm:
+            renderer.prepare()
+            renderer.prepare()
         publication.render({"name": "synthetic"}, tmp_path, False, renderer)
     process.stdin.write.assert_not_called()
-    process.kill.assert_called_once()
-    process.wait.assert_called_once()
+    assert start.call_count == int(warm)
+    assert process.kill.call_count == process.wait.call_count == int(warm)
     assert renderer.process is None
     assert not list(tmp_path.iterdir())

@@ -89,7 +89,7 @@ def test_missing_and_saddles():
         z={"values": [0, 1, 0, 1], "label": "Z"},
     )
     fills, lines, _ = field(columns, {"levels": [0.6]})
-    assert len(fills) == 2 and len(lines) == 2
+    assert len(fills) == 3 and len(lines) == 2
 
 
 def test_envelope(project):

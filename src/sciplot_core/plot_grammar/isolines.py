@@ -142,12 +142,15 @@ def field(cols, options):
     fills, lines = [], []
     for z, color in zip(limits[:-1], colors, strict=True):
         edges, segments = boundaries(faces, z)
-        polygon = []
-        # Opposite traversals of the same bridge cancel in the filled compound path.
-        for ring in trace(edges, True):
-            polygon.extend(ring + [polygon[0]] if polygon else ring)
-        if polygon:
+        rings = list(trace(edges, True))
+        # Disconnected islands paint independently. Only holes require an even-odd path.
+        if any(sum(x * v - y * u for (x, y), (u, v) in pairwise(ring)) < 0 for ring in rings):
+            polygon = []
+            for ring in rings:
+                polygon.extend(ring + [polygon[0]] if polygon else ring)
             fills.append((polygon, color))
+        else:
+            fills.extend((ring, color) for ring in rings)
         lines.extend(trace(segments, False))
     return (
         fills,

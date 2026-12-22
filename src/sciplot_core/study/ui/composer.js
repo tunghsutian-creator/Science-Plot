@@ -106,15 +106,14 @@ export function composer() {
       <div class="studio card">
         <div class="row between"><h3>${c.kind==='empty'?'空白格':c.kind==='panel'?html(c.panel):'外部占位'}</h3><small>${measure(c,spec)}</small></div>
         ${edit}
-        <div class="row between tray-title"><h3>放入分图</h3><small>${available.length} 张可用</small></div>
+        ${available.length ? `<div class="row between tray-title"><h3>放入分图</h3><small>${available.length} 张可用</small></div>
         <div class="tray" data-id="${html(group.id)}">${available.map(p=>`<button draggable="true" data-artwork="${html(p.name)}" title="${html(p.name)} · ${sizes(p.panel_size)} mm">
-          <img draggable="false" data-art="${html(p.name)}" alt=""><span>${html(p.name)}${p.panel_size==='60x55'?'':`<small>${html(sizes(p.panel_size))}</small>`}</span></button>`).join('')}</div>
+          <img draggable="false" data-art="${html(p.name)}" alt=""><span>${html(p.name)}${p.panel_size==='60x55'?'':`<small>${html(sizes(p.panel_size))}</small>`}</span></button>`).join('')}</div>` : ''}
       </div>
     </section>`
     const section=root.querySelector('.composer')
     const redraw=()=>mount(root,state,{save,image,report})
     const field=id=>section.querySelector(id)
-    field('.tray').scrollTo(...scroll)
     async function run(action,extra={}) {
       if(busy)return
       busy=true
@@ -165,6 +164,8 @@ export function composer() {
     }
     paintBoard(field('.board'),thumbnail).catch(err=>report(err.message))
     observer?.disconnect()
+    if(!available.length)return
+    field('.tray').scrollTo(...scroll)
     // In the App each image crosses the host bridge. Stop fetching a tray once replaced.
     observer=new IntersectionObserver((entries,watch)=>{
       for(const {target:img,isIntersecting} of entries){
