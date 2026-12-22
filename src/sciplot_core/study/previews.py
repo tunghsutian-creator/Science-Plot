@@ -103,7 +103,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
         root = Path(tmp)
         target = root / "figures"
         target.mkdir()
-        from sciplot_core.current.publication import sample_names
+        from sciplot_core.current.publication import layout_warnings, sample_names
 
         receipt = renderer.paint(
             ir, target, tiff is not None, **({"svg": sample_names(fig)} if vector else {})
@@ -133,9 +133,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
         png_sha256=sha(image),
         scientific_audit="passed",
         publication_qa="passed",
-        warnings=ir["layout_qa"]["soft"]
-        + receipt["publication_qa"].get("soft", [])
-        + list(crossing_warnings(ir)),
+        warnings=layout_warnings(ir, receipt["publication_qa"]) + list(crossing_warnings(ir)),
     )
     if tiff:
         evidence["tiff_300_sha256"] = receipt["tiff_300_sha256"]

@@ -248,7 +248,7 @@ def _in_polygon(point: Point, polygon: tuple[Point, ...]) -> bool:
     return inside
 
 
-def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
+def geometry_intersects_box(item: Geometry, box: list[float], *, include_fill: bool = True) -> bool:
     """Test a point/path/filled polygon against [min_x, min_y, max_x, max_y]."""
     x0, y0, x1, y1 = box
     points = item.points
@@ -269,7 +269,7 @@ def geometry_intersects_box(item: Geometry, box: list[float]) -> bool:
         return True
     return item.kind == "polygon" and (
         clip_segment(points[-1], points[0], box) is not None
-        or any(_in_polygon(point, points) for point in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)))
+        or (include_fill and _in_polygon((x0, y0), points))
     )
 
 

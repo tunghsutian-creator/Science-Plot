@@ -103,6 +103,46 @@ def test_scale_invariant_comparison(scale):
         )
 
 
+def test_same_layout_finding_is_reported_once(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    (tmp_path / "prepared/field.csv").write_text("A,B,C,Z\n1,1,8,2\n2,6,2,4\n7,1,2,6\n")
+    spec = dict(
+        name="Fig1a",
+        rule_id="composite_plot",
+        coordinate="ternary",
+        panel_size="60x55",
+        source="prepared/field.csv",
+        a="A",
+        b="B",
+        c="C",
+        legend=False,
+        layers=[dict(type="contour", z="Z", triangles=[[0, 1, 2]])],
+    )
+    draft = handle(tmp_path, dict(op="propose", kind="create", figures=[spec]))
+    findings = draft["panels"]["Fig1a"]["warnings"]
+    assert [w["code"] for w in findings].count("excessive_whitespace") == 1
+
+
+def test_label_inside_a_uniform_region_keeps_real_collisions():
+    from sciplot_core.plot_grammar.mark_geometry import Geometry
+    from sciplot_core.plot_layout import native_publication_qa
+
+    panel = dict(view_id="v", cell_mm=[0, 0, 20, 20], plot_mm=[0, 0, 20, 20])
+    layout = dict(width_mm=20, height_mm=20, panels=[panel])
+    fill = Geometry("polygon", ((2, 2), (18, 2), (18, 18), (2, 18)), "region")
+    line = Geometry("path", ((3, 10), (17, 10)), "curve")
+
+    def overlaps(role, x, *parts):
+        text = dict(semantic_id="text", view_id="v", role=role, bounds_mm=[x, 9, 2, 2])
+        report = native_publication_qa(layout, [text], data_geometry={"v": parts})
+        return [mark for issue in report["soft"] for mark in issue["overlapping_mark_ids"]]
+
+    assert overlaps("annotation", 9, fill) == []
+    assert overlaps("annotation", 9, fill, line) == ["curve"]
+    assert overlaps("annotation", 1, fill) == ["region"]
+    assert overlaps("legend", 9, fill) == ["region"]
+
+
 def test_z_unit(tmp_path):
     make(
         tmp_path,

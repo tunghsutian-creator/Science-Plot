@@ -217,10 +217,15 @@ def native_publication_qa(
                 px, py, pw, ph = lookup[view]["plot_mm"]
                 box = [max(x, px), max(y, py), min(x + width, px + pw), min(y + height, py + ph)]
                 if box[0] <= box[2] and box[1] <= box[3]:
+                    # An annotation can label a uniform region. Its boundary and any
+                    # data ink crossing the label still count, as do fills under legends.
                     shapes = {
                         part.mark_id
                         for part in data_geometry[view]
-                        if part.mark_id is not None and geometry_intersects_box(part, box)
+                        if part.mark_id is not None
+                        and geometry_intersects_box(
+                            part, box, include_fill=item["role"] == "legend"
+                        )
                     }
             if count or shapes:
                 soft.append(

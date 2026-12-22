@@ -62,6 +62,13 @@ def sample_names(fig):
     return {s["dataset_id"]: s.get("sample_id", s["sample"]) for s in fig["sources"]}
 
 
+def layout_warnings(ir, qa):
+    """Native checks include structural findings already recorded by the compiler."""
+    warnings = list(ir["layout_qa"]["soft"])
+    warnings.extend(w for w in qa.get("soft", []) if w not in warnings)
+    return warnings
+
+
 def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
     try:
         ir = compile_plot(fig)
@@ -76,8 +83,7 @@ def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
         exc.panel = fig["name"]
         raise
     qa = result["publication_qa"]
-    warnings = list(ir["layout_qa"]["soft"])
-    warnings.extend(w for w in qa.get("soft", []) if w not in warnings)
+    warnings = layout_warnings(ir, qa)
     counts = {k: v["counts"] for k, v in qa.get("physical_markers", {}).items()}
     observed = {}
     if watch is not None:
