@@ -36,17 +36,22 @@ def palette(doc, links):
     return profiles
 
 
-def brief(study, *, sidebar=False, focus=False):
+def brief(study, *, sidebar=False, focus=False, cache=None):
     with study.locked():
         state, ctx = read(study.state), read(study.context)
-        doc, gen = study.document()
+        doc, gen = study.view_document()
         pending = proposals.listing(study, pending=True)
         if sidebar:
             recent = history.summary(study)
             label_style = plate_labels.style(doc)
     ctx.setdefault("panel_pins", {})
-    links = lineage.graph(state, doc)
-    drift = lineage.detect_drift(study, state, doc, links)
+    if cache:
+        links, drift, untracked, errors = cache.inputs(study, state, doc, gen)
+    else:
+        links = lineage.graph(state, doc)
+        drift = lineage.detect_drift(study, state, doc, links)
+        untracked = None if focus else lineage.untracked(study, state, links)
+        errors = preflight.contract_errors(doc, gen, drift) if sidebar or focus else None
     locked = state["locked_panels"]
     figures = previews.panels(doc)
     result = dict(
@@ -65,7 +70,7 @@ def brief(study, *, sidebar=False, focus=False):
     )
     if focus:
         result["context"] = {k: ctx[k] for k in ("selected_panel", "panel_notes", "panel_pins")}
-        result["preflight_errors"] = preflight.contract_errors(doc, gen, drift)
+        result["preflight_errors"] = errors
         return result
     health = {}
     for row in drift:
@@ -89,7 +94,7 @@ def brief(study, *, sidebar=False, focus=False):
         pinned_decisions=[d for d in state["decisions"] if d["pinned"]],
         samples=palette(doc, links),
         grid=grid,
-        untracked_files=lineage.untracked(study, state, links),
+        untracked_files=untracked,
     )
     if sidebar:
         from .rebuild import signature
@@ -115,7 +120,7 @@ def brief(study, *, sidebar=False, focus=False):
             figures_path=str(study.root / "figures"),
             delivery=preflight.delivery(study, state, gen),
         )
-        result["preflight"] = preflight.inspect(doc, result)
+        result["preflight"] = preflight.inspect(doc, result, errors)
     return result
 
 
@@ -165,7 +170,7 @@ def deliver(study, req):
         digest = report["manifest_sha256"]
         verified = manuscript.run(request, verify=stage, manifest_sha256=digest)["verified"]
         result = dict(generation=gen, verified=verified, delivery=str(dest), manifest_sha256=digest)
-        with study.locked():
+        with study.locked(), study.publish():
             latest = read(study.state)
             if study.document()[1] != gen or latest.get("delivery", {}) != old:
                 raise project.Conflict("Recheck the latest project before delivery.")
@@ -193,7 +198,10 @@ def deliver(study, req):
 def handle(path, request, *, renderer=None):
     if not isinstance(request, dict):
         raise ValueError("Expected a study request object.")
-    study = Study(path)
+    return operate(Study(path), request, renderer)
+
+
+def operate(study, request, renderer=None):
     op = request.get("op", "brief")
     if op == "init":
         return study.init(request.get("title"))

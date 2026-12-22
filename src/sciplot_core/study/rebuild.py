@@ -153,7 +153,8 @@ def rebuild(study, renderer):
                     if lineage.disk_hash(study, d["path"]) != d["actual"]:
                         raise project.Conflict("Table changed during comparison.")
                     aliases[key] = [d["expected"], d["actual"]]
-                install(study.meta, {study.state: latest})
+                with study.publish():
+                    install(study.meta, {study.state: latest})
             return dict(status="current", panels=[])
         locks = sorted({n for row in drift for n in row["locked_panels"]})
         if locks:

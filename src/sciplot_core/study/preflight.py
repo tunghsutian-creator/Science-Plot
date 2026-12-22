@@ -86,14 +86,14 @@ def contract_errors(doc, gen, drift):
     return errors
 
 
-def inspect(doc, result):
+def inspect(doc, result, errors):
     ctx = result["context"]
     names = result["lineage"]["panels"]
     notes = sum(bool(ctx["panel_notes"].get(n)) for n in names)
     pins = sum(len(ctx["panel_pins"].get(n, ())) for n in names)
     return dict(
         upstream=dict(drift=len(result["drift"]), untracked=len(result["untracked_files"])),
-        contract=contract_errors(doc, result["generation"], result["drift"]),
+        contract=errors,
         styles=conflicts(doc, result["samples"]),
         annotations=dict(notes=notes, pins=pins),
         review=dict(pending=len(result["reviews"]), current=bool(result["delivery"])),

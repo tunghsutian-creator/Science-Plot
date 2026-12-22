@@ -331,3 +331,61 @@ def test_connect_separate_clients(tmp_path, monkeypatch):
     config.write_text('{"mcpServers":{"sciplot":{"command":"existing"}}}')
     with pytest.raises(ValueError, match="differs"):
         connect("claude-code")
+
+
+def test_mcp_does_not_block_or_cross_switch(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from sciplot_core.study import previews
+
+    a, b = (Study(tmp_path / k) for k in ("a", "b"))
+    a.init()
+    b.init()
+    (a.root / "prepared/data.csv").write_text("x,y\n1,2\n2,4\n3,6\n")
+    started, release = threading.Event(), threading.Event()
+    render = previews.render
+
+    def pause(*args, **kwargs):
+        started.set()
+        assert release.wait(10)
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(previews, "render", pause)
+    fig = dict(
+        name="Fig1a",
+        rule_id="composite_plot",
+        source="prepared/data.csv",
+        x="x",
+        y="y",
+        layers=[dict(type="line")],
+    )
+    msg = dict(
+        jsonrpc="2.0",
+        id=1,
+        method="tools/call",
+        params=dict(name="sciplot_study_propose", arguments=dict(kind="create", figures=[fig])),
+    )
+    with running(a.root) as server, ThreadPoolExecutor(2) as pool:
+
+        def propose():
+            req = Request(
+                server.url + "/mcp",
+                data=json.dumps(msg).encode(),
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
+                },
+            )
+            return json.load(urlopen(req, timeout=20))["result"]
+
+        future = pool.submit(propose)
+        try:
+            assert started.wait(4)
+            now = pool.submit(lambda: json.load(request(server, "state")))
+            assert now.result(timeout=2)["title"] == "a"
+            assert json.load(request(server, "context", dict(selected_group="SI")))["ok"]
+            for i, study in enumerate([b, a]):
+                request(server, "switch", dict(path=str(study.root), study_epoch=i))
+        finally:
+            release.set()
+        assert future.result()["isError"]
+        assert not list(a.proposals.iterdir()) and not list(b.proposals.iterdir())

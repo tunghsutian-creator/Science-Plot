@@ -177,7 +177,8 @@ def page_export(study, req, renderer):
         if result != previous:
             latest.setdefault("page_exports", {})[stem] = result
             files[study.state] = latest
-        install(study.meta, files)
+        with study.publish():
+            install(study.meta, files)
     return dict(figure=stem, reused=False)
 
 
@@ -235,7 +236,7 @@ def export(study, req, renderer):
         with publication.worker(renderer) as worker:
             plan = vectors(study, stage, doc, state, formats, worker)
         digest = fingerprint(stage)
-        with study.locked():
+        with study.locked(), study.publish():
             latest = read(study.state)
             if study.document()[1] != gen or latest["grid"] != state["grid"]:
                 raise project.Conflict("论文已更新，请重新导出。")
@@ -279,8 +280,7 @@ def export(study, req, renderer):
         )
 
 
-def cascade(study, state, doc, obj, folder, files):
-    """Include only affected outputs in the proposal's rollback-capable commit."""
+def verify_submission(study, state, obj):
     root = study.root / "投稿文件"
     if root.is_symlink() or not root.is_dir():
         raise project.Conflict("Submission directory changed.")
@@ -290,6 +290,12 @@ def cascade(study, state, doc, obj, folder, files):
         or state.get("submission_hash") != obj["submission_hash"]
     ):
         raise project.Conflict("Submission files changed; move external edits before refreshing.")
+    return root, checks
+
+
+def cascade(study, state, doc, obj, folder, files):
+    """Include only affected outputs in the proposal's rollback-capable commit."""
+    root, checks = verify_submission(study, state, obj)
     plan = plates.planned(state["grid"])
     spec = plate_labels.style(doc)
     mapping = source_data.numbers(state["grid"], plan)

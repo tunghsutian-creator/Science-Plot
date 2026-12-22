@@ -6,6 +6,7 @@ import errno
 import os
 import select
 import subprocess
+import sys
 from pathlib import Path
 import threading
 from urllib.parse import unquote, urlsplit
@@ -16,11 +17,12 @@ from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
 from . import (
+    lineage,
     composer,
     Study,
     brief,
     exports,
-    handle,
+    operate,
     history,
     preflight,
     previews,
@@ -50,16 +52,18 @@ STATIC = {
 }
 
 
-def signature(w):
-    paths = [w.file, w.state, w.context]
-    paths.extend(w.proposals.glob("*/proposal.json"))
+def signature(w, *, inputs_only=False):
+    paths = []
+    if not inputs_only:
+        paths.extend((w.file, w.state, w.context))
+        paths.extend(w.proposals.glob("*/proposal.json"))
     for name in ("raw", "scripts", "prepared"):
         paths.extend((w.root / name).rglob("*"))
     result = {}
     for p in paths:
         try:
             stat = p.lstat()
-            result[p] = stat.st_ino, stat.st_size, stat.st_mtime_ns
+            result[p] = stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
         except FileNotFoundError:
             continue
     return result
@@ -91,14 +95,73 @@ def changes(server, study):
         os.close(fd)
 
 
+class Sidebar:
+    """One read-only projection per open paper. Writes always recheck actual inputs."""
+
+    def __init__(self):
+        self.snapshot = self.decoded = None
+        self.lock = threading.Lock()
+
+    def document(self, study):
+        """All callers hold the study lease and only read the returned document."""
+        if not study.file.exists():
+            return study.document()
+        stat = study.file.lstat()
+        key = stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        if self.decoded is None or self.decoded[0] != key:
+            self.decoded = key, study.document()
+        return self.decoded[1]
+
+    def inputs(self, study, state, doc, gen):
+        with self.lock:
+            key = (
+                study.root,
+                gen,
+                state["raw_files"],
+                state["scripts"],
+                state["tables"],
+                state.get("equivalent_inputs"),
+                signature(study, inputs_only=True),
+            )
+            if not self.snapshot or self.snapshot[0] != key:
+                links = lineage.graph(state, doc)
+                drift = lineage.detect_drift(study, state, doc, links)
+                self.snapshot = (
+                    key,
+                    (
+                        links,
+                        drift,
+                        lineage.untracked(study, state, links),
+                        preflight.contract_errors(doc, gen, drift),
+                    ),
+                )
+            links, drift, untracked, errors = self.snapshot[1]
+            live = [
+                dict(
+                    d,
+                    locked_panels=sorted(
+                        set(d["direct_panels"] + d["review_panels"]).intersection(
+                            state["locked_panels"]
+                        )
+                    ),
+                )
+                if "locked_panels" in d
+                else d
+                for d in drift
+            ]
+            return links, live, untracked, errors
+
+
 def checked_study(path):
-    study = Study(path)
+    study = Study(path, view=Sidebar())
     state, _, doc, _ = study.snapshot()
     proposals.validate_grid(state["grid"], doc)
     return study, state["title"]
 
 
 class Sidecar(ThreadingHTTPServer):
+    daemon_threads = False
+
     def __init__(self, path, port=0):
         from PyQt6.QtWidgets import QApplication
 
@@ -125,19 +188,46 @@ class Sidecar(ThreadingHTTPServer):
         with self.transition:
             return self.study, self.study_epoch
 
-    def switch(self, path):
+    @contextmanager
+    def publishing(self, epoch):
+        with self.transition:
+            if epoch != self.study_epoch:
+                raise project.Conflict("论文已切换，请刷新后重试。")
+            yield
+
+    def bound(self, expected=None):
+        with self.transition:
+            epoch = self.study_epoch
+            if expected is not None and expected != epoch:
+                raise project.Conflict("论文已切换，请刷新后重试。")
+            return Study(
+                self.study.root, publish=lambda: self.publishing(epoch), view=self.study.view
+            )
+
+    def switch(self, path, expected=None):
         if not isinstance(path, str) or not Path(path).expanduser().is_absolute():
             raise ValueError("请选择本机论文目录的绝对路径。")
+        target, title = checked_study(path)
         with self.transition:
-            target, title = checked_study(path)
+            if expected is not None and expected != self.study_epoch:
+                raise project.Conflict("论文已切换，请刷新后重试。")
             recent.papers(target, title)
-            return self.activate(target, title)
+            return self.activate(target, title), title
 
     def activate(self, target, title):
         with self.transition:
             self.study, self.title = target, title
             self.study_epoch += 1
             return self.study_epoch
+
+    def run(self):
+        # Keep loopback interactions responsive while CPU-heavy plotting lanes run.
+        previous = sys.getswitchinterval()
+        sys.setswitchinterval(0.0005)
+        try:
+            self.serve_forever()
+        finally:
+            sys.setswitchinterval(previous)
 
     def server_close(self):
         self.stopped.set()
@@ -208,7 +298,10 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/delivery/proof.pdf":
             return self.send(200, preflight.proof(w), "application/pdf")
         if route == "/api/state":
-            return self.send(200, encode_json_line(dict(brief(w, sidebar=True), study_epoch=epoch)))
+            return self.send(
+                200,
+                encode_json_line(dict(brief(w, sidebar=True, cache=w.view), study_epoch=epoch)),
+            )
         match parts:
             case ["api", "history", key, "preview", item] if item.endswith(".png"):
                 return self.send(
@@ -243,13 +336,16 @@ class Handler(BaseHTTPRequestHandler):
         data = decode_json(self.rfile.read(size)) if size else {}
         if not isinstance(data, dict):
             raise ValueError("Expected a JSON object.")
-        with self.server.transition:
-            if data.pop("study_epoch", 0) != self.server.study_epoch:
-                raise project.Conflict("论文已切换，请刷新后重试。")
-            result = self.mutate(parts, data)
+        epoch = data.pop("study_epoch", 0)
+        if type(epoch) is not int:
+            raise project.Conflict("论文已切换，请刷新后重试。")
+        if parts == ["api", "switch"]:
+            result = dict(study_epoch=self.server.switch(data["path"], epoch)[0])
+        else:
+            result = self.mutate(self.server.bound(epoch), parts, data)
         self.send(200, encode_json_line(dict(ok=True, **result)))
 
-    def mutate(self, parts, data):
+    def mutate(self, study, parts, data):
         match parts:
             case ["api", "recent", "remove"]:
                 return dict(recent=recent.papers(remove=data["path"]))
@@ -259,27 +355,24 @@ class Handler(BaseHTTPRequestHandler):
                     from .state import read
 
                     stem = data["figure"]
-                    study = self.server.study
                     if stem not in read(study.state).get("page_exports", {}):
                         raise ValueError("请先导出本页。")
                     path = study.path(f"{exports.PAGE_DIR}/{stem}.pdf", exports.PAGE_DIR)
                     subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
                     return {}
                 if target == "archive":
-                    path = self.server.study.root / "完整工程.zip"
+                    path = study.root / "完整工程.zip"
                     if path.is_symlink() or not path.is_file():
                         raise ValueError("请先导出工程包。")
                     subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
                     return {}
                 if target not in ("delivery", "delivery/figures", "figures", "投稿文件"):
                     raise ValueError("请选择交付或分图目录。")
-                folder = self.server.study.root / target
+                folder = study.root / target
                 if folder.resolve() != folder or not folder.is_dir():
                     raise ValueError("请选择论文中的现有目录。")
                 subprocess.run(["/usr/bin/open", str(folder)], check=True)
                 return {}
-            case ["api", "switch"]:
-                return dict(study_epoch=self.server.switch(data["path"]))
             case ["api", "context"]:
                 req = dict(data, op="context")
             case ["api", "lock"]:
@@ -289,9 +382,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
             case ["api", "plate", "export"]:
-                return exports.page_export(self.server.study, data, self.server.renderer)
+                return exports.page_export(study, data, self.server.renderer)
             case ["api", "plate"]:
-                return composer.save(self.server.study, data)
+                return composer.save(study, data)
             case ["api", "rebuild"]:
                 req = dict(op="rebuild")
             case ["api", "theme"]:
@@ -324,7 +417,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = dict(data, op="deliver")
             case _:
                 raise ValueError("Unknown workbench action.")
-        return handle(self.server.study.root, req, renderer=self.server.renderer)
+        return operate(study, req, renderer=self.server.renderer)
 
     def mcp(self):
         from . import mcp
@@ -348,8 +441,7 @@ class Handler(BaseHTTPRequestHandler):
                     dict(jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error"))
                 ),
             )
-        with self.server.transition:
-            response = mcp.reply(self.server.study.root, self.server.renderer, msg, self.server)
+        response = mcp.reply(None, self.server.renderer, msg, self.server)
         return (
             self.send(202, b"") if response is None else self.send(200, encode_json_line(response))
         )
@@ -394,7 +486,7 @@ def serve(path=None, port=47120, no_open=False):
         if not no_open:
             webbrowser.open(server.url)
         try:
-            server.serve_forever()
+            server.run()
         except KeyboardInterrupt:
             return 0
     return 0

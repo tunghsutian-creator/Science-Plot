@@ -45,7 +45,8 @@ def register(study, req):
                     state[key][name] = data
                     changed = True
         if changed:
-            install(study.root, {study.state: state})
+            with study.publish():
+                install(study.root, {study.state: state})
     return dict(raw_files=state["raw_files"], scripts=state["scripts"])
 
 

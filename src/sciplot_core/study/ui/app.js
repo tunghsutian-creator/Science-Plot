@@ -10,6 +10,7 @@ const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
+const operations = new Set()
 let redrawGallery=false
 let tab = 'figures', mode = 'curtain', reviewId, current
 let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
@@ -342,8 +343,9 @@ async function savePlate(data) {
   }
 }
 async function perform(button, run) {
-  if (busy) return
-  busy = true
+  const key = button.id || button.dataset.output || button.dataset.action || Object.keys(button.dataset).join()
+  if (operations.has(key)) return
+  operations.add(key)
   sequence++
   button.disabled = true
   try {
@@ -357,7 +359,7 @@ async function perform(button, run) {
     notify(err.message)
     render()
   } finally {
-    busy = false
+    operations.delete(key)
     button.disabled = false
     if (pending) sync()
   }
@@ -477,7 +479,6 @@ document.addEventListener('click',e => {
   }
   if (button.form || !action && !undo) return
   if (undo) {
-    if (busy) return
     return perform(button,async () => {
       const p=await api('history/'+undo+'/rollback',{base_generation:state.generation,base_grid_hash:state.grid_hash})
       return () => choose(p.proposal_id)

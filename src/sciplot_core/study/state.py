@@ -1,6 +1,6 @@
 """Atomic study metadata shared by CLI, sidecar and stdio clients."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from copy import deepcopy
 import os
@@ -144,7 +144,9 @@ def edit_pins(ctx, req):
 
 
 class Study:
-    def __init__(self, path):
+    def __init__(self, path, *, publish=nullcontext, view=None):
+        self.view = view
+        self.publish = publish
         self.root = Path(path).expanduser().resolve()
         self.meta = self.root / ".sciplot"
         self.file = self.root / "Paper.sciplot"
@@ -167,6 +169,9 @@ class Study:
         if (exists or full.exists()) and not full.is_file():
             raise ValueError(f"Expected a regular file: {path}")
         return full
+
+    def view_document(self):
+        return self.view.document(self) if self.view else self.document()
 
     def document(self):
         if self.file.is_symlink():
@@ -248,7 +253,7 @@ class Study:
         with self.locked():
             state, ctx = read(self.state), read(self.context)
             original = deepcopy(ctx)
-            panels = {f["name"] for f in self.document()[0]["figures"]}
+            panels = {f["name"] for f in self.view_document()[0]["figures"]}
             locks = set(state["locked_panels"])
             for action in ("lock", "unlock"):
                 if action in req:
@@ -294,7 +299,8 @@ class Study:
                 state.update(locked_panels=new_locks, decisions=new_decisions)
                 files[self.state] = state
             if files:
-                install(self.meta, files)
+                with self.publish():
+                    install(self.meta, files)
             return dict(
                 context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"]
             )

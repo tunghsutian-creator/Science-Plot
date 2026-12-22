@@ -1008,3 +1008,19 @@ def test_unchanged_note_does_not_write(paper):
     stamp = study.context.stat().st_mtime_ns
     study.focus(change)
     assert study.context.stat().st_mtime_ns == stamp
+
+
+def test_accept_preserves_newer_annotations(paper):
+    op(paper, "context", selected_panel="Fig1b", note="original")
+    p = op(paper, "propose", **ADJUST)
+    op(
+        paper,
+        "context",
+        selected_panel="Fig1b",
+        note="added later",
+        add_pin=dict(x=0.6, y=0.2, text="after"),
+    )
+    op(paper, "accept", proposal_id=p["proposal_id"])
+    ctx = op(paper, "brief")["context"]
+    assert ctx["panel_notes"]["Fig1b"] == "added later"
+    assert ctx["panel_pins"]["Fig1b"][0]["text"] == "after"

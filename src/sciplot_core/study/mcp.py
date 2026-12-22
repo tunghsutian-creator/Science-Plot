@@ -10,7 +10,7 @@ from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
 from .mcp_results import answer, bounded
 from .state import read
-from . import app_resource, Study, brief, handle, recent, previews, proposals
+from . import app_resource, Study, brief, operate, recent, previews, proposals
 
 
 def tool(name, description, properties=None, required=()):
@@ -248,11 +248,14 @@ def invoke(path, worker, op, args, server):
         if server:
             server.activate(study, result["title"])
         return answer(result)
-    study = Study(recent.resolve(selector) if selector or not path else path)
+    study = (
+        server.bound()
+        if server and not selector
+        else Study(recent.resolve(selector) if selector or not path else path)
+    )
     if op == "switch":
         if server:
-            server.switch(str(study.root))
-            title = server.title
+            _, title = server.switch(str(study.root))
         else:
             state, _, doc, _ = study.snapshot()
             proposals.validate_grid(state["grid"], doc)
@@ -280,7 +283,7 @@ def invoke(path, worker, op, args, server):
         return dict(answer(body), structuredContent=data)
     if "paper_config" in args:
         args["paper"] = args.pop("paper_config")
-    data = handle(study.root, {**args, "op": op}, renderer=worker)
+    data = operate(study, {**args, "op": op}, renderer=worker)
     if op == "propose":
         app = dict(
             paper=str(study.root),

@@ -152,7 +152,7 @@ def save(study, data):
     """A manual edit is bound to both the paper and the exact grid shown in the editor."""
     with study.locked():
         state = read(study.state)
-        doc, generation = study.document()
+        doc, generation = study.view_document()
         grid = state["grid"]
         base = project.digest(grid)
         if data["base_generation"] != generation or data["base_grid_hash"] != base:
@@ -171,7 +171,8 @@ def save(study, data):
             cells = compose(grid, data["group"], data["cells"], doc)
         current = project.digest(grid)
         if base != current:
-            install(study.meta, {study.state: state})
+            with study.publish():
+                install(study.meta, {study.state: state})
         return dict(grid_hash=current, cells=cells)
 
 

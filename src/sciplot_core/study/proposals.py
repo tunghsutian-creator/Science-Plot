@@ -259,7 +259,11 @@ def check_base(study, state, obj, *, preview=False):
         raise project.Conflict(
             "Paper or dependencies changed. Propose again from the latest generation."
         )
-    check_locks(state, set(obj["panels"]).union(obj["review_panels"]), obj["grid"])
+    check_locks(
+        state,
+        set(obj["panels"]).union(obj["review_panels"], obj.get("upstream_panels", [])),
+        obj["grid"],
+    )
     files = obj["inputs"]
     if adjust:
         # A preview may show the accepted snapshot during a refresh. Never
@@ -274,6 +278,7 @@ def check_base(study, state, obj, *, preview=False):
     for path, digest in files.items():
         if lineage.disk_hash(study, path) != digest:
             raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
+    return doc
 
 
 def dependencies(state, doc, names):
@@ -302,8 +307,12 @@ def dependencies(state, doc, names):
     return project.digest(scoped), {f["path"]: f["sha256"] for f in files}
 
 
+def annotations(ctx, name):
+    return project.digest([ctx["panel_notes"].get(name), ctx.get("panel_pins", {}).get(name)])
+
+
 def propose(study, req, renderer=None, *, renew=None, rebuild=None):
-    state, _, base, gen = study.snapshot()
+    state, ctx, base, gen = study.snapshot()
     if req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
     if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
@@ -342,6 +351,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         base_generation=gen,
         base_grid_hash=project.digest(state["grid"]),
         grid=grid,
+        annotations=renew.get("annotations", {})
+        if renew
+        else {n: annotations(ctx, n) for n in affected},
         registration_hash=project.digest([state["raw_files"], state["scripts"]]),
         panels={},
         review_panels=reviews,
@@ -353,6 +365,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     )
     if rebuild:
         record["rebuild"] = rebuild[1]
+        record["upstream_panels"] = sorted(
+            {n for d in rebuild[2].values() for n in d["direct_panels"] + d["review_panels"]}
+        )
         for item in rebuild[2].values():
             if inputs_used.get(item["path"]) != item["actual"]:
                 raise project.Conflict("Input changed while preparing rebuild.")
@@ -470,9 +485,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                     for p in folder.rglob("*")
                     if p.is_file()
                 }
-                install(study.meta, {**files, study.state: latest})
+                with study.publish():
+                    install(study.meta, {**files, study.state: latest})
             else:
-                os.replace(folder, study.proposals / key)
+                with study.publish():
+                    os.replace(folder, study.proposals / key)
     issues = [
         f"{n} · {code}"
         for n, row in record["panels"].items()
@@ -502,19 +519,76 @@ def artifact(study, obj, name, side):
     return raw
 
 
+def stage_accept(study, state, base, obj, folder):
+    """Validate private artifacts and prepare expensive derived outputs without a write lease."""
+    files = {}
+    candidate = folder / "candidate.sciplot"
+    doc = base
+    if obj["generation"] and obj["generation"] != obj["base_generation"]:
+        raw = study.path(candidate, ".sciplot").read_bytes()
+        doc, gen = project.unpack(raw)
+        if gen != obj["generation"]:
+            raise ValueError("Candidate generation mismatch.")
+        linked.preflight(doc)
+        if gen != obj["base_generation"]:
+            files[study.file] = raw
+    validate_grid(obj["grid"], doc)
+    if lineage.ambiguous(study, state, doc):
+        raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
+    if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
+        raise ValueError("Changed panels do not match the review.")
+    figures = previews.panels(doc)
+    old = previews.panels(base)
+    for name, info in obj["panels"].items():
+        if name not in figures:
+            path = previews.pdf_path(study, base, old[name])
+            receipt = state.get("renders", {}).pop(name, {})
+            if path.exists():
+                if previews.sha(path.read_bytes()) != receipt.get("pdf_sha256"):
+                    raise project.Conflict(f"Cannot remove modified PDF: {name}")
+                files[path] = None
+            continue
+        f = figures[name]
+        evidence = info["receipt"]
+        if (
+            evidence["ir_hash"] != figure.compile_plot(f)["ir_hash"]
+            or evidence["publication_qa"] != "passed"
+            or evidence["scientific_audit"] != "passed"
+        ):
+            raise ValueError("Unaudited panel.")
+        files[previews.pdf_path(study, doc, f)] = artifact(study, obj, name, "figures")
+        files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
+            study, obj, name, "after"
+        )
+        state.setdefault("renders", {})[name] = evidence
+    if "submission_hash" in obj:
+        from .exports import cascade
+
+        cascade(study, state, doc, obj, folder, files)
+    return doc, files
+
+
 def decide(study, key, *, accept, reason=""):
+    files = {}
+    if accept:
+        with study.locked():
+            obj = load(study, key)
+            snapshot = read(study.state)
+            base = check_base(study, snapshot, obj)
+            if obj["status"] != "pending":
+                raise project.Conflict("Already reviewed.")
+        doc, files = stage_accept(study, snapshot, base, obj, proposal_dir(study, key))
     with study.locked():
         folder = proposal_dir(study, key)
-        obj = load(study, key)
-        if obj["status"] != "pending":
-            raise project.Conflict("Already reviewed.")
+        current = load(study, key)
+        if current["status"] != "pending" or (accept and current != obj):
+            raise project.Conflict("Review is no longer current.")
+        obj = current
         ctx = read(study.context)
-        files = {}
         resolved = 0
         if ctx["selected_proposal"] == key:
             ctx["selected_proposal"] = None
             files[study.context] = ctx
-        candidate = folder / "candidate.sciplot"
         state = read(study.state)
         if state.get("renewals", {}).pop(key, None):
             files[study.state] = state
@@ -522,51 +596,26 @@ def decide(study, key, *, accept, reason=""):
             check_base(study, state, obj)
             if obj["kind"] == "adjust":
                 obj["grid"] = state["grid"]
-            base, _ = study.document()
-            doc = base
-            if obj["generation"] and obj["generation"] != obj["base_generation"]:
-                raw = study.path(candidate, ".sciplot").read_bytes()
-                doc, gen = project.unpack(raw)
-                if gen != obj["generation"]:
-                    raise ValueError("Candidate generation mismatch.")
-                linked.preflight(doc)
-                if gen != obj["base_generation"]:
-                    files[study.file] = raw
-            validate_grid(obj["grid"], doc)
-            if lineage.ambiguous(study, state, doc):
-                raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
-            if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
-                raise ValueError("Changed panels do not match the review.")
-            figures = previews.panels(doc)
-            old = previews.panels(base)
+            if "submission_hash" in obj:
+                from .exports import verify_submission
+
+                verify_submission(study, state, obj)
+                state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             if obj["base_generation"]:
-                files = {**history.snapshot(study, state, obj), **files}
+                files.update(history.snapshot(study, state, obj))
+            if ctx["selected_panel"] in obj["panels"] and ctx[
+                "selected_panel"
+            ] not in previews.panels(doc):
+                ctx["selected_panel"] = None
+                files[study.context] = ctx
             for name, info in obj["panels"].items():
-                if name not in figures:
-                    path = previews.pdf_path(study, base, old[name])
-                    receipt = state.get("renders", {}).pop(name, {})
-                    if path.exists():
-                        if previews.sha(path.read_bytes()) != receipt.get("pdf_sha256"):
-                            raise project.Conflict(f"Cannot remove modified PDF: {name}")
-                        files[path] = None
-                    if ctx["selected_panel"] == name:
-                        ctx["selected_panel"] = None
-                        files[study.context] = ctx
-                    continue
-                f = figures[name]
-                evidence = info["receipt"]
-                if (
-                    evidence["ir_hash"] != figure.compile_plot(f)["ir_hash"]
-                    or evidence["publication_qa"] != "passed"
-                    or evidence["scientific_audit"] != "passed"
-                ):
-                    raise ValueError("Unaudited panel.")
-                files[previews.pdf_path(study, doc, f)] = artifact(study, obj, name, "figures")
-                files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
-                    study, obj, name, "after"
-                )
-                state.setdefault("renders", {})[name] = evidence
+                if "receipt" in info:
+                    state.setdefault("renders", {})[name] = info["receipt"]
+                else:
+                    state.get("renders", {}).pop(name, None)
             for name in () if "rebuild" in obj else obj["panels"]:
+                if annotations(ctx, name) != obj.get("annotations", {}).get(name):
+                    continue
                 resolved += int(ctx["panel_notes"].pop(name, None) is not None)
                 resolved += len(ctx.get("panel_pins", {}).pop(name, ()))
             if resolved:
@@ -582,10 +631,6 @@ def decide(study, key, *, accept, reason=""):
                 ):
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
-            if "submission_hash" in obj:
-                from .exports import cascade
-
-                cascade(study, state, doc, obj, folder, files)
             files[study.state] = state
             files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:
@@ -593,7 +638,8 @@ def decide(study, key, *, accept, reason=""):
             files[study.context] = ctx
         if study.context in files:
             ctx["updated_at"] = now()
-        install(study.meta, files, retire=[folder])
+        with study.publish():
+            install(study.meta, files, retire=[folder])
     return obj, dict(
         proposal_id=key,
         status="accepted" if accept else "rejected",
