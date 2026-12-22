@@ -109,7 +109,15 @@ def composite_rows(fig):
         # A scatter overlay can be a strict subset of a field, e.g. ABC over ABCZ.
         selection = ref["table_selection"]
         indices = ref["column_indices"]
-        identity = (path, digest(selection), indices["x"], indices["y"], indices.get("c"))
+        identity = (
+            path,
+            ref["sha256"],
+            digest(selection),
+            source.get("sample_id"),
+            indices["x"],
+            indices["y"],
+            indices.get("c"),
+        )
         cols = {
             k: ds["columns"][k]
             for k in ("x", "y", "c", "z", "y_low", "y_high", "upper", "group")
@@ -125,7 +133,10 @@ def composite_rows(fig):
                 headers.append(name)
         sample = source.get("sample_id", source["sample"])
         channels = records.setdefault(identity, (sample, {}))[1]
-        channels.update({names[k]: col["values"] for k, col in cols.items()})
+        for k, col in cols.items():
+            values = col["values"]
+            if channels.setdefault(names[k], values) != values:
+                raise ValueError("Conflicting observations in a shared measurement column.")
     if not records:
         raise ValueError("Supply measured inputs for a source data table.")
     yield headers

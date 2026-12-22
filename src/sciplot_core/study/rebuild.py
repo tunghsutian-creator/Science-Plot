@@ -152,7 +152,7 @@ def rebuild(study, renderer):
                 for key, d in changeset.items():
                     if lineage.disk_hash(study, d["path"]) != d["actual"]:
                         raise project.Conflict("Table changed during comparison.")
-                    aliases[key] = [d["expected"], d["actual"]]
+                    aliases[key] = [lineage.binding(doc, key, links["tables"][key]), d["actual"]]
                 with study.publish():
                     install(study.meta, {study.state: latest})
             return dict(status="current", panels=[])

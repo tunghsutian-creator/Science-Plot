@@ -287,7 +287,7 @@ def dependencies(state, doc, names):
     used = [links["panels"][n] for n in names]
     profiles = doc.get("paper", {}).get("samples", {})
     files = [
-        state[source][key]
+        (source, key, state[source][key])
         for row in used
         for target, source in (
             ("tables", "tables"),
@@ -302,9 +302,12 @@ def dependencies(state, doc, names):
         {n: panels[n] for n in affected},
         sorted(affected.intersection(state["locked_panels"])),
         panel_groups(state["grid"]),
-        files,
+        [f for _, _, f in files],
     ]
-    return project.digest(scoped), {f["path"]: f["sha256"] for f in files}
+    return project.digest(scoped), {
+        f["path"]: lineage.input_sha(state, doc, key, f) if source == "tables" else f["sha256"]
+        for source, key, f in files
+    }
 
 
 def annotations(ctx, name):
@@ -339,7 +342,17 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     if doc == base and grid == state["grid"]:
         raise ValueError("No change to review.")
     tables = lineage.tables(doc, paths)
-    inputs_used = {v["path"]: v["sha256"] for k, v in tables.items() if v != state["tables"].get(k)}
+    added = {
+        lineage.table_key(src)
+        for f in doc["figures"]
+        if affected.get(f["name"]) == ["added"]
+        for src in f["sources"]
+    }
+    inputs_used = {
+        v["path"]: v["sha256"]
+        for k, v in tables.items()
+        if k in added or v != state["tables"].get(k)
+    }
     record = dict(
         status="pending",
         kind=req["kind"],
@@ -379,9 +392,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             }
         )
         for k, v in tables.items():
-            record["inputs"].setdefault(
-                v["path"], state.get("equivalent_inputs", {}).get(k, [None, v["sha256"]])[1]
-            )
+            record["inputs"].setdefault(v["path"], lineage.input_sha(state, doc, k, v))
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
     if req["kind"] == "adjust":
@@ -552,6 +563,14 @@ def stage_accept(study, state, base, obj, folder):
         if gen != obj["base_generation"]:
             files[study.file] = raw
     validate_grid(obj["grid"], doc)
+    if obj["kind"] == "create":
+        for fig in doc["figures"]:
+            if fig["name"] not in obj["panels"]:
+                continue
+            for src in fig["sources"]:
+                path = obj["tables"][lineage.table_key(src)]["path"]
+                if path not in obj["inputs"]:
+                    raise project.Conflict(f"Review the new binding for {path} before accepting.")
     if lineage.ambiguous(study, state, doc):
         raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
     if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:

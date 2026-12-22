@@ -1,7 +1,7 @@
 """Forward dependencies only. No script execution or workbook inference."""
 
 from pathlib import Path
-from sciplot_core.current import external_stats, samples
+from sciplot_core.current import external_stats, project, samples
 from sciplot_core.foundation.file_hashing import file_sha256
 from .state import install, read
 
@@ -189,6 +189,32 @@ def ambiguous(study, state, doc):
     return issues
 
 
+def binding(doc, key, table):
+    """An unchanged measurement only attests the columns and samples actually read."""
+    bindings = []
+    for fig in doc["figures"]:
+        for src in fig["sources"]:
+            if table_key(src) == key:
+                ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+                bindings.append(
+                    [
+                        fig["plot_id"],
+                        src,
+                        ref["sha256"],
+                        ref["table_selection"],
+                        ref["column_indices"],
+                    ]
+                )
+    return project.digest([table, bindings])
+
+
+def input_sha(state, doc, key, table):
+    verified = state.get("equivalent_inputs", {}).get(key)
+    if verified and verified[0] == binding(doc, key, table):
+        return verified[1]
+    return table["sha256"]
+
+
 def detect_drift(study, state, doc, links):
     drift = ambiguous(study, state, doc)
     scanned = {}
@@ -201,10 +227,7 @@ def detect_drift(study, state, doc, links):
             if info["path"] not in scanned:
                 scanned[info["path"]] = disk_hash(study, info["path"])
             actual = scanned[info["path"]]
-            if field == "table" and state.get("equivalent_inputs", {}).get(name) == [
-                info["sha256"],
-                actual,
-            ]:
+            if field == "table" and actual == input_sha(state, doc, name, info):
                 continue
             if actual != info["sha256"]:
                 drift.append(
