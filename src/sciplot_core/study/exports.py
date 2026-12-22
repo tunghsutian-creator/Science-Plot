@@ -548,15 +548,13 @@ def publish(study, req, renderer):
     return dict(result, reused=False)
 
 
-def verify_submission(study, state, obj, restore):
-    if state.get("submission_hash") != obj["submission_hash"]:
-        raise project.Conflict("Submission changed during review.")
+def verify_submission(study, state, restore):
     root = location(study, state, "submission")
     return root, existing(root, state, restore=restore)
 
 
 def cascade(study, state, doc, obj, folder, files, renderer, restore):
-    root, checks = verify_submission(study, state, obj, restore)
+    root, checks = verify_submission(study, state, restore)
     job = Publication(study, state, doc, set(state["submission_formats"]), root, checks)
     with publication.worker(renderer) as worker:
         job.build(worker, candidate=dict(panels=obj["panels"], files=files, folder=folder))

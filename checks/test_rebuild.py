@@ -112,6 +112,69 @@ def test_atomic_submission(tmp_path):
     assert page.read_bytes() == b"manual" and Study(tmp_path).document()[1] == generation
 
 
+@pytest.mark.parametrize("first_export", [True, False])
+def test_rebuild_tracks_submission_during_review(tmp_path, first_export):
+    from openpyxl import load_workbook
+    from sciplot_core.current import project
+    from sciplot_core.study import brief
+
+    path = init(tmp_path)
+    study = Study(tmp_path)
+    if not first_export:
+        handle(tmp_path, dict(op="export", formats=["svg"]))
+    original = path.read_text()
+    updated = original.replace("2,2,4", "2,7,4")
+    path.write_text(updated)
+    old = handle(tmp_path, dict(op="rebuild"))["proposal_id"]
+    path.write_text(original)
+    handle(tmp_path, dict(op="export", formats=["pdf"]))
+    path.write_text(updated)
+    view = brief(study, sidebar=True)
+    fresh = handle(tmp_path, dict(op="rebuild"))
+    assert fresh["proposal_id"] != old
+    assert view["reviews"][0]["stale"]
+    assert handle(tmp_path, dict(op="rebuild")) == fresh
+    with pytest.raises(project.Conflict):
+        handle(tmp_path, dict(op="accept", proposal_id=old))
+    handle(tmp_path, dict(op="accept", proposal_id=fresh["proposal_id"]))
+    root = tmp_path / "exports/submission"
+    assert (root / "figures/Fig1a.pdf").read_bytes() == (
+        tmp_path / "figures/Fig1a.pdf"
+    ).read_bytes()
+    assert not (root / "figures/Fig1a.svg").exists()
+    book = load_workbook(root / "Source Data.xlsx", read_only=True)
+    assert 7 in list(book.active.values)[2]
+    book.close()
+    assert handle(tmp_path, dict(op="export", formats=["pdf"]))["reused"]
+
+
+def test_first_export_while_staging_rebuild(tmp_path, monkeypatch):
+    from sciplot_core.current import project
+    from sciplot_core.study import proposals
+
+    path = init(tmp_path)
+    study = Study(tmp_path)
+    original = path.read_text()
+    updated = original.replace("2,2,4", "2,7,4")
+    path.write_text(updated)
+    key = handle(tmp_path, dict(op="rebuild"))["proposal_id"]
+    base = study.document()[1]
+    stage = proposals.stage_accept
+
+    def concurrent_export(*args):
+        staged = stage(*args)
+        path.write_text(original)
+        handle(tmp_path, dict(op="export", formats=["pdf"]))
+        path.write_text(updated)
+        return staged
+
+    monkeypatch.setattr(proposals, "stage_accept", concurrent_export)
+    with pytest.raises(project.Conflict):
+        handle(tmp_path, dict(op="accept", proposal_id=key))
+    assert study.document()[1] == base
+    assert handle(tmp_path, dict(op="rebuild"))["proposal_id"] != key
+
+
 def test_concurrent_dedup(tmp_path, monkeypatch):
     from sciplot_core.plot_backends import managed
     from sciplot_core.current.figure import compile_plot

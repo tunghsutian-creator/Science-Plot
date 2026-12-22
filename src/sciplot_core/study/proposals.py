@@ -258,6 +258,16 @@ def panel_groups(grid):
     return [{k: g[k] for k in ("id", "title", "panels")} for g in grid]
 
 
+def submission_target(state, obj):
+    """Only a rebuild of the submitted paper and plate also updates the submission."""
+    if (
+        "rebuild" in obj
+        and state.get("submission_generation") == obj["base_generation"]
+        and state.get("submission_grid") == obj["base_grid_hash"]
+    ):
+        return state["submission_hash"]
+
+
 def stale(state, generation, obj):
     # A panel edit has no authority over the independently reviewed plate.
     grid_changed = (
@@ -268,6 +278,7 @@ def stale(state, generation, obj):
     return (
         generation != obj["base_generation"]
         or grid_changed
+        or obj.get("submission_hash") != submission_target(state, obj)
         or (
             obj["kind"] != "adjust"
             and project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
@@ -467,13 +478,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         else:
             record["generation"] = None
         old, new = previews.panels(base), previews.panels(doc)
-        cascade = bool(
-            rebuild
-            and state.get("submission_generation") == gen
-            and state.get("submission_grid") == record["base_grid_hash"]
-        )
-        if cascade:
-            record["submission_hash"] = state["submission_hash"]
+        formats = ()
+        if target := submission_target(state, record):
+            record["submission_hash"] = target
+            formats = state["submission_formats"]
 
         def render_pair(lane, name):
             prev, f = old.get(name), new.get(name)
@@ -484,7 +492,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 )[1]
             if not f:
                 return before, None
-            formats = state.get("submission_formats", []) if cascade else []
             dest = folder / "figures" / previews.pdf_path(study, doc, f).stem
             return before, previews.render(
                 study,
@@ -704,7 +711,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
             if "submission_hash" in obj:
                 from .exports import verify_submission
 
-                root, current_files = verify_submission(study, state, obj, restore)
+                root, current_files = verify_submission(study, state, restore)
                 if current_files != previous:
                     raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})

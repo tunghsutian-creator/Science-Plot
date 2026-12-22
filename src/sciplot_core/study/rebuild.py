@@ -135,10 +135,14 @@ def rebuild(study, renderer):
         changeset = {r["table"]: r for r in drift}
         key = signature(state, gen, drift)
         with study.locked():
+            latest = read(study.state)
             for other in proposals.listing(study, pending=True):
-                if other.get("rebuild") == key:
-                    proposals.check_base(study, state, other)
-                    return summary(other)
+                if other.get("rebuild") != key:
+                    continue
+                if other.get("submission_hash") != proposals.submission_target(latest, other):
+                    continue
+                proposals.check_base(study, latest, other)
+                return summary(other)
         try:
             candidate = prepare(study, doc, gen, changeset)
         except revision.FitReviewRequired as pending:
