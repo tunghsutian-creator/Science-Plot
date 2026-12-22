@@ -63,28 +63,34 @@ export function setComparison(root,mode) {
     pair.classList.toggle('wipe',mode==='curtain')
   }
 }
-function pair(mode,key,name,views,ratio='1fr 1fr') {
+function pair(mode,key,name,views,geometry='') {
   const value=splits.get(key)??50
-  return `<div class="compare ${mode==='both'?'both':'wipe'}" style="--pair:${ratio};--split:${value}%">
+  return `<div class="compare ${mode==='both'?'both':'wipe'}" style="${geometry}--split:${value}%">
     ${views}<i><span class="glass">${icon('slide')}</span></i>
     <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} ${t('卷帘分割位置')}">
   </div>`
 }
 function comparison(name, info, {key,title,mode,before,after,left=t('当前版'),right=t('新方案')}) {
-  const width=side=>parseInt(info[side+'_size'])||60
+  const dimensions=side=>info[side+'_size']?.split('x').map(Number)
+  const beforeMM=dimensions('before'), afterMM=dimensions('after')
+  let geometry=''
+  if(beforeMM&&afterMM){
+    const [w1,h1]=beforeMM, [w2,h2]=afterMM
+    geometry=`--pair:${w1}fr ${w2}fr;--sum-w:${w1+w2};--max-w:${Math.max(w1,w2)};--max-h:${Math.max(h1,h2)};`
+  }
   const view=(side,caption,src)=>{
     const size=info[side+'_size']
     const label=size&&!aligned(info)?' · '+sizes(size)+' mm':''
-    return `<figure><figcaption>${caption}${label}</figcaption>
+    const unit=geometry?` style="--mm-width:${(side==='before'?beforeMM:afterMM)[0]}"`:''
+    return `<figure${unit}><figcaption>${caption}${label}</figcaption>
       ${size?`<img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = !info.after_size ? t('移除分图') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('source') ? t('含数据更新') : ''
   const views=view('before',left,before)+view('after',right,after)
-  const ratio=`${width('before')}fr ${width('after')}fr`
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`
   return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
-    <div class="proof">${pair(mode,key,name,views,ratio)}${differences(info)}</div></section>`
+    <div class="proof">${pair(mode,key,name,views,geometry)}${differences(info)}</div></section>`
 }
 
 export { comparison, aligned }

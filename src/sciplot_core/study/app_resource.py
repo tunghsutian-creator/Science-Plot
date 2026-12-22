@@ -1,12 +1,16 @@
 """SEP-1865 resource and small, paper-bound view operations."""
 
 from base64 import b64encode
+from codecs import utf_8_decode
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
 
 from sciplot_core import __version__
+from sciplot_core.current import project
+from . import mcp_results
+from .state import read
 from . import composer, brief, operate, previews, proposals
 
 URI = "ui://sciplot/workbench.html"
@@ -101,12 +105,57 @@ def view(study):
     )
 
 
+def vector(study, worker, panel, cursor):
+    """Page only the embedded transport. Later chunks read the same sealed file by offset."""
+    # Valid XML needs at most two JSON bytes per UTF-8 byte, including escaped quotes.
+    limit = mcp_results.BUDGET // 2 - 256
+    start = 0
+    if not cursor:
+        raw = previews.svg(study, worker, panel)
+        if len(raw) <= limit:
+            return dict(svg=raw.decode())
+    with study.locked():
+        receipt = read(study.state)["renders"][panel]
+        path = previews.vector_path(study, receipt)
+        stat = path.stat()
+        version = project.digest(
+            [
+                str(path),
+                panel,
+                receipt["ir_hash"],
+                stat.st_ino,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+            ]
+        )
+        with path.open("rb") as stream:
+            if cursor:
+                token, offset = cursor.split(":")
+                start = int(offset)
+                if token != version or not 0 < start < stat.st_size:
+                    raise project.Conflict("分图已变化，请重新打开。")
+                stream.seek(start)
+                raw = stream.read(limit)
+            else:
+                seal = raw[raw.rindex(previews.SEAL_PREFIX) :]
+                stream.seek(-len(seal), 2)
+                if stat.st_size != len(raw) or stream.read() != seal:
+                    raise project.Conflict("分图已变化，请重新打开。")
+                raw = raw[:limit]
+    text, length = utf_8_decode(raw, "strict", start + len(raw) == stat.st_size)
+    result = dict(svg=text)
+    if start + length < stat.st_size:
+        result["next_cursor"] = f"{version}:{start + length}"
+    return result
+
+
 def action(study, worker, args):
     op = args.pop("action")
     if op == "view":
         return view(study)
     if op == "vector":
-        return dict(svg=previews.svg(study, worker, args["panel"]).decode("utf-8"))
+        return vector(study, worker, args["panel"], args.get("vector_cursor"))
     if op == "image":
         name = args["panel"]
         if "proposal_id" in args:

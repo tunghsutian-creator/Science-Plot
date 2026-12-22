@@ -135,6 +135,7 @@ TOOLS.extend(
                     ]
                 ),
                 panel=STRING,
+                vector_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 selected_panel=STRING,
                 lock=STRING,
                 unlock=STRING,
@@ -228,7 +229,22 @@ def crop(study, worker, args):
     )
 
 
-def invoke(path, worker, op, args, server):
+def bind_study(path, op, args, server):
+    if op in ("catalog", "list"):
+        return None
+    selector = args.pop("paper", None)
+    if op == "init":
+        if not Path(selector).is_absolute():
+            raise ValueError("Supply the absolute directory for the new study.")
+        return Study(selector)
+    if selector:
+        return Study(recent.resolve(selector))
+    if server:
+        return server.bound()
+    return Study(path) if path else recent.bound()
+
+
+def invoke(study, worker, op, args, server):
     if op == "catalog":
         data = rules(args)
         rows = data["rules"]
@@ -238,25 +254,13 @@ def invoke(path, worker, op, args, server):
         return dict(answer(dict(rules=index)), structuredContent=data)
     if op == "list":
         return answer(dict(papers=recent.papers()))
-    selector = args.pop("paper", None)
     if op == "init":
-        if not Path(selector).is_absolute():
-            raise ValueError("Supply the absolute directory for the new study.")
-        study = Study(selector)
         if study.state.exists() or study.file.exists():
             raise ValueError("Study already exists. Use sciplot_study_switch.")
         result = study.init(args.get("title"))
         if server:
             server.activate(study, result["title"])
         return answer(result)
-    if selector:
-        study = Study(recent.resolve(selector))
-    elif server:
-        study = server.bound()
-    elif path:
-        study = Study(path)
-    else:
-        study = recent.bound()
     if op == "switch":
         if server:
             _, title = server.switch(str(study.root))
@@ -330,8 +334,9 @@ def call(path, worker, params, server=None):
     op = name.split("_")[-1]
     try:
         action = args["action"] if op == "app" else op
-        result = invoke(path, worker, op, args, server)
-        return bounded(result, action, cursor)
+        study = bind_study(path, op, args, server)
+        result = invoke(study, worker, op, args, server)
+        return bounded(result, action, cursor, paper=str(study.root) if study else None)
     except Exception as exc:
         result = _failure(exc)
         return dict(answer(result, result["message"] if op == "app" else None), isError=True)

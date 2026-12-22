@@ -17,9 +17,9 @@ let server,url,browser,serial=0
 function study(root,op,args={}){
   return JSON.parse(execFileSync(cli,['study',root,'--request',JSON.stringify({op,...args}),'--json'],{env,stdio:['ignore','pipe','pipe']}))
 }
-function setup(root,title,y){
+function setup(root,title,y,csv=sample){
   study(root,'init',{title})
-  fs.writeFileSync(root+'/prepared/in.csv',sample)
+  fs.writeFileSync(root+'/prepared/in.csv',csv)
   const f={name:'Fig1a',panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y,layers:[{type:'line'}]}
   const p=study(root,'propose',{kind:'create',figures:[f]})
   study(root,'accept',{proposal_id:p.proposal_id})
@@ -154,7 +154,55 @@ async function embedded(){
   await app.locator('#review').click()
   await app.locator('.footer').waitFor()
   await checkSides(app)
+  const dense=path.join(tmp,'dense')
+  const csv='X,Y\n'+Array.from({length:100000},(_,i)=>i+','+(Math.sin(i/3200)*Math.exp(-i/68000)+0.15*Math.sin(i/480))).join('\n')+'\n'
+  setup(dense,'Dense','Y',csv)
+  await open(dense,'Dense')
+  await app.locator('.tile').click()
+  const svg=app.locator('#photo svg')
+  await svg.waitFor({timeout:30000})
+  const length=await svg.evaluate(el=>el.outerHTML.length)
+  console.log('MCP App SVG length',length)
+  assert(length>2**20)
+  if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'dense-app.png'),animations:'disabled'})
   await p.close()
+}
+async function physicalScale(){
+  const root=path.join(tmp,'Scale')
+  setup(root,'Scale','Y')
+  const changes=['60x110','120x55'].map(size=>[size,
+    study(root,'propose',{kind:'adjust',title:'调整图幅 · '+size.replace('x',' × ')+' mm',edits:{Fig1a:{'panel.size':size}}}).proposal_id])
+  await start(root)
+  const p=await page()
+  await p.goto(url)
+  await p.click('[data-tab=reviews]')
+  for(const [size,id] of changes){
+    await p.selectOption('#choose',id)
+    const pair=p.locator('.proof .both img')
+    await pair.nth(1).waitFor()
+    for(const width of [1280,420]){
+      await p.setViewportSize({width,height:860})
+      const ratios=await pair.evaluateAll(async images=>{
+        await Promise.all(images.map(el=>el.decode()))
+        return images.map(el=>{
+          const b=el.getBoundingClientRect()
+          return 10*Math.min(b.width/el.naturalWidth,b.height/el.naturalHeight)
+        })
+      })
+      console.log(width,size,ratios)
+      assert.equal(ratios.length,2)
+      assert(ratios[0]>0&&Math.abs(ratios[0]-ratios[1])<.005)
+      assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth))
+      if(process.env.ART)for(const theme of ['light','dark']){
+        await p.emulateMedia({colorScheme:theme})
+        await p.waitForFunction(value=>document.documentElement.dataset.theme===value,theme)
+        await p.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished)))
+        await p.screenshot({path:path.join(process.env.ART,`compare-${size}-${width}-${theme}.png`),animations:'disabled'})
+      }
+    }
+  }
+  await p.close()
+  await stop()
 }
 async function restoreSubmission(){
   study(B,'export',{formats:['pdf','svg']})
@@ -182,8 +230,9 @@ async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
-  await start(A)
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await physicalScale()
+  await start(A)
   await reconnect()
   await embedded()
   await restoreSubmission()
@@ -195,7 +244,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: restart, note ownership, delayed plate undo, mixed rollback in both clients')
+  console.log('PASS: restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

@@ -265,9 +265,18 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 
 .compare {display:grid;align-items:start}
 .compare figure {min-width:0}
-.compare.both {grid-template-columns:var(--pair);gap:18px}
+.compare.both {grid-template-columns:var(--pair,1fr 1fr);gap:var(--pair-gap,18px);--height-limit:47dvh}
+@media(min-width:650px) {
+  .proof .both {
+    width:100%;justify-self:center;
+    max-width:calc(var(--height-limit) * var(--sum-w) / var(--max-h) + var(--pair-gap,18px))
+  }
+  .proof:has(.parameters[open] li + li) .both {--height-limit:39dvh}
+}
+.proof .both figure {text-align:center}
+.proof .both img {margin-inline:auto;max-width:calc(var(--height-limit) * var(--mm-width) / var(--max-h))}
 .compare.both>i,.compare.both>input {display:none}
-.compare.both img {border-radius:18px;box-shadow:var(--shade);max-height:47dvh;object-fit:contain}
+.compare.both img {border-radius:18px;box-shadow:var(--shade);max-height:var(--height-limit);object-fit:contain}
 figcaption {margin-bottom:10px;font-weight:530}
 .wipe {--rail:28px;position:relative;width:100%;max-width:710px;margin-inline:auto;overflow:hidden}
 .wipe figure {grid-area:1/1}
@@ -394,8 +403,8 @@ figcaption {margin-bottom:10px;font-weight:530}
   .footer button, .footer input { padding-inline: 12px; font-size: 14px; min-height: 44px }
 }
 @media (max-width:649px) {
-  .compare.both {grid-template-columns:minmax(0,1fr);gap:12px}
-  .compare.both img {max-height:27dvh}
+  .compare.both {grid-template-columns:minmax(0,1fr);--pair-gap:12px;--height-limit:27dvh}
+  .proof .both img {width:calc(100% * var(--mm-width,1) / var(--max-w,1))}
   .compare.both figcaption {margin-bottom:5px}
   .proof:has(.both) {gap:12px}
 }

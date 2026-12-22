@@ -14,6 +14,7 @@ from .state import install, read
 from sciplot_core.plot_backends.managed import RendererPool
 
 paint_lock = RLock()
+SEAL_PREFIX = b"\n<!--sciplot:"
 
 
 def sha(data):
@@ -191,14 +192,14 @@ def vector_path(study, receipt):
 def vector_seal(receipt, digest):
     # One atomic cache entry. The trailer binds the SVG bytes to this exact rendering.
     binding = project.digest([receipt["pdf_sha256"], receipt["ir_hash"], digest])
-    return b"\n<!--sciplot:" + binding.encode("ascii") + b"-->"
+    return SEAL_PREFIX + binding.encode("ascii") + b"-->"
 
 
 def read_vector(study, path, receipt):
     if not path.exists():
         return None
     raw = path.read_bytes()
-    content, marker, proof = raw.rpartition(b"\n<!--sciplot:")
+    content, marker, proof = raw.rpartition(SEAL_PREFIX)
     if not marker:
         return None
     vector = upgrade(content)

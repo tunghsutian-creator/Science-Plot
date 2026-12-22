@@ -32,7 +32,7 @@ def entries(value, path=()):
         yield entry
 
 
-def bounded(result, op, cursor):
+def bounded(result, op, cursor, *, paper):
     encoded = encode_json_line(result)
     if not cursor and len(encoded) < BUDGET:
         return result
@@ -55,7 +55,9 @@ def bounded(result, op, cursor):
         summary = {
             k: data[k] for k in ("proposal_id", "status", "app", "locked_panels") if k in data
         }
-        summary.update(read=dict(tool="sciplot_study_brief", scope=scope), completed=True)
+        summary.update(
+            read=dict(tool="sciplot_study_brief", scope=scope, paper=paper), completed=True
+        )
         if op == "register":
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
         if len(encode_json_line(answer(summary))) >= BUDGET:

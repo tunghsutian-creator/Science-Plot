@@ -36,9 +36,21 @@ def test_pages_and_write_receipt(tmp_path, monkeypatch):
     def request(op, **args):
         return mcp.call(tmp_path, None, dict(name="sciplot_study_" + op, arguments=args))
 
-    receipt = parsed(request("register", raw=rows))
+    other = Study(tmp_path / "Beta")
+    other.init("active")
+    receipt = parsed(request("register", paper="large", raw=rows))
     assert receipt["completed"] and receipt["read"]["scope"] == "registry"
-    page = parsed(request("brief", scope="registry"))
+    follow = receipt["read"]
+    assert follow["paper"] == str(study.root)
+    page = parsed(
+        mcp.call(
+            other.root,
+            None,
+            dict(
+                name=follow["tool"], arguments={"paper": follow["paper"], "scope": follow["scope"]}
+            ),
+        )
+    )
     cursor = page["next_cursor"]
     all_rows = list(page["entries"])
     while "next_cursor" in page:
@@ -50,3 +62,41 @@ def test_pages_and_write_receipt(tmp_path, monkeypatch):
     )
     request("register", raw=[dict(id="1", path="raw/in", note="changed")])
     assert request("brief", scope="registry", cursor=cursor)["isError"]
+
+
+@pytest.mark.usefixtures("study_home")
+def test_large_app_vector_pages_are_exact_and_snapshot_bound(tmp_path):
+    from sciplot_core.foundation.strict_json import encode_json_line
+    from sciplot_core.study import previews
+    from sciplot_core.study.state import install, read
+
+    study = Study(tmp_path)
+    study.init("vector")
+    receipt = {"pdf_sha256": "2" * 64, "ir_hash": "3" * 64}
+    path = previews.vector_path(study, receipt)
+    state = read(study.state)
+    state["renders"] = {"Fig1a": receipt}
+    body = (
+        '<svg data-sciplot-svg="2"><text>' + '样品 &amp; "Test" μ' * 71000 + "</text></svg>"
+    ).encode()
+    vector = body + previews.vector_seal(receipt, previews.sha(body))
+    install(study.meta, {path: vector, study.state: state})
+    stamp = path.stat().st_mtime_ns
+
+    def request(**args):
+        options = dict(paper=str(tmp_path), action="vector", panel="Fig1a", **args)
+        r = mcp.call(None, None, dict(name="sciplot_app", arguments=options))
+        assert len(encode_json_line(r)) < 2**20
+        return r
+
+    first = request()
+    assert not first["isError"], first["content"]
+    page = first["structuredContent"]
+    parts = [page["svg"]]
+    while "next_cursor" in page:
+        page = request(vector_cursor=page["next_cursor"])["structuredContent"]
+        parts.append(page["svg"])
+    assert len(parts) > 1
+    assert "".join(parts).encode() == vector and stamp == path.stat().st_mtime_ns
+    path.write_bytes(vector.replace(b"Test", b"Edit"))
+    assert request(vector_cursor=first["structuredContent"]["next_cursor"])["isError"]

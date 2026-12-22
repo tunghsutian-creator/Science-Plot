@@ -204,7 +204,17 @@ function openDetail(name,order) {
 }
 const presentApp=lightbox({
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta],slides),
-  image:async panel=>(await tool('vector',{panel})).svg,
+  async image(panel){
+    const target=paper, request=epoch, parts=[]
+    let vector_cursor
+    do{
+      const chunk=await tool('vector',{panel,vector_cursor},target)
+      if(request!==epoch)return
+      parts.push(chunk.svg)
+      vector_cursor=chunk.next_cursor
+    }while(vector_cursor)
+    return parts.join('')
+  },
   report:message=>alertError(Error(message)),
   write(data,done){
     const target=paper
