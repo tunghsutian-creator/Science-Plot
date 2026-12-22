@@ -166,6 +166,10 @@ def deliver(study, req):
             and previous["tiff"] == req.get("tiff", False)
             and old.get("workbook_schema") == workbook_schema
         ):
+            from sciplot_core.current.contracts import validate_saved_units
+
+            for fig in doc["figures"]:
+                validate_saved_units(fig)
             with study.locked():
                 latest = read(study.state)
                 if study.document()[1] != gen or latest.get("delivery") != old:

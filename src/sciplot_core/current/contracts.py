@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 import unicodedata
 
@@ -101,6 +102,39 @@ def quantity(name, selector):
     return hits.pop() if len(hits) == 1 else key
 
 
+def measurement_unit(name, column, declared, observed, default=None):
+    """Do not attach a unit to an unresolved slash heading by inheritance."""
+    facts = [canonical_unit(v) for v in [*observed, declared] if v is not None]
+    if len(set(facts)) > 1:
+        raise ValueError(
+            f"Conflicting units for {column}: {facts}. Supply consistently processed data."
+        )
+    if (
+        "/" in column
+        and (default is not None or facts)
+        and quantity(name, column) not in catalog()["axes"]
+        and (observed[0] is None or quantity(name, column.partition("/")[0]) in catalog()["axes"])
+    ):
+        raise ValueError(
+            f"Ambiguous unit in {column!r}. Convert the values first and label the column with (unit)."
+        )
+    return facts[0] if facts else default or ""
+
+
+@lru_cache(maxsize=256)
+def _check_saved_heading(rule, label, unit):
+    title, given = header(label)
+    measurement_unit(rule, title, unit, [given])
+
+
+def validate_saved_units(fig):
+    """An older receipt proves which file was painted, not the inferred slash unit."""
+    for dataset in fig["datasets"].values():
+        for column in dataset["columns"].values():
+            if column["unit"] and "/" in column["label"]:
+                _check_saved_heading(fig["rule_id"], column["label"], column["unit"])
+
+
 def resolve_axis(name, rule, role, column, declared, observed, options):
     allowed = rule.get(role + "_options", [rule[role]])
     explicit = options.get(role + "_quantity")
@@ -119,16 +153,6 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         )
     ):
         raise ValueError(f"Measured header {column!r} conflicts with {name} {role}.")
-    # A known axis followed by an unsupported slash unit must not silently
-    # inherit the rule's unit, even with an explicit quantity override.
-    prefix, sep, _ = column.partition("/")
-    if (
-        sep
-        and not custom
-        and observed_key not in catalog()["axes"]
-        and quantity(name, prefix) in catalog()["axes"]
-    ):
-        raise ValueError(f"Check the quantity and unit in {column!r}.")
     if (
         explicit is not None
         and observed_key in catalog()["axes"]
@@ -149,12 +173,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     else:
         label, default, *defaults = catalog()["axes"][chosen]
     default = rule.get("unit_defaults", {}).get(chosen, default)
-    facts = [canonical_unit(v) for v in [*observed, declared] if v is not None]
-    if len(set(facts)) > 1:
-        raise ValueError(
-            f"Conflicting units for {column}: {facts}. Supply consistently processed data."
-        )
-    unit = facts[0] if facts else default
+    unit = measurement_unit(name, column, declared, observed, None if custom else default)
     accepted = catalog()["modulus_units"] if default in catalog()["modulus_units"] else [default]
     if chosen == "time" and rule["x"] == "time":
         accepted = catalog()["time_units"]
@@ -236,6 +255,7 @@ def _identity(text):
 
 def validate_labels(fig):
     """Validate the complete proposed view and recheck saved figures before rendering."""
+    validate_saved_units(fig)
     spec = fig["spec"]
     view = spec["views"][0]
     scales = {s["id"]: s for s in spec["scales"]}

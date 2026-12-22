@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 import re
 
+from .contracts import validate_saved_units
 from .panel import data_layers
 from .snapshot import read_manifest
 from .figure import token, change_kinds
@@ -22,6 +23,7 @@ class Panel(NamedTuple):
 
     @classmethod
     def capture(cls, doc, gen, figure):
+        validate_saved_units(figure)
         return cls(figure, doc["project_id"], gen, doc.get("paper", {}).get("tables", {}))
 
     def identity(self):

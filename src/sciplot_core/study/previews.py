@@ -8,6 +8,7 @@ from threading import RLock
 from xml.etree.ElementTree import ParseError
 
 from sciplot_core.current import figure, project
+from sciplot_core.current.contracts import validate_saved_units
 from sciplot_core.current.dialogue import _panel_slug
 from sciplot_core.current.panel import panel_size
 from sciplot_core.studio_core.svg_markers import upgrade
@@ -20,6 +21,7 @@ SEAL_PREFIX = b"\n<!--sciplot:"
 
 def check_receipt(fig, receipt):
     """Legacy receipts predate figure bindings. Verify their compiled IR on first use."""
+    validate_saved_units(fig)
     identity = project.digest(fig)
     key = identity, receipt["ir_hash"]
     if "binding" in receipt:

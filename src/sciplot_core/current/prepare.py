@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
-from .contracts import quantity, resolve_axis
+from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
@@ -284,10 +284,7 @@ def measurements(request, name, rule, cache, *, independent=None, channels=None)
                 units[role], axes[role] = coord["unit"], coord
             else:
                 declared = units["y"] if role.startswith("y_") else opts.get("z_unit")
-                facts = {canonical_unit(x) for x in [*observed, declared] if x is not None}
-                if len(facts) > 1:
-                    raise ValueError("Inconsistent measurement and bound units.")
-                units[role] = next(iter(facts), "")
+                units[role] = measurement_unit(name, h, declared, observed)
         if not shared:
             shared = {key: dict(value) for key, value in axes.items()}
         elif (independent != "x" and shared["x"] != axes["x"]) or (
