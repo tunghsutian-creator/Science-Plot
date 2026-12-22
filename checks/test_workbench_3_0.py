@@ -329,6 +329,7 @@ def test_mcp_stdio_tools(paper):
         "sciplot_rules_catalog",
         "sciplot_study_brief",
         "sciplot_study_impact",
+        "sciplot_study_init",
         "sciplot_study_list",
         "sciplot_study_propose",
         "sciplot_study_rebuild",

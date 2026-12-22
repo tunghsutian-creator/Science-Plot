@@ -273,3 +273,56 @@ def test_rebuild_from_workbench(tmp_path):
         assert call("state")["reviews"][0]["stale"]
         source.unlink()
         assert call()["status"] == "blocked"
+
+
+def test_first_paper_without_recent_or_reinit(tmp_path):
+    from sciplot_core.study.mcp import call
+
+    def init(path):
+        return call(
+            None,
+            None,
+            dict(name="sciplot_study_init", arguments=dict(paper=str(path), title="First")),
+        )
+
+    assert init("relative")["isError"]
+    root = tmp_path / "New paper"
+    assert not init(root)["isError"]
+    assert recent.latest() == str(root)
+    assert (root / "prepared").is_dir()
+    assert not (root / "Paper.sciplot").exists()
+    assert init(root)["isError"]
+    with running(root) as server:
+        other = tmp_path / "Other"
+        result = call(
+            root, None, dict(name="sciplot_study_init", arguments=dict(paper=str(other))), server
+        )
+        assert not result["isError"]
+        assert server.active()[0].root == other and server.study_epoch == 1
+
+
+def test_connect_separate_clients(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sciplot_core.study.connect import connect
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "subprocess.check_output", lambda *a, **kw: b'{"result":{"serverInfo":{"name":"sciplot"}}}'
+    )
+    config = tmp_path / ".claude.json"
+    config.write_text('{"preferences":{"keep":true}}')
+    assert connect("claude-code", preview=True)["printed"]
+    assert "mcpServers" not in json.loads(config.read_text())
+    clients = connect("all")["clients"]
+    assert Path(clients["claude-code"]["path"]) == config
+    assert clients["claude"]["path"] != str(config)
+    assert Path(clients["antigravity"]["path"]) == tmp_path / ".gemini/config/mcp_config.json"
+    data = json.loads(config.read_text())
+    assert data["preferences"]["keep"] and data["mcpServers"]["sciplot"]["type"] == "stdio"
+    assert config.stat().st_mode & 0o077 == 0
+    before = config.stat().st_mtime_ns
+    connect("claude-code")
+    assert config.stat().st_mtime_ns == before
+    config.write_text('{"mcpServers":{"sciplot":{"command":"existing"}}}')
+    with pytest.raises(ValueError, match="differs"):
+        connect("claude-code")

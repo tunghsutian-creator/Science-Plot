@@ -47,7 +47,7 @@ def read(path):
     return decode_json(path.read_bytes())
 
 
-def install(root, replacements, *, retire=()):
+def install(root, replacements, *, retire=(), private=False):
     """Caller holds the project lease. Restore earlier files on any failed swap."""
     staged, done = [], []
     with TemporaryDirectory(dir=root) as tmp:
@@ -63,6 +63,8 @@ def install(root, replacements, *, retire=()):
                 new = Path(tmp) / f"new-{index}"
                 raw = data if isinstance(data, bytes) else project.encode(data)
                 with new.open("xb") as out:
+                    if private:
+                        os.fchmod(out.fileno(), 0o600)
                     if out.write(raw) != len(raw):
                         raise OSError("Incomplete study write.")
                     out.flush()
@@ -224,11 +226,14 @@ class Study:
                     updated_at=now(),
                 )
             guide = self.root / "AGENTS.md"
-            if not guide.is_symlink() and (
-                not guide.exists() or guide.read_bytes().startswith(b"<!-- sciplot-study-3 -->")
-            ):
-                files[guide] = GUIDE.encode()
-            install(self.root, files)
+            if not guide.is_symlink():
+                existing = guide.read_bytes() if guide.exists() else None
+                if existing is None or (
+                    existing.startswith(b"<!-- sciplot-study-3 -->") and existing != GUIDE.encode()
+                ):
+                    files[guide] = GUIDE.encode()
+            if files:
+                install(self.root, files)
         from . import recent
 
         title = read(self.state)["title"]

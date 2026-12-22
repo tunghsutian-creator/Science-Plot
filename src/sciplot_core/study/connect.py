@@ -10,9 +10,10 @@ from .state import install
 
 LOCATIONS = {
     "codex": ".codex/config.toml",
+    "claude-code": ".claude.json",
     "claude": "Library/Application Support/Claude/claude_desktop_config.json",
     "cursor": ".cursor/mcp.json",
-    "antigravity": ".gemini/antigravity/mcp_config.json",
+    "antigravity": ".gemini/config/mcp_config.json",
 }
 
 
@@ -40,11 +41,13 @@ def connect(client=None, preview=False):
     info = hello["result"]["serverInfo"]
     if info["name"] != "sciplot":
         raise ValueError("Unexpected server.")
-    entry = dict(command=str(command), args=["mcp"])
     paths = LOCATIONS if client in (None, "all") else [client]
     configs = {}
     for name in paths:
         path = home / LOCATIONS[name]
+        entry = dict(command=str(command), args=["mcp"])
+        if name == "claude-code":
+            entry["type"] = "stdio"
         toml = name == "codex"
         snippet = (
             "[mcp_servers.sciplot]\ncommand = "
@@ -73,5 +76,5 @@ def connect(client=None, preview=False):
                 tomllib.loads(text)
             else:
                 text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-            install(path.parent, {path: text.encode()})
+            install(path.parent, {path: text.encode()}, private=True)
     return dict(server=info, clients=configs, printed=preview or not client)

@@ -29,7 +29,9 @@ def commands(*, machine=False):
 
     sub("mcp").add_argument("path", nargs="?", default=None)
     connect = sub("connect")
-    connect.add_argument("--client", choices=["claude", "codex", "antigravity", "cursor", "all"])
+    connect.add_argument(
+        "--client", choices=["claude", "claude-code", "codex", "antigravity", "cursor", "all"]
+    )
     connect.add_argument("--print", dest="preview", action="store_true")
     sub("rebuild").add_argument("path", nargs="?", default=".")
     study = sub("study")

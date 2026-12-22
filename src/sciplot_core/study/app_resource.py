@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from sciplot_core import __version__
 from . import composer, brief, handle, previews, proposals
 
 URI = "ui://sciplot/workbench.html"
@@ -50,7 +51,7 @@ def resource():
         (UI / "embedded.html")
         .read_text()
         .replace("/*css*/", (UI / "style.css").read_text())
-        .replace("/*js*/", scripts)
+        .replace("/*js*/", scripts.replace("__SCIPLOT_VERSION__", __version__))
     )
     return dict(RESOURCE, text=page)
 

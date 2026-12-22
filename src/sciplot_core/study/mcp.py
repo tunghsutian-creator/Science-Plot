@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 import json
+from pathlib import Path
 import sys
 
 from sciplot_core import __version__
@@ -80,6 +81,12 @@ TOOLS = [
         "rules_catalog",
         "Index by category, search query or exact rule_id for input contracts.",
         dict(query=STRING, category=STRING, rule_id=STRING),
+    ),
+    tool(
+        "study_init",
+        "Initialize and select a new study at an explicit absolute paper directory. Put input tables in prepared/.",
+        dict(title=STRING),
+        ["paper"],
     ),
     tool("study_list", "Recent papers."),
     tool("study_switch", "Select paper by absolute path or recent name.", {}, ["paper"]),
@@ -236,6 +243,16 @@ def invoke(path, worker, op, args, server):
         rows = recent.papers()
         return answer(dict(papers=rows), " · ".join(r["title"] for r in rows) or "No recent papers")
     selector = args.pop("paper", None)
+    if op == "init":
+        if not Path(selector).is_absolute():
+            raise ValueError("Supply the absolute directory for the new study.")
+        study = Study(selector)
+        if study.state.exists() or study.file.exists():
+            raise ValueError("Study already exists. Use sciplot_study_switch.")
+        result = study.init(args.get("title"))
+        if server:
+            server.activate(study, result["title"])
+        return answer(result, result["title"])
     study = Study(recent.resolve(selector) if selector or not path else path)
     if op == "switch":
         if server:
@@ -376,7 +393,8 @@ def serve(path=None):
                 if (
                     response
                     and not response.get("result", {}).get("isError", True)
-                    and msg.get("params", {}).get("name") == "sciplot_study_switch"
+                    and msg.get("params", {}).get("name")
+                    in ("sciplot_study_switch", "sciplot_study_init")
                 ):
                     path = None
             except ValueError:

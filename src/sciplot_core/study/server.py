@@ -131,6 +131,10 @@ class Sidecar(ThreadingHTTPServer):
         with self.transition:
             target, title = checked_study(path)
             recent.papers(target, title)
+            return self.activate(target, title)
+
+    def activate(self, target, title):
+        with self.transition:
             self.study, self.title = target, title
             self.study_epoch += 1
             return self.study_epoch

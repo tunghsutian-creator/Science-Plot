@@ -1,6 +1,6 @@
-# SciPlot 6.0.0 论文工作台
+# SciPlot 6.0.1 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.0 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.1 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -10,7 +10,7 @@ sciplot study . --request '{"op":"brief"}' --json
 
 ## 开始新论文
 
-仅新课题需要初始化。在拟用的论文目录内执行
+仅新课题需要初始化。MCP 用 `sciplot_study_init` 指定 `paper` 绝对目录。已有课题用 `sciplot_study_switch`。也可通过终端初始化。在拟用的论文目录内执行
 
 ```sh
 sciplot study . --request '{"op":"init","title":"力学性能研究"}' --json
@@ -35,7 +35,11 @@ sciplot serve . --no-open
 
 回退采纳时同样消解更新分图的批注，保留定稿锁、原件、脚本、标准表及交付文件。若表已变化，先处理漂移再交付。删除追加分图前工作台会核对现有 PDF 摘要。历史目录仅限本机使用，勿发给期刊。
 
+在「拼版」双击已放入的图或点「放大批注」。翻页只遍历本页分图，关闭后回到原格。按 ⌘Z 或 Ctrl+Z 逐步撤销。点「导出本页」在课题目录的「拼版导出」中获得独立 SVG 和 PDF，重复导出复用未变的文件。单页文件是当次快照，后续修改后可再次导出。
+
 ## 标准表增量更新
+
+工作台检测到标准表变化会显示「一键增量重建」。如果已有对应提案，点「查看对比」。定稿锁和待复核统计需要研究者先处理。
 
 在论文目录运行 `sciplot rebuild . --json` 或调用 `sciplot_study_rebuild`。仅数据变化的分图生成一次待审提案，未变化返回 `current`。遇到 `locked_conflict` 须请用户处理共享表的定稿锁。遇到 `statistics_pending` 须重新计算并显式复核派生结果。KDE、拟合或显著性层以 `derived` 声明方法、参数及从 1 开始的数据层序号。采纳重建保留未处理的批注和 Pin，并同步刷新从该版本导出的未修改投稿文件。独立归档保留原版本。
 

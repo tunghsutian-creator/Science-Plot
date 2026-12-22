@@ -1,4 +1,4 @@
-# SciPlot 6.0
+# SciPlot 6.0.1
 
 [中文](README_CN.md) · [Interactive atlas](docs/index.html) · [Example inputs](docs/assets/atlas.zip) · [Layered SVG](docs/assets/showcase_plate.svg) · [PDF](docs/assets/showcase_plate.pdf) · [Source Data.xlsx](docs/assets/Source%20Data.xlsx)
 
@@ -8,14 +8,44 @@ Build a figure at its final print size. Review proposed changes in a local workb
 |:---:|:---:|
 | ![Five-panel plate](docs/assets/showcase_plate.svg) | ![Review workspace](docs/assets/workbench.png) |
 
-## First figure
+## Your first figure with AI
 
-Use a trusted local Mac archive and its independently verified SHA-256. The installer checks the staged runtime and switches the active version under your home directory. It preserves earlier versions and local preprocessing scripts. This local build has no Apple notarization.
+**1 · Install** on an Apple silicon Mac. Download the source snapshot and a trusted Mac archive for the same release. Run these commands inside the unpacked source directory.
 
 ```sh
-bash scripts/install.sh "$ARCHIVE" "$SHA256"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.1-macos-arm64.zip"
 export PATH="$HOME/.local/bin:$PATH"
-sciplot doctor --json
+```
+
+Look for `ready`. Earlier versions and local preprocessing scripts stay in place. Reinstalling the same build reuses it. For an independently verified SHA-256, supply the digest as the second argument. A mismatch stops installation. This build has no Apple notarization. Add the PATH line to your shell profile to keep the command available in new terminals.
+
+**2 · Connect your AI client.** For Codex, run the following command.
+
+```sh
+sciplot connect --client codex
+```
+
+Use `claude-code`, `antigravity`, `cursor` or `claude` (Claude Desktop) in place of `codex` for those clients. Preview the configuration with `sciplot connect --print`. Restart the client and open a new session in a writable project folder.
+
+**3 · Ask for a plot.** Place a two-column CSV with headers `Time` and `Signal` in that folder. Give your file-enabled agent this prompt.
+
+> Use SciPlot to create a study called FirstPlot inside this folder. Keep the original CSV. Plot Signal against Time in seconds as a 60 × 55 mm line chart named Fig1a. Show me the proposal for approval.
+
+The agent calls `sciplot_study_init` with the new directory’s absolute path, prepares a table in `prepared/` and proposes the figure. Review it in an MCP Apps client or run `sciplot serve` to open the latest study. Approval publishes the panel. For sample data, try the [synthetic atlas](#advanced-automation).
+
+## From measurements to publication
+
+- **Draw.** Choose one of 48 rules, including `composite_plot`. Combine polygons, filled contours, lines, points, boxes and intervals. Add significance bridges, insets or broken axes. Choose Cartesian, ternary or polar coordinates. Supply derived values, the method, parameters and input layers. The plotting engine does no hypothesis testing.
+- **Review.** Arrow keys navigate. Enter opens an inline SVG. Press P and pin a comment to a curve, axis or legend. Pinch up to 400%. Compare side by side or with a wipe. Lock final panels. Revisit up to 15 snapshots from the menu.
+- **Rebuild.** Click the rebuild banner or run `sciplot rebuild . --json` after editing a prepared table. A changed measurement opens a proposal. A shared lock blocks partial updates and stale external statistics require review. Acceptance keeps outstanding comments and refreshes eligible submission files. Verify delivery separately using its pinned manifest.
+- **Compose.** Place panels at their physical sizes on a 30 mm grid. Use placeholders for external artwork. The default three rows have 2.5 mm gaps. Manual edits autosave with ⌘Z or Ctrl+Z undo. Double-click a panel to annotate it. Export a single page to `拼版导出/` as SVG and PDF. AI layouts require review. Export layered SVG, PDF, TIFF and a sheet per panel. The workbook excludes display offsets, jitter and derived density vertices.
+- **Reproduce.** Choose default, enclosed, minimal or a named inherited style. The project embeds the complete style contract. Keep originals, preparation scripts and the internal trace workbook separate from submission files.
+
+## Advanced automation
+
+Use `sciplot mcp` for stdio or the running workbench at `http://127.0.0.1:47120/mcp` for Streamable HTTP. Reproduce all five figures and the full plate from the source directory.
+
+```sh
 mkdir Atlas && cd Atlas
 unzip ../docs/assets/atlas.zip
 sciplot study . --request '{"op":"init","title":"Atlas"}' --json
@@ -24,18 +54,6 @@ sciplot serve . --no-open
 ```
 
 Open the printed loopback address, normally [127.0.0.1:47120](http://127.0.0.1:47120/). Review and accept the creation proposal. In a second terminal inside Atlas, run `sciplot study . --request compose.json --json` and review the plate. The [atlas](docs/index.html) also opens directly in a browser from an unpacked source snapshot.
-
-## From measurements to publication
-
-- **Draw.** Choose one of 48 rules, including `composite_plot`. Combine polygons, filled contours, lines, points, boxes and intervals. Add significance bridges, insets or broken axes. Choose Cartesian, ternary or polar coordinates. Supply derived values, the method, parameters and input layers. The plotting engine does no hypothesis testing.
-- **Review.** Arrow keys navigate. Enter opens an inline SVG. Press P and pin a comment to a curve, axis or legend. Pinch up to 400%. Compare side by side or with a wipe. Lock final panels. Revisit up to 15 snapshots from the menu.
-- **Rebuild.** Run `sciplot rebuild . --json` after editing a prepared table. A changed measurement opens a proposal. A shared lock blocks partial updates and stale external statistics require review. Acceptance keeps outstanding comments and refreshes eligible submission files. Verify delivery separately using its pinned manifest.
-- **Compose.** Place panels at their physical sizes on a 30 mm grid. Use placeholders for external artwork. The default three rows have 2.5 mm gaps. Manual edits autosave with undo. AI layouts require review. Export layered SVG, PDF, TIFF and a sheet per panel. The workbook excludes display offsets, jitter and derived density vertices.
-- **Reproduce.** Choose default, enclosed, minimal or a named inherited style. The project embeds the complete style contract. Keep originals, preparation scripts and the internal trace workbook separate from submission files.
-
-## Connect an agent
-
-Run `sciplot connect --print` for the local client configuration. In Codex, Claude Code, Cursor or another MCP host, register the absolute path to `sciplot` as the command with `["mcp"]` as arguments. The server follows the active study. The running workbench also serves Streamable HTTP at `http://127.0.0.1:47120/mcp`. MCP Apps hosts can display the interactive review surface. Start with `sciplot_study_brief`, request a contract through `sciplot_rules_catalog`, then propose a change or call `sciplot_study_rebuild`. Keep final approval with the researcher.
 
 ## Public benchmark
 

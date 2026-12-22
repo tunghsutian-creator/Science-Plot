@@ -3,11 +3,18 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]] || { echo 'Use an Apple Silicon Mac.' >&2; exit 1; }
-archive=${1:?Usage: install.sh ARCHIVE SHA256}
-digest=${2:?Supply the SHA256 from the trusted build.}
-[[ "$digest" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$archive" | cut -d ' ' -f1)" == "$digest" ]] || { echo 'Archive checksum mismatch.' >&2; exit 1; }
+if (( $# < 1 || $# > 2 )); then
+    echo 'Usage: bash scripts/install.sh ARCHIVE [SHA256]' >&2
+    exit 1
+fi
+archive=$1
+[[ -f "$archive" ]] || { echo "Archive not found: $archive" >&2; exit 1; }
+if (( $# == 2 )); then
+    digest=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+    [[ "$digest" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$archive" | cut -d ' ' -f1)" == "$digest" ]] || { echo 'Archive checksum mismatch.' >&2; exit 1; }
+fi
 base="$HOME/Library/Application Support/SciPlot"
-version=6.0.0
+version=6.0.1
 target="$base/$version"
 skill="$HOME/.agents/skills/sciplot-materials-analysis"
 bin="$HOME/.local/bin"
@@ -15,7 +22,6 @@ mkdir -p "$base" "$bin" "$skill"
 work=$(mktemp -d "$base/.stage.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 verify() {
-    local receipt
     receipt=$("$1/skill/scripts/sciplot" doctor --json)
     [[ "$(plutil -extract status raw -o - - <<< "$receipt")" == ready ]]
     [[ "$(plutil -extract version raw -o - - <<< "$receipt")" == "$version" ]]
@@ -37,12 +43,17 @@ for entry in SKILL.md agents references scripts; do
     check_link "$skill/$entry" "$base/current/skill/$entry"
 done
 if [[ -d "$target" ]]; then
-    cmp "$target/INSTALL.json" <(unzip -p "$archive" SciPlot/INSTALL.json)
+    if ! cmp -s "$target/INSTALL.json" <(unzip -p "$archive" SciPlot/INSTALL.json); then
+        echo "SciPlot $version is already installed with a different build. Existing files preserved." >&2
+        exit 1
+    fi
     verify "$target"
+    echo "SciPlot $version is already installed. Verified and reused the existing build." >&2
 else
     unzip -q "$archive" -d "$work"
     verify "$work/SciPlot"
     mv "$work/SciPlot" "$target"
+    receipt=
 fi
 if [[ ! -L "$bin/sciplot" ]]; then
     ln -s "$base/current/skill/scripts/sciplot" "$bin/sciplot"
@@ -56,4 +67,8 @@ if [[ ! -L "$base/current" || "$(readlink "$base/current")" != "$target" ]]; the
     ln -s "$target" "$work/current"
     mv -fh "$work/current" "$base/current"
 fi
-"$bin/sciplot" doctor --json
+if [[ -n "$receipt" ]]; then
+    printf '%s\n' "$receipt"
+else
+    "$bin/sciplot" doctor --json
+fi

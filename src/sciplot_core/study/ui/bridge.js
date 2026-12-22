@@ -196,7 +196,7 @@ const presentApp=lightbox({
   }
 })
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
-rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'6.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'__SCIPLOT_VERSION__'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   theme(result.hostContext||{})
   send({method:'ui/notifications/initialized',params:{}})
 }).catch(alertError)
