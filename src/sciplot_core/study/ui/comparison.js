@@ -95,11 +95,17 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
 
 export { comparison, aligned }
 
+export function reviewMessages(p){
+  const status=p.stale?`<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>`:''
+  return status+p.warnings.map(w=>`<p class="warning">${html(w.message??JSON.stringify(w))}</p>`).join('')
+}
+export function baseLabel(p){return t(p.stale?'提案原版':'当前版')}
+
 export function groupChange(p){
   const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
   if(!p.before_grid)return ''
   const before=groupList(p.before_grid), after=groupList(p.grid)
-  return before===after?'':`<section class="columns"><div class="card"><h3>${t('当前图组')}</h3>${before}</div>
+  return before===after?'':`<section class="columns"><div class="card"><h3>${t(p.stale?'原图组':'当前图组')}</h3>${before}</div>
       <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
 }
 
@@ -116,12 +122,11 @@ export function review(p,reviews,mode,feedback,spec) {
         `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${showAgent?html(q.agent)+' · ':''}${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
       ${items.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
-    ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}
-    ${p.stale ? `<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>` : ''}
+    ${reviewMessages(p)}
     ${groupChange(p)}
-    ${plates.map(plate=>plateReview(plate,p.proposal_id,spec,mode)).join('')}
+    ${plates.map(plate=>plateReview(plate,p,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
-      mode, title:p.title, key:p.proposal_id+n,
+      mode, title:p.title, key:p.proposal_id+n, left:baseLabel(p),
       before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
       after:`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}
@@ -131,9 +136,9 @@ export function review(p,reviews,mode,feedback,spec) {
   </section>`
 }
 
-export function plateReview(plate,key,spec,mode) {
+export function plateReview(plate,p,spec,mode) {
   const side=(key,title)=>`<figure data-side="${key}"><figcaption>${title}</figcaption>${board(plate[key],spec)}</figure>`
-  const views=side('before',t('当前版'))+side('after',t('新方案'))
+  const views=side('before',baseLabel(p))+side('after',t('新方案'))
   return `<div class="plate-proof"><h3>${html(plate.title)}</h3>
-    ${pair(mode,key+plate.group,plate.title,views)}</div>`
+    ${pair(mode,p.proposal_id+plate.group,plate.title,views)}</div>`
 }

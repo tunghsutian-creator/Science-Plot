@@ -13,7 +13,7 @@ const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
-const operations = new Set(), unsavedNotes = new Map()
+const operations = new Set()
 let navigation=0
 let redrawGallery=false, settling=0
 let tab = 'figures', mode = 'curtain', reviewId, current
@@ -26,7 +26,7 @@ const pins = name => state.context.panel_pins[name] ?? []
 const annotated = name => !!(note(name) || pins(name).length)
 const selected = () => state.context.selected_panel
 const group = name => state.grid.find(g => g.panels.some(p => p.name === name))
-const active = () => state.reviews.find(p => p.proposal_id === reviewId) ?? state.reviews[0]
+const active = () => state.reviews.find(p => p.proposal_id === (reviewId ?? state.context.selected_proposal)) ?? state.reviews[0]
 const isSI = g => /^(si($|[\s_.\d-])|s\d|fig(?:ure)?\s*s\d|supplement|supporting|补充|附图)/i.test(g.id) ||
   /^(si\b|supplement|supporting|补充|附图)/i.test(g.title)
 const label = g => g.id.replace(/^fig(?:ure)?\s*(\d+)$/i,'Fig $1')
@@ -100,11 +100,27 @@ async function api(path, data) {
 async function refresh() {
   const ticket = ++sequence
   const next = await api('state')
-  if (state && state.study_epoch!==next.study_epoch) return location.reload()
   if (ticket !== sequence || JSON.stringify(state) === JSON.stringify(next)) return
   if (composing && !busy) {
     pending = true
     return
+  }
+  if(state && state.study_epoch!==next.study_epoch){
+    // Retain drafts only in this tab, keyed by paper, panel and generation.
+    present.detach()
+    for(const el of document.querySelectorAll(':popover-open'))el.hidePopover()
+    $('#toast').hidden=true
+    $('#folder').value=''
+    tab='figures'
+    mode='curtain'
+    historical=reviewId=current=rebuildIssue=null
+    expanded=collapsed=redrawGallery=false
+    scope='all'
+    query=''
+    flags.clear()
+    feedback.clear()
+    navigation++
+    window.scrollTo(0,0)
   }
   if (historical && (next.generation!==historical.info.generation ||
       !next.history.some(i=>i.id===historical.id))) historical = null
@@ -272,7 +288,7 @@ const present=lightbox({
 })
 function inspect() {
   if(!group(current))return viewer.close()
-  present(state,current,slides)
+  present.show(state,current,slides)
 }
 function openPanel(name,order=visible) {
   if(!name||!group(name))return
@@ -327,11 +343,13 @@ document.addEventListener('keydown', e => {
 // Preserve the order of selections and writes during rapid keyboard navigation.
 let writes = Promise.resolve(), currentWrite = 0
 function context(data, done) {
+  const epoch=state.study_epoch
   data={base_generation:state.generation,...data}
   currentWrite++
   writes = writes.then(async () => {
+    if(epoch!==state.study_epoch)return
     const result = await api('context', data)
-    if('note' in data)unsavedNotes.delete(data.selected_panel)
+    if(epoch!==state.study_epoch)return
     // An older, slower paper preflight must not undo a freshly saved edit.
     if (refreshing && !busy) {
       sequence++
@@ -343,9 +361,10 @@ function context(data, done) {
     state.locked_panels = result.locked_panels
     if (done || 'lock' in data || 'unlock' in data) render()
   }).catch(err => {
-    if('note' in data)unsavedNotes.set(data.selected_panel,err)
+    if(epoch!==state.study_epoch)return
     notify(err.message)
-    render()
+    if(err.cause?.reason_code==='project_conflict')sync()
+    else render()
   }).finally(() => currentWrite--)
   return writes
 }
@@ -376,11 +395,13 @@ function exportPage(button,group){
 async function savePlate(data) {
   if(busy)throw Error(t('请等待当前操作完成'))
   busy=true
+  $('#more').disabled=$('#papers').disabled=true
   sequence++
   try {
     return await api('plate',data)
   } finally {
     busy=false
+    $('#more').disabled=$('#papers').disabled=false
     if(pending)sync()
   }
 }
@@ -393,13 +414,14 @@ async function perform(button, run, proposal) {
   button.disabled = true
   try {
     await writes
+    const epoch=state.study_epoch
     const after = await run()
     // Review artifacts disappear on commit. Read the new list once all decisions settle.
     if(proposal)pending=true
     else{
       pending=false
       await refresh()
-      after?.()
+      if(state.study_epoch===epoch)after?.()
     }
     return true
   } catch (err) {
@@ -456,13 +478,14 @@ document.addEventListener('click',e => {
       $('#options [role=alert]').textContent=t('请至少选择一种矢量格式')
       return
     }
+    const base_generation=state.generation, base_grid_hash=state.grid_hash
     return perform(button,async()=>{
       $('#options').hidePopover()
       const control=$('#more')
       control.disabled=true
       const message=archive?t('正在打包工程…'):t('正在导出投稿文件…')
       try {
-        await withRestore(restore_missing=>publishing(control,message,'export',{formats,archive,restore_missing}))
+        await withRestore(restore_missing=>publishing(control,message,'export',{formats,archive,restore_missing,base_generation,base_grid_hash}))
         return ()=>notify(archive?t('已导出完整工程包'):t('投稿文件已导出'),
           archive?'archive':'submission')
       } finally {
@@ -539,7 +562,8 @@ document.addEventListener('click',e => {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value, page=navigation
     return perform(button,async () => {
-      await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{reason,restore_missing}))
+      const result=await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{reason,restore_missing}))
+      if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
       feedback.delete(key)
       if(page===navigation){
         tab=composed&&action==='accept'?'compose':'figures'
@@ -567,13 +591,9 @@ async function sync() {
 const events = new EventSource('/api/events')
 connectPapers(api,()=>state.project_file,async()=>{
   await writes
-  if(unsavedNotes.size)throw Error(t('请先重试保存批注')+' · '+[...unsavedNotes.keys()].join(', '))
+  const unsaved=present.pending(state)
+  if(unsaved.length)throw Error(t('请先重试保存批注')+' · '+unsaved.join(', '))
 })
 history.scrollRestoration = 'manual'
-events.onmessage = e => {
-  if (e.data==='switched') {
-    events.close()
-    location.reload()
-  } else sync()
-}
+events.onmessage = sync
 events.onerror = () => notify(t('连接中断，正在重连…'))

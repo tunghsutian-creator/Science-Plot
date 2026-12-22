@@ -681,3 +681,12 @@ def test_published_state(paper, monkeypatch, when):
         assert err.value.generation == paper.document()[1] != gen
         assert err.value.state == ("installed_not_synced" if when == "sync" else "installed")
         assert run(paper, "brief")["pending_proposals"] == []
+
+
+@pytest.mark.parametrize("archive", [True, False])
+def test_whole_export_is_bound_to_the_seen_plate(paper, archive):
+    accept(paper, create(paper, panel()))
+    _, _, _, gen = paper.snapshot()
+    with pytest.raises(project.Conflict):
+        run(paper, "export", archive=archive, base_generation=gen, base_grid_hash="obsolete")
+    assert not (paper.root / "exports").exists()

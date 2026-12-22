@@ -139,6 +139,7 @@ TOOLS.extend(
                 view_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 selected_panel=STRING,
                 selected_group=STRING,
+                selected_proposal=STRING,
                 lock=STRING,
                 unlock=STRING,
                 group=STRING,

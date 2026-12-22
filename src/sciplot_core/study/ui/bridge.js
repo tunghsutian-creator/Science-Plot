@@ -16,7 +16,7 @@ function updateLanguage(){
   $('#app-language').innerHTML=languagePicker()+icon('down')
   if(!study)return
   show(mode)
-  if($('#viewer').open)presentApp(study,selected,slides)
+  if($('#viewer').open)presentApp.show(study,selected,slides)
 }
 document.addEventListener('localechange',updateLanguage)
 let seq=0, epoch=0, transition=0, refreshID=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
@@ -129,7 +129,8 @@ async function renderApp(ticket) {
     }
     const reviews=study.reviews
     if(!reviews.length){content.innerHTML=`<div class="empty">${t('暂无待审方案')}</div>`;return}
-    const r=reviewID?reviews.find(r=>r.proposal_id===reviewID):reviews[0]
+    const choice=reviewID??study.context.selected_proposal
+    const r=reviews.find(r=>r.proposal_id===choice)??(reviewID?null:reviews[0])
     if(!r){
       reviewID=null
       content.innerHTML=`<div class="empty">${t('工程已更新，请重新选择版本')}</div>`
@@ -139,6 +140,7 @@ async function renderApp(ticket) {
     const names=Object.keys(r.panels)
     if(reviews.length>1)select(reviews.map(r=>reviewTitle(r)),reviews.indexOf(r),i=>{
       reviewID=reviews[i].proposal_id
+      if(study.context.selected_proposal!==reviewID)writeApp({selected_proposal:reviewID})
       selected=null
       show(mode)
     },t('待审方案'))
@@ -147,9 +149,9 @@ async function renderApp(ticket) {
     const canSlide=Object.values(r.panels).every(aligned)&&
       r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
     const layout=canSlide?compareMode:'both'
-    let body=r.warnings.map(w=>`<p class="warning">${html(w.message??JSON.stringify(w))}</p>`).join('')
+    let body=reviewMessages(r)
     body+=groupChange(r)
-    body+=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
+    body+=r.plates.map(plate=>plateReview(plate,r,study.plate_label,layout)).join('')
     if(names.length){
       const name=names.includes(selected)?selected:names[0]
       if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},t('切换分图'))
@@ -157,7 +159,7 @@ async function renderApp(ticket) {
       const image=async side=>info[side+'_size']?await imageFor(name,proposal_id,side):''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
-      body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
+      body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,left:baseLabel(r),before,after})
     }else if(!r.plates.length&&!r.before_grid){
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
@@ -187,7 +189,7 @@ async function renderApp(ticket) {
       form.inert=true
       try {
         await writing
-        await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
+        const result=await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
         if(target!==paper)return
         reasons.delete(proposal_id)
         if(reviewID===proposal_id)reviewID=null
@@ -199,6 +201,7 @@ async function renderApp(ticket) {
         reviewGrid=study.grid_hash
         const leave=ticket===epoch||mode==='review'&&!study.reviews.length
         show(leave?(r.plates.length?'compose':'sheets'):mode)
+        if(result.renewal_error||result.renewal_conflicts?.length)alertError(Error(t('已采纳，其他提案未能更新')))
       }catch(err){
         if(target===paper)alertError(err)
       }finally{
@@ -231,7 +234,7 @@ function openDetail(name,order) {
   selected=name
   $('#notice').textContent=''
   slides=order||study.grid.flatMap(g=>g.panels.map(p=>p.name))
-  presentApp(study,name,slides)
+  presentApp.show(study,name,slides)
   if(writeCount||study.context.selected_panel!==name){
     const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
     writeApp({selected_panel:name,selected_group:group.id})
@@ -264,15 +267,25 @@ function writeApp(data,done){
     study.context=result.context
     study.locked_panels=result.locked_panels
     const name=data.selected_panel||data.lock||data.unlock
-    const card=document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
+    const card=name&&document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
     if(card){
       const panel=study.grid.flatMap(g=>g.panels).find(p=>p.name===name)
       const info=cardInfo(panel,study)
       card.setAttribute('aria-label',info.label)
       card.querySelector('.caption').innerHTML=info.caption
     }
-    if($('#viewer').open)presentApp(study,selected,slides)
-  }).catch(err=>{if(target===paper)alertError(err)}).finally(()=>writeCount--)
+    if($('#viewer').open)presentApp.show(study,selected,slides)
+  }).catch(async err=>{
+    if(target!==paper||request!==transition)return
+    alertError(err)
+    if(err.cause?.reason_code==='project_conflict'){
+      const latest=await tool('view',{},target)
+      if(target!==paper||request!==transition)return
+      study=latest
+      show(mode)
+      if($('#viewer').open)presentApp.show(study,selected,slides)
+    }
+  }).catch(alertError).finally(()=>writeCount--)
   return writing
 }
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)

@@ -167,6 +167,13 @@ const english={
   "清除整图批注": "Clear panel note",
   "无法加载矢量图": "Unable to load SVG",
   "解除定稿": "Unlock panel",
+  "对方已修改批注": "The note changed elsewhere",
+  "对方已清除批注": "The note was cleared elsewhere",
+  "采用对方批注": "Use their note",
+  "保存我的修改": "Save my edit",
+  "提案原版": "Proposal baseline",
+  "原图组": "Original groups",
+  "已采纳，其他提案未能更新": "Accepted. Other proposals could not be updated.",
   "更新标准表": "Rebuild from prepared data"
 }
 // Only interface literals enter this catalogue. Paper data stays verbatim.
@@ -234,7 +241,8 @@ export function failure(data){
   if(document.documentElement.lang!=='en')return Error(message,{cause:data})
   const action={
     project_conflict:'The paper changed. Refresh and retry.',
-    project_sync_failed:'Reopen the paper to sync.',
+    project_sync_failed:'Changes installed. Reopen to verify before retrying.',
+    cleanup_failed:'Changes installed. Check folder permissions. Do not resubmit.',
     missing_file:'Check the source file and retry.',
     output_exists:'Select a different output folder.',
     permission_denied:'Check folder permissions.',

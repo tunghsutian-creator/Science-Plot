@@ -485,12 +485,14 @@ def publish(study, req, renderer):
             doc, gen = project.unpack(paper)
         else:
             doc, gen = study.document()
+    grid = project.digest(state["grid"])
+    if req.get("base_generation", gen) != gen or req.get("base_grid_hash", grid) != grid:
+        raise project.Conflict("论文已更新，请重新导出。")
     scanned = ensure_current(study, state, doc)
     for fig in doc["figures"]:
         previews.check_receipt(fig, state["renders"][fig["name"]])
     root = location(study, state, "submission")
     target = location(study, state, "archive") if bundle else root
-    grid = project.digest(state["grid"])
     if bundle:
         old_archive = archive_hash(target)
         if old_archive and old_archive != state.get("archive_hash"):

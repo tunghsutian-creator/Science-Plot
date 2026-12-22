@@ -37,11 +37,13 @@ async function stop(){
     await end
   }
 }
-async function rpc(method,params){
+async function rpc(method,params,relay=false){
   const res=await fetch(url+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
     body:JSON.stringify({jsonrpc:'2.0',id:++serial,method,params})})
   const {result,error}=await res.json()
-  assert(!error&&!result.isError,JSON.stringify(error||result?.structuredContent?.message))
+  assert(!error,JSON.stringify(error))
+  // A host forwards structured tool errors to the iframe. Only the initiating view owns them.
+  if(!relay)assert(!result.isError,JSON.stringify(result?.structuredContent?.message))
   return result
 }
 const call=(name,args)=>rpc('tools/call',{name:'sciplot_'+name,arguments:args})
@@ -102,7 +104,7 @@ async function embedded(){
   const writes=[]
   await p.exposeFunction('relay',async({method,params})=>{
     if(method==='ui/initialize')return {hostContext:{locale:'zh-CN'}}
-    const r=await rpc(method,params)
+    const r=await rpc(method,params,true)
     const a=params.arguments
     if(a.action==='context')writes.push(a)
     if(a.action===hold?.action){hold.arrived();await hold.wait}
@@ -221,6 +223,7 @@ async function embedded(){
   const length=await svg.evaluate(el=>el.outerHTML.length)
   console.log('MCP App SVG length',length)
   assert(length>2**20)
+  assert.equal(await app.locator('#notice').textContent(),'')
   if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'dense-app.png'),animations:'disabled'})
   await p.close()
 }
@@ -331,18 +334,24 @@ async function concurrentEditors(){
   const pins=[]
   await p.route('**/api/context',async route=>{
     const data=route.request().postDataJSON()
-    if(data.add_pin){pins.push(data);await delay(180)}
+    if(data.add_pin){pins.push(data);await delay(500)}
     await route.continue()
   })
   await p.click('#point')
   await p.click('#photo svg')
   await p.fill('#pin-text','exactly once')
   await p.press('#pin-text','Enter')
+  assert(!await p.isEditable('#pin-text'))
   await p.press('#pin-text','Enter')
   await p.locator('#pin-form').waitFor({state:'hidden'})
   await p.waitForLoadState('networkidle')
   assert.equal(pins.length,1)
   assert(pins[0].base_generation)
+  await p.click('.marker')
+  await p.fill('#pin-text','revised')
+  await p.press('#pin-text','Enter')
+  await p.locator('#pin-form').waitFor({state:'hidden'})
+  assert.deepEqual(study(root,'brief').context.panel_pins.Fig1a.map(n=>n.text),['revised'])
   await p.click('#exit-view')
   await p.click('[data-tab=compose]')
   await p.fill('#asset','pending diagram')
@@ -362,11 +371,78 @@ async function concurrentEditors(){
   await p.close()
   await stop()
 }
+async function operationOrder(){
+  const root=path.join(tmp,'Order')
+  setup(root,'Order','Y')
+  await start(root)
+  const p=await page()
+  const snapshot=async()=> (await fetch(url+'/api/state')).json()
+  const open=async path=>{
+    const {study_epoch}=await snapshot()
+    const res=await fetch(url+'/api/switch',{method:'POST',headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({path,study_epoch})})
+    assert(res.ok)
+  }
+  await p.goto(url)
+  await p.click('.tile')
+  await p.fill('#note','in progress')
+  await open(B)
+  await p.waitForFunction(()=>document.title.includes('Beta'))
+  await p.click('.tile')
+  assert.equal(await p.inputValue('#note'),'original B')
+  await open(root)
+  await p.waitForFunction(()=>document.title.includes('Order'))
+  await p.click('.tile')
+  assert.equal(await p.inputValue('#note'),'in progress')
+  study(root,'context',{selected_panel:'Fig1a',note:'changed elsewhere'})
+  await p.waitForSelector('#note-conflict')
+  assert.equal(await p.inputValue('#note'),'in progress')
+  await p.click('#keep-note')
+  assert.equal(await p.inputValue('#note'),'changed elsewhere')
+  await p.fill('#note','user revision')
+  study(root,'context',{selected_panel:'Fig1a',note:'concurrent edit'})
+  const saved=p.waitForResponse(r=>r.url().endsWith('/context')&&r.ok())
+  await p.click('#replace-note')
+  await saved
+  assert.equal((await snapshot()).context.panel_notes.Fig1a,'user revision')
+  await p.click('#exit-view')
+  await p.click('[data-tab=compose]')
+  let release
+  const hold=new Promise(done=>release=done)
+  await p.route('**/api/plate', async r=>{await hold;await r.continue()})
+  await p.fill('#asset','External image')
+  await p.click('[data-op=placeholder]')
+  try {assert(await p.isDisabled('#more'))} finally {release()}
+  await p.click('#more')
+  const exported=p.waitForResponse(r=>r.url().endsWith('/api/export'))
+  await p.click('#publish')
+  assert((await exported).ok())
+  const state=JSON.parse(fs.readFileSync(root+'/.sciplot/study.json'))
+  assert.equal(state.submission_grid,(await snapshot()).grid_hash)
+  const propose=size=>study(root,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':size}}})
+  const a=propose('120x55'),b=propose('180x55')
+  await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
+  await p.click('[data-tab=reviews]')
+  const chosen=p.waitForResponse(r=>r.url().endsWith('/context')&&r.ok())
+  await p.selectOption('#choose',a.proposal_id)
+  await chosen
+  await p.reload()
+  await p.click('[data-tab=reviews]')
+  assert.equal(await p.inputValue('#choose'),a.proposal_id)
+  assert.equal((await snapshot()).context.selected_proposal,a.proposal_id)
+  study(root,'accept',{proposal_id:b.proposal_id})
+  await p.waitForSelector('.danger')
+  assert.match(await p.locator('.proof figcaption').first().textContent(),/提案原版/)
+  assert(await p.isDisabled('[data-action=accept]'))
+  assert(await p.isEnabled('[data-action=reject]'))
+  await p.close()
+  await stop()
+}
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await operationOrder()
   await concurrentEditors()
   await physicalScale()
   await start(A)

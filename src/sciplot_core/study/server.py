@@ -417,6 +417,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = dict(
                     op="export",
                     formats=data["formats"],
+                    **{k: data[k] for k in ("base_generation", "base_grid_hash") if k in data},
                     archive=data.get("archive", False),
                     restore_missing=data.get("restore_missing"),
                 )

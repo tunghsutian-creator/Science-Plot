@@ -74,6 +74,7 @@ export function annotations(write) {
     close()
     mode(false)
     active=pin
+    pending(saving===pin)
     focused=focus
     const i=pin.id?pins.findIndex(p=>p.id===pin.id):pins.length
     const b=pin.id?layer.children[i]:dot(pin,i)
@@ -88,14 +89,20 @@ export function annotations(write) {
     if(focus)text.focus({preventScroll:true})
   }
   let saving
+  function pending(busy){
+    text.readOnly=remove.disabled=card.querySelector('.save').disabled=busy
+    card.setAttribute('aria-busy',busy)
+  }
   async function save(data) {
     const target=active
     if(saving===target)return
     saving=target
+    pending(true)
     try{
       await write({selected_panel:panel,...data,...(target.id?{base_pin_text:target.text}:{})},()=>{if(active===target)close()})
     }finally{
       if(saving===target)saving=null
+      if(active===target)pending(false)
     }
   }
   card.onpointerenter=()=>clearTimeout(hide)

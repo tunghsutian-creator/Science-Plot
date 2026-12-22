@@ -22,6 +22,9 @@ function controls(files) {
     </div>
   </div>
   <div id="dock" class="glass row">
+    <div id="note-conflict" class="glass" role="alert" hidden>
+      <span></span><div class="row"><button id="keep-note" data-label>采用对方批注</button><button id="replace-note" data-label>保存我的修改</button></div>
+    </div>
     <div class="row pager">${button('previous','prev','上一张')}<span id="position"></span>${button('following','next','下一张')}</div>
     <i class="divider"></i>
     <div class="row magnification">
@@ -45,18 +48,40 @@ export function lightbox({write,step,image,report,files=false}) {
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
   lock.onclick=()=>save({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
+  const conflict=$('#note-conflict')
+  function compareNote(){
+    const draft=drafts.get(draftKey)
+    conflict.hidden=!draft || draft.base===savedNote || draft.text.trim()===savedNote
+    if(!conflict.hidden)conflict.querySelector('span').textContent=savedNote?
+      t('对方已修改批注')+' · '+savedNote:t('对方已清除批注')
+  }
+  $('#keep-note').onclick=()=>{
+    drafts.delete(draftKey)
+    note.value=savedNote
+    clear.hidden=!savedNote
+    compareNote()
+    note.focus()
+  }
+  $('#replace-note').onclick=()=>{
+    drafts.get(draftKey).base=savedNote
+    compareNote()
+    saveNote()
+  }
   function changed() {
     drafts.set(draftKey,{text:note.value,base:drafts.get(draftKey)?.base??savedNote})
     clear.hidden=!note.value
+    compareNote()
   }
   function saveNote() {
-    if(!drafts.has(draftKey))return
+    if(!drafts.has(draftKey)||!conflict.hidden)return
     const target=name, key=draftKey, draft=drafts.get(key)
     save({selected_panel:target,note:draft.text.trim(),base_note:draft.base},()=>{
       const pending=drafts.get(key)
       if(pending===draft)drafts.delete(key)
       else if(pending)pending.base=draft.text.trim()
       if(key!==draftKey||note.value!==draft.text)return
+      savedNote=draft.text.trim()
+      compareNote()
       $('#annotation > svg').outerHTML=icon('tick')
       clearTimeout(feedback)
       feedback=setTimeout(()=>{$('#annotation > svg').outerHTML=icon('note')},1100)
@@ -105,7 +130,7 @@ export function lightbox({write,step,image,report,files=false}) {
       if(id===revision)canvas.show(raw,name)
     }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
   }
-  return function show(state,panel,slides) {
+  function show(state,panel,slides) {
     const key=JSON.stringify([state.project_file,panel,state.generation])
     if(key!==draftKey){note.blur();pins.dismiss()}
     name=panel
@@ -138,6 +163,19 @@ export function lightbox({write,step,image,report,files=false}) {
     const value=drafts.get(draftKey)?.text??savedNote
     if(note.value!==value)note.value=value
     clear.hidden=!value
+    compareNote()
     pins.sync(name,state.context.panel_pins[name]??[])
+  }
+  return {show,
+    pending(state){
+      return state.grid.flatMap(g=>g.panels).filter(p=>drafts.has(JSON.stringify([state.project_file,p.name,state.generation]))).map(p=>p.name)
+    },
+    detach(){
+      draftKey=null
+      if(dialog.open)dialog.close()
+      pins.dismiss()
+      canvas.clear(true)
+      revision=null
+    }
   }
 }
