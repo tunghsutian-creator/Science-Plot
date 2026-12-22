@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import os
 
 from sciplot_core.current import publication, project
-from . import ensure_current, plate_labels, plates, previews, source_data
+from . import composer, ensure_current, lineage, plate_labels, plates, previews, source_data
 from .state import install, read
 
 
@@ -35,6 +35,15 @@ def raster(data, target, height, width=180):
     canvas.save(target, dpi=(300, 300), compression="tiff_lzw")
 
 
+def approved_pdf(study, doc, fig, receipt):
+    if receipt["publication_qa"] != "passed" or receipt["scientific_audit"] != "passed":
+        raise ValueError(f"{fig['name']} 未通过绘图核验。")
+    pdf = previews.pdf_path(study, doc, fig).read_bytes()
+    if previews.sha(pdf) != receipt["pdf_sha256"]:
+        raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请同步分图。")
+    return pdf
+
+
 def vectors(study, stage, doc, state, formats, worker):
     grid = state["grid"]
     plan = plates.planned(grid)
@@ -48,11 +57,7 @@ def vectors(study, stage, doc, state, formats, worker):
     for fig in doc["figures"]:
         stem = mapping[fig["name"]].replace(" ", "")
         receipt = state["renders"][fig["name"]]
-        if receipt["publication_qa"] != "passed" or receipt["scientific_audit"] != "passed":
-            raise ValueError(f"{stem} 未通过绘图核验。")
-        pdf = previews.pdf_path(study, doc, fig).read_bytes()
-        if previews.sha(pdf) != receipt["pdf_sha256"]:
-            raise project.Conflict(f"{stem} 的 PDF 已变化，请同步分图。")
+        pdf = approved_pdf(study, doc, fig, receipt)
         if fig["name"] in placed and formats & {"pdf", "tiff"}:
             sources["pdf"][fig["name"]] = pdf
         if "pdf" in formats:
@@ -83,6 +88,97 @@ def vectors(study, stage, doc, state, formats, worker):
             if "tiff" in formats:
                 raster(page, stem.with_suffix(".tiff"), plates.height(items))
     return plan
+
+
+PAGE_DIR = "拼版导出"
+
+
+def page_export(study, req, renderer):
+    """Publish one independent proof. Never touch an existing submission or its receipt."""
+    state, _, doc, gen = study.snapshot()
+    grid = state["grid"]
+    if req["base_generation"] != gen or req["base_grid_hash"] != project.digest(grid):
+        raise project.Conflict("论文或拼版已更新，请刷新后重试。")
+    group = composer.find_group(grid, req["group"])
+    code = plates.figure_id(group, grid.index(group) + 1)
+    items = composer.labeled(group.get("plate", []))
+    if not items:
+        raise ValueError("请先放入分图或外部占位。")
+    if any(
+        g is not group and plates.figure_id(g, i) == code and composer.labeled(g.get("plate", []))
+        for i, g in enumerate(grid, 1)
+    ):
+        raise ValueError("请选择不同的 Figure 编号。")
+    names = [c["panel"] for _, c in items if c["kind"] == "panel"]
+    figures = previews.panels(doc)
+    spec = plate_labels.style(doc)
+    receipts = {n: state["renders"][n] for n in names}
+    signature = project.digest([items, spec, {n: r["pdf_sha256"] for n, r in receipts.items()}])
+    stem = f"Figure{code}"
+    paths = {
+        k: study.path(f"{PAGE_DIR}/{stem}.{k}", PAGE_DIR, exists=False) for k in ("pdf", "svg")
+    }
+    previous = state.get("page_exports", {}).get(stem, {})
+
+    def outputs():
+        found = {}
+        for fmt, path in paths.items():
+            if path.exists():
+                digest = publication.file_sha256(study.path(path, PAGE_DIR))
+                if digest != previous.get(fmt):
+                    raise project.Conflict(f"{path.name} 已在外部修改，请先移走该文件。")
+                found[fmt] = digest
+        return found
+
+    links = lineage.graph(state, doc) if names else None
+
+    def check_inputs(current):
+        if not names:
+            return
+        drift = lineage.detect_drift(study, current, doc, links)
+        for row in drift:
+            if set(names).intersection(row["direct_panels"] + row["review_panels"]):
+                raise ValueError("本页有上游数据变化，请先核对。")
+
+    check_inputs(state)
+    existing = outputs()
+    missing = paths.keys() - existing.keys() if previous.get("key") == signature else paths.keys()
+    if not missing:
+        return dict(figure=stem, reused=True)
+    pdfs = {n: approved_pdf(study, doc, figures[n], receipts[n]) for n in names}
+    data = {}
+    if "svg" in missing:
+        art = {
+            n: previews.artwork(study, renderer, figures[n], receipts[n], vector=True)
+            for n in names
+        }
+        data["svg"] = plates.svg(items, art, spec)
+    if "pdf" in missing:
+        data["pdf"] = plates.pdf(items, pdfs, spec)
+    with study.locked():
+        latest = read(study.state)
+        if (
+            study.document()[1] != gen
+            or latest["grid"] != grid
+            or any(latest[k] != state[k] for k in ("scripts", "raw_files", "tables"))
+            or any(latest["renders"].get(n) != r for n, r in receipts.items())
+            or latest.get("page_exports", {}).get(stem, {}) != previous
+            or outputs() != existing
+        ):
+            raise project.Conflict("拼版或输出已变化，请重新导出。")
+        check_inputs(latest)
+        (study.root / PAGE_DIR).mkdir(exist_ok=True)
+        result = dict(existing, key=signature)
+        files = {}
+        for fmt, payload in data.items():
+            result[fmt] = previews.sha(payload)
+            if result[fmt] != existing.get(fmt):
+                files[study.path(paths[fmt], PAGE_DIR, exists=False)] = payload
+        if result != previous:
+            latest.setdefault("page_exports", {})[stem] = result
+            files[study.state] = latest
+        install(study.meta, files)
+    return dict(figure=stem, reused=False)
 
 
 def hashes(folder):

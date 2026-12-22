@@ -67,52 +67,73 @@ export function composer() {
   let groupID,revision,selected,busy=false
   const images=new Map(), undo=new Map()
   let observer
-  return function mount(root,state,{save,image,report}) {
+  document.addEventListener('keydown',e=>{
+    if(e.key.toLowerCase()!=='z'||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||
+      e.isComposing||e.repeat||e.defaultPrevented||e.target.isContentEditable||
+      e.target.matches('input,textarea,select')||document.querySelector('dialog[open],:popover-open'))return
+    const button=document.querySelector('.composer [data-op=undo]')
+    if(button&&!busy){
+      e.preventDefault()
+      button.click()
+    }
+  })
+  return function mount(root,state,actions) {
+    const {save,image,report,inspect,exportPage}=actions
+    root.dataset.grid=state.grid_hash
+    root.dataset.generation=state.generation
     const spec=state.plate_label
     const key=state.project_file+':'+state.generation
     if(revision!==key){images.clear();undo.clear();revision=key;selected=null}
     const group=state.grid.find(g=>g.id===groupID)||state.grid[0]
     groupID=group.id
     const cells=group.plate||state.initial_plate
-    const c=cells.find(t=>t.id===selected)||cells[0]
+    let c=cells.find(t=>t.id===selected)||cells[0]
     const panels=state.grid.flatMap(g=>g.panels)
     const placed=new Set(state.grid.flatMap(g=>(g.plate||[]).map(t=>t.panel)))
     const available=panels.filter(p=>!placed.has(p.name))
-    const merge=joins(cells,c,spec)
     const dropdown=(id,label,options)=>`<div class="select"><select id="${id}" aria-label="${label}">${options}</select>${icon('down')}</div>`
     const action=(id,title,glyph)=>`<button data-op="${id}">${glyph?icon(glyph):''}${title}</button>`
-    if(undo.has(groupID)&&undo.get(groupID).after!==plateKey(group.plate))undo.delete(groupID)
-    const prior=undo.get(groupID)
+    const history=undo.get(groupID) || []
+    if(history.length&&history.at(-1).after!==plateKey(group.plate))history.length=0
+    const prior=history.at(-1)
     const tray=root.querySelector('.tray')
     const scroll=tray&&tray.dataset.id===groupID?[tray.scrollLeft,tray.scrollTop]:[0,0]
-    const edit=c.kind==='panel'?action('clear','移出分图','cross'):`
-      ${c.kind==='empty'?`<div class="row geometry">
-        ${c.col_span%2===0?action('split','对半分割','split'):''}${c.row_span%2===0?action('unstack','上下拆分'):''}
-        ${merge?dropdown('join','合并相邻',`<option value="">合并相邻</option>${merge}`):''}
-        ${c.col_span>2||c.row_span>1?action('reset','还原小格'):''}
-      </div>`:''}
-      <div class="row external"><input aria-label="外部素材名" id="asset" placeholder="外部素材名（可选）" maxlength="180" value="${html(c.note)}">
-      ${action('placeholder',c.kind==='empty'?'外部占位':'更新名称')}
-      ${c.kind==='placeholder'?`<button data-op="clear" title="清空占位" aria-label="清空占位">${icon('trash')}</button>`:''}</div>`
+    function inspector(){
+      const merge=joins(cells,c,spec)
+      const edit=c.kind==='panel'?`<div class="row panel-actions">
+          ${action('inspect','放大批注','search')}${action('clear','移出分图','cross')}</div>`:`
+        ${c.kind==='empty'?`<div class="row geometry">
+          ${c.col_span%2===0?action('split','对半分割','split'):''}${c.row_span%2===0?action('unstack','上下拆分'):''}
+          ${merge?dropdown('join','合并相邻',`<option value="">合并相邻</option>${merge}`):''}
+          ${c.col_span>2||c.row_span>1?action('reset','还原小格'):''}
+        </div>`:''}
+        <div class="row external"><input aria-label="外部素材名" id="asset" placeholder="外部素材名（可选）" maxlength="180" value="${html(c.note)}">
+        ${action('placeholder',c.kind==='empty'?'外部占位':'更新名称')}
+        ${c.kind==='placeholder'?`<button data-op="clear" title="清空占位" aria-label="清空占位">${icon('trash')}</button>`:''}</div>`
+      return `<div class="row between"><h3>${c.kind==='empty'?'空白格':c.kind==='panel'?html(c.panel):'外部占位'}</h3><small>${measure(c,spec)}</small></div>
+          ${edit}`
+    }
+    const pages=cells.filter(item=>item.kind==='panel').map(item=>item.panel)
+    const canExport=exportPage&&cells.some(item=>item.kind!=='empty')
     root.innerHTML=`<section class="composer">
       <div class="desk">
         <div class="row between desk-top">
           ${dropdown('figure-group','拼版图组',state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
           <small>180 × ${paperHeight(plateHeight(cells),spec)} mm</small>
-          <div class="row">${prior?action('undo','撤销','undo'):''}${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}</div>
+          <div class="row">${prior?action('undo','撤销','undo'):''}${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}
+            ${canExport?action('export','导出本页'):''}</div>
         </div>
         ${board(cells,spec,c.id)}
       </div>
       <div class="studio card">
-        <div class="row between"><h3>${c.kind==='empty'?'空白格':c.kind==='panel'?html(c.panel):'外部占位'}</h3><small>${measure(c,spec)}</small></div>
-        ${edit}
+        <div class="selection">${inspector()}</div>
         ${available.length ? `<div class="row between tray-title"><h3>放入分图</h3><small>${available.length} 张可用</small></div>
         <div class="tray" data-id="${html(group.id)}">${available.map(p=>`<button draggable="true" data-artwork="${html(p.name)}" title="${html(p.name)} · ${sizes(p.panel_size)} mm">
           <img draggable="false" data-art="${html(p.name)}" alt=""><span>${html(p.name)}${p.panel_size==='60x55'?'':`<small>${html(sizes(p.panel_size))}</small>`}</span></button>`).join('')}</div>` : ''}
       </div>
     </section>`
     const section=root.querySelector('.composer')
-    const redraw=()=>mount(root,state,{save,image,report})
+    const redraw=()=>mount(root,state,actions)
     const field=id=>section.querySelector(id)
     async function run(action,extra={}) {
       if(busy)return
@@ -125,8 +146,9 @@ export function composer() {
         const result=await save({group:group.id,...change,
           base_generation:state.generation,base_grid_hash:state.grid_hash})
         if(result.grid_hash===state.grid_hash)return
-        if(action==='undo')undo.delete(group.id)
-        else undo.set(group.id,{cells:group.plate||[],after:plateKey(result.cells)})
+        if(action==='undo')history.pop()
+        else history.push({cells:group.plate||[],after:plateKey(result.cells)})
+        undo.set(group.id,history)
         if(result.cells.length)group.plate=result.cells
         else delete group.plate
         state.grid_hash=result.grid_hash
@@ -144,9 +166,21 @@ export function composer() {
       const b=e.target.closest('button')
       if(!b||busy)return
       const {slot,op,artwork}=b.dataset
-      if(slot){selected=slot;redraw()}
+      if(slot&&slot!==c.id){
+        field('[aria-pressed=true]').setAttribute('aria-pressed',false)
+        b.setAttribute('aria-pressed',true)
+        selected=slot
+        c=cells.find(item=>item.id===slot)
+        field('.selection').innerHTML=inspector()
+      }
+      if(op==='inspect')return inspect(c.panel,pages)
+      if(op==='export')return exportPage(b,group.id)
       if(op)run(op)
       if(artwork)run('place',{panel:artwork})
+    }
+    section.ondblclick=e=>{
+      const slot=e.target.closest('[data-slot]')
+      if(!busy&&slot?.dataset.slot===c.id&&c.kind==='panel')inspect(c.panel,pages)
     }
     section.ondragstart=e=>{
       const b=e.target.closest('[data-artwork]')

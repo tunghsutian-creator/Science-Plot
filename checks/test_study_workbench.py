@@ -170,3 +170,66 @@ def test_app_contract():
     page = result["result"]["contents"][0]
     assert page["mimeType"] == "text/html;profile=mcp-app"
     assert "ui/initialize" in page["text"] and "script src" not in page["text"]
+
+
+def test_independent_plate_export(tmp_path, monkeypatch):
+    from sciplot_core.study import handle, plates
+
+    handle(tmp_path, {"op": "init"})
+    (tmp_path / "prepared/in.csv").write_text("X,Y\n1,2\n2,5\n3,4\n")
+    panels = [
+        dict(
+            name=f"Fig1{n}",
+            panel_size="60x55",
+            rule_id="composite_plot",
+            source="prepared/in.csv",
+            x="X",
+            y="Y",
+            layers=[dict(type="line")],
+        )
+        for n in "ab"
+    ]
+    q = handle(tmp_path, dict(op="propose", kind="create", figures=panels))
+    handle(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
+    with running(tmp_path) as server:
+        s = json.load(request(server, "state"))
+        base = dict(group="Fig1", base_generation=s["generation"], base_grid_hash=s["grid_hash"])
+        with pytest.raises(HTTPError, match="400"):
+            request(server, "plate/export", base)
+        updated = json.load(
+            request(
+                server, "plate", dict(base, edit=dict(action="place", ids=["r2c4"], panel="Fig1b"))
+            )
+        )
+        with pytest.raises(HTTPError, match="409"):
+            request(server, "plate/export", base)
+        base["base_grid_hash"] = updated["grid_hash"]
+        result = json.load(request(server, "plate/export", base))
+        assert not result["reused"] and result["figure"] == "Figure1"
+        folder = tmp_path / "拼版导出"
+        svg, pdf = folder / "Figure1.svg", folder / "Figure1.pdf"
+        assert sorted(folder.iterdir()) == [pdf, svg] and b"panel-i" in svg.read_bytes()
+        assert not (tmp_path / "投稿文件").exists()
+
+        def snapshots():
+            return {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*") if p.is_file()}
+
+        before = snapshots()
+
+        def fail(*args, **kwargs):
+            pytest.fail("unexpected page assembly")
+
+        monkeypatch.setattr(plates, "svg", fail)
+        monkeypatch.setattr(plates, "pdf", fail)
+        assert json.load(request(server, "plate/export", base))["reused"]
+        assert snapshots() == before
+        opened = []
+        monkeypatch.setattr("subprocess.run", lambda cmd, check: opened.append(cmd))
+        request(server, "reveal", dict(target="plate", figure="Figure1"))
+        assert opened == [["/usr/bin/open", "-R", str(pdf)]]
+        with pytest.raises(HTTPError):
+            request(server, "reveal", dict(target="plate", figure="../Paper"))
+        svg.write_bytes(b"external")
+        with pytest.raises(HTTPError, match="409"):
+            request(server, "plate/export", base)
+        assert svg.read_bytes() == b"external"

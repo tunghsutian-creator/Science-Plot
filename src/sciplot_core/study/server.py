@@ -15,7 +15,18 @@ from sciplot_core.cli.entrypoint import _failure
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
-from . import composer, Study, brief, handle, history, preflight, previews, proposals, recent
+from . import (
+    composer,
+    Study,
+    brief,
+    exports,
+    handle,
+    history,
+    preflight,
+    previews,
+    proposals,
+    recent,
+)
 
 UI = Path(__file__).with_name("ui")
 STATIC = {
@@ -240,6 +251,16 @@ class Handler(BaseHTTPRequestHandler):
                 return dict(recent=recent.papers(remove=data["path"]))
             case ["api", "reveal"]:
                 target = data["target"]
+                if target == "plate":
+                    from .state import read
+
+                    stem = data["figure"]
+                    study = self.server.study
+                    if stem not in read(study.state).get("page_exports", {}):
+                        raise ValueError("请先导出本页。")
+                    path = study.path(f"{exports.PAGE_DIR}/{stem}.pdf", exports.PAGE_DIR)
+                    subprocess.run(["/usr/bin/open", "-R", str(path)], check=True)
+                    return {}
                 if target == "archive":
                     path = self.server.study.root / "完整工程.zip"
                     if path.is_symlink() or not path.is_file():
@@ -263,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
                     req["lock" if data["locked"] else "unlock"] = data["panel"]
                 else:
                     req.update({k: data[k] for k in ("lock", "unlock") if k in data})
+            case ["api", "plate", "export"]:
+                return exports.page_export(self.server.study, data, self.server.renderer)
             case ["api", "plate"]:
                 return composer.save(self.server.study, data)
             case ["api", "theme"]:

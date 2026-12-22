@@ -52,7 +52,7 @@ $('#tools').onclick = () => {
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header', entry.target.offsetHeight + 'px')
 }).observe($('header'))
-function notify(message,target) {
+function notify(message,target,figure) {
   const box = $('#toast'), host = viewer.open ? viewer : document.body
   host.append(box)
   box.textContent = message
@@ -63,7 +63,7 @@ function notify(message,target) {
     button.onclick=async()=>{
       button.disabled=true
       try {
-        await api('reveal',{target})
+        await api('reveal',{target,figure})
         if(button.isConnected)box.hidden=true
       } catch(err){notify(err.message)}
     }
@@ -125,7 +125,9 @@ function render() {
   const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
   if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
-  if(tab==='compose') mountComposer(main,state,{image:preview,save:savePlate,report:notify})
+  if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
+    image:preview,save:savePlate,report:notify,inspect:openPanel,exportPage
+  })
   if (tab==='reviews') {
     main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
     paintBoard(main,preview).catch(err=>notify(err.message))
@@ -194,9 +196,9 @@ function inspect() {
   if(!group(current))return viewer.close()
   present(state,current,slides)
 }
-function openPanel(name) {
+function openPanel(name,order=visible) {
   if(!name||!group(name))return
-  if(!viewer.open)slides=visible.slice()
+  if(!viewer.open)slides=order.slice()
   current=name
   inspect()
   if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
@@ -204,7 +206,10 @@ function openPanel(name) {
 viewer.onclose=()=>{
   if(viewer.open)return
   if(redrawGallery)render()
-  tileFor(current)?.focus({preventScroll:true})
+  if(tab==='compose'){
+    if(main.dataset.grid!==state.grid_hash||main.dataset.generation!==String(state.generation))render()
+    main.querySelector('.slot[aria-pressed=true]')?.focus({preventScroll:true})
+  }else tileFor(current)?.focus({preventScroll:true})
   current=null
 }
 document.addEventListener('keydown', e => {
@@ -265,6 +270,12 @@ function choose(key) {
 }
 // Invalidate a preflight that started before this edit. Defer incoming
 // state notifications until the editor has its new grid hash.
+function exportPage(button,group){
+  return perform(button,async()=>{
+    const {figure}=await api('plate/export',{group,base_generation:state.generation,base_grid_hash:state.grid_hash})
+    return ()=>notify(`已导出 ${figure} · SVG 和 PDF`,'plate',figure)
+  })
+}
 async function savePlate(data) {
   if(busy)throw Error('请等待当前操作完成')
   busy=true

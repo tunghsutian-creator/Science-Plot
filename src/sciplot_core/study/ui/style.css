@@ -417,7 +417,11 @@ figcaption {margin-bottom:10px;font-weight:530}
 .editing .slot.placeholder[aria-pressed=true] {outline:none;box-shadow:none}
 .editing .plate-tags text {paint-order:stroke;stroke:white;stroke-width:3px;stroke-linejoin:round;text-rendering:geometricPrecision}
 .editing .slot[aria-pressed=true] span svg {color:var(--accent)}
-.studio {display:flex;flex-direction:column;gap:15px;padding:20px}
+.studio, .selection {display:flex;flex-direction:column;gap:15px}
+.studio {padding:20px}
+.panel-actions {gap:8px}
+.panel-actions button {flex:1;white-space:nowrap}
+.panel-actions [data-op=clear] {background:transparent;color:var(--quiet)}
 .studio h3 {font-size:16px}
 .studio .geometry {flex-wrap:wrap;gap:7px}
 .geometry>* {flex:1 0 auto}
@@ -449,6 +453,7 @@ figcaption {margin-bottom:10px;font-weight:530}
 @media(max-width:870px){
   .composer {display:flex;flex-direction:column;max-width:590px;margin:auto;gap:12px;align-items:stretch}
   .studio {padding:12px 15px;gap:8px}
+  .selection {gap:8px}
   .tray {display:flex;overflow-x:auto;max-height:none;scroll-snap-type:x mandatory}
   .tray button {flex:none;width:max(107px,calc((100% - 18px)/3));height:90px}
   .desk {width:min(100%,45dvh);align-self:center}
@@ -456,7 +461,10 @@ figcaption {margin-bottom:10px;font-weight:530}
   .desk-top select {font-size:16px}
   .desk-top .select {max-width:36%}
   .desk-top .row {gap:4px}
-  .desk-top:has([data-op=trim]) small {display:none}
+  .desk-top:has([data-op=trim], [data-op=export]) small {display:none}
+  .desk-top {flex-wrap:wrap}
+  .desk-top .row {margin-left:auto}
+  .desk-top:has([data-op=export]) [data-op=undo] svg {display:none}
   .desk-top button {padding-inline:7px}
   .studio .geometry>* {flex:1}
   .tray-title {padding-top:8px}

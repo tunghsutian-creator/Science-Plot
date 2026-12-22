@@ -82,7 +82,7 @@ async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
     study.project_file=paper
-    mountAppComposer(content,study,{save:data=>tool('plate',data),image:async panel=>(await tool('image',{panel})).src,
+    mountAppComposer(content,study,{inspect:openDetail,save:data=>tool('plate',data),image:async panel=>(await tool('image',{panel})).src,
       report:message=>$('#notice').textContent=message})
     return
   }
@@ -169,15 +169,15 @@ async function renderApp(ticket) {
   }
 }
 let slides=[],writing=Promise.resolve()
-function openDetail(name) {
+function openDetail(name,order) {
   if(!name)return
   selected=name
   $('#notice').textContent=''
-  slides=study.grid.flatMap(g=>g.panels.map(p=>p.name))
+  slides=order||study.grid.flatMap(g=>g.panels.map(p=>p.name))
   presentApp(study,name,slides)
 }
 const presentApp=lightbox({
-  step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
+  step:delta=>openDetail(slides[slides.indexOf(selected)+delta],slides),
   image:async panel=>(await tool('vector',{panel})).svg,
   report:message=>alertError(Error(message)),
   write(data,done){
