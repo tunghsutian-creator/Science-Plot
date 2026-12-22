@@ -218,8 +218,9 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 #pin-form button {min-width:31px;min-height:31px}
 #pin-form .save {background:var(--ink);color:var(--card)}
 #remove-pin {margin-right:auto;color:var(--alert)}
-#dock {z-index:3;max-width:100%;gap:8px}
-#note-conflict {position:absolute;bottom:calc(100% + 10px);right:0;max-width:100%;padding:12px 16px;border-radius:18px;font-size:14px}
+#dock {max-width:100%;gap:8px}
+dialog[open]:has(#note-conflict:not([hidden])) {grid-template-rows:auto minmax(0,1fr) auto auto}
+#note-conflict {max-width:min(100%,720px);padding:12px 16px;border-radius:18px;font-size:14px}
 #note-conflict span {display:block;overflow-wrap:anywhere;max-height:22dvh;overflow:auto;user-select:text;-webkit-user-select:text}
 #note-conflict .row {margin-top:8px;flex-wrap:wrap;justify-content:flex-end}
 #note-conflict button {background:var(--soft);font-size:13px}

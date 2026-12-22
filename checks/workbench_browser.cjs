@@ -331,6 +331,13 @@ async function concurrentEditors(){
   await p.goto(url)
   await p.click('.tile')
   await p.waitForSelector('#photo svg')
+  const pinch=deltaY=>p.dispatchEvent('#viewport','wheel',{ctrlKey:true,deltaY,clientX:230,clientY:265})
+  await pinch(-162)
+  assert.equal(await p.textContent('#percent'),'400%')
+  await p.dispatchEvent('#viewport','wheel',{deltaX:40,deltaY:-25})
+  assert.equal(await p.textContent('#percent'),'400%')
+  await pinch(137)
+  await p.waitForFunction(()=>document.querySelector('#percent').textContent==='100%')
   const pins=[]
   await p.route('**/api/context',async route=>{
     const data=route.request().postDataJSON()
@@ -339,6 +346,9 @@ async function concurrentEditors(){
   })
   await p.click('#point')
   await p.click('#photo svg')
+  await p.fill('#pin-text','输入中')
+  await p.dispatchEvent('#pin-text','keydown',{key:'Enter',isComposing:true})
+  assert(await p.isEditable('#pin-text'))
   await p.fill('#pin-text','exactly once')
   await p.press('#pin-text','Enter')
   assert(!await p.isEditable('#pin-text'))
@@ -385,6 +395,8 @@ async function operationOrder(){
   await p.goto(url)
   await p.click('.tile')
   await p.fill('#note','in progress')
+  await p.dispatchEvent('#note','keydown',{key:'Enter',isComposing:true})
+  assert(await p.locator('#note').evaluate(el=>el===document.activeElement))
   await open(B)
   await p.waitForFunction(()=>document.title.includes('Beta'))
   await p.click('.tile')
@@ -395,6 +407,8 @@ async function operationOrder(){
   assert.equal(await p.inputValue('#note'),'in progress')
   study(root,'context',{selected_panel:'Fig1a',note:'changed elsewhere'})
   await p.waitForSelector('#note-conflict')
+  assert(await p.evaluate(()=>document.querySelector('#viewport').getBoundingClientRect().bottom<=
+    document.querySelector('#note-conflict').getBoundingClientRect().top))
   assert.equal(await p.inputValue('#note'),'in progress')
   await p.click('#keep-note')
   assert.equal(await p.inputValue('#note'),'changed elsewhere')
@@ -408,6 +422,7 @@ async function operationOrder(){
   await p.click('[data-tab=compose]')
   let release
   const hold=new Promise(done=>release=done)
+  const initial=(await snapshot()).grid_hash
   await p.route('**/api/plate', async r=>{await hold;await r.continue()})
   await p.fill('#asset','External image')
   await p.click('[data-op=placeholder]')
@@ -418,6 +433,17 @@ async function operationOrder(){
   assert((await exported).ok())
   const state=JSON.parse(fs.readFileSync(root+'/.sciplot/study.json'))
   assert.equal(state.submission_grid,(await snapshot()).grid_hash)
+  assert.notEqual(state.submission_grid,initial)
+  if(await p.isVisible('#asset')){
+    await p.focus('#asset')
+    await p.keyboard.press('Meta+z')
+    assert.equal((await snapshot()).grid_hash,state.submission_grid)
+  }
+  await p.focus('[data-op=undo]')
+  const undo=p.waitForResponse(r=>r.url().endsWith('/api/plate')&&r.ok())
+  await p.keyboard.press('Meta+z')
+  await undo
+  assert.equal((await snapshot()).grid_hash,initial)
   const propose=size=>study(root,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':size}}})
   const a=propose('120x55'),b=propose('180x55')
   await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
@@ -431,6 +457,7 @@ async function operationOrder(){
   assert.equal((await snapshot()).context.selected_proposal,a.proposal_id)
   study(root,'accept',{proposal_id:b.proposal_id})
   await p.waitForSelector('.danger')
+  assert.doesNotMatch(await p.locator('.review').innerText(),/"code":/)
   assert.match(await p.locator('.proof figcaption').first().textContent(),/提案原版/)
   assert(await p.isDisabled('[data-action=accept]'))
   assert(await p.isEnabled('[data-action=reject]'))

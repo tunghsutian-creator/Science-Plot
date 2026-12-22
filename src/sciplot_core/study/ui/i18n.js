@@ -171,6 +171,8 @@ const english={
   "对方已清除批注": "The note was cleared elsewhere",
   "采用对方批注": "Use their note",
   "保存我的修改": "Save my edit",
+  "请核对图文间距": "Check label spacing",
+  "请核对图形边界": "Check plot bounds",
   "提案原版": "Proposal baseline",
   "原图组": "Original groups",
   "已采纳，其他提案未能更新": "Accepted. Other proposals could not be updated.",

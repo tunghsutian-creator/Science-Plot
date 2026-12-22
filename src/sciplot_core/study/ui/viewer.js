@@ -21,10 +21,10 @@ function controls(files) {
         <button class="save" aria-label="保存批注" title="保存批注">${icon('send')}</button></div>
     </div>
   </div>
+  <div id="note-conflict" class="glass" role="alert" hidden>
+    <span></span><div class="row"><button id="keep-note">${t('采用对方批注')}</button><button id="replace-note">${t('保存我的修改')}</button></div>
+  </div>
   <div id="dock" class="glass row">
-    <div id="note-conflict" class="glass" role="alert" hidden>
-      <span></span><div class="row"><button id="keep-note" data-label>采用对方批注</button><button id="replace-note" data-label>保存我的修改</button></div>
-    </div>
     <div class="row pager">${button('previous','prev','上一张')}<span id="position"></span>${button('following','next','下一张')}</div>
     <i class="divider"></i>
     <div class="row magnification">

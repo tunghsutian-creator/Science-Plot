@@ -89,7 +89,12 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
     info.change_kinds.includes('source') ? t('含数据更新') : ''
   const views=view('before',left,before)+view('after',right,after)
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`
+  const faults=info.layout_issues||[]
+  const checks=[]
+  if(faults.some(code=>/collision|overlap/.test(code)))checks.push(t('请核对图文间距'))
+  if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
   return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
+    ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     <div class="proof">${pair(mode,key,name,views,geometry)}${differences(info)}</div></section>`
 }
 
@@ -97,15 +102,16 @@ export { comparison, aligned }
 
 export function reviewMessages(p){
   const status=p.stale?`<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>`:''
-  return status+p.warnings.map(w=>`<p class="warning">${html(w.message??JSON.stringify(w))}</p>`).join('')
+  const messages=new Set(p.warnings.filter(w=>['prepared_changed','statistics_pending'].includes(w.code)).map(w=>w.message))
+  return status+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
-export function baseLabel(p){return t(p.stale?'提案原版':'当前版')}
+export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 
 export function groupChange(p){
   const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
   if(!p.before_grid)return ''
   const before=groupList(p.before_grid), after=groupList(p.grid)
-  return before===after?'':`<section class="columns"><div class="card"><h3>${t(p.stale?'原图组':'当前图组')}</h3>${before}</div>
+  return before===after?'':`<section class="columns"><div class="card"><h3>${p.stale?t('原图组'):t('当前图组')}</h3>${before}</div>
       <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
 }
 

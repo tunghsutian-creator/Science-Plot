@@ -77,7 +77,10 @@ def view(study):
     reviews = []
     for row in state["reviews"]:
         panels = {
-            n: {k: p[k] for k in ("before_size", "after_size", "change_kinds", "changes")}
+            n: {
+                k: p[k]
+                for k in ("before_size", "after_size", "change_kinds", "changes", "layout_issues")
+            }
             for n, p in row["panels"].items()
         }
         reviews.append(

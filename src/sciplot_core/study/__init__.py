@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sciplot_core.current import figure, manuscript, project, samples
+from sciplot_core.current import feedback, figure, manuscript, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
@@ -112,6 +112,10 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             reviews=[
                 dict(
                     p,
+                    panels={
+                        name: dict(row, layout_issues=feedback.layout_issues(row))
+                        for name, row in p["panels"].items()
+                    },
                     stale=proposals.stale(state, gen, p)
                     or ("rebuild" in p and p["rebuild"] != key),
                 )
