@@ -138,6 +138,7 @@ def composite_rows(fig):
         # different file digests and column positions, but keeps its named axes.
         identity = (
             path,
+            source.get("table_id"),
             digest(selection),
             source.get("sample_id"),
             tuple(

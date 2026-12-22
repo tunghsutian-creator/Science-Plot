@@ -254,6 +254,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
     used_labels = set()
+    table_ids = {}
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
         cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
@@ -423,6 +424,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         source = opts["source"]
         if isinstance(source, ScopedSource):
             details["relative_path"] = source.path.relative_to(source.root).as_posix()
+        elif layers:
+            # Standalone figures must distinguish same-name tables without saving local paths.
+            details["table_id"] = table_ids.setdefault(table.path, len(table_ids))
         records.append(
             {
                 **details,

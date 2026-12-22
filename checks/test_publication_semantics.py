@@ -215,6 +215,28 @@ def test_sample_row_overlay_preserves_single_measured_set(tmp_path):
         book.close()
 
 
+@pytest.mark.parametrize("last", [42, 43])
+def test_same_name_tables_keep_distinct_observations_after_reopen(tmp_path, last):
+    from sciplot_core.current import project
+    from sciplot_core.current.figure import build
+
+    layers = []
+    expected = []
+    for label, end in (("Control", 42), ("Treated", last)):
+        path = tmp_path / label / "trace.csv"
+        path.parent.mkdir()
+        path.write_text(f"Time (s),Force (N)\n0,0\n1,5\n2,{end}\n")
+        layers.append(dict(type="line", source=str(path), label=label))
+        expected.extend([[label, 0, 0], [label, 1, 5], [label, 2, end]])
+    layers.append(dict(layers[0], type="scatter", label="Overlay"))
+    request = dict(name="Fig1a", rule_id="composite_plot", x="Time", y="Force", layers=layers)
+    doc = project.new()
+    doc["figures"].append(build(request, doc, {}))
+    reopened, _ = project.unpack(project.pack(doc)[0])
+    assert str(tmp_path).encode() not in project.encode(reopened)
+    assert list(observations.composite_rows(reopened["figures"][0]))[1:] == expected
+
+
 def test_numeric_sample_column(tmp_path):
     make(
         tmp_path,

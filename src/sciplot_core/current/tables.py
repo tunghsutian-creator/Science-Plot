@@ -26,11 +26,15 @@ class ScopedSource:
 
 @dataclass(frozen=True)
 class Table:
-    name: str
+    path: Path
     sha256: str
     sheet: str | None
     rows: list
     selection: dict | None = None
+
+    @property
+    def name(self):
+        return self.path.name
 
     @property
     def headers(self):
@@ -125,7 +129,7 @@ def _parse(path, sheet, raw, digest):
         raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
     if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
         raise ValueError("Provide a rectangular table with a header and measurements.")
-    return Table(path.name, digest, sheet, rows)
+    return Table(path, digest, sheet, rows)
 
 
 def number(value, row, column):
