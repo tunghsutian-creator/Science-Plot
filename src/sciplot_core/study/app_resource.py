@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from sciplot_core import __version__
-from . import composer, brief, handle, previews, proposals
+from . import composer, brief, operate, previews, proposals
 
 URI = "ui://sciplot/workbench.html"
 RESOURCE = dict(
@@ -88,6 +88,7 @@ def view(study):
         )
     return dict(
         title=state["title"],
+        project_file=state["project_file"],
         context=state["context"],
         locked_panels=state["locked_panels"],
         grid=state["grid"],
@@ -119,4 +120,4 @@ def action(study, worker, args):
         return composer.save(study, args)
     if op == "context":
         return study.focus(dict(args, op=op))
-    return handle(study.root, dict(args, op=op), renderer=worker)
+    return operate(study, dict(args, op=op), renderer=worker)

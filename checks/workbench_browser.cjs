@@ -1,0 +1,146 @@
+// Run with Node and an existing Playwright installation. Uses an isolated HOME and loopback only.
+const {chromium}=require('playwright')
+const {spawn,execFileSync}=require('node:child_process')
+const fs=require('node:fs')
+const path=require('node:path')
+const {once}=require('node:events')
+const assert=require('node:assert/strict')
+const {setTimeout:delay}=require('node:timers/promises')
+const cli=process.env.SCIPLOT_TEST_COMMAND||path.resolve('skill/scripts/sciplot')
+fs.mkdirSync('.tmp_verify',{recursive:true})
+const tmp=fs.mkdtempSync(path.resolve('.tmp_verify/browser-'))
+const env={...process.env,HOME:tmp,TMPDIR:tmp}
+const A=path.join(tmp,'A'), B=path.join(tmp,'B')
+const errors=[]
+const sample='X,Y,Z\n1,1,3\n2,2,9\n3,3,5\n'
+let server,url,browser,serial=0
+function study(root,op,args={}){
+  return JSON.parse(execFileSync(cli,['study',root,'--request',JSON.stringify({op,...args}),'--json'],{env,stdio:['ignore','pipe','pipe']}))
+}
+function setup(root,title,y){
+  study(root,'init',{title})
+  fs.writeFileSync(root+'/prepared/in.csv',sample)
+  const f={name:'Fig1a',panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y,layers:[{type:'line'}]}
+  const p=study(root,'propose',{kind:'create',figures:[f]})
+  study(root,'accept',{proposal_id:p.proposal_id})
+}
+async function start(root,port='0'){
+  server=spawn(cli,['serve',root,'--port',port,'--no-open'],{env,stdio:['ignore','pipe','inherit']})
+  url=(await once(server.stdout,'data'))[0].toString().trim()
+  assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+  if(port!=='0')assert.equal(new URL(url).port,port)
+}
+async function stop(){
+  if(server?.exitCode===null&&server.signalCode===null){
+    const end=once(server,'exit')
+    server.kill('SIGINT')
+    await end
+  }
+}
+async function rpc(method,params){
+  const res=await fetch(url+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+    body:JSON.stringify({jsonrpc:'2.0',id:++serial,method,params})})
+  const {result,error}=await res.json()
+  assert(!error&&!result.isError,JSON.stringify(error||result?.structuredContent?.message))
+  return result
+}
+const call=(name,args)=>rpc('tools/call',{name:'sciplot_'+name,arguments:args})
+async function page(){
+  const p=await browser.newPage({viewport:{width:1280,height:860},locale:'zh-CN'})
+  p.setDefaultTimeout(12000)
+  p.on('pageerror',e=>errors.push(e.message))
+  p.on('console',m=>{if(['warning','error'].includes(m.type()))errors.push(m.text())})
+  return p
+}
+async function reconnect(){
+  const p=await page()
+  await p.goto(url)
+  await p.click('.tile')
+  await p.fill('#note','draft A')
+  await p.waitForSelector('#photo svg')
+  assert.match(await p.title(),/Alpha/)
+  const port=new URL(url).port
+  await stop()
+  await start(B,port)
+  await p.waitForFunction(()=>document.title.includes('Beta'))
+  await p.locator('.tile').click()
+  assert.equal(await p.inputValue('#note'),'original B')
+  await p.close()
+}
+async function embedded(){
+  const p=await page()
+  let hold
+  const writes=[]
+  await p.exposeFunction('relay',async({method,params})=>{
+    if(method==='ui/initialize')return {hostContext:{locale:'zh-CN'}}
+    const r=await rpc(method,params)
+    const a=params.arguments
+    if(a.action==='context')writes.push(a)
+    if(a.action==='plate'&&hold){hold.arrived();await hold.wait}
+    return r
+  })
+  const {contents}=await rpc('resources/read',{uri:'ui://sciplot/workbench.html'})
+  await p.setContent('<iframe style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>')
+  await p.evaluate(html=>{
+    const frame=document.querySelector('iframe')
+    window.onmessage=async({data:m,source})=>{
+      if(m.id)source.postMessage({jsonrpc:'2.0',id:m.id,result:await window.relay(m)},'*')
+    }
+    frame.srcdoc=html
+  },contents[0].text)
+  const app=p.frameLocator('iframe')
+  const open=async(root,title)=>{
+    const params=await call('open_workbench',{paper:root})
+    await p.evaluate(params=>document.querySelector('iframe').contentWindow.postMessage({
+      jsonrpc:'2.0',method:'ui/notifications/tool-result',params},'*'),params)
+    await app.locator('h1').filter({hasText:title}).waitFor()
+  }
+  await open(A,'Alpha')
+  await app.locator('.tile').click()
+  await app.locator('#note').fill('private A')
+  await open(B,'Beta')
+  await app.locator('.tile').click()
+  assert.equal(await app.locator('#note').inputValue(),'original B')
+  await app.locator('#exit-view').click()
+  assert(writes.some(w=>w.paper===A&&w.note==='private A'))
+  assert.equal(study(A,'brief').context.panel_notes.Fig1a,'private A')
+  assert.equal(study(B,'brief').context.panel_notes.Fig1a,'original B')
+  for(const [root,note] of [[A,'private asset'],[B,'shared']]){
+    const data=(await call('open_workbench',{paper:root})).structuredContent
+    await call('app',{paper:root,action:'plate',group:'Fig1',base_generation:data.generation,
+      base_grid_hash:data.grid_hash,cells:[{kind:'placeholder',row:0,col:0,note}]})
+  }
+  await open(A,'Alpha')
+  await app.locator('#compose').click()
+  await app.locator('#asset').fill('shared')
+  hold={}
+  const arrived=new Promise(done=>hold.arrived=done)
+  hold.wait=new Promise(done=>hold.release=done)
+  await app.locator('[data-op=placeholder]').click()
+  await Promise.race([arrived,delay(5000,null,{ref:false}).then(()=>{throw Error('No plate save')})])
+  await open(B,'Beta')
+  await app.locator('#compose').click()
+  await app.locator('#asset').waitFor()
+  hold.release()
+  await app.locator('#sheets').click()
+  await app.locator('#compose').click()
+  assert.equal(await app.locator('[data-op=undo]').count(),0)
+  assert.equal(await app.locator('#asset').inputValue(),'shared')
+  await p.close()
+}
+async function check(){
+  setup(A,'Alpha','Y')
+  setup(B,'Beta','Z')
+  study(B,'context',{selected_panel:'Fig1a',note:'original B'})
+  await start(A)
+  browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await reconnect()
+  await embedded()
+  assert.deepEqual(errors,[])
+  console.log('PASS: restart, note ownership, delayed plate undo')
+}
+check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
+  await browser?.close()
+  await stop()
+  fs.rmSync(tmp,{recursive:true})
+})

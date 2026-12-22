@@ -9,7 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 import threading
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
+from uuid import uuid4
 import webbrowser
 
 from sciplot_core.cli.entrypoint import _failure
@@ -168,7 +169,7 @@ class Sidecar(ThreadingHTTPServer):
 
         self.app = QApplication.instance() or QApplication([])
         self.transition = threading.RLock()
-        self.study_epoch = 0
+        self.study_epoch = uuid4().hex
         self.study, self.title = checked_study(path)
         self.renderer = Renderer()
         self.stopped = threading.Event()
@@ -218,7 +219,7 @@ class Sidecar(ThreadingHTTPServer):
     def activate(self, target, title):
         with self.transition:
             self.study, self.title = target, title
-            self.study_epoch += 1
+            self.study_epoch = uuid4().hex
             return self.study_epoch
 
     def run(self):
@@ -296,6 +297,13 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/recent":
             return self.send(200, encode_json_line(dict(recent=recent.papers())))
         w, epoch = self.server.active()
+        query = parse_qs(urlsplit(self.path).query)
+        if "epoch" in query and query["epoch"] != [epoch]:
+            raise project.Conflict("论文已切换，请刷新后重试。")
+        if "v" in query:
+            with w.locked():
+                if query["v"] != [w.view_document()[1]]:
+                    raise project.Conflict("分图已更新，请刷新后重试。")
         if route == "/api/delivery/proof.pdf":
             return self.send(200, preflight.proof(w), "application/pdf")
         if route == "/api/state":
@@ -337,8 +345,8 @@ class Handler(BaseHTTPRequestHandler):
         data = decode_json(self.rfile.read(size)) if size else {}
         if not isinstance(data, dict):
             raise ValueError("Expected a JSON object.")
-        epoch = data.pop("study_epoch", 0)
-        if type(epoch) is not int:
+        epoch = data.pop("study_epoch", None)
+        if not isinstance(epoch, str):
             raise project.Conflict("论文已切换，请刷新后重试。")
         if parts == ["api", "switch"]:
             result = dict(study_epoch=self.server.switch(data["path"], epoch)[0])

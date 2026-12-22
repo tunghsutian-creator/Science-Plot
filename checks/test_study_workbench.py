@@ -33,7 +33,9 @@ def request(server, route, data=None, origin=True):
     return urlopen(
         Request(
             server.url + "/api/" + route,
-            data=json.dumps(data).encode() if data is not None else None,
+            data=json.dumps({"study_epoch": server.study_epoch, **data}).encode()
+            if data is not None
+            else None,
             headers=headers,
         ),
         timeout=6,
@@ -60,6 +62,7 @@ def test_switch_stream_epoch_and_port(tmp_path):
     b.init()
     with running(a.root) as server, Sidecar(b.root, server.server_port) as fallback:
         assert server.server_port != fallback.server_port
+        first = server.study_epoch
         with request(server, "events") as events:
             assert events.readline() == b"data: ready\n"
             events.readline()
@@ -69,14 +72,16 @@ def test_switch_stream_epoch_and_port(tmp_path):
             for invalid in ["relative", str(tmp_path)]:
                 with pytest.raises(HTTPError):
                     request(server, "switch", dict(path=invalid))
-            assert server.study_epoch == 0 and server.study.root == a.root
-            assert json.load(request(server, "switch", dict(path=str(b.root))))["study_epoch"] == 1
+            assert server.study_epoch == first and server.study.root == a.root
+            assert (
+                json.load(request(server, "switch", dict(path=str(b.root))))["study_epoch"] != first
+            )
             assert events.readline() == b"data: switched\n"
             events.readline()
             assert events.readline() == b"data: ready\n"
             events.readline()
             with pytest.raises(HTTPError) as stale:
-                request(server, "context", dict(study_epoch=0, selected_group="stale"))
+                request(server, "context", dict(study_epoch=first, selected_group="stale"))
             assert stale.value.code == 409
             assert json.load(request(server, "state"))["title"] == "b"
             b.focus(dict(selected_group="SI"))
@@ -295,12 +300,13 @@ def test_first_paper_without_recent_or_reinit(tmp_path):
     assert not (root / "Paper.sciplot").exists()
     assert init(root)["isError"]
     with running(root) as server:
+        first = server.study_epoch
         other = tmp_path / "Other"
         result = call(
             root, None, dict(name="sciplot_study_init", arguments=dict(paper=str(other))), server
         )
         assert not result["isError"]
-        assert server.active()[0].root == other and server.study_epoch == 1
+        assert server.active()[0].root == other and server.study_epoch != first
 
 
 def test_connect_separate_clients(tmp_path, monkeypatch):
@@ -380,8 +386,8 @@ def test_mcp_does_not_block_or_cross_switch(tmp_path, monkeypatch):
             now = pool.submit(lambda: json.load(request(server, "state")))
             assert now.result(timeout=2)["title"] == "a"
             assert json.load(request(server, "context", dict(selected_group="SI")))["ok"]
-            for i, study in enumerate([b, a]):
-                request(server, "switch", dict(path=str(study.root), study_epoch=i))
+            for study in [b, a]:
+                request(server, "switch", dict(path=str(study.root)))
         finally:
             release.set()
         assert future.result()["isError"]
@@ -410,3 +416,51 @@ def test_workbench_language_catalog():
     expected.update(re.findall(r"button\('[a-z-]+','[a-z-]+','([^']+)'\)", source))
     assert expected == words.keys()
     assert all(words.values())
+
+
+def test_previous_instance_is_stale(tmp_path):
+    a, b = (Study(tmp_path / name) for name in ("first", "second"))
+    a.init()
+    b.init()
+    with running(a.root) as old:
+        token = json.load(request(old, "state"))["study_epoch"]
+    with running(b.root) as new:
+        with pytest.raises(HTTPError) as err:
+            request(new, "context", dict(study_epoch=token, selected_group="SI"))
+        assert err.value.code == 409
+        assert b.snapshot()[1]["selected_group"] == "Fig1"
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_stdio_switch_while_staging(tmp_path, monkeypatch, explicit):
+    from sciplot_core.study import mcp, previews
+    from sciplot_core.plot_backends.managed import Renderer
+
+    a, b = (Study(tmp_path / name) for name in ("first", "second"))
+    b.init()
+    a.init()
+    (a.root / "prepared/series.csv").write_text("x,y\n1,2\n2,3\n3,4\n")
+
+    def change(*args, **kw):
+        recent.papers(b, "second")
+        recent.papers(a, "first")
+        return render(*args, **kw)
+
+    render = previews.render
+    monkeypatch.setattr(previews, "render", change)
+    fig = dict(
+        name="Fig1a",
+        rule_id="composite_plot",
+        source="prepared/series.csv",
+        x="x",
+        y="y",
+        layers=[dict(type="line")],
+    )
+    args = dict(kind="create", figures=[fig])
+    if explicit:
+        args["paper"] = str(a.root)
+    with Renderer() as worker:
+        result = mcp.call(None, worker, dict(name="sciplot_study_propose", arguments=args))
+    assert result["isError"] is not explicit
+    assert bool(list(a.proposals.iterdir())) == explicit
+    assert not list(b.proposals.iterdir())

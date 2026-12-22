@@ -1,5 +1,6 @@
 """One per-user MRU list shared by CLI and workbench processes."""
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from sciplot_core.current import project
@@ -33,6 +34,26 @@ def latest():
     if not rows:
         raise ValueError("请用 sciplot serve 指定已有论文目录。")
     return rows[0]["path"]
+
+
+def bound():
+    """Pin an implicit stdio request to one selection, including A → B → A."""
+    from .state import Study
+
+    rows = papers()
+    if not rows:
+        raise ValueError("请用 sciplot serve 指定已有论文目录。")
+    selection = rows[0]
+    root = Path.home() / ".sciplot"
+
+    @contextmanager
+    def publish():
+        with project.directory_lock(root):
+            if read(root / "recent.json")[:1] != [selection]:
+                raise project.Conflict("论文已切换，请刷新后重试。")
+            yield
+
+    return Study(selection["path"], publish=publish)
 
 
 def resolve(selector):

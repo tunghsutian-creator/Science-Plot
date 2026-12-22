@@ -248,11 +248,14 @@ def invoke(path, worker, op, args, server):
         if server:
             server.activate(study, result["title"])
         return answer(result)
-    study = (
-        server.bound()
-        if server and not selector
-        else Study(recent.resolve(selector) if selector or not path else path)
-    )
+    if selector:
+        study = Study(recent.resolve(selector))
+    elif server:
+        study = server.bound()
+    elif path:
+        study = Study(path)
+    else:
+        study = recent.bound()
     if op == "switch":
         if server:
             _, title = server.switch(str(study.root))

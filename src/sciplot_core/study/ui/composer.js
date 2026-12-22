@@ -65,7 +65,7 @@ function joins(cells,c,spec) {
 const plateKey=cells=>JSON.stringify(cells,['row','col','row_span','col_span','kind','panel','note'])
 
 export function composer() {
-  let groupID,revision,selected,busy=false
+  let groupID,session,selected,active
   const images=new Map(), undo=new Map()
   let observer
   document.addEventListener('keydown',e=>{
@@ -73,7 +73,7 @@ export function composer() {
       e.isComposing||e.repeat||e.defaultPrevented||e.target.isContentEditable||
       e.target.matches('input,textarea,select')||document.querySelector('dialog[open],:popover-open'))return
     const button=document.querySelector('.composer [data-op=undo]')
-    if(button&&!busy){
+    if(button&&!session.busy){
       e.preventDefault()
       button.click()
     }
@@ -84,7 +84,13 @@ export function composer() {
     root.dataset.generation=state.generation
     const spec=state.plate_label
     const key=state.project_file+':'+state.generation
-    if(revision!==key){images.clear();undo.clear();revision=key;selected=null}
+    if(session?.key!==key){
+      images.clear()
+      undo.clear()
+      session={key,busy:false}
+      selected=groupID=null
+    }
+    const owner=session
     const group=state.grid.find(g=>g.id===groupID)||state.grid[0]
     groupID=group.id
     const cells=group.plate||state.initial_plate
@@ -135,10 +141,11 @@ export function composer() {
     </section>`
     const section=root.querySelector('.composer')
     const redraw=()=>mount(root,state,actions)
+    active={state,section,redraw}
     const field=id=>section.querySelector(id)
     async function run(action,extra={}) {
-      if(busy)return
-      busy=true
+      if(owner!==session||owner.busy)return
+      owner.busy=true
       section.inert=true
       try{
         const edit={action,ids:[c.id],...extra}
@@ -146,7 +153,7 @@ export function composer() {
         const change=action==='undo'?{cells:prior.cells}:{edit}
         const result=await save({group:group.id,...change,
           base_generation:state.generation,base_grid_hash:state.grid_hash})
-        if(result.grid_hash===state.grid_hash)return
+        if(owner!==session||result.grid_hash===state.grid_hash)return
         if(action==='undo')history.pop()
         else history.push({cells:group.plate||[],after:plateKey(result.cells)})
         undo.set(group.id,history)
@@ -154,9 +161,9 @@ export function composer() {
         else delete group.plate
         state.grid_hash=result.grid_hash
         if(groupID===group.id)selected=edit.ids[0]
-        if(section.isConnected)redraw()
-      }catch(err){report(err.message)}
-      finally{busy=false;section.inert=false}
+        if(active.state===state&&active.section.isConnected)active.redraw()
+      }catch(err){if(owner===session)report(err.message)}
+      finally{owner.busy=false;section.inert=false}
     }
     section.onchange=e=>{
       if(e.target.id==='figure-group'){groupID=e.target.value;selected=null;redraw()}
@@ -165,7 +172,7 @@ export function composer() {
     section.onkeydown=e=>{if(e.target.id==='asset'&&e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();run('placeholder')}}
     section.onclick=e=>{
       const b=e.target.closest('button')
-      if(!b||busy)return
+      if(!b||owner.busy)return
       const {slot,op,artwork}=b.dataset
       if(slot&&slot!==c.id){
         field('[aria-pressed=true]').setAttribute('aria-pressed',false)
@@ -181,7 +188,7 @@ export function composer() {
     }
     section.ondblclick=e=>{
       const slot=e.target.closest('[data-slot]')
-      if(!busy&&slot?.dataset.slot===c.id&&c.kind==='panel')inspect(c.panel,pages)
+      if(!owner.busy&&slot?.dataset.slot===c.id&&c.kind==='panel')inspect(c.panel,pages)
     }
     section.ondragstart=e=>{
       const b=e.target.closest('[data-artwork]')

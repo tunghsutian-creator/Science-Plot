@@ -24,7 +24,7 @@ export function panelCard(p,state,anchor='',src='') {
 
 export function panelsView(groups,state) {
   const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
-    `/api/preview/${url(p.name)}.png?v=${state.generation}`)).join(''))
+    `/api/preview/${url(p.name)}.png?v=${state.generation}&epoch=${state.study_epoch}`)).join(''))
   return `<div class="grid">${rows.join('')}</div>`
 }
 

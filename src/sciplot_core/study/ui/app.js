@@ -29,7 +29,7 @@ const active = () => state.reviews.find(p => p.proposal_id === reviewId) ?? stat
 const isSI = g => /^(si($|[\s_.\d-])|s\d|fig(?:ure)?\s*s\d|supplement|supporting|补充|附图)/i.test(g.id) ||
   /^(si\b|supplement|supporting|补充|附图)/i.test(g.title)
 const label = g => g.id.replace(/^fig(?:ure)?\s*(\d+)$/i,'Fig $1')
-const preview = (name, kind = 'preview') => `/api/${kind}/${url(name)}.png?v=${state.generation}`
+const preview = (name, kind = 'preview') => `/api/${kind}/${url(name)}.png?v=${state.generation}&epoch=${state.study_epoch}`
 
 for (const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon))
 function theme(value) {
@@ -257,7 +257,7 @@ function figures(scopes,todos) {
 const present=lightbox({
   files:true, write:context, report:notify,
   image:async name=>{
-    const res=await fetch('/api/svg/'+url(name)+'.svg')
+    const res=await fetch('/api/svg/'+url(name)+'.svg?epoch='+state.study_epoch+'&v='+state.generation)
     if(!res.ok)throw Error((await res.json()).message)
     return res.text()
   },

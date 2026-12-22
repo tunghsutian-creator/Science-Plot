@@ -21,7 +21,7 @@ function updateLanguage(){
   if($('#viewer').open)presentApp(study,selected,slides)
 }
 document.addEventListener('localechange',updateLanguage)
-let seq=0, epoch=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
+let seq=0, epoch=0, transition=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
 updateLanguage()
 const pending=new Map()
 const send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*')
@@ -32,8 +32,8 @@ function rpc(method,params) {
     send({method,params,id})
   })
 }
-async function tool(action,args={}) {
-  const result=await rpc('tools/call',{name:'sciplot_app',arguments:{paper,action,...args}})
+async function tool(action,args={},target=paper) {
+  const result=await rpc('tools/call',{name:'sciplot_app',arguments:{paper:target,action,...args}})
   if(result.isError) throw failure(result.structuredContent)
   return result.structuredContent
 }
@@ -63,14 +63,15 @@ window.addEventListener('message',e=>{
   else if(method==='ui/resource-teardown')send({id,result:{}})
 })
 async function load(data) {
-  const ticket=++epoch
+  const ticket=++transition, target=data.app.paper
   if($('#viewer').open)$('#viewer').close()
-  if(paper!==data.app.paper){imagesApp.clear();reasons.clear()}
-  paper=data.app.paper
+  const next=data.reviews?data:await tool('view',{},target)
+  if(ticket!==transition)return
+  if($('#viewer').open)$('#viewer').close()
+  if(paper!==target){imagesApp.clear();reasons.clear()}
+  paper=target
   reviewID=data.app.proposal_id
-  const state=data.reviews?data:await tool('view')
-  if(ticket!==epoch)return
-  study=state
+  study=next
   reviewGrid=study.grid_hash
   selected=data.app.panel || study.context.selected_panel
   groupIndex=Math.max(0,study.grid.findIndex(g=>g.panels.some(p=>p.name===selected)))
@@ -105,7 +106,6 @@ function select(items,index,onchange,label=t('切换图组')) {
 async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
-    study.project_file=paper
     mountAppComposer(content,study,{inspect:openDetail,save:data=>tool('plate',data),image:imageFor,
       report:message=>$('#notice').textContent=message})
     return
@@ -166,12 +166,15 @@ async function renderApp(ticket) {
       for(const button of form.querySelectorAll('button'))button.disabled=true
       try {
         await tool(action,{proposal_id,reason:form.querySelector('input').value})
+        if(ticket!==epoch)return
         reasons.delete(proposal_id)
         imagesApp.clear()
-        study=await tool('view')
+        const next=await tool('view')
+        if(ticket!==epoch)return
+        study=next
         reviewGrid=study.grid_hash
         show(r.plates.length?'compose':'sheets')
-      }catch(err){show('review');alertError(err)}
+      }catch(err){if(ticket===epoch){show('review');alertError(err)}}
     }
     return
   }
@@ -205,10 +208,10 @@ const presentApp=lightbox({
   image:async panel=>(await tool('vector',{panel})).svg,
   report:message=>alertError(Error(message)),
   write(data,done){
-    const ticket=epoch
+    const target=paper
     writing=writing.then(async()=>{
-      const result=await tool('context',data)
-      if(ticket!==epoch)return
+      const result=await tool('context',data,target)
+      if(target!==paper)return
       study.context=result.context
       study.locked_panels=result.locked_panels
       done?.()
@@ -221,7 +224,7 @@ const presentApp=lightbox({
         card.querySelector('.caption').innerHTML=info.caption
       }
       if($('#viewer').open)presentApp(study,selected,slides)
-    }).catch(alertError)
+    }).catch(err=>{if(target===paper)alertError(err)})
   }
 })
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)

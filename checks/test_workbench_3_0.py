@@ -365,7 +365,9 @@ def test_loopback_sse_and_external_proposal(paper):
                 Request(
                     server.url + "/api/" + path,
                     headers={"Content-Type": "application/json", **headers},
-                    data=json.dumps(data).encode() if data is not None else None,
+                    data=json.dumps(dict(data, study_epoch=server.study_epoch)).encode()
+                    if data is not None
+                    else None,
                 ),
                 timeout=10,
             )

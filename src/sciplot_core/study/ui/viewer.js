@@ -38,21 +38,21 @@ export function lightbox({write,step,image,report,files=false}) {
   bindLabels(dialog)
   const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note')
   const pins=annotations(write), canvas=canvasView(step,pins), drafts=new Map()
-  let name, revision, feedback
+  let name, revision, feedback, draftKey
   $('#exit-view').onclick=()=>dialog.close()
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
   lock.onclick=()=>write({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
   function changed() {
-    drafts.set(name,note.value)
+    drafts.set(draftKey,note.value)
     clear.hidden=!note.value
   }
   function saveNote() {
-    if(!drafts.has(name))return
-    const target=name, draft=note.value
+    if(!drafts.has(draftKey))return
+    const target=name, key=draftKey, draft=note.value
     write({selected_panel:target,note:draft.trim()},()=>{
-      if(drafts.get(target)===draft)drafts.delete(target)
-      if(target!==name||note.value!==draft)return
+      if(drafts.get(key)===draft)drafts.delete(key)
+      if(key!==draftKey||note.value!==draft)return
       $('#annotation > svg').outerHTML=icon('tick')
       clearTimeout(feedback)
       feedback=setTimeout(()=>{$('#annotation > svg').outerHTML=icon('note')},1100)
@@ -104,6 +104,7 @@ export function lightbox({write,step,image,report,files=false}) {
   return function show(state,panel,slides) {
     if(panel!==name)note.blur()
     name=panel
+    draftKey=JSON.stringify([state.project_file,panel])
     const index=slides.indexOf(name), locked=state.locked_panels.includes(name)
     if(!dialog.open)dialog.showModal()
     $('#position').textContent=`${index+1}/${slides.length}`
@@ -114,11 +115,12 @@ export function lightbox({write,step,image,report,files=false}) {
     lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
     if(files){
-      $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'
-      $('#get-svg').href='/api/svg/'+url(name)+'.svg'
+      const query='?epoch='+state.study_epoch+'&v='+state.generation
+      $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'+query
+      $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query
       $('#get-svg').download=name+'.svg'
     }
-    const id=JSON.stringify([state.generation,name])
+    const id=JSON.stringify([draftKey,state.generation])
     if(id!==revision) {
       revision=id
       canvas.clear()
@@ -126,7 +128,7 @@ export function lightbox({write,step,image,report,files=false}) {
       $('#annotation > svg').outerHTML=icon('note')
       load(id)
     }
-    const value=drafts.get(name)??state.context.panel_notes[name]??''
+    const value=drafts.get(draftKey)??state.context.panel_notes[name]??''
     if(note.value!==value)note.value=value
     clear.hidden=!value
     pins.sync(name,state.context.panel_pins[name]??[])
