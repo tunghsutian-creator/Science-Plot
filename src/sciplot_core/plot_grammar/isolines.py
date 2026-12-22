@@ -8,11 +8,33 @@ from sciplot_core.policy.visual_identity import VIRIDIS
 from .domain_values import linear_ticks
 
 
+def side(a, b, point):
+    return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0])
+
+
+def validate_mesh(faces):
+    """A separating edge permits shared boundaries but rules out overlapping interior."""
+    active = []
+    for face in sorted(faces, key=lambda tri: min(p[0] for p in tri)):
+        left = min(p[0] for p in face)
+        active = [(x, other) for x, other in active if x > left]
+        for _, other in active:
+            if not any(
+                all(side(a, b, p) <= 1e-14 for p in test)
+                for tri, test in ((face, other), (other, face))
+                for a, b in pairwise((*tri, tri[0]))
+            ):
+                raise ValueError("Overlapping mesh faces.")
+        active.append((max(p[0] for p in face), face))
+        yield face
+
+
 def mesh(points, triangles):
     if len({p[:2] for p in points}) != len(points):
         raise ValueError("Field coordinates must be unique.")
     if triangles is not None:
         seen = set()
+        faces = []
         for face in triangles:
             if (
                 len(set(face)) != 3
@@ -23,10 +45,11 @@ def mesh(points, triangles):
                 raise ValueError("Use distinct triangles of three zero-based point indices.")
             seen.add(tuple(sorted(face)))
             p, q, r = (points[i] for i in face)
-            cross = (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])
+            cross = side(p, q, r)
             if abs(cross) < 1e-14:
                 raise ValueError("Degenerate triangular cell.")
-            yield (p, q, r) if cross > 0 else (p, r, q)
+            faces.append((p, q, r) if cross > 0 else (p, r, q))
+        yield from validate_mesh(faces)
         return
     grid = {p[:2]: p for p in points}
     xs, ys = (sorted({p[k] for p in points}) for k in (0, 1))

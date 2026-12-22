@@ -139,7 +139,12 @@ def deliver(study, req):
                 )
             )
         )
-        report = manuscript.run(request, output_dir=stage)
+        baseline = {}
+        if old.get("delivery") == str(dest) and dest.is_dir():
+            previous = manuscript.receipt(dest, old["manifest_sha256"])
+            if previous["panels"].keys() <= manuscript.named_panels(doc).keys():
+                baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
+        report = manuscript.run(request, output_dir=stage, **baseline)
         digest = report["manifest_sha256"]
         verified = manuscript.run(request, verify=stage, manifest_sha256=digest)["verified"]
         result = dict(generation=gen, verified=verified, delivery=str(dest), manifest_sha256=digest)
@@ -177,6 +182,10 @@ def handle(path, request, *, renderer=None):
         return study.init(request.get("title"))
     if op in ("brief", "status"):
         return brief(study)
+    if op == "rebuild":
+        from .rebuild import rebuild
+
+        return rebuild(study, renderer)
     if op == "gc":
         from . import gc
 

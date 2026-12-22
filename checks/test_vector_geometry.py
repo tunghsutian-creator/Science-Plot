@@ -79,6 +79,10 @@ def test_missing_and_saddles():
     assert list(mesh([(0, 0, 0), (1, 0, 2), (1, 1, 1)], None)) == []
     with pytest.raises(ValueError):
         list(mesh([(0, 0, 0), (0, 0, 1)], None))
+    points = [(0, 0, 1), (1, 0, 2), (0, 1, 2), (1, 1, 2), (0.25, 0.25, 1)]
+    assert len(list(mesh(points, [[0, 1, 2], [1, 2, 3]]))) == 2
+    with pytest.raises(ValueError, match="Overlapping"):
+        list(mesh(points, [[0, 1, 2], [4, 1, 3]]))
     columns = dict(
         x={"values": [0, 1, 1, 0]},
         y={"values": [0, 0, 1, 1]},
@@ -135,7 +139,7 @@ def test_projection(project, mode):
     if mode == "polar":
         assert len(rows) == 4 and "90°" in text
     else:
-        assert "100" in text
+        assert len(rows) == 4 and "100" in text
     assert handle(project, dict(op="deliver"))["verified"] == 1
 
 

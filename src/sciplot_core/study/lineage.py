@@ -60,7 +60,11 @@ def tables(doc, paths):
             if "link" not in src and key in named:
                 raise ValueError("A table ID collides with an independent prepared path.")
             path = src.get("relative_path") or paths.get(key, "prepared/" + src["file"])
-            item = dict(path=path, sha256=named.get(key, {}).get("sha256", origin["sha256"]))
+            digest = named.get(key, {}).get("sha256", origin["sha256"])
+            check = doc.get("prepared_checks", {}).get(key)
+            if check and digest in check["origins"]:
+                digest = check["sha256"]
+            item = dict(path=path, sha256=digest)
             if result.setdefault(key, item) != item:
                 raise ValueError(f"Use one prepared snapshot per table: {key}")
     return result
@@ -182,13 +186,21 @@ def ambiguous(study, state, doc):
 
 def detect_drift(study, state, doc, links):
     drift = ambiguous(study, state, doc)
+    scanned = {}
     for entries, field, code, status in (
         (state["raw_files"], "raw_id", "raw_changed", "stale_upstream"),
         (state["scripts"], "script_id", "script_changed", "stale_script"),
         (links["tables"], "table", "prepared_changed", "needs_refresh"),
     ):
         for name, info in entries.items():
-            actual = disk_hash(study, info["path"])
+            if info["path"] not in scanned:
+                scanned[info["path"]] = disk_hash(study, info["path"])
+            actual = scanned[info["path"]]
+            if field == "table" and state.get("equivalent_inputs", {}).get(name) == [
+                info["sha256"],
+                actual,
+            ]:
+                continue
             if actual != info["sha256"]:
                 drift.append(
                     dict(

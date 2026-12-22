@@ -1,0 +1,176 @@
+"""Refresh a frozen set of prepared measurements through normal proposal review."""
+
+from copy import deepcopy
+from sciplot_core.current import changes, external_stats, figure, project, revision
+from sciplot_core.current.tables import dataset, snapshot, ScopedSource
+from sciplot_core.rendering_contract.quantities import canonical_unit
+from . import lineage, proposals
+from .state import read, install
+
+
+class StatisticsPending(ValueError):
+    """An external summary cannot be reconstructed by a renderer."""
+
+
+def rebind(edit, study, f, src, path):
+    """Use the exact stored column names, units and row policies; never infer new channels."""
+    ds = f["datasets"][src["dataset_id"]]
+    ref = ds["provenance"]["sources"][0]
+    rows = ref["table_selection"]
+    table = snapshot(study.path(path, "prepared"), rows["sheet"], edit.cache)
+    old = ds["columns"]
+    indices = {}
+    for key, column in old.items():
+        matches = [i for i, name in enumerate(table.headers) if name == column["label"]]
+        if len(matches) != 1:
+            raise ValueError(
+                f"{path}: missing or ambiguous column {column['label']}. Rebind it explicitly."
+            )
+        indices[key] = matches[0]
+    for field in ("unit_row", "sample_row"):
+        i = rows.get(field)
+        if i is None:
+            continue
+        for key, col in indices.items():
+            value = str(table.rows[i][col] or "").strip()
+            if field == "unit_row":
+                value = canonical_unit(value)
+            expected = old[key]["unit"] if field == "unit_row" else src["sample"]
+            if value != expected:
+                raise ValueError(f"{path} changed {field}. Rebind the input explicitly.")
+    values, region, categories = dataset(
+        table,
+        indices,
+        {k: c["unit"] for k, c in old.items()},
+        start=rows["data_start_row"],
+        sample_row=rows.get("sample_row"),
+        unit_row=rows.get("unit_row"),
+        categorical="categories" in src,
+        grouped="boxes" in src,
+        single_point=len(old["x"]["values"]) == 1,
+    )
+    if categories != src.get("categories", []):
+        raise ValueError(f"{path} changed sample order. Rebind the input explicitly.")
+    if values == old:
+        return False
+    if "y_low" in values and any(
+        not lo <= y <= hi
+        for lo, y, hi in zip(*(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True)
+    ):
+        raise ValueError("Intervals must enclose each observation.")
+    if src.keys() & {"statistics", "boxes", "box_review", "mean_evidence", "radar_values"}:
+        raise StatisticsPending(f["name"], path)
+    ds["columns"] = values
+    ref.update(
+        sha256=table.sha256,
+        table_selection=region,
+        column_indices=indices,
+        rows=list(range(region["data_start_row"], region["data_end_row"])),
+    )
+    if "z" in values and "composition" not in f:
+        from sciplot_core.current.figure import grid_values
+
+        mark = f["spec"]["views"][0]["layers"][0]["marks"][0]
+        if grid_values(values) != mark["grid"]:
+            raise ValueError("Changing the scalar mesh requires an explicit revision.")
+        if mark.get("automatic_color_range"):
+            z = values["z"]["values"]
+            mark["color_range"] = [min(z), max(z)]
+    return True
+
+
+def prepare(study, base, generation, changeset):
+    doc = deepcopy(base)
+    edit = changes.Edit(doc, generation)
+    named = doc.get("paper", {}).get("tables", {})
+    refresh = [
+        dict(table=k, source=ScopedSource(study.root, study.path(r["path"], "prepared")))
+        for k, r in changeset.items()
+        if k in named
+    ]
+    if refresh:
+        revision.refresh(edit, dict(refresh=refresh))
+    checked = {}
+    for f in doc["figures"]:
+        modified = False
+        for src in f["sources"]:
+            key = lineage.table_key(src)
+            if "link" in src or key not in changeset:
+                continue
+            row = changeset[key]
+            if rebind(edit, study, f, src, row["path"]):
+                modified = True
+            ref = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+            checked.setdefault(key, set()).add(ref["sha256"])
+        if modified:
+            edit.touch(f, figure.fit(f))
+    for key, hashes in checked.items():
+        expected = changeset[key]["actual"]
+        if hashes != {expected}:
+            doc.setdefault("prepared_checks", {})[key] = dict(
+                sha256=expected, origins=sorted(hashes)
+            )
+        elif "prepared_checks" in doc:
+            doc["prepared_checks"].pop(key, None)
+    return doc
+
+
+def rebuild(study, renderer):
+    # Serialize duplicate rebuild requests without holding the study's publication lock.
+    with project.directory_lock(study.proposals):
+        state, _, doc, gen = study.snapshot()
+        links = lineage.graph(state, doc)
+        drift = lineage.detect_drift(study, state, doc, links)
+        if not drift:
+            return dict(status="current", panels=[])
+        blocked = [d for d in drift if d["code"] != "prepared_changed" or d["actual"] is None]
+        if blocked:
+            return dict(status="blocked", issues=blocked)
+        changeset = {r["table"]: r for r in drift}
+        signature = project.digest(
+            [gen, state["grid"], state["scripts"], state["raw_files"], drift]
+        )
+        with study.locked():
+            for other in proposals.listing(study, pending=True):
+                if other.get("rebuild") == signature:
+                    proposals.check_base(study, state, other)
+                    return summary(other)
+        try:
+            candidate = prepare(study, doc, gen, changeset)
+        except StatisticsPending as pending:
+            name, path = pending.args
+            return dict(status="statistics_pending", issues=[dict(name=name, path=path)])
+        affected = proposals.compare(doc, candidate)
+        if not affected:
+            with study.locked():
+                latest = read(study.state)
+                if study.document()[1] != gen:
+                    raise project.Conflict("Paper changed during comparison.")
+                aliases = latest.setdefault("equivalent_inputs", {})
+                for key, d in changeset.items():
+                    if lineage.disk_hash(study, d["path"]) != d["actual"]:
+                        raise project.Conflict("Table changed during comparison.")
+                    aliases[key] = [d["expected"], d["actual"]]
+                install(study.meta, {study.state: latest})
+            return dict(status="current", panels=[])
+        locks = sorted({n for row in drift for n in row["locked_panels"]})
+        if locks:
+            return dict(status="locked_conflict", locked_panels=locks)
+        reviews = external_stats.pending(candidate)
+        if reviews:
+            return dict(status="statistics_pending", issues=reviews)
+        req = dict(
+            kind="revise",
+            title="更新标准表",
+            agent="SciPlot",
+            base_generation=gen,
+            base_grid_hash=project.digest(state["grid"]),
+        )
+        record = proposals.propose(study, req, renderer, rebuild=(candidate, signature, changeset))
+        return summary(record)
+
+
+def summary(record):
+    return dict(
+        status=record["status"], proposal_id=record["proposal_id"], panels=list(record["panels"])
+    )

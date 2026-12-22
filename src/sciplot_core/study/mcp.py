@@ -25,6 +25,9 @@ OBJECT = dict(type="object")
 ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
     tool(
+        "study_rebuild", "Propose changed prepared measurements; report locks and stale statistics."
+    ),
+    tool(
         "study_brief",
         "Read active panel, panel_notes, panel_pins (normalized x/y from top left, optional SVG target), locks, drift and pending proposals. Use scope=full for all samples and panels.",
         dict(scope=dict(enum=["focus", "full"])),

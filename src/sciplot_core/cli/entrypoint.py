@@ -31,6 +31,7 @@ def commands(*, machine=False):
     connect = sub("connect")
     connect.add_argument("--client", choices=["claude", "codex", "antigravity", "cursor", "all"])
     connect.add_argument("--print", dest="preview", action="store_true")
+    sub("rebuild").add_argument("path", nargs="?", default=".")
     study = sub("study")
     study.add_argument("path", nargs="?", default=".")
     mode = study.add_mutually_exclusive_group()
@@ -183,9 +184,11 @@ def run(action, opts):
         from sciplot_core.study.connect import connect
 
         return connect(**opts)
-    if action == "study":
+    if action in ("study", "rebuild"):
         from sciplot_core.study import handle
 
+        if action == "rebuild":
+            return handle(opts["path"], dict(op="rebuild"))
         source = opts.get("request", "{}")
         request = decode_json(source) if source.lstrip().startswith("{") else request_data(source)
         return handle(opts["path"], request)

@@ -2,7 +2,10 @@
 
 from collections import OrderedDict
 from hashlib import sha256
-from threading import Lock
+from threading import Lock, RLock
+from contextlib import contextmanager, ExitStack
+from concurrent.futures import ThreadPoolExecutor
+import os
 
 import json
 from select import select
@@ -38,9 +41,24 @@ class _RenderCache:
 
     def __init__(self, budget=64 * 1024 * 1024):
         self.entries = OrderedDict()
+        self.in_progress = {}
         self.lock = Lock()
         self.size = 0
         self.budget = budget
+
+    @contextmanager
+    def flight(self, key):
+        with self.lock:
+            slot = self.in_progress.setdefault(key, [Lock(), 0])
+            slot[1] += 1
+        try:
+            with slot[0]:
+                yield
+        finally:
+            with self.lock:
+                slot[1] -= 1
+                if not slot[1]:
+                    del self.in_progress[key]
 
     def get(self, key):
         with self.lock:
@@ -101,6 +119,8 @@ class Renderer:
     def __init__(self):
         self.process = None
         self.panels = self.starts = self.cache_hits = 0
+        self.lease = RLock()
+        self.workers = None
 
     def stats(self):
         return dict(panels=self.panels, worker_starts=self.starts)
@@ -112,7 +132,8 @@ class Renderer:
         self._stop(abort=kind is not None)
 
     def close(self):
-        self._stop(abort=False)
+        with self.lease:
+            self._stop(abort=False)
 
     def _start(self):
         self.log = TemporaryFile()
@@ -148,8 +169,9 @@ class Renderer:
                 proc.kill()
             try:
                 proc.stdin.close()
-            except BrokenPipeError:
-                pass
+            except BrokenPipeError as exc:
+                if not abort:
+                    raise self._failure("Renderer stopped before shutdown.") from exc
             try:
                 code = proc.wait(timeout=5)
             except subprocess.TimeoutExpired as exc:
@@ -164,18 +186,22 @@ class Renderer:
             self.log.close()
 
     def paint(self, ir, workspace, tiff, *, watch=None, svg=None):
+        key = (
+            __version__,
+            ir["ir_hash"],
+            bool(tiff),
+            canonical_json_sha256(svg, allow_nan=False),
+            canonical_json_sha256(watch or {}, allow_nan=False),
+        )
+        with self.lease, _CACHE.flight(key):
+            return self._submit(key, ir, workspace, tiff, watch, svg)
+
+    def _submit(self, key, ir, workspace, tiff, watch, svg):
         try:
-            key = (
-                __version__,
-                ir["ir_hash"],
-                bool(tiff),
-                canonical_json_sha256(svg, allow_nan=False),
-                canonical_json_sha256(watch or {}, allow_nan=False),
-            )
             payload = _CACHE.get(key)
-            with (workspace / "current.json").open("xb") as file:
-                file.write(encode_json_line(ir))
             if payload is None:
+                with (workspace / "current.json").open("xb") as file:
+                    file.write(encode_json_line(ir))
                 result = self._paint(ir, workspace, tiff, watch, svg)
             else:
                 result = _restore(payload, ir, workspace, tiff)
@@ -259,3 +285,38 @@ class Renderer:
                 or file_sha256(path) != result.get(key + "_sha256")
             ):
                 raise RenderError(f"The exported {ext} does not match its audited plot.")
+
+
+class RendererPool:
+    """Share immutable receipts in the parent. Each lane owns one private process."""
+
+    def __init__(self, workers=None):
+        self.workers = (
+            workers if workers is not None else min(4, max(1, (os.cpu_count() or 1) // 2))
+        )
+        if type(self.workers) is not int or self.workers < 1:
+            raise ValueError("Use a positive worker count.")
+
+    def map(self, items, task, *, parent=None):
+        items = list(items)
+        if not items:
+            return []
+        size = min(len(items), self.workers)
+        with ExitStack() as stack:
+            leader = parent if parent is not None else stack.enter_context(Renderer())
+            if size == 1:
+                return [task(leader, item) for item in items]
+            lanes = [leader] + [stack.enter_context(Renderer()) for _ in range(size - 1)]
+            results = [None] * len(items)
+
+            def consume(n):
+                for i in range(n, len(items), size):
+                    results[i] = task(lanes[n], items[i])
+
+            with ThreadPoolExecutor(max_workers=size) as pool:
+                list(pool.map(consume, range(size)))
+            for lane in lanes[1:]:
+                leader.panels += lane.panels
+                leader.cache_hits += lane.cache_hits
+                leader.starts += lane.starts
+            return results

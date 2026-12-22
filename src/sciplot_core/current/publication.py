@@ -64,7 +64,6 @@ def sample_names(fig):
 
 def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
     try:
-        renderer.prepare()  # Overlap private Qt startup with compilation.
         ir = compile_plot(fig)
         result = renderer.paint(
             ir,

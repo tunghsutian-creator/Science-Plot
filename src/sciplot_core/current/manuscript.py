@@ -430,6 +430,7 @@ def run(
     manifest_sha256=None,
     expected_generation=None,
     publish_to=None,
+    workers=None,
 ):
     if publish_to is not None and (output_dir or verify):
         raise ValueError("Choose one publication destination.")
@@ -483,21 +484,32 @@ def run(
         (stage / "figures").mkdir()
         (stage / "figures_svg").mkdir()
         (stage / "data").mkdir()
-        for code, panel in panels.items():
+        from sciplot_core.plot_backends.managed import RendererPool
+
+        def issue(worker, item):
+            code, panel = item
             action = _action(panel, code, prior, base, tiff)
             layout = panel_files(code, tiff, manuscript=True)
             if action == "reused":
                 for name in layout.values():
                     shutil.copyfile(base / name, stage / name)
-                records[code] = {**prior["panels"][code], "action": action}
+                return {**prior["panels"][code], "action": action}
             else:
-                evidence = write_panel(panel, stage, layout, renderer)
-                records[code] = dict(
+                evidence = write_panel(panel, stage, layout, worker)
+                return dict(
                     **panel.identity(),
                     render_generation=panel.generation,
                     evidence=evidence,
                     action=action,
                 )
+
+        records.update(
+            zip(
+                panels,
+                RendererPool(workers).map(panels.items(), issue, parent=renderer),
+                strict=True,
+            )
+        )
         submission.write_book(stage / journal.INTERNAL, panels)
         embedded = journal.write(stage, panels, publication)
         with (stage / "changes.csv").open("w", newline="", encoding="utf-8-sig") as f:

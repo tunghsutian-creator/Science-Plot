@@ -331,6 +331,7 @@ def test_mcp_stdio_tools(paper):
         "sciplot_study_impact",
         "sciplot_study_list",
         "sciplot_study_propose",
+        "sciplot_study_rebuild",
         "sciplot_study_register",
         "sciplot_study_switch",
     ]

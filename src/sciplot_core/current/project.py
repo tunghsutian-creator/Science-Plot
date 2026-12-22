@@ -127,7 +127,8 @@ def unpack(blob):
     project = decode_json(raw)
     if (
         not isinstance(project, dict)
-        or set(project) - {"paper", "preferences"} != {"project_id", "figures", "scripts"}
+        or set(project) - {"paper", "preferences", "prepared_checks"}
+        != {"project_id", "figures", "scripts"}
         or not isinstance(project["figures"], list)
         or not project["figures"]
         or not isinstance(project["scripts"], dict)

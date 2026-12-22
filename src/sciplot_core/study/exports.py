@@ -10,7 +10,7 @@ from . import ensure_current, plate_labels, plates, previews, source_data
 from .state import install, read
 
 
-def raster(data, target, height):
+def raster(data, target, height, width=180):
     from PyQt6.QtCore import QBuffer, QIODevice, QSize
     from PyQt6.QtPdf import QPdfDocument
     from PyQt6.QtWidgets import QApplication
@@ -25,7 +25,7 @@ def raster(data, target, height):
     doc.load(buffer)
     if doc.status() != QPdfDocument.Status.Ready:
         raise ValueError("整页 PDF 无法打开。")
-    size = QSize(round(180 * 300 / 25.4), round(height * 300 / 25.4))
+    size = QSize(round(width * 300 / 25.4), round(height * 300 / 25.4))
     image = doc.render(0, size).convertToFormat(QImage.Format.Format_RGBA8888)
     doc.close()
     raw = image.constBits().asstring(image.sizeInBytes())
@@ -85,14 +85,18 @@ def vectors(study, stage, doc, state, formats, worker):
     return plan
 
 
-def fingerprint(folder):
+def hashes(folder):
     files = {}
     for p in folder.rglob("*"):
         if p.is_symlink():
             raise ValueError("投稿目录包含链接。")
         if p.is_file() and p.name != ".DS_Store":
             files[str(p.relative_to(folder))] = publication.file_sha256(p)
-    return project.digest(files)
+    return files
+
+
+def fingerprint(folder):
+    return project.digest(hashes(folder))
 
 
 def archive(study, stage, state, gen):
@@ -156,7 +160,18 @@ def export(study, req, renderer):
                 os.replace(target, backup)
             try:
                 os.replace(stage, target)
-                install(study.meta, {study.state: dict(latest, submission_hash=digest)})
+                install(
+                    study.meta,
+                    {
+                        study.state: dict(
+                            latest,
+                            submission_hash=digest,
+                            submission_formats=sorted(formats),
+                            submission_generation=gen,
+                            submission_grid=project.digest(state["grid"]),
+                        )
+                    },
+                )
             except BaseException:
                 if not stage.exists():
                     os.replace(target, stage)
@@ -166,3 +181,86 @@ def export(study, req, renderer):
         return dict(
             path=str(target), panels=len(doc["figures"]), plates=len(plan), formats=sorted(formats)
         )
+
+
+def cascade(study, state, doc, obj, folder, files):
+    """Include only affected outputs in the proposal's rollback-capable commit."""
+    root = study.root / "投稿文件"
+    if root.is_symlink() or not root.is_dir():
+        raise project.Conflict("Submission directory changed.")
+    checks = hashes(root)
+    if (
+        project.digest(checks) != obj["submission_hash"]
+        or state.get("submission_hash") != obj["submission_hash"]
+    ):
+        raise project.Conflict("Submission files changed; move external edits before refreshing.")
+    plan = plates.planned(state["grid"])
+    spec = plate_labels.style(doc)
+    mapping = source_data.numbers(state["grid"], plan)
+    figures = previews.panels(doc)
+    formats = set(state["submission_formats"])
+
+    def save(path, raw):
+        relative = path.relative_to(root).as_posix()
+        checksum = previews.sha(raw)
+        if checks[relative] != checksum:
+            files[path] = raw
+            checks[relative] = checksum
+
+    def output(name, fmt):
+        return root / "figures" / (mapping[name].replace(" ", "") + "." + fmt)
+
+    def current(name, fmt):
+        path = output(name, fmt)
+        if path in files:
+            return files[path]
+        if fmt == "pdf":
+            path = previews.pdf_path(study, doc, figures[name])
+            if path in files:
+                return files[path]
+        raw = path.read_bytes()
+        if fmt == "pdf" and previews.sha(raw) != state["renders"][name]["pdf_sha256"]:
+            raise project.Conflict("An approved panel changed.")
+        return raw
+
+    from io import BytesIO
+    from sciplot_core.current.panel import panel_size
+
+    book = BytesIO()
+    source_data.write(book, doc, mapping)
+    save(root / "Source Data.xlsx", book.getvalue())
+    for name, info in obj["panels"].items():
+        pdf = files[previews.pdf_path(study, doc, figures[name])]
+        if "pdf" in formats:
+            save(output(name, "pdf"), pdf)
+        if "svg" in formats:
+            path = folder / "figures" / (Path(info["after_png"]).stem + ".svg")
+            raw = study.path(path, ".sciplot").read_bytes()
+            if previews.sha(raw) != info["receipt"]["svg_sha256"]:
+                raise project.Conflict("Reviewed SVG changed.")
+            files[previews.vector_path(study, info["receipt"])] = raw
+            save(output(name, "svg"), raw)
+        if "tiff" in formats:
+            width, height = map(int, panel_size(figures[name]).split("x"))
+            img = BytesIO()
+            raster(pdf, img, height, width)
+            save(output(name, "tiff"), img.getvalue())
+    for code, items in plan.items():
+        names = {row["panel"] for _, row in items if row["kind"] == "panel"}
+        if not names & obj["panels"].keys():
+            continue
+        stem = root / "plates" / f"Figure{code}"
+        if "svg" in formats:
+            save(
+                stem.with_suffix(".svg"),
+                plates.svg(items, {n: current(n, "svg") for n in names}, spec),
+            )
+        if formats & {"pdf", "tiff"}:
+            page = plates.pdf(items, {n: current(n, "pdf") for n in names}, spec)
+            if "pdf" in formats:
+                save(stem.with_suffix(".pdf"), page)
+            if "tiff" in formats:
+                img = BytesIO()
+                raster(page, img, plates.height(items))
+                save(stem.with_suffix(".tiff"), img.getvalue())
+    state.update(submission_hash=project.digest(checks), submission_generation=obj["generation"])

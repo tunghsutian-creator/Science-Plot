@@ -302,13 +302,13 @@ def dependencies(state, doc, names):
     return project.digest(scoped), {f["path"]: f["sha256"] for f in files}
 
 
-def propose(study, req, renderer=None, *, renew=None):
+def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     state, _, base, gen = study.snapshot()
     if req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
     if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
         raise project.Conflict("图组已更新，请重新确认位置。")
-    doc, grid = deepcopy(base), deepcopy(state["grid"])
+    doc, grid = rebuild[0] if rebuild else deepcopy(base), deepcopy(state["grid"])
     paths = {k: v["path"] for k, v in state["tables"].items()}
     if req["kind"] == "adjust":
         check_locks(state, req.get("request", req)["edits"], grid)
@@ -320,7 +320,7 @@ def propose(study, req, renderer=None, *, renew=None):
         if title.startswith("回退至「"):
             title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
-    else:
+    elif not rebuild:
         draw(study, doc, gen, req, grid, paths)
     affected = compare(base, doc)
     pending = external_stats.pending(doc)
@@ -351,6 +351,22 @@ def propose(study, req, renderer=None, *, renew=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if rebuild:
+        record["rebuild"] = rebuild[1]
+        for item in rebuild[2].values():
+            if inputs_used.get(item["path"]) != item["actual"]:
+                raise project.Conflict("Input changed while preparing rebuild.")
+        record["inputs"].update(
+            {
+                v["path"]: v["sha256"]
+                for container in (state["scripts"], state["raw_files"])
+                for v in container.values()
+            }
+        )
+        for k, v in tables.items():
+            record["inputs"].setdefault(
+                v["path"], state.get("equivalent_inputs", {}).get(k, [None, v["sha256"]])[1]
+            )
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
     if req["kind"] == "adjust":
@@ -385,16 +401,34 @@ def propose(study, req, renderer=None, *, renew=None):
         else:
             record["generation"] = None
         old, new = previews.panels(base), previews.panels(doc)
-        for name, kinds in affected.items():
+        cascade = bool(
+            rebuild
+            and state.get("submission_generation") == gen
+            and state.get("submission_grid") == record["base_grid_hash"]
+        )
+        if cascade:
+            record["submission_hash"] = state["submission_hash"]
+
+        def render_pair(lane, name):
+            prev, f = old.get(name), new.get(name)
+            before = None
+            if prev:
+                before = previews.render(
+                    study, base, prev, lane, state.get("renders", {}).get(name)
+                )[1]
+            vector = None
+            if cascade and "svg" in state.get("submission_formats", ["pdf", "svg"]):
+                vector = folder / "figures" / (previews.pdf_path(study, doc, f).stem + ".svg")
+            return before, previews.render(study, doc, f, lane, vector=vector) if f else None
+
+        painted = previews.batch(worker, affected, render_pair) if affected else []
+        for (name, kinds), (old_image, output) in zip(affected.items(), painted, strict=True):
             prev, f = old.get(name), new.get(name)
             slug = previews.pdf_path(study, doc if f else base, f or prev).stem
             before, after = f"before/{slug}.png", f"after/{slug}.png"
             if prev:
-                _, image, _ = previews.render(
-                    study, base, prev, worker, state.get("renders", {}).get(name)
-                )
-                (folder / before).write_bytes(image)
-                before_hash = previews.sha(image)
+                (folder / before).write_bytes(old_image)
+                before_hash = previews.sha(old_image)
             if not f:
                 record["panels"][name] = dict(
                     change_kinds=kinds,
@@ -406,7 +440,7 @@ def propose(study, req, renderer=None, *, renew=None):
                     warnings=[],
                 )
                 continue
-            pdf, image, receipt = previews.render(study, doc, f, worker)
+            pdf, image, receipt = output
             (folder / after).write_bytes(image)
             (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
             record["warnings"].extend(receipt["warnings"])
@@ -532,7 +566,7 @@ def decide(study, key, *, accept, reason=""):
                     study, obj, name, "after"
                 )
                 state.setdefault("renders", {})[name] = evidence
-            for name in obj["panels"]:
+            for name in () if "rebuild" in obj else obj["panels"]:
                 resolved += int(ctx["panel_notes"].pop(name, None) is not None)
                 resolved += len(ctx.get("panel_pins", {}).pop(name, ()))
             if resolved:
@@ -548,6 +582,10 @@ def decide(study, key, *, accept, reason=""):
                 ):
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
+            if "submission_hash" in obj:
+                from .exports import cascade
+
+                cascade(study, state, doc, obj, folder, files)
             files[study.state] = state
             files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:

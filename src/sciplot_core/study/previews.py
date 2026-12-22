@@ -10,6 +10,7 @@ from sciplot_core.current.dialogue import _panel_slug
 from sciplot_core.current.panel import panel_size
 from sciplot_core.studio_core.svg_markers import upgrade
 from .state import install, read
+from sciplot_core.plot_backends.managed import RendererPool
 
 paint_lock = RLock()
 
@@ -65,15 +66,19 @@ def cached(study, doc, fig, entry, ir):
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None):
+def render(study, doc, fig, renderer, entry=None, *, vector=None):
     ir = figure.compile_plot(fig)
     if hit := cached(study, doc, fig, entry, ir):
         return hit
-    with TemporaryDirectory(dir=study.meta) as tmp, paint_lock:
+    with TemporaryDirectory(dir=study.meta) as tmp:
         root = Path(tmp)
         target = root / "figures"
         target.mkdir()
-        receipt = renderer.paint(ir, target, False)
+        from sciplot_core.current.publication import sample_names
+
+        receipt = renderer.paint(
+            ir, target, False, **({"svg": sample_names(fig)} if vector else {})
+        )
         raw = (target / "figure.pdf").read_bytes()
         digest = sha(raw)
         if (
@@ -84,7 +89,10 @@ def render(study, doc, fig, renderer, entry=None):
             or receipt["pdf_sha256"] != digest
         ):
             raise ValueError("Unverified native rendering.")
-        image = png(root, "figure", fig)
+        if vector:
+            (target / "figure.svg").replace(vector)
+        with paint_lock:
+            image = png(root, "figure", fig)
     from sciplot_core.plot_grammar.current_view import crossing_warnings
 
     evidence = dict(
@@ -97,6 +105,8 @@ def render(study, doc, fig, renderer, entry=None):
         + receipt["publication_qa"].get("soft", [])
         + list(crossing_warnings(ir)),
     )
+    if vector:
+        evidence["svg_sha256"] = receipt["svg_sha256"]
     return raw, image, evidence
 
 
@@ -112,30 +122,44 @@ def sync(study, renderer, name=None):
     return result
 
 
+def batch(renderer, names, task):
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    pool = RendererPool(renderer.workers)
+    try:
+        return pool.map(names, task, parent=renderer)
+    finally:
+        # Keep the application alive until all per-thread PDF readers are gone.
+        del app
+
+
 def ensure(study, renderer, name=None):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     figures = panels(doc)
+    names = [name] if name else list(figures)
+
+    def one(worker, key):
+        return render(study, doc, figures[key], worker, state.get("renders", {}).get(key))
+
+    outputs = batch(renderer, names, one)
     result = {}
-    for key in [name] if name else figures:
-        f = figures[key]
-        old = state.get("renders", {}).get(key)
-        raw, image, evidence = render(study, doc, f, renderer, old)
-        if evidence is not old:
-            with study.locked():
-                if study.document()[1] != gen:
-                    raise project.Conflict("Project changed. Request the current preview.")
-                latest = read(study.state)
-                latest.setdefault("renders", {})[key] = evidence
-                install(
-                    study.meta,
-                    {
-                        pdf_path(study, doc, f): raw,
-                        study.meta / "cache" / (evidence["pdf_sha256"] + ".png"): image,
-                        study.state: latest,
-                    },
-                )
+    updates = {}
+    files = {}
+    for key, (raw, image, evidence) in zip(names, outputs, strict=True):
+        if evidence is not state.get("renders", {}).get(key):
+            updates[key] = evidence
+            files[pdf_path(study, doc, figures[key])] = raw
+            files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = image
         result[key] = (raw, image)
+    if updates:
+        with study.locked():
+            if study.document()[1] != gen:
+                raise project.Conflict("Project changed. Request the current preview.")
+            latest = read(study.state)
+            latest.setdefault("renders", {}).update(updates)
+            install(study.meta, {**files, study.state: latest})
     return result
 
 
