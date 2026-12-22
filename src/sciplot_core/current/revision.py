@@ -133,11 +133,13 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
                 and source["column_indices"]["y"] == origin["column_indices"]["y"]
             ):
                 raise ValueError("Selected column identifies another series in this figure.")
-    if origin["table_selection"]["sample_row"] is not None and src["sample"] not in {
-        old["sample"],
-        source_label(sample_id, hit.get("link", {}).get("condition")),
-    }:
-        raise ValueError("The prepared sample row identifies a different sample.")
+    if origin["table_selection"]["sample_row"] is not None:
+        previous = original["provenance"]["sources"][0]["table_selection"]
+        identity = previous.get(
+            "sample_value", source_label(sample_id, hit.get("link", {}).get("condition"))
+        )
+        if origin["table_selection"]["sample_value"] != identity:
+            raise ValueError("The prepared sample row identifies a different sample.")
     a, b = original["columns"], new["columns"]
     scales = {s["dimension"]: s for s in fig["spec"]["scales"]}
     if (
@@ -176,6 +178,12 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
         same = cells(a) == cells(b)
     else:
         same = all(a[k]["values"] == b[k]["values"] for k in a)
+    if "model_span" in old.get("link", {}):
+        layer = next(x for x in fig["spec"]["views"][0]["layers"] if x["dataset_id"] == sid)
+        span = old["link"]["model_span"]
+        if layer["model_span"] != span:
+            category_change["delta"] = {"model_span": [layer["model_span"], span]}
+            layer["model_span"] = span
     if not category_change and same:
         if allow_equal:
             return None
@@ -200,7 +208,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             if mark["type"] == "scalar_grid":
                 from .figure import grid_values, grid_extent
 
-                profiles = rule["y"] == "category"
+                profiles = rule["y"] == "category" or "row_samples" in old.get("link", {})
                 mark["grid"] = grid_values(b, profiles=profiles)
                 if mark.get("automatic_color_range"):
                     z = b["z"]["values"]
@@ -359,12 +367,12 @@ def refresh(edit, request):
         matrix = link.get("row_samples")
         if matrix and matrix[0] != sid:
             continue
+        original = changed.get(pid) or token(fig)
         args = pair(tables[table]["source"], fig["rule_id"], sid, link, cache)
         if item.get("review") and link.get("review_panel"):
             reviews.append((fig, hit))
         args["script"] = item.get("script")
         before = fig["datasets"][hit["dataset_id"]]["columns"]
-        original = changed.get(pid) or token(fig)
         result = _replace(doc, fig, hit, args, sid, cache, allow_equal=True)
         if result is None:
             if matrix:

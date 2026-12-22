@@ -86,6 +86,7 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
       ${size?`<img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = !info.after_size ? t('移除分图') : !info.before_size ? t('新增分图') :
+    info.change_kinds.includes('replaced') ? t('同名分图已替换') :
     info.change_kinds.includes('source') ? t('含数据更新') : ''
   const views=view('before',left,before)+view('after',right,after)
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`

@@ -96,10 +96,15 @@ export function annotations(write) {
   async function save(data) {
     const target=active
     if(saving===target)return
+    const latest=target.id&&pins.find(p=>p.id===target.id)
+    if(latest&&latest.text!==target.text){
+      const action=data.remove_pin?t('删除这条批注？'):t('保存我的修改？')
+      if(!confirm(t('对方已修改批注')+' · '+latest.text+'\n'+action))return
+    }
     saving=target
     pending(true)
     try{
-      await write({selected_panel:panel,...data,...(target.id?{base_pin_text:target.text}:{})},()=>{if(active===target)close()})
+      await write({selected_panel:panel,...data,...(latest?{base_pin_text:latest.text}:{})},()=>{if(active===target)close()})
     }finally{
       if(saving===target)saving=null
       if(active===target)pending(false)
@@ -136,7 +141,13 @@ export function annotations(write) {
     if(active?.id){
       const i=pins.findIndex(p=>p.id===active.id)
       if(i<0)close()
-      else layer.children[i].classList.add('active')
+      else {
+        layer.children[i].classList.add('active')
+        if(saving!==active&&text.value===active.text){
+          active=pins[i]
+          text.value=active.text
+        }
+      }
     }
     place()
   }

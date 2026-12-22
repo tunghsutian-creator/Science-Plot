@@ -30,17 +30,11 @@ def rebind(edit, study, f, src, change):
                 f"{path}: missing or ambiguous column {column['label']}. Rebind it explicitly."
             )
         indices[key] = matches[0]
-    for field in ("unit_row", "sample_row"):
-        i = rows.get(field)
-        if i is None:
-            continue
+    if (unit_row := rows.get("unit_row")) is not None:
         for key, col in indices.items():
-            value = str(table.rows[i][col] or "").strip()
-            if field == "unit_row":
-                value = canonical_unit(value)
-            expected = old[key]["unit"] if field == "unit_row" else src["sample"]
-            if value != expected:
-                raise ValueError(f"{path} changed {field}. Rebind the input explicitly.")
+            value = str(table.rows[unit_row][col] or "").strip()
+            if canonical_unit(value) != old[key]["unit"]:
+                raise ValueError(f"{path} changed unit_row. Rebind the input explicitly.")
     values, region, categories = dataset(
         table,
         indices,
@@ -52,6 +46,10 @@ def rebind(edit, study, f, src, change):
         grouped="boxes" in src,
         single_point=len(old["x"]["values"]) == 1,
     )
+    if rows.get("sample_row") is not None:
+        identity = rows.get("sample_value", src.get("sample_id", src["sample"]))
+        if region["sample_value"] != identity:
+            raise ValueError(f"{path} changed sample_row. Rebind the input explicitly.")
     if categories != src.get("categories", []):
         raise ValueError(f"{path} changed sample order. Rebind the input explicitly.")
     if values == old:
@@ -125,6 +123,7 @@ def prepare(study, base, generation, changeset):
             )
         elif "prepared_checks" in doc:
             doc["prepared_checks"].pop(key, None)
+    changes.finalize(doc)
     return doc
 
 

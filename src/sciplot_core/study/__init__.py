@@ -68,7 +68,9 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
         ],
     )
     if focus:
-        result["context"] = {k: ctx[k] for k in ("selected_panel", "panel_notes", "panel_pins")}
+        result["context"] = {
+            k: ctx[k] for k in ("selected_panel", "selected_proposal", "panel_notes", "panel_pins")
+        }
         if ctx.get("last_feedback"):
             result["context"]["last_feedback"] = ctx["last_feedback"]
         result["preflight_errors"] = errors
@@ -141,7 +143,7 @@ def ensure_current(study, state, doc):
 
 
 def deliver(study, req):
-    from .source_data import WORKBOOK_SCHEMA
+    from sciplot_core.current import journal
 
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
@@ -154,6 +156,7 @@ def deliver(study, req):
         and not dest.is_dir()
     ):
         raise ValueError("Select a delivery directory under the study root.")
+    workbook_schema = journal.schema(doc["figures"])
     old = state.get("delivery", {})
     baseline = {}
     if old.get("delivery") == str(dest) and dest.is_dir():
@@ -161,7 +164,7 @@ def deliver(study, req):
         if (
             old["generation"] == gen
             and previous["tiff"] == req.get("tiff", False)
-            and old.get("workbook_schema") == WORKBOOK_SCHEMA
+            and old.get("workbook_schema") == workbook_schema
         ):
             with study.locked():
                 latest = read(study.state)
@@ -196,7 +199,7 @@ def deliver(study, req):
             verified=verified,
             delivery=str(dest),
             manifest_sha256=digest,
-            workbook_schema=WORKBOOK_SCHEMA,
+            workbook_schema=workbook_schema,
         )
         with study.locked(), study.publish():
             latest = read(study.state)

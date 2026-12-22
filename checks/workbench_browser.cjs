@@ -137,10 +137,35 @@ async function embedded(){
   assert.equal(study(A,'brief').context.panel_notes.Fig1a,'private A')
   assert.equal(study(B,'brief').context.panel_notes.Fig1a,'original B')
   await call('app',{paper:A,action:'context',selected_panel:'Fig1a',note:'new from other viewer'})
+  await call('app',{paper:A,action:'context',selected_panel:'Fig1a',add_pin:{x:0.5,y:0.5,text:'original pin'}})
   await open(A,'Alpha')
   await app.locator('.tile').click()
   assert.equal(await app.locator('#note').inputValue(),'new from other viewer')
-  await app.locator('#note').focus()
+  hold=pause('context')
+  for(const value of ['first edit','second edit']){
+    await app.locator('#note').fill(value)
+    await app.locator('#note').press('Enter')
+    if(value==='first edit')await hold.arrival
+  }
+  hold.release()
+  const until=Date.now()+6000
+  while(!writes.some(w=>w.note==='second edit')&&Date.now()<until)await delay(30)
+  assert.equal(study(A,'brief').context.panel_notes.Fig1a,'second edit')
+  await app.locator('.marker').click()
+  await app.locator('#pin-text').fill('my correction')
+  const pin=study(A,'brief').context.panel_pins.Fig1a[0]
+  await call('app',{paper:A,action:'context',selected_panel:'Fig1a',update_pin:{id:pin.id,text:'remote edit'}})
+  await app.locator('#pin-text').press('Enter')
+  await app.locator('#notice').filter({hasText:'更新'}).waitFor()
+  assert.equal(await app.locator('#pin-text').inputValue(),'my correction')
+  const confirm=p.waitForEvent('dialog')
+  const retry=app.locator('#pin-form .save').click()
+  const dialog=await confirm
+  assert.match(dialog.message(),/remote edit/)
+  await dialog.accept()
+  await retry
+  await app.locator('#pin-form').waitFor({state:'hidden'})
+  assert.equal(study(A,'brief').context.panel_pins.Fig1a[0].text,'my correction')
   await app.locator('#exit-view').click()
   await open(B,'Beta')
   assert.equal(writes.filter(w=>w.note==='private A').length,1)
@@ -151,6 +176,8 @@ async function embedded(){
   }
   await open(A,'Alpha')
   await app.locator('#compose').click()
+  await app.locator('[data-artwork]').first().click()
+  await app.locator('#notice').filter({hasText:'清空'}).waitFor()
   await app.locator('#asset').fill('shared')
   hold=pause('plate')
   await app.locator('[data-op=placeholder]').click()
@@ -163,6 +190,20 @@ async function embedded(){
   await app.locator('#compose').click()
   assert.equal(await app.locator('[data-op=undo]').count(),0)
   assert.equal(await app.locator('#asset').inputValue(),'shared')
+  const old=(await call('open_workbench',{paper:B})).structuredContent
+  await call('app',{paper:B,action:'plate',group:'Fig1',base_generation:old.generation,
+    base_grid_hash:old.grid_hash,cells:[{kind:'placeholder',row:0,col:0,note:'remote title'}]})
+  await app.locator('#asset').fill('my draft')
+  await app.locator('[data-op=placeholder]').click()
+  await app.locator('#notice').filter({hasText:'更新'}).waitFor()
+  await app.locator('.slot').filter({hasText:'remote title'}).waitFor()
+  assert.equal(await app.locator('#asset').inputValue(),'my draft')
+  await app.locator('[data-op=placeholder]').click()
+  await app.locator('.slot').filter({hasText:'my draft'}).waitFor()
+  await app.locator('#asset').fill('still editing')
+  await app.locator('[data-op=append]').click()
+  await app.locator('[data-op=trim]').waitFor()
+  assert.equal(await app.locator('#asset').inputValue(),'still editing')
   reviewedChange(A)
   await open(A,'Alpha')
   await app.locator('#review').click()
@@ -394,6 +435,20 @@ async function operationOrder(){
   }
   await p.goto(url)
   await p.click('.tile')
+  let resume
+  const holdNote=new Promise(done=>resume=done)
+  await p.route('**/api/context',async r=>{
+    if(r.request().postDataJSON().note==='earlier')await holdNote
+    await r.continue()
+  })
+  const written=p.waitForResponse(r=>r.url().endsWith('/api/context')&&r.request().postDataJSON().note==='final')
+  for(const value of ['earlier','final']){
+    await p.fill('#note',value)
+    await p.press('#note','Enter')
+  }
+  resume()
+  assert((await written).ok())
+  assert.equal((await snapshot()).context.panel_notes.Fig1a,'final')
   await p.fill('#note','in progress')
   await p.dispatchEvent('#note','keydown',{key:'Enter',isComposing:true})
   assert(await p.locator('#note').evaluate(el=>el===document.activeElement))
@@ -448,7 +503,7 @@ async function operationOrder(){
   const a=propose('120x55'),b=propose('180x55')
   await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
   await p.click('[data-tab=reviews]')
-  const chosen=p.waitForResponse(r=>r.url().endsWith('/context')&&r.ok())
+  const chosen=p.waitForResponse(r=>r.url().endsWith('/context')&&r.ok()&&r.request().postDataJSON().selected_proposal===a.proposal_id)
   await p.selectOption('#choose',a.proposal_id)
   await chosen
   await p.reload()

@@ -309,12 +309,6 @@ def measurements(request, name, rule, cache, *, independent=None, channels=None)
                 quantity_members=sorted(members),
                 label=request.get("y_label") or ", ".join(labels) + " (" + shared_y["unit"] + ")",
             )
-        sample = str(opts.get("label") or Path(table.name).stem)
-        if sr is not None:
-            labels = {str(table.rows[sr][j] or "").strip() for j in cols.values()}
-            if "" in labels or len(labels) != 1:
-                raise ValueError("The selected pair does not share one sample ID.")
-            sample = opts.get("label") or labels.pop()
         role = opts.get("series_role", "data")
         if (
             role not in ("data", "fit", "baseline", "flagged", "masked")
@@ -322,10 +316,6 @@ def measurements(request, name, rule, cache, *, independent=None, channels=None)
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
             raise ValueError("Use data or a prepared XY fit, baseline, masked or flagged series.")
-        if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
-            sample += " (fit)"
-        if not sample.strip() or any(item["sample"] == sample for item in records):
-            raise ValueError("Provide a distinct nonempty label for every series.")
         values, region, labels = dataset(
             table,
             cols,
@@ -346,6 +336,11 @@ def measurements(request, name, rule, cache, *, independent=None, channels=None)
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
         )
+        sample = str(opts.get("label") or region.get("sample_value") or Path(table.name).stem)
+        if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
+            sample += " (fit)"
+        if not sample.strip() or any(item["sample"] == sample for item in records):
+            raise ValueError("Provide a distinct nonempty label for every series.")
         if "y_low" in values and any(
             not lo <= y <= hi
             for lo, y, hi in zip(

@@ -27,6 +27,7 @@ def table_selection_schema() -> dict[str, Any]:
             "data_end_row": row,
             "unit_row": {"type": ["integer", "null"], "minimum": 0},
             "sample_row": {"type": ["integer", "null"], "minimum": 0},
+            "sample_value": {"type": "string", "minLength": 1},
             "expand_merged_metadata": {
                 "type": "boolean",
                 "description": "Explicitly associate merged XLSX metadata with its original anchor; measurement cells are never expanded.",

@@ -68,19 +68,22 @@ export function lightbox({write,step,image,report,files=false}) {
     saveNote()
   }
   function changed() {
-    drafts.set(draftKey,{text:note.value,base:drafts.get(draftKey)?.base??savedNote})
+    const draft=drafts.get(draftKey)??{base:savedNote}
+    draft.text=note.value
+    drafts.set(draftKey,draft)
     clear.hidden=!note.value
     compareNote()
   }
   function saveNote() {
     if(!drafts.has(draftKey)||!conflict.hidden)return
-    const target=name, key=draftKey, draft=drafts.get(key)
-    save({selected_panel:target,note:draft.text.trim(),base_note:draft.base},()=>{
-      const pending=drafts.get(key)
-      if(pending===draft)drafts.delete(key)
-      else if(pending)pending.base=draft.text.trim()
-      if(key!==draftKey||note.value!==draft.text)return
-      savedNote=draft.text.trim()
+    const key=draftKey, draft=drafts.get(key), text=draft.text
+    // Freeze the edit now, but read its acknowledged predecessor when the queue sends it.
+    write({selected_panel:name,base_generation:generation,note:text.trim(),get base_note(){return draft.base}},()=>{
+      draft.base=text.trim()
+      if(drafts.get(key)!==draft||draft.text!==text)return
+      drafts.delete(key)
+      if(key!==draftKey)return
+      savedNote=draft.base
       compareNote()
       $('#annotation > svg').outerHTML=icon('tick')
       clearTimeout(feedback)

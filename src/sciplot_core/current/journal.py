@@ -92,7 +92,13 @@ def scope(codes, titles=None):
     )
 
 
-def _block(fig):
+def schema(figures):
+    if any("mean_evidence" in src for f in figures for src in f["sources"]):
+        return "measured-means-v5"
+    return "observed-columns-v4"
+
+
+def _block(fig, *, include_means=True):
     """Project actual mark channels, including the measurements underlying statistical summaries."""
     view = fig["spec"]["views"][0]
     sources = measured_sources(fig)
@@ -132,6 +138,18 @@ def _block(fig):
                 *zip(*(cols[0][k]["values"] for k in ("x", "y", "z")), strict=True),
             ],
         )
+    if include_means and "mean_evidence" in first:
+        rows = [["Sample", x, "Mean · " + y, "Sample SD · " + y]]
+        specimens = []
+        for layer, s, c in zip(layers, sources, cols, strict=True):
+            stats = s["mean_evidence"]
+            label = layer["label"]
+            position = c["x"]["values"][0]
+            rows.append([label, position, stats["mean"], stats["sd"]])
+            specimens.extend([label, position, "value", v] for v in stats["values"])
+        rows.append(["Sample", x, "Statistic", y])
+        rows.extend(specimens)
+        return 1, y, rows
     categorical = "categories" in first
     if not categorical and all(set(c) == {"x", "y"} for c in cols):
         return 2, y, list(submission.block(fig, observations_only=True))
@@ -187,14 +205,14 @@ def _block(fig):
     return 2, y, [pairs, headers, *zip_longest(*values)]
 
 
-def _layout(title, codes, panels, titles):
+def _layout(title, codes, panels, titles, *, include_means=True):
     """One navigation strip above vertically stacked data blocks, as in a journal source file."""
     across = 2 if len(codes) == 4 else min(3, len(codes))
     rows = [[] for _ in range(2 * ceil(len(codes) / across) + 1)]
     anchors, links, groups, headers = {}, {}, set(), set()
     for i, code in enumerate(codes):
         fig = panels[code].figure
-        count, response, table = _block(fig)
+        count, response, table = _block(fig, include_means=include_means)
         letter = (MAIN.fullmatch(code)[2] or "").lower()
         name = titles.get(code, response)
         number = title.split()[1]
@@ -318,7 +336,7 @@ def write(root, panels, plan, *, preview=None):
     return images
 
 
-def verify(root, panels, plan, images):
+def verify(root, panels, plan, images, *, include_means=True):
     if not plan["file"]:
         return dict(checked_numbers=0, embedded_images=0)
     wb = load_workbook(root / plan["file"], data_only=False, keep_links=False)
@@ -336,7 +354,7 @@ def verify(root, panels, plan, images):
             ):
                 raise ValueError(f"Hidden data in {title}.")
             rows, _, anchors, links, _, _ = _layout(
-                title, plan["sheets"][title], panels, plan["titles"]
+                title, plan["sheets"][title], panels, plan["titles"], include_means=include_means
             )
             for n, (row, actual) in enumerate(zip_longest(rows, ws.iter_rows()), 1):
                 if row is None or actual is None:

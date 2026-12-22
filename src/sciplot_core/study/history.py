@@ -118,5 +118,5 @@ def diff(study, key, name):
         before_size=panel_size(before) if before else None,
         after_size=panel_size(after) if after else None,
         changes=proposals.difference(before, after) if after else [],
-        change_kinds=proposals.compare(past, current).get(name, []),
+        change_kinds=proposals.compare(past, current, restoring=True).get(name, []),
     )

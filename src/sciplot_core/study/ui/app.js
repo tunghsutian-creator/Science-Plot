@@ -213,7 +213,7 @@ function render() {
   redrawGallery=tab==='figures'&&viewer.open
   if (tab==='figures'&&!redrawGallery) main.innerHTML = figures(scopes,todos)
   if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
-    image:preview,save:savePlate,report:notify,inspect:openPanel,exportPage
+    image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
   if (tab==='reviews') {
     main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
@@ -255,7 +255,7 @@ function gallery() {
       ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
     return `<section class="group">${toggle}${fold ? '' : panelsView(groups,state)}</section>`
   }).join('')
-  if (!state.figure_count) return `<section class="empty">${t('等待提交建图方案')}</section>`
+  if (!state.figure_count) return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
   return items || `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
 }
 function figures(scopes,todos) {
@@ -344,7 +344,7 @@ document.addEventListener('keydown', e => {
 let writes = Promise.resolve(), currentWrite = 0
 function context(data, done) {
   const epoch=state.study_epoch
-  data={base_generation:state.generation,...data}
+  data.base_generation??=state.generation
   currentWrite++
   writes = writes.then(async () => {
     if(epoch!==state.study_epoch)return
@@ -494,10 +494,7 @@ document.addEventListener('click',e => {
     })
   }
   if (name) return openPanel(name)
-  if (target==='reviews' || action==='review') {
-    reviewId = active()?.proposal_id
-    return selectTab('reviews')
-  }
+  if (target==='reviews' || action==='review')return choose(active()?.proposal_id)
   if (target) return selectTab(target)
   if (next) {
     mode = next

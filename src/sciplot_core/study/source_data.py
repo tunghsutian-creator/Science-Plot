@@ -11,7 +11,14 @@ from sciplot_core.current.submission import block
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label
 from . import composer, plates
 
-WORKBOOK_SCHEMA = "observed-columns-v4"
+
+def schema(figures):
+    for fig in figures:
+        for src in fig["sources"]:
+            link = src.get("link", {})
+            if "row_samples" in link and (link.get("condition") or link.get("component")):
+                return "profile-conditions-v5"
+    return "observed-columns-v4"
 
 
 def numbers(grid, plan):
@@ -43,6 +50,8 @@ def signature(figures, mapping):
     """Only scientific columns, observation metadata and sheet order affect the workbook."""
     from sciplot_core.current import project
 
+    version = schema(figures.values())
+
     def inputs(fig):
         cols = {k: v["columns"] for k, v in fig["datasets"].items()}
         axes = fig["spec"]["views"][0]["axes"]
@@ -55,7 +64,7 @@ def signature(figures, mapping):
             ]
             cols = ["observations-v2", cols, regions]
         return [
-            WORKBOOK_SCHEMA,
+            version,
             cols,
             fig["sources"],
             extra.get("dependencies"),
@@ -88,7 +97,7 @@ def observations(fig, src):
         for i, name in enumerate(profiles, 1):
             row = grid_row(cols, i)
             for x, z in zip(row["x"]["values"], row["z"]["values"], strict=True):
-                yield {"Sample": name, headings["x"]: x, headings["z"]: z}
+                yield {**keys, "Sample": name, headings["x"]: x, headings["z"]: z}
         return
     if "statistics" in src:
         for record in src["statistics"].values():

@@ -226,17 +226,18 @@ def difference(before, after):
     ]
 
 
-def compare(base, doc):
+def compare(base, doc, *, restoring=False):
     old, new = previews.panels(base), previews.panels(doc)
-    return {name: ["removed"] for name in old if name not in new} | {
-        name: kinds
-        for name, f in new.items()
-        if (
-            kinds := figure.change_kinds(
-                figure.token(old[name]) if name in old else None, figure.token(f)
-            )
-        )
-    }
+    changes = {name: ["removed"] for name in old if name not in new}
+    for name, fig in new.items():
+        before = old.get(name)
+        if restoring and before and before["plot_id"] != fig["plot_id"]:
+            changes[name] = ["replaced"]
+        elif kinds := figure.change_kinds(
+            figure.token(before) if before else None, figure.token(fig)
+        ):
+            changes[name] = kinds
+    return changes
 
 
 def panel_groups(grid):
@@ -350,7 +351,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
         draw(study, doc, gen, req, grid, paths)
-    affected = compare(base, doc)
+    affected = compare(base, doc, restoring=req["kind"] == "rollback")
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
@@ -598,7 +599,8 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
                     raise project.Conflict(f"Review the new binding for {path} before accepting.")
     if lineage.ambiguous(study, state, doc):
         raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
-    if compare(base, doc) != {n: r["change_kinds"] for n, r in obj["panels"].items()}:
+    expected = {n: r["change_kinds"] for n, r in obj["panels"].items()}
+    if compare(base, doc, restoring=obj["kind"] == "rollback") != expected:
         raise ValueError("Changed panels do not match the review.")
     figures = previews.panels(doc)
     old = previews.panels(base)

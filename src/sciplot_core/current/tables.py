@@ -217,4 +217,10 @@ def dataset(
         "data_start_row": start,
         "data_end_row": end,
     }
+    if sample_row is not None:
+        cells = table.rows[sample_row]
+        identities = {str(cells[i]).strip() if cells[i] is not None else "" for i in selected}
+        if "" in identities or len(identities) != 1:
+            raise ValueError("The selected pair does not share one sample ID.")
+        region["sample_value"] = identities.pop()
     return data, region, labels

@@ -40,13 +40,26 @@ def write(path, value, private=False):
         os.fsync(out.fileno())
 
 
+def stamp(path):
+    """A rename preserves identity and modification time, even for a staged delivery."""
+
+    def identity(item):
+        stat = item.lstat()
+        return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
+
+    if path.is_dir():
+        return project.digest({str(p.relative_to(path)): identity(p) for p in path.rglob("*")})
+    return identity(path)
+
+
 def rollback(folder):
     undo = folder / "undo.json"
     if not undo.exists():
         return
     root = folder.parent.parent
     parents = set()
-    for index, (relative, existed) in reversed(list(enumerate(decode_json(undo.read_bytes())))):
+    records = decode_json(undo.read_bytes())
+    for index, (relative, existed, *published) in reversed(list(enumerate(records))):
         target = root / relative
         if (
             not target.is_relative_to(root)
@@ -57,12 +70,18 @@ def rollback(folder):
             raise ValueError("Invalid study transaction target.")
         backup = folder / f"old-{index}"
         # A hard link to the same inode denotes a swap we never reached.
-        if backup.exists() and (not target.exists() or not backup.samefile(target)):
-            if target.is_dir():
+        if existed and (not backup.exists() or target.exists() and backup.samefile(target)):
+            continue
+        if target.exists():
+            if folder.parent not in target.parents:
+                if not published or published[0] != stamp(target):
+                    raise project.Conflict(
+                        f"恢复时发现外部修改。请先将 {relative} 移到工程外保留，再重试。"
+                    )
+            if not existed or target.is_dir():
                 os.replace(target, folder / f"new-{index}")
+        if existed:
             os.replace(backup, target)
-        elif not existed and target.exists():
-            os.replace(target, folder / f"new-{index}")
         parents.add(target.parent)
     for parent in parents:
         sync(parent)
@@ -117,7 +136,8 @@ def install(root, replacements, *, retire=(), private=False, generation=None):
                 raise ValueError("Linked transaction target.")
             relative = target.relative_to(root.parent)
             exists = target.exists()
-            records.append((str(relative), exists))
+            record = [str(relative), exists]
+            records.append(record)
             directory = target in retire or isinstance(data, Path)
             backup = folder / f"old-{index}"
             if exists:
@@ -137,6 +157,8 @@ def install(root, replacements, *, retire=(), private=False, generation=None):
                 new = folder / f"new-{index}"
                 write(new, data, private)
                 swaps.append((new, target))
+            if data is not None and root not in target.parents:
+                record.append(stamp(swaps[-1][0]))
         write(folder / "intent", records, True)
         os.replace(folder / "intent", undo)
         sync(folder)

@@ -690,3 +690,233 @@ def test_whole_export_is_bound_to_the_seen_plate(paper, archive):
     with pytest.raises(project.Conflict):
         run(paper, "export", archive=archive, base_generation=gen, base_grid_hash="obsolete")
     assert not (paper.root / "exports").exists()
+
+
+def test_review_focus_tracks_only_pending_proposals(paper):
+    import json
+    from sciplot_core.study import mcp
+
+    first = create(paper, panel())["proposal_id"]
+    create(paper, panel("Fig1b"))
+    paper.focus(dict(selected_proposal=first))
+    result = mcp.call(paper.root, None, dict(name="sciplot_study_brief"))
+    for data in (result["structuredContent"], json.loads(result["content"][0]["text"])):
+        assert data["context"]["selected_proposal"] == first
+    run(paper, "reject", proposal_id=first)
+    with pytest.raises(ValueError, match="proposal"):
+        paper.focus(dict(selected_proposal=first))
+    assert paper.snapshot()[1]["selected_proposal"] is None
+
+
+def test_history_distinguishes_recreated_panel(paper):
+    from sciplot_core.study import history
+
+    accept(paper, create(paper, panel()))
+    accept(paper, create(paper, panel("Fig1b")))
+    old = paper.document()[0]["figures"][-1]["plot_id"]
+    row = run(paper, "history")["history"][0]
+    accept(paper, run(paper, "rollback", history_id=row["id"]))
+    restore = run(paper, "history")["history"][0]["id"]
+    (paper.root / "prepared/other.csv").write_text(INITIAL)
+    accept(paper, create(paper, panel("Fig1b", "Z", source="prepared/other.csv")))
+    assert paper.document()[0]["figures"][-1]["plot_id"] != old
+    assert history.diff(paper, restore, "Fig1b")["change_kinds"] == ["replaced"]
+    prop = run(paper, "rollback", history_id=restore)
+    assert prop["panels"]["Fig1b"]["change_kinds"] == ["replaced"]
+    accept(paper, prop)
+    assert paper.document()[0]["figures"][-1]["plot_id"] == old
+    assert not run(paper, "brief")["drift"]
+
+
+def test_sample_row_keeps_measured_identity_with_alias(paper):
+    source = paper.root / "prepared/in.csv"
+    data = "Strain (%),Tensile stress (MPa)\nA,A\n0,0\n1,5\n2,10\n"
+    source.write_text(data)
+    f = dict(
+        name="Fig1a",
+        rule_id="tensile_curve",
+        source="prepared/in.csv",
+        panel_size="60x55",
+        x=0,
+        y=1,
+        sample_row=1,
+        sample_id="A",
+        label="DisplayName",
+    )
+    accept(paper, create(paper, f))
+    source.write_text(data.replace("1,5", "1,6").replace("A,A", "DisplayName,DisplayName"))
+    with pytest.raises(ValueError, match="sample_row"):
+        run(paper, "rebuild")
+    for value in (6, 7):
+        source.write_text(data.replace("1,5", f"1,{value}"))
+        accept(paper, run(paper, "rebuild"))
+    assert ("A", 1, 7) in rows(Path(run(paper, "export")["path"]) / "Source Data.xlsx")
+
+
+def linked_study(paper, data, figures, samples, **options):
+    (paper.root / "prepared/in.csv").write_text(data)
+    styles = {
+        s: dict(color=c, marker="circle")
+        for s, c in zip(samples, ["#315B78", "#C75330"], strict=False)
+    }
+    if "Condition" in data.splitlines()[0].split(","):
+        for item in styles.values():
+            item["conditions"] = {"dry": "#38738A", "wet": "#6BAED6"}
+    config = dict(
+        samples=styles,
+        tables={"t": dict(source="prepared/in.csv", layout="records", samples=samples)},
+    )
+    accept(
+        paper,
+        handle(
+            paper.root, dict(op="propose", kind="create", paper=config, figures=figures, **options)
+        ),
+    )
+
+
+def test_model_domain_change_alone_updates_rendered_span(paper):
+    data = "Sample,Strain (%),Tensile stress (MPa),Region\n" + "".join(
+        f"A,{i},{i * 2},{'model' if 1 <= i <= 4 else 'extension'}\n" for i in range(6)
+    )
+    f = dict(
+        name="Fig1a",
+        table="t",
+        panel_size="60x55",
+        rule_id="tensile_curve",
+        segment_column="Region",
+    )
+    linked_study(paper, data, [f], ["A"])
+    pdf = paper.root / "figures/Fig1a.pdf"
+    before = pdf.read_bytes()
+    (paper.root / "prepared/in.csv").write_text(
+        data.replace("1,2,model", "1,2,extension").replace("4,8,model", "4,8,extension")
+    )
+    accept(paper, run(paper, "rebuild"))
+    fig = paper.document()[0]["figures"][0]
+    assert fig["sources"][0]["link"]["model_span"] == [2, 4]
+    assert fig["spec"]["views"][0]["layers"][0]["model_span"] == [2, 4]
+    assert pdf.read_bytes() != before
+    assert run(paper, "rebuild")["status"] == "current"
+
+
+def test_submission_keeps_profile_conditions(paper):
+    data = "Sample,Condition,Thickness position (mm),S (decades/mm)\n" + "".join(
+        f"{s},{name},{i / 2},{10 * k + i}\n"
+        for k, name in enumerate(("dry", "wet"))
+        for s in "AB"
+        for i in range(3)
+    )
+    figures = [
+        dict(
+            name="Fig1" + letter,
+            table="t",
+            rule_id="slope_map",
+            panel_size="120x55",
+            conditions=[name],
+        )
+        for letter, name in (("a", "dry"), ("b", "wet"))
+    ]
+    linked_study(paper, data, figures, ["A", "B"])
+    path = Path(run(paper, "export")["path"]) / "Source Data.xlsx"
+    book = load_workbook(path, read_only=True)
+    try:
+        for sheet, condition in zip(book, ("dry", "wet"), strict=True):
+            header, *data_rows = sheet.values
+            assert header[:2] == ("Sample", "Condition")
+            assert [r[:2] for r in data_rows] == [(s, condition) for s in "AB" for _ in range(3)]
+    finally:
+        book.close()
+    assert run(paper, "export")["reused"]
+
+
+def test_mean_observations_reach_public_delivery(paper):
+    data = "Sample,Statistic,Cell diameter (µm),G′ at 1 rad s⁻¹ (Pa)\n"
+    data += "A,mean,12,1000\nA,sd,2.943920288775949,\n"
+    data += "".join(f"A,value,{v},\n" for v in (9, 10, 14, 15))
+    f = dict(
+        name="Fig1a",
+        table="t",
+        rule_id="cell_diameter_vs_modulus",
+        statistic="mean",
+        panel_size="60x55",
+    )
+    linked_study(paper, data, [f], ["A"])
+    assert run(paper, "deliver")["verified"] == 1
+    book = load_workbook(paper.root / "delivery/source-data.xlsx", read_only=True)
+    try:
+        block = list(book.active.values)
+        assert [row[-1] for row in block if "value" in row] == [9, 10, 14, 15], block
+        assert any("Sample SD" in str(x) for row in block for x in row)
+    finally:
+        book.close()
+
+
+def test_refresh_irregular_heatmap(paper):
+    data = "Sample,Depth (mm),Porosity (%)\nA,0,13\nA,1,18\nA,2,21\nB,0,14\nB,0.5,12\nB,2,7\n"
+    fig = dict(
+        name="Fig1a", table="t", rule_id="heatmap", panel_size="120x55", x="Depth", z="Porosity"
+    )
+    linked_study(paper, data, [fig], ["A", "B"])
+    source = paper.root / "prepared/in.csv"
+    source.write_text(data.replace("0.5,12", "0.5,15"))
+    accept(paper, run(paper, "rebuild"))
+    assert ("B", 0.5, 15) in rows(Path(run(paper, "export")["path"]) / "Source Data.xlsx")
+
+
+def test_refresh_retires_only_unreferenced_embedded_scripts(paper):
+    data = "Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,5\nA,2,10\n"
+    script = paper.root / "scripts/clean.py"
+    script.write_text("raise RuntimeError('source only')\n")
+    (paper.root / "raw/data.txt").write_text("observations")
+    run(
+        paper,
+        "register",
+        raw=[dict(id="raw", path="raw/data.txt")],
+        scripts=[
+            dict(id="clean", path="scripts/clean.py", inputs=["raw"], outputs=["prepared/in.csv"])
+        ],
+    )
+    fig = dict(name="Fig1a", table="t", rule_id="tensile_curve", panel_size="60x55")
+    linked_study(paper, data, [fig], ["A"], script="scripts/clean.py")
+    assert paper.document()[0]["scripts"]
+    (paper.root / "prepared/in.csv").write_text(data.replace("1,5", "1,6"))
+    accept(paper, run(paper, "rebuild"))
+    assert not paper.document()[0]["scripts"]
+    assert script.is_file() and "clean" in paper.snapshot()[0]["scripts"]
+    assert run(paper, "deliver")["verified"] == 1
+
+
+@pytest.mark.parametrize("replacing", [True, False])
+def test_recovery_does_not_erase_external_edits(paper, replacing):
+    import subprocess
+    import sys
+    from sciplot_core.study import transaction
+
+    target = paper.root / "figures/edited.svg"
+    if replacing:
+        target.write_bytes(b"original")
+    code = """
+import os,sys
+from pathlib import Path
+from sciplot_core.study import transaction
+root=Path(sys.argv[1])
+svg=root/"figures/edited.svg"
+replace=os.replace
+def crash(src,dst):
+    replace(src,dst)
+    if dst==svg:
+        os._exit(44)
+os.replace=crash
+transaction.install(root/".sciplot",{svg:b"export",root/"figures/other.svg":b"other"})
+"""
+    proc = subprocess.run([sys.executable, "-c", code, str(paper.root)])
+    assert proc.returncode == 44
+    assert target.read_bytes() == b"export"
+    target.write_bytes(b"user change")
+    with pytest.raises(project.Conflict, match="edited.svg"):
+        run(paper, "brief")
+    assert target.read_bytes() == b"user change"
+    target.rename(paper.root / "saved.svg")
+    transaction.recover(paper.meta)
+    assert target.read_bytes() == b"original" if replacing else not target.exists()
+    assert run(paper, "brief")["figure_count"] == 0

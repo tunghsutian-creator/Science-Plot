@@ -245,7 +245,10 @@ def verify_data(root, state, panels, reports, tiff, publication):
     if publication != state["publication"]:
         raise ValueError("Publication headings or main panel selection changed.")
     trace = submission.verify_book(root / journal.INTERNAL, panels)
-    verified = journal.verify(root, panels, publication, state["embedded"])
+    # Earlier manifests predate a dedicated block for measured scatter replicates.
+    verified = journal.verify(
+        root, panels, publication, state["embedded"], include_means="workbook_schema" in state
+    )
     feedback = {}
     for code, item in state["panels"].items():
         evidence = item["evidence"]
@@ -560,6 +563,7 @@ def run(
             proof(stage, records, None, references=reports)
         state = dict(
             format="sciplot-manuscript-3",
+            workbook_schema=journal.schema(p.figure for p in panels.values()),
             svg=True,
             publication=publication,
             embedded=embedded,

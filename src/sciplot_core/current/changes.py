@@ -158,18 +158,22 @@ def _seal(op, path, request):
     return project.digest([op, str(path), request])
 
 
-def prepare(op, body, doc, gen):
-    """Apply a validated transition to a private snapshot. Never write or publish."""
+def finalize(doc):
     from .linked import preflight
 
+    preflight(doc)
+    used = project.referenced_scripts(doc["figures"])
+    doc["scripts"] = {k: v for k, v in doc["scripts"].items() if k in used}
+
+
+def prepare(op, body, doc, gen):
+    """Apply a validated transition to a private snapshot. Never write or publish."""
     edit = Edit(doc, gen)
     if op == "revise" and "steps" in body:
         result = _batch(edit, body)
     else:
         result = _step(edit, op, body)
-    preflight(doc)
-    used = project.referenced_scripts(doc["figures"])
-    doc["scripts"] = {k: v for k, v in doc["scripts"].items() if k in used}
+    finalize(doc)
     proposed = project.generation(doc)
     if proposed == gen:
         raise ValueError("No change to save.")

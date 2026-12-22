@@ -157,7 +157,7 @@ export function composer() {
         const change=action==='undo'?{cells:prior.cells}:{edit}
         const result=await save({group:group.id,...change,
           base_generation:state.generation,base_grid_hash:state.grid_hash})
-        owner.drafts.delete(key)
+        if(['placeholder','clear','place'].includes(action))owner.drafts.delete(key)
         if(owner!==session||result.grid_hash===state.grid_hash)return
         if(action==='undo')history.pop()
         else history.push({cells:group.plate||[],after:plateKey(result.cells)})
@@ -167,7 +167,7 @@ export function composer() {
         state.grid_hash=result.grid_hash
         if(groupID===group.id)selected=edit.ids[0]
         if(active.state===state&&active.section.isConnected)active.redraw()
-      }catch(err){if(owner===session)report(err.message)}
+      }catch(err){if(owner===session)report(err)}
       finally{owner.busy=false;section.inert=false}
     }
     section.oninput=e=>{
@@ -212,7 +212,7 @@ export function composer() {
       if(!images.has(name))images.set(name,Promise.resolve(image(name)).catch(err=>{images.delete(name);throw err}))
       return images.get(name)
     }
-    paintBoard(field('.board'),thumbnail).catch(err=>report(err.message))
+    paintBoard(field('.board'),thumbnail).catch(err=>report(err))
     observer?.disconnect()
     if(!available.length)return
     field('.tray').scrollTo(...scroll)
@@ -222,7 +222,7 @@ export function composer() {
         if(!section.isConnected)return
         if(!isIntersecting)continue
         watch.unobserve(img)
-        thumbnail(img.dataset.art).then(src=>{img.src=src}).catch(err=>report(err.message))
+        thumbnail(img.dataset.art).then(src=>{img.src=src}).catch(err=>report(err))
       }
     },{root:field('.tray')})
     section.querySelectorAll('.tray img').forEach(img=>observer.observe(img))

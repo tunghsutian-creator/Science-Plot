@@ -257,6 +257,11 @@ class Study:
                     if req[key] is not None and not isinstance(req[key], str):
                         raise ValueError("Use a name or null for focus.")
                     ctx[key] = req[key]
+            if req.get("selected_proposal") is not None:
+                from .proposals import load
+
+                if load(self, req["selected_proposal"])["status"] != "pending":
+                    raise project.Conflict("This proposal is no longer pending.")
             notes = dict(req.get("panel_notes", {}))
             if "note" in req:
                 current = ctx["panel_notes"].get(ctx["selected_panel"], "")

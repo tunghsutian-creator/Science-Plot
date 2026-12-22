@@ -116,8 +116,13 @@ function select(items,index,onchange,label=t('切换图组')) {
 async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
-    mountAppComposer(content,study,{inspect:openDetail,save:data=>tool('plate',data),image:imageFor,
-      report:message=>$('#notice').textContent=message})
+    const request=transition
+    mountAppComposer(content,study,{inspect:openDetail,save:async data=>{
+      const result=await tool('plate',data)
+      if(request===transition)$('#notice').textContent=''
+      return result
+    },image:imageFor,
+      report:err=>appError(err,request).catch(alertError)})
     return
   }
   if(mode==='review') {
@@ -214,7 +219,7 @@ async function renderApp(ticket) {
   const groups=study.grid.filter(g=>g.panels.length)
   const group=groups.find(g=>g===study.grid[groupIndex])||groups[0]
   if(!group){
-    content.innerHTML=`<div class="empty">${t('等待建图')}</div>`;return
+    content.innerHTML=`<div class="empty">${study.reviews.length?t('请在待审中核对建图方案'):t('等待建图')}</div>`;return
   }
   if(groups.length>1)select(groups.map(g=>g.title),groups.indexOf(group),i=>{
     groupIndex=study.grid.indexOf(groups[i]);selected=null;show(mode)
@@ -256,14 +261,33 @@ const presentApp=lightbox({
   report:message=>alertError(Error(message)),
   write:writeApp
 })
+async function appError(err,request){
+  if(request!==transition)return
+  if(err.cause?.reason_code==='project_conflict'){
+    const ticket=++refreshID
+    const latest=await tool('view')
+    if(request!==transition||ticket!==refreshID)return
+    study=latest
+    reviewGrid=study.grid_hash
+    show(mode)
+    if($('#viewer').open){
+      const names=new Set(study.grid.flatMap(g=>g.panels.map(p=>p.name)))
+      slides=slides.filter(n=>names.has(n))
+      if(names.has(selected))presentApp.show(study,selected,slides)
+      else $('#viewer').close()
+    }
+  }
+  alertError(err)
+}
 function writeApp(data,done){
   const target=paper, request=transition
-  data={base_generation:study.generation,...data}
+  data.base_generation??=study.generation
   writeCount++
   writing=writing.then(async()=>{
     const result=await tool('context',data,target)
     done?.()
     if(target!==paper||request!==transition||study.generation!==data.base_generation)return
+    $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
     const name=data.selected_panel||data.lock||data.unlock
@@ -275,17 +299,7 @@ function writeApp(data,done){
       card.querySelector('.caption').innerHTML=info.caption
     }
     if($('#viewer').open)presentApp.show(study,selected,slides)
-  }).catch(async err=>{
-    if(target!==paper||request!==transition)return
-    alertError(err)
-    if(err.cause?.reason_code==='project_conflict'){
-      const latest=await tool('view',{},target)
-      if(target!==paper||request!==transition)return
-      study=latest
-      show(mode)
-      if($('#viewer').open)presentApp.show(study,selected,slides)
-    }
-  }).catch(alertError).finally(()=>writeCount--)
+  }).catch(err=>appError(err,request)).catch(alertError).finally(()=>writeCount--)
   return writing
 }
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
