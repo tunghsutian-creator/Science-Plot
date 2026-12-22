@@ -4,6 +4,22 @@ import pytest
 from sciplot_core.study import Study, mcp
 
 
+def create_panel(tmp_path):
+    from sciplot_core.study import handle
+
+    (tmp_path / "prepared/raw.csv").write_text("x,y\n1,2\n2,3\n")
+    item = dict(
+        name="Fig1a",
+        rule_id="composite_plot",
+        source="prepared/raw.csv",
+        x="x",
+        y="y",
+        layers=[dict(type="line")],
+    )
+    prop = handle(tmp_path, dict(op="propose", kind="create", figures=[item]))
+    handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+
+
 def parsed(result):
     assert not result["isError"]
     return json.loads(result["content"][0]["text"])
@@ -85,15 +101,14 @@ def test_large_app_vector_pages_are_exact_and_snapshot_bound(tmp_path):
 
     study = Study(tmp_path)
     study.init("vector")
-    receipt = {"pdf_sha256": "2" * 64, "ir_hash": "3" * 64}
+    create_panel(tmp_path)
+    receipt = read(study.state)["renders"]["Fig1a"]
     path = previews.vector_path(study, receipt)
-    state = read(study.state)
-    state["renders"] = {"Fig1a": receipt}
     body = (
         '<svg data-sciplot-svg="2"><text>' + '样品 &amp; "Test" μ' * 71000 + "</text></svg>"
     ).encode()
     vector = body + previews.vector_seal(receipt, previews.sha(body))
-    install(study.meta, {path: vector, study.state: state})
+    install(study.meta, {path: vector})
     stamp = path.stat().st_mtime_ns
 
     def request(**args):
@@ -117,23 +132,13 @@ def test_large_app_vector_pages_are_exact_and_snapshot_bound(tmp_path):
 
 @pytest.mark.usefixtures("study_home")
 def test_app_oversize_context_recovers_without_repeating_the_write(tmp_path, monkeypatch):
-    from sciplot_core.study import mcp_results, handle
+    from sciplot_core.study import mcp_results
     from sciplot_core.foundation.strict_json import encode_json_line
 
     monkeypatch.setattr(mcp_results, "BUDGET", 8192)
     study = Study(tmp_path)
     study.init("Long")
-    (tmp_path / "prepared/raw.csv").write_text("x,y\n1,2\n2,3\n")
-    item = dict(
-        name="Fig1a",
-        rule_id="composite_plot",
-        source="prepared/raw.csv",
-        x="x",
-        y="y",
-        layers=[dict(type="line")],
-    )
-    prop = handle(tmp_path, dict(op="propose", kind="create", figures=[item]))
-    handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+    create_panel(tmp_path)
 
     def tool(name, **params):
         result = mcp.call(

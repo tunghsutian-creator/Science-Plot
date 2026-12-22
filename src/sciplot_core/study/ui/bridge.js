@@ -6,7 +6,7 @@ const imagesApp=new Map(), reasons=new Map()
 let compareMode='curtain'
 function imageFor(panel,proposal_id,side) {
   const key=JSON.stringify([study.generation,proposal_id,panel,side])
-  if(!imagesApp.has(key))imagesApp.set(key,tool('image',{panel,proposal_id,side}).then(r=>r.src).catch(error=>{
+  if(!imagesApp.has(key))imagesApp.set(key,tool('image',{panel,proposal_id,side,base_generation:study.generation}).then(r=>r.src).catch(error=>{
     imagesApp.delete(key)
     throw error
   }))
@@ -15,9 +15,7 @@ function imageFor(panel,proposal_id,side) {
 function updateLanguage(){
   $('#app-language').innerHTML=languagePicker()+icon('down')
   if(!study)return
-  const draft=$('#asset')?.value
   show(mode)
-  if(draft!==undefined && $('#asset'))$('#asset').value=draft
   if($('#viewer').open)presentApp(study,selected,slides)
 }
 document.addEventListener('localechange',updateLanguage)
@@ -131,7 +129,13 @@ async function renderApp(ticket) {
     }
     const reviews=study.reviews
     if(!reviews.length){content.innerHTML=`<div class="empty">${t('暂无待审方案')}</div>`;return}
-    const r=reviews.find(r=>r.proposal_id===reviewID)||reviews[0]
+    const r=reviewID?reviews.find(r=>r.proposal_id===reviewID):reviews[0]
+    if(!r){
+      reviewID=null
+      content.innerHTML=`<div class="empty">${t('工程已更新，请重新选择版本')}</div>`
+      return
+    }
+    reviewID=r.proposal_id
     const names=Object.keys(r.panels)
     if(reviews.length>1)select(reviews.map(r=>reviewTitle(r)),reviews.indexOf(r),i=>{
       reviewID=reviews[i].proposal_id
@@ -184,6 +188,7 @@ async function renderApp(ticket) {
         await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
         if(target!==paper)return
         reasons.delete(proposal_id)
+        if(reviewID===proposal_id)reviewID=null
         imagesApp.clear()
         const request=++refreshID
         const next=await tool('view',{},target)
@@ -236,7 +241,7 @@ const presentApp=lightbox({
     const target=paper, request=epoch, parts=[]
     let vector_cursor
     do{
-      const chunk=await tool('vector',{panel,vector_cursor},target)
+      const chunk=await tool('vector',{panel,vector_cursor,base_generation:study.generation},target)
       if(request!==epoch)return
       parts.push(chunk.svg)
       vector_cursor=chunk.next_cursor
@@ -248,11 +253,12 @@ const presentApp=lightbox({
 })
 function writeApp(data,done){
   const target=paper, request=transition
+  data={base_generation:study.generation,...data}
   writeCount++
   writing=writing.then(async()=>{
     const result=await tool('context',data,target)
     done?.()
-    if(target!==paper||request!==transition)return
+    if(target!==paper||request!==transition||study.generation!==data.base_generation)return
     study.context=result.context
     study.locked_panels=result.locked_panels
     const name=data.selected_panel||data.lock||data.unlock
@@ -265,6 +271,7 @@ function writeApp(data,done){
     }
     if($('#viewer').open)presentApp(study,selected,slides)
   }).catch(err=>{if(target===paper)alertError(err)}).finally(()=>writeCount--)
+  return writing
 }
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
 rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'__SCIPLOT_VERSION__'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{

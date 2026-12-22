@@ -154,6 +154,10 @@ def action(study, worker, args):
     op = args.pop("action")
     if op == "view":
         return view(study)
+    if op in ("vector", "image") and "base_generation" in args:
+        with study.locked():
+            if study.view_document()[1] != args["base_generation"]:
+                raise project.Conflict("分图已更新，请刷新后重试。")
     if op == "vector":
         return vector(study, worker, args["panel"], args.get("vector_cursor"))
     if op == "image":

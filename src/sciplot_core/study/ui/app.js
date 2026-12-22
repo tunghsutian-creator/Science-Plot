@@ -47,12 +47,10 @@ $('#theme').onclick = () => {
   theme(value)
 }
 document.addEventListener('localechange',()=>{
-  const draft=$('#asset')?.value
   const formats=Array.from(document.querySelectorAll('#options input'),el=>el.checked)
   $('#options').hidePopover()
   theme(document.documentElement.dataset.theme)
   render()
-  if(draft!==undefined && $('#asset'))$('#asset').value=draft
   document.querySelectorAll('#options input').forEach((el,i)=>el.checked=formats[i])
   $('#more').focus({preventScroll:true})
 })
@@ -110,6 +108,12 @@ async function refresh() {
   }
   if (historical && (next.generation!==historical.info.generation ||
       !next.history.some(i=>i.id===historical.id))) historical = null
+  if(tab==='reviews' && reviewId && !next.reviews.some(r=>r.proposal_id===reviewId)){
+    feedback.delete(reviewId)
+    reviewId=null
+    tab='figures'
+    navigation++
+  }
   state = next
   render()
 }
@@ -323,6 +327,7 @@ document.addEventListener('keydown', e => {
 // Preserve the order of selections and writes during rapid keyboard navigation.
 let writes = Promise.resolve(), currentWrite = 0
 function context(data, done) {
+  data={base_generation:state.generation,...data}
   currentWrite++
   writes = writes.then(async () => {
     const result = await api('context', data)
@@ -333,6 +338,7 @@ function context(data, done) {
       pending = true
     }
     done?.()
+    if(state.generation!==data.base_generation)return
     state.context = result.context
     state.locked_panels = result.locked_panels
     if (done || 'lock' in data || 'unlock' in data) render()
@@ -341,6 +347,7 @@ function context(data, done) {
     notify(err.message)
     render()
   }).finally(() => currentWrite--)
+  return writes
 }
 function choose(key) {
   reviewId = key

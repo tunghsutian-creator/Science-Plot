@@ -1,6 +1,7 @@
 """Bounded pre-accept snapshots, committed under the same lease as Paper.sciplot."""
 
 from sciplot_core.current import project
+from .composer import positions
 from .state import now, read
 
 LIMIT = 15
@@ -27,10 +28,7 @@ def snapshot(study, state, proposal):
     folder.mkdir(exist_ok=True)
     grid = state["grid"]
 
-    def slots(groups):
-        return {n: (g["id"], i) for g in groups for i, n in enumerate(g["panels"])}
-
-    before, after = slots(grid), slots(proposal["grid"])
+    before, after = positions(grid), positions(proposal["grid"])
     moved = {n for n in before if before[n] != after.get(n)}
     entry = dict(
         created_at=now(),

@@ -89,7 +89,7 @@ export function composer() {
     if(session?.key!==key){
       images.clear()
       undo.clear()
-      session={key,busy:false}
+      session={key,busy:false,drafts:new Map()}
       selected=groupID=null
     }
     const owner=session
@@ -107,6 +107,7 @@ export function composer() {
     const prior=history.at(-1)
     const tray=root.querySelector('.tray')
     const scroll=tray&&tray.dataset.id===groupID?[tray.scrollLeft,tray.scrollTop]:[0,0]
+    const draftKey=()=>JSON.stringify([group.id,c.id])
     function inspector(){
       const merge=joins(cells,c,spec)
       const edit=c.kind==='panel'?`<div class="row panel-actions">
@@ -116,7 +117,7 @@ export function composer() {
           ${merge?dropdown('join',t('合并相邻'),`<option value="">${t('合并相邻')}</option>${merge}`):''}
           ${c.col_span>2||c.row_span>1?action('reset',t('还原小格')):''}
         </div>`:''}
-        <div class="row external"><input aria-label="${t('外部素材名')}" id="asset" placeholder="${t('外部素材名（可选）')}" maxlength="180" value="${html(c.note)}">
+        <div class="row external"><input aria-label="${t('外部素材名')}" id="asset" placeholder="${t('外部素材名（可选）')}" maxlength="180" value="${html(owner.drafts.get(draftKey())??c.note)}">
         ${action('placeholder',c.kind==='empty'?t('外部占位'):t('更新名称'))}
         ${c.kind==='placeholder'?`<button data-op="clear" title="${t('清空占位')}" aria-label="${t('清空占位')}">${icon('trash')}</button>`:''}</div>`
       return `<div class="row between"><h3>${c.kind==='empty'?t('空白格'):c.kind==='panel'?html(c.panel):t('外部占位')}</h3><small>${measure(c,spec)}</small></div>
@@ -151,10 +152,12 @@ export function composer() {
       section.inert=true
       try{
         const edit={action,ids:[c.id],...extra}
+        const key=draftKey()
         if(action==='placeholder')edit.note=field('#asset').value
         const change=action==='undo'?{cells:prior.cells}:{edit}
         const result=await save({group:group.id,...change,
           base_generation:state.generation,base_grid_hash:state.grid_hash})
+        owner.drafts.delete(key)
         if(owner!==session||result.grid_hash===state.grid_hash)return
         if(action==='undo')history.pop()
         else history.push({cells:group.plate||[],after:plateKey(result.cells)})
@@ -166,6 +169,9 @@ export function composer() {
         if(active.state===state&&active.section.isConnected)active.redraw()
       }catch(err){if(owner===session)report(err.message)}
       finally{owner.busy=false;section.inert=false}
+    }
+    section.oninput=e=>{
+      if(e.target.id==='asset')owner.drafts.set(draftKey(),e.target.value)
     }
     section.onchange=e=>{
       if(e.target.id==='figure-group'){groupID=e.target.value;selected=null;redraw()}

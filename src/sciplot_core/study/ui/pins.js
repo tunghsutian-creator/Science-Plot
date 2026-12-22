@@ -87,9 +87,16 @@ export function annotations(write) {
     place()
     if(focus)text.focus({preventScroll:true})
   }
-  function save(data) {
+  let saving
+  async function save(data) {
     const target=active
-    write({selected_panel:panel,...data},()=>{if(active===target)close()})
+    if(saving===target)return
+    saving=target
+    try{
+      await write({selected_panel:panel,...data},()=>{if(active===target)close()})
+    }finally{
+      if(saving===target)saving=null
+    }
   }
   card.onpointerenter=()=>clearTimeout(hide)
   card.onpointerleave=leave
@@ -103,7 +110,7 @@ export function annotations(write) {
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
       e.preventDefault()
-      submit()
+      if(!e.repeat)submit()
     }
   }
   card.querySelector('.save').onclick=submit

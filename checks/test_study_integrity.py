@@ -389,3 +389,75 @@ def test_standalone_cannot_update_paper(paper):
     with pytest.raises(project.Conflict, match="study proposal"):
         dialogue.handle(paper.file, dict(op="adjust", ref=ref, edits={"panel.size": "120x55"}))
     assert paper.file.read_bytes() == before
+
+
+def test_app_edits_are_bound_to_the_open_figure(paper):
+    from sciplot_core.study.app_resource import action
+
+    accept(paper, create(paper, panel()))
+    gen = paper.document()[1]
+    accept(paper, run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}}))
+    for req in (
+        dict(action="context", lock="Fig1a"),
+        dict(action="context", selected_panel="Fig1a", add_pin=dict(x=0.2, y=0.3, text="old")),
+        dict(action="vector", panel="Fig1a"),
+        dict(action="image", panel="Fig1a"),
+    ):
+        with pytest.raises(project.Conflict):
+            action(paper, None, dict(req, base_generation=gen))
+    state, ctx, *_ = paper.snapshot()
+    assert not state["locked_panels"] and not ctx["panel_pins"]
+
+
+def test_proposal_metadata_and_plate_ownership(paper):
+    from sciplot_core.study import brief, composer, proposals
+
+    state = brief(paper, sidebar=True)
+    accept(
+        paper,
+        run(paper, "propose", kind="create", figures=[panel()], base_grid_hash=state["grid_hash"]),
+    )
+    cells = [dict(kind="panel", panel="Fig1a", row=1, col=0)]
+    accept(paper, run(paper, "propose", kind="compose", group="Fig1", cells=cells))
+    state = brief(paper, sidebar=True)
+    assert run(paper, "history")["history"][0]["panels"] == ["Fig1a"]
+    run(paper, "context", lock="Fig1a")
+    with pytest.raises(ValueError, match="Locked"):
+        composer.save(
+            paper,
+            dict(
+                group="Fig1",
+                base_generation=state["generation"],
+                base_grid_hash=state["grid_hash"],
+                cells=[],
+            ),
+        )
+    with pytest.raises(ValueError, match="Locked"):
+        run(paper, "propose", kind="compose", group="Fig1", cells=[])
+    run(paper, "context", unlock="Fig1a")
+    old = paper.snapshot()[0]["grid"][0]
+    grid = [dict(id="new", title=old["title"], panels=old["panels"])]
+    change = run(paper, "propose", kind="grid", grid=grid)
+    record = proposals.load(paper, change["proposal_id"])
+    assert {p["group"] for p in record["plates"]} == {"Fig1", "new"}
+    accept(paper, change)
+    assert paper.snapshot()[0]["grid"][0]["plate"] == old["plate"]
+    with pytest.raises(ValueError, match="compose"):
+        run(paper, "propose", kind="grid", grid=[dict(**grid[0], plate=[])])
+
+
+def test_deleted_panel_has_no_orphaned_context(paper):
+    accept(paper, create(paper, panel()))
+    accept(paper, create(paper, panel("Fig1b", "Z")))
+    change = run(paper, "rollback", history_id=run(paper, "history")["history"][0]["id"])
+    run(
+        paper,
+        "context",
+        selected_panel="Fig1b",
+        note="late",
+        add_pin=dict(x=0.5, y=0.5, text="late"),
+    )
+    accept(paper, change)
+    ctx = paper.snapshot()[1]
+    assert ctx["selected_panel"] is None
+    assert not ctx["panel_notes"] and not ctx["panel_pins"]

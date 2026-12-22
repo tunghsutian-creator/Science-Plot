@@ -37,12 +37,14 @@ export function lightbox({write,step,image,report,files=false}) {
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
   const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note')
-  const pins=annotations(write), canvas=canvasView(step,pins), drafts=new Map()
+  let generation
+  const save=(data,done)=>write({...data,base_generation:generation},done)
+  const pins=annotations(save), canvas=canvasView(step,pins), drafts=new Map()
   let name, revision, feedback, draftKey
   $('#exit-view').onclick=()=>dialog.close()
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
-  lock.onclick=()=>write({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
+  lock.onclick=()=>save({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
   function changed() {
     drafts.set(draftKey,note.value)
     clear.hidden=!note.value
@@ -50,7 +52,7 @@ export function lightbox({write,step,image,report,files=false}) {
   function saveNote() {
     if(!drafts.has(draftKey))return
     const target=name, key=draftKey, draft=note.value
-    write({selected_panel:target,note:draft.trim()},()=>{
+    save({selected_panel:target,note:draft.trim()},()=>{
       if(drafts.get(key)===draft)drafts.delete(key)
       if(key!==draftKey||note.value!==draft)return
       $('#annotation > svg').outerHTML=icon('tick')
@@ -102,9 +104,11 @@ export function lightbox({write,step,image,report,files=false}) {
     }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
   }
   return function show(state,panel,slides) {
-    if(panel!==name)note.blur()
+    const key=JSON.stringify([state.project_file,panel,state.generation])
+    if(key!==draftKey){note.blur();pins.dismiss()}
     name=panel
-    draftKey=JSON.stringify([state.project_file,panel])
+    generation=state.generation
+    draftKey=key
     const index=slides.indexOf(name), locked=state.locked_panels.includes(name)
     if(!dialog.open)dialog.showModal()
     $('#position').textContent=`${index+1}/${slides.length}`
@@ -120,7 +124,7 @@ export function lightbox({write,step,image,report,files=false}) {
       $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query
       $('#get-svg').download=name+'.svg'
     }
-    const id=JSON.stringify([draftKey,state.generation])
+    const id=draftKey
     if(id!==revision) {
       revision=id
       canvas.clear()

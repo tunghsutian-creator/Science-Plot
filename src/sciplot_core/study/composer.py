@@ -148,12 +148,38 @@ def compose(grid, group, cells, doc):
     return target["plate"]
 
 
+def positions(groups):
+    placed = {
+        c["panel"]: (index, g["id"], c["row"], c["col"], bounds(c))
+        for index, g in enumerate(groups)
+        for c in g.get("plate", [])
+        if c["kind"] == "panel"
+    }
+    return {
+        name: (index, g["id"], i, placed.get(name))
+        for index, g in enumerate(groups)
+        for i, name in enumerate(g["panels"])
+    }
+
+
+def check_locks(locked, before, grid, changed=()):
+    if not locked:
+        return
+    after = positions(grid)
+    blocked = [n for n in locked if n in changed or before.get(n) != after.get(n)]
+    if blocked:
+        err = ValueError("Locked panels: " + ", ".join(blocked))
+        err.reason_code = "panel_locked"
+        raise err
+
+
 def save(study, data):
     """A manual edit is bound to both the paper and the exact grid shown in the editor."""
     with study.locked():
         state = read(study.state)
         doc, generation = study.view_document()
         grid = state["grid"]
+        before = positions(grid)
         base = project.digest(grid)
         if data["base_generation"] != generation or data["base_grid_hash"] != base:
             raise project.Conflict("论文或拼版已更新，请刷新后重试。")
@@ -171,6 +197,7 @@ def save(study, data):
             cells = compose(grid, data["group"], data["cells"], doc)
         current = project.digest(grid)
         if base != current:
+            check_locks(state["locked_panels"], before, grid)
             with study.publish():
                 install(study.meta, {study.state: state})
         return dict(grid_hash=current, cells=cells)
@@ -235,14 +262,12 @@ def edit(plate, dimensions, action, ids, *, panel=None, note=""):
 
 
 def difference(before, after):
-    old = {g["id"]: g.get("plate", initial()) for g in before}
-    return [
-        dict(
-            group=g["id"],
-            title=g["title"],
-            before=old.get(g["id"], initial()),
-            after=g.get("plate", initial()),
-        )
-        for g in after
-        if old.get(g["id"], initial()) != g.get("plate", initial())
-    ]
+    old = {g["id"]: g for g in before}
+    new = {g["id"]: g for g in after}
+    changes = []
+    for key, group in (old | new).items():
+        left = old.get(key, {}).get("plate") or initial()
+        right = new.get(key, {}).get("plate") or initial()
+        if left != right:
+            changes.append(dict(group=key, title=group["title"], before=left, after=right))
+    return changes

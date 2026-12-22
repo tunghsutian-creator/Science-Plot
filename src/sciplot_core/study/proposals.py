@@ -91,6 +91,7 @@ def draw(study, doc, gen, req, grid, paths):
                     "grid_target",
                     "kind",
                     "base_generation",
+                    "base_grid_hash",
                 }
             },
         )
@@ -147,11 +148,26 @@ def draw(study, doc, gen, req, grid, paths):
     elif kind == "compose":
         return composer.compose(grid, body["group"], body["cells"], doc)
     elif kind == "grid":
-        plates = {g["id"]: g["plate"] for g in grid if "plate" in g}
-        grid[:] = body["grid"]
-        for g in grid:
-            if g["id"] in plates:
-                g.setdefault("plate", plates[g["id"]])
+        groups = body["grid"]
+        if any("plate" in g for g in groups):
+            raise ValueError("Use compose to edit plates.")
+        previous = {g["id"] for g in grid}
+        for old in grid:
+            if "plate" not in old:
+                continue
+            matches = [g for g in groups if g["id"] == old["id"]]
+            if not matches:
+                matches = [
+                    g
+                    for g in groups
+                    if g["id"] not in previous
+                    and sorted(g["panels"]) == sorted(old["panels"])
+                    and "plate" not in g
+                ]
+            if len(matches) != 1:
+                raise ValueError("Clear the plate with compose before removing this group.")
+            matches[0]["plate"] = old["plate"]
+        grid[:] = groups
     else:
         raise ValueError("Choose create, adjust, revise, compose or grid.")
     validate_grid(grid, doc)
@@ -172,15 +188,7 @@ def validate_grid(grid, doc):
 
 
 def check_locks(state, names, grid):
-    def slots(groups):
-        return {n: (g["id"], i) for g in groups for i, n in enumerate(g["panels"])}
-
-    old, new = slots(state["grid"]), slots(grid)
-    blocked = [n for n in state["locked_panels"] if n in names or old.get(n) != new.get(n)]
-    if blocked:
-        err = ValueError("Locked panels: " + ", ".join(blocked))
-        err.reason_code = "panel_locked"
-        raise err
+    composer.check_locks(state["locked_panels"], composer.positions(state["grid"]), grid, names)
 
 
 def properties(fig):
@@ -262,7 +270,7 @@ def check_base(study, state, obj, *, preview=False):
     check_locks(
         state,
         set(obj["panels"]).union(obj["review_panels"], obj.get("upstream_panels", [])),
-        obj["grid"],
+        state["grid"] if adjust else obj["grid"],
     )
     files = obj["inputs"]
     if adjust:
@@ -695,8 +703,11 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     state.setdefault("renders", {})[name] = info["receipt"]
                 else:
                     state.get("renders", {}).pop(name, None)
+            remaining = previews.panels(doc)
             for name in () if "rebuild" in obj else obj["panels"]:
-                if annotations(ctx, name) != obj.get("annotations", {}).get(name):
+                if name in remaining and annotations(ctx, name) != obj.get("annotations", {}).get(
+                    name
+                ):
                     continue
                 resolved += int(ctx["panel_notes"].pop(name, None) is not None)
                 resolved += len(ctx.get("panel_pins", {}).pop(name, ()))

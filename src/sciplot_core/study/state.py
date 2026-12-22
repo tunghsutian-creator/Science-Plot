@@ -206,7 +206,10 @@ class Study:
         with self.locked():
             state, ctx = read(self.state), read(self.context)
             original = deepcopy(ctx)
-            panels = {f["name"] for f in self.view_document()[0]["figures"]}
+            doc, generation = self.view_document()
+            if req.get("base_generation", generation) != generation:
+                raise project.Conflict("分图已更新，请刷新后重试。")
+            panels = {f["name"] for f in doc["figures"]}
             locks = set(state["locked_panels"])
             for action in ("lock", "unlock"):
                 if action in req:
