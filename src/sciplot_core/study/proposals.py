@@ -555,7 +555,7 @@ def artifact(study, obj, name, side):
     return raw
 
 
-def stage_accept(study, state, base, obj, folder):
+def stage_accept(study, state, base, obj, folder, renderer, restore):
     """Validate private artifacts and prepare expensive derived outputs without a write lease."""
     files = {}
     candidate = folder / "candidate.sciplot"
@@ -616,14 +616,32 @@ def stage_accept(study, state, base, obj, folder):
             study, obj, name, "after"
         )
         state.setdefault("renders", {})[name] = evidence
+    previous = None
     if "submission_hash" in obj:
         from .exports import cascade
 
-        cascade(study, state, doc, obj, folder, files)
-    return doc, files
+        previous = cascade(study, state, doc, obj, folder, files, renderer, restore)
+    return doc, files, previous
 
 
-def decide(study, key, *, accept, reason=""):
+def relocate_panels(study, state, base, doc, files):
+    """Adding or removing a slug collision can rename an otherwise unchanged panel."""
+    old = previews.panels(base)
+    for f in doc["figures"]:
+        name = f["name"]
+        if name not in old:
+            continue
+        source = previews.pdf_path(study, base, old[name])
+        target = previews.pdf_path(study, doc, f)
+        if source == target or target in files:
+            continue
+        raw = source.read_bytes()
+        if previews.sha(raw) != state["renders"][name]["pdf_sha256"] or target.exists():
+            raise project.Conflict(f"Check the panel files before renaming {name}.")
+        files[target] = raw
+
+
+def decide(study, key, *, accept, reason="", renderer=None, restore=False):
     files = {}
     if accept:
         with study.locked():
@@ -632,7 +650,9 @@ def decide(study, key, *, accept, reason=""):
             base = check_base(study, snapshot, obj)
             if obj["status"] != "pending":
                 raise project.Conflict("Already reviewed.")
-        doc, files = stage_accept(study, snapshot, base, obj, proposal_dir(study, key))
+        doc, files, previous = stage_accept(
+            study, snapshot, base, obj, proposal_dir(study, key), renderer, restore
+        )
     with study.locked():
         folder = proposal_dir(study, key)
         current = load(study, key)
@@ -658,7 +678,9 @@ def decide(study, key, *, accept, reason=""):
             if "submission_hash" in obj:
                 from .exports import verify_submission
 
-                verify_submission(study, state, obj)
+                root, current_files = verify_submission(study, state, obj, restore)
+                if current_files != previous:
+                    raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             if obj["base_generation"]:
                 files.update(history.snapshot(study, state, obj))
@@ -691,6 +713,8 @@ def decide(study, key, *, accept, reason=""):
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
             files[study.state] = state
+            if set(previews.panels(base)) != set(previews.panels(doc)):
+                relocate_panels(study, state, base, doc, files)
             files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:
             ctx["last_feedback"] = reason
@@ -698,6 +722,11 @@ def decide(study, key, *, accept, reason=""):
         if study.context in files:
             ctx["updated_at"] = now()
         with study.publish():
+            if accept and restore and previous is not None:
+                for parent in {p.parent for p in files if p.is_relative_to(root)}:
+                    if parent.resolve() != parent:
+                        raise ValueError("输出目录不能是链接。")
+                    parent.mkdir(parents=True, exist_ok=True)
             install(study.meta, files, retire=[folder])
     return obj, dict(
         proposal_id=key,
@@ -707,8 +736,8 @@ def decide(study, key, *, accept, reason=""):
     )
 
 
-def accept(study, key, renderer=None):
-    accepted, result = decide(study, key, accept=True)
+def accept(study, key, renderer=None, *, restore=False):
+    accepted, result = decide(study, key, accept=True, renderer=renderer, restore=restore)
     # Do not hold the publication lease while redrawing unrelated candidates.
     result["renewed"] = []
     result["renewal_conflicts"] = []

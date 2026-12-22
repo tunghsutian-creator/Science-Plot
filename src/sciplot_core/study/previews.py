@@ -188,12 +188,26 @@ def vector_path(study, receipt):
     return study.path(f".sciplot/cache/{receipt['pdf_sha256']}.svg", ".sciplot", exists=False)
 
 
-def read_vector(study, path):
+def vector_seal(receipt, digest):
+    # One atomic cache entry. The trailer binds the SVG bytes to this exact rendering.
+    binding = project.digest([receipt["pdf_sha256"], receipt["ir_hash"], digest])
+    return b"\n<!--sciplot:" + binding.encode("ascii") + b"-->"
+
+
+def read_vector(study, path, receipt):
+    if not path.exists():
+        return None
     raw = path.read_bytes()
-    vector = upgrade(raw)
-    if vector != raw:
-        install(study.meta, {path: vector})
-    return vector
+    content, marker, proof = raw.rpartition(b"\n<!--sciplot:")
+    if not marker:
+        return None
+    vector = upgrade(content)
+    if vector_seal(receipt, sha(vector)) != marker + proof:
+        return None
+    if vector != content:
+        raw = vector + marker + proof
+        install(study.meta, {path: raw})
+    return raw
 
 
 def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
@@ -204,7 +218,9 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
     outputs = {}
     with pdf_path(study, doc, fig).open("rb") as pdf:
         fcntl.flock(pdf, fcntl.LOCK_EX)
-        create = vector and not path.exists()
+        if vector and (cached_svg := read_vector(study, path, receipt)):
+            outputs["svg"] = cached_svg
+        create = vector and "svg" not in outputs
         if create or tiff:
             with TemporaryDirectory(dir=study.meta) as temp:
                 stage = Path(temp)
@@ -220,13 +236,19 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
                     if sha(outputs["tiff"]) != audit["tiff_300_sha256"]:
                         raise ValueError("Unverified TIFF.")
                 if create:
+                    svg_path = stage / "figure.svg"
+                    raw = svg_path.read_bytes()
+                    if sha(raw) != audit["svg_sha256"]:
+                        raise ValueError("Unverified SVG.")
+                    seal = vector_seal(receipt, audit["svg_sha256"])
+                    with svg_path.open("ab") as stream:
+                        stream.write(seal)
+                    outputs["svg"] = raw + seal
                     with study.locked():
                         if read(study.state)["renders"].get(fig["name"]) != receipt:
                             raise project.Conflict("分图已变化，请重新打开。")
                         with study.publish():
-                            (stage / "figure.svg").replace(path)
-        if vector:
-            outputs["svg"] = read_vector(study, path)
+                            svg_path.replace(path)
     return outputs
 
 
@@ -234,8 +256,8 @@ def svg(study, renderer, name):
     with study.locked():
         receipt = read(study.state)["renders"][name]
         path = vector_path(study, receipt)
-        if path.exists():
-            return read_vector(study, path)
+        if result := read_vector(study, path, receipt):
+            return result
         doc = study.document()[0]
         fig = panels(doc)[name]
     return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]

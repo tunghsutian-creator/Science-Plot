@@ -107,7 +107,7 @@ def test_atomic_submission(tmp_path):
     q = run(op="rebuild")
     page.write_bytes(b"manual")
     generation = Study(tmp_path).document()[1]
-    with pytest.raises(ValueError, match="Submission"):
+    with pytest.raises(ValueError, match="投稿文件已在外部修改"):
         run(op="accept", proposal_id=q["proposal_id"])
     assert page.read_bytes() == b"manual" and Study(tmp_path).document()[1] == generation
 

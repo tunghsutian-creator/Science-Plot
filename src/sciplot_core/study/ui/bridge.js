@@ -163,7 +163,8 @@ async function renderApp(ticket) {
       const form=e.currentTarget
       for(const button of form.querySelectorAll('button'))button.disabled=true
       try {
-        await tool(action,{proposal_id,reason:form.querySelector('input').value})
+        const target=paper
+        await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
         if(ticket!==epoch)return
         reasons.delete(proposal_id)
         imagesApp.clear()

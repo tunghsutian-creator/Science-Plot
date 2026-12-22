@@ -156,6 +156,28 @@ async function embedded(){
   await checkSides(app)
   await p.close()
 }
+async function restoreSubmission(){
+  study(B,'export',{formats:['pdf','svg']})
+  const file=B+'/exports/submission/Source Data.xlsx'
+  fs.renameSync(file,B+'/old.xlsx')
+  const p=await page()
+  await p.goto(url)
+  for(const approve of [false,true]){
+    await p.click('#more')
+    const dialog=p.waitForEvent('dialog')
+    const click=p.click('#publish')
+    const d=await dialog
+    assert.match(d.message(),/Source Data.xlsx/)
+    const restored=approve&&p.waitForResponse(r=>r.url().endsWith('/api/export')&&r.ok())
+    await (approve?d.accept():d.dismiss())
+    await click
+    if(restored)await restored
+    assert.equal(fs.existsSync(file),approve)
+    const expected=errors.findIndex(msg=>msg.includes('409 (Conflict)'))
+    if(expected>=0)errors.splice(expected,1)
+  }
+  await p.close()
+}
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
@@ -164,6 +186,7 @@ async function check(){
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await reconnect()
   await embedded()
+  await restoreSubmission()
   await stop()
   await start(A)
   const wb=await page()

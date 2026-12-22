@@ -1,5 +1,6 @@
 const english={
   "分图": "Panels",
+  "按审定稿补齐缺失的投稿文件？": "Restore missing submission files from the approved figures?",
   "拼版": "Compose",
   "待审": "Review",
   "切换论文": "Switch paper",
@@ -218,9 +219,18 @@ export function bindLabels(root){
   update()
 }
 
+export async function withRestore(action) {
+  try {return await action(false)}
+  catch(err) {
+    if(err.cause?.reason_code!=='submission_missing'||
+      !confirm(t('按审定稿补齐缺失的投稿文件？')+'\n'+err.cause.message))throw err
+    return action(true)
+  }
+}
+
 export function failure(data){
   const {message,reason_code:code,panel}=data
-  if(document.documentElement.lang!=='en')return Error(message)
+  if(document.documentElement.lang!=='en')return Error(message,{cause:data})
   const action={
     project_conflict:'The paper changed. Refresh and retry.',
     project_sync_failed:'Reopen the paper to sync.',

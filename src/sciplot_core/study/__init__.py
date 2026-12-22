@@ -238,7 +238,9 @@ def operate(study, request, renderer=None):
         with study.locked():
             return dict(proposals=proposals.listing(study))
     if op == "accept":
-        return proposals.accept(study, request["proposal_id"], renderer)
+        return proposals.accept(
+            study, request["proposal_id"], renderer, restore=request.get("restore_missing") is True
+        )
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))
     if op == "export":

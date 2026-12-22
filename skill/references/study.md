@@ -126,6 +126,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 - `{"op":"context"}` 读取焦点。可传 `selected_panel`、`note`、`selected_sample` 或 `decisions:[{"id":"d1","text":"保留原始单位","pinned":true}]`。用户可用 `lock` 或 `unlock` 指定图名。遇到 `panel_locked` 停止改动相关分图，勿自行解锁。
 - `{"op":"proposals"}` 查询方案。多个候选可并存。请用户对照旧图、新图、差异和警告后自行采纳或驳回。相应操作为 `accept` 或 `reject` 加 `proposal_id`，驳回可带 `reason`。若报 `project_conflict`，重新读取 brief 后基于新版本提案。
 - 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `exports/submission/`。在工作台导出后，点「在访达中显示」打开目录或定位工程包。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `exports/Project.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
+- 遇到 `submission_missing` 时先检查缺失清单。经用户确认，在原 `export` 或 `accept` 请求中加 `"restore_missing":true` 可补齐缺失项。已有文件被手工修改时仍会停止，请先保留改稿。
 - 核实整稿后运行 `sciplot study . --request '{"op":"deliver","output_dir":"delivery","tiff":false}' --json`。核对返回的 `verified`、`generation` 和 `manifest_sha256`。交付会立即复验。默认规格也可用 `sciplot manuscript --request Paper.sciplot --verify delivery --manifest-sha256 DIGEST --json` 独立复查。保留包外摘要。原交付内容有人工修改时请换空目录。
 - 投稿前在 Illustrator 中放入外部素材并隐藏占位层。仅外发审定图与纯数据表。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
 

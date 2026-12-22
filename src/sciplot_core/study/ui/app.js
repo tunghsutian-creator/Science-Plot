@@ -1,4 +1,4 @@
-import { t, bindLabels, failure } from './i18n.js'
+import { t, bindLabels, failure, withRestore } from './i18n.js'
 import { menu, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
@@ -449,7 +449,7 @@ document.addEventListener('click',e => {
       control.disabled=true
       const message=archive?t('正在打包工程…'):t('正在导出投稿文件…')
       try {
-        await publishing(control,message,'export',{formats,archive})
+        await withRestore(restore_missing=>publishing(control,message,'export',{formats,archive,restore_missing}))
         return ()=>notify(archive?t('已导出完整工程包'):t('投稿文件已导出'),
           archive?'archive':'submission')
       } finally {
@@ -526,7 +526,7 @@ document.addEventListener('click',e => {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value
     return perform(button,async () => {
-      await api('proposal/'+key+'/'+action,{reason})
+      await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{reason,restore_missing}))
       feedback.delete(key)
       return () => selectTab(composed&&action==='accept'?'compose':'figures')
     })

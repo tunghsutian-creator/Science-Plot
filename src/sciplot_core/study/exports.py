@@ -290,11 +290,7 @@ class Publication:
             todo = {fmt for fmt in ("svg", "tiff") if stem + "." + fmt in self.missing}
             if not todo:
                 continue
-            if candidate:
-                if name not in candidate["panels"]:
-                    raise project.Conflict(
-                        "Submission inputs changed. Export again before rebuilding."
-                    )
+            if candidate and name in candidate["panels"]:
                 info = candidate["panels"][name]
                 slug = Path(info["after_png"]).stem
                 for fmt in todo:
@@ -306,12 +302,13 @@ class Publication:
                     ):
                         raise project.Conflict("Reviewed artwork changed.")
                     if fmt == "svg":
+                        raw += previews.vector_seal(receipt, receipt["svg_sha256"])
                         candidate["files"][previews.vector_path(self.study, receipt)] = raw
                     self.outputs[stem + "." + fmt] = raw
             else:
                 cached = previews.vector_path(self.study, receipt)
-                if "svg" in todo and cached.exists():
-                    self.outputs[stem + ".svg"] = previews.read_vector(self.study, cached)
+                if "svg" in todo and (raw := previews.read_vector(self.study, cached, receipt)):
+                    self.outputs[stem + ".svg"] = raw
                     todo.remove("svg")
                 if todo:
                     jobs.setdefault((self.keys[stem], frozenset(todo)), []).append(name)
@@ -335,10 +332,30 @@ class Publication:
                         self.outputs[self.stems[name] + "." + fmt] = payload
         return pdfs
 
+    def reuse_page(self, stem):
+        name = Path(stem).name
+        record = self.state.get("page_exports", {}).get(name)
+        if not record or record["key"] != self.keys[stem]:
+            return
+        for fmt in ("pdf", "svg"):
+            target = stem + "." + fmt
+            if target not in self.missing and not (
+                fmt == "pdf" and stem + ".tiff" in self.missing and target not in self.known
+            ):
+                continue
+            path = location(self.study, self.state, "plate") / (name + "." + fmt)
+            if path.resolve() != path or not path.is_file():
+                continue
+            raw = path.read_bytes()
+            if previews.sha(raw) == record[fmt]:
+                self.outputs[target] = raw
+                self.missing.discard(target)
+
     def build(self, worker=None, candidate=None):
         pdfs = self.panels(worker, candidate)
         for code, items in self.plan.items():
             stem = "plates/Figure" + code
+            self.reuse_page(stem)
             names = [c["panel"] for _, c in items if c["kind"] == "panel"]
             if stem + ".svg" in self.missing:
                 art = {n: self.get(self.stems[n] + ".svg") for n in names}
@@ -346,7 +363,7 @@ class Publication:
             if stem + ".pdf" in self.missing or stem + ".tiff" in self.missing:
                 page = (
                     self.get(stem + ".pdf")
-                    if stem + ".pdf" in self.known
+                    if stem + ".pdf" in self.known or stem + ".pdf" in self.outputs
                     else plates.pdf(items, {n: pdfs[n] for n in names}, self.spec)
                 )
                 if stem + ".pdf" in self.missing:
@@ -373,6 +390,7 @@ class Publication:
         return dict(
             submission_keys=self.keys,
             submission_hash=project.digest(checks),
+            submission_files=checks,
             submission_formats=sorted(self.formats),
             submission_generation=gen,
             submission_grid=project.digest(self.state["grid"]),
@@ -392,14 +410,26 @@ class Publication:
         return buf.getvalue()
 
 
-def existing(root, state):
+class MissingOutputs(project.Conflict):
+    reason_code = "submission_missing"
+
+
+def existing(root, state, *, restore=False):
     if root.is_symlink() or root.exists() and not root.is_dir():
         raise ValueError("输出目录不能是链接或文件。")
     files = hashes(root)
-    if (files or state.get("submission_hash")) and project.digest(files) != state.get(
-        "submission_hash"
-    ):
-        raise ValueError("投稿文件已在外部修改，请先保留副本并恢复原文件。")
+    expected = state.get("submission_hash")
+    if (not files and not expected) or project.digest(files) == expected:
+        return files
+    known = state.get("submission_files", {})
+    conflicts = sorted(p for p, digest in files.items() if known.get(p) != digest)
+    if conflicts:
+        raise project.Conflict(
+            "投稿文件已在外部修改，请移走或恢复这些文件。 " + ", ".join(conflicts)
+        )
+    if not restore:
+        missing = sorted(known.keys() - files.keys())
+        raise MissingOutputs("投稿文件缺失。 " + ", ".join(missing or [root.name]))
     return files
 
 
@@ -438,7 +468,8 @@ def publish(study, req, renderer):
                 plates=len(plates.planned(state["grid"])),
                 reused=True,
             )
-    previous = existing(root, state)
+    restore = req.get("restore_missing") is True
+    previous = existing(root, state, restore=restore)
     job = Publication(study, state, doc, formats, root, previous)
     result = dict(
         path=str(target), panels=len(job.figures), plates=len(job.plan), formats=sorted(formats)
@@ -462,7 +493,7 @@ def publish(study, req, renderer):
                 latest.get(k) != state.get(k)
                 for k in ("grid", "renders", "tables", "raw_files", "scripts", "submission_hash")
             )
-            or existing(root, latest) != previous
+            or existing(root, latest, restore=restore) != previous
         ):
             raise project.Conflict("论文已更新，请重新导出。")
         ensure_current(study, latest, doc)
@@ -480,21 +511,17 @@ def publish(study, req, renderer):
     return dict(result, reused=False)
 
 
-def verify_submission(study, state, obj):
+def verify_submission(study, state, obj, restore):
+    if state.get("submission_hash") != obj["submission_hash"]:
+        raise project.Conflict("Submission changed during review.")
     root = location(study, state, "submission")
-    if root.is_symlink() or not root.is_dir():
-        raise project.Conflict("Submission directory changed.")
-    checks = hashes(root)
-    if (
-        project.digest(checks) != obj["submission_hash"]
-        or state.get("submission_hash") != obj["submission_hash"]
-    ):
-        raise project.Conflict("Submission files changed; move external edits before refreshing.")
-    return root, checks
+    return root, existing(root, state, restore=restore)
 
 
-def cascade(study, state, doc, obj, folder, files):
-    root, checks = verify_submission(study, state, obj)
+def cascade(study, state, doc, obj, folder, files, renderer, restore):
+    root, checks = verify_submission(study, state, obj, restore)
     job = Publication(study, state, doc, set(state["submission_formats"]), root, checks)
-    job.build(candidate=dict(panels=obj["panels"], files=files, folder=folder))
+    with publication.worker(renderer) as worker:
+        job.build(worker, candidate=dict(panels=obj["panels"], files=files, folder=folder))
     state.update(job.changes(obj["generation"], files))
+    return checks

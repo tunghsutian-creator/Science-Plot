@@ -161,3 +161,89 @@ def test_mixed_rollback_in_app(paper):
     (review,) = view(paper)["reviews"]
     assert review["plates"] and "source" in review["panels"]["Fig1a"]["change_kinds"]
     assert review["warnings"][0]["code"] == "prepared_changed"
+
+
+def test_sealed_vector_cache(paper):
+    from sciplot_core.plot_backends.managed import Renderer
+    from sciplot_core.study import previews
+
+    accept(paper, create(paper, panel(), panel("Fig1b", "Z")))
+    receipts = paper.snapshot()[0]["renders"]
+    a, b = (previews.vector_path(paper, receipts[n]) for n in ("Fig1a", "Fig1b"))
+    with Renderer() as worker:
+        first, second = (previews.svg(paper, worker, n) for n in ("Fig1a", "Fig1b"))
+        assert first != second
+        a.write_bytes(second)
+        b.write_bytes(first)
+        assert previews.svg(paper, worker, "Fig1a") == first
+    root = Path(run(paper, "export")["path"])
+    assert (root / "figures/Fig1b.svg").read_bytes() == second
+    assert run(paper, "export")["reused"]
+
+
+def test_recover_missing_submission(paper):
+    accept(paper, create(paper, panel(), panel("Fig1b", "Z")))
+    root = Path(run(paper, "export")["path"])
+    target = root / "figures/Fig1b.svg"
+    first = root / "figures/Fig1a.pdf"
+    stamp = first.stat().st_mtime_ns
+    raw = target.read_bytes()
+    target.unlink()
+    with pytest.raises(ValueError, match="Fig1b.svg"):
+        run(paper, "export")
+    run(paper, "export", restore_missing=True)
+    assert target.read_bytes() == raw and first.stat().st_mtime_ns == stamp
+    target.write_bytes(b"my edit")
+    with pytest.raises(ValueError, match="Fig1b.svg"):
+        run(paper, "export", restore_missing=True)
+    assert target.read_bytes() == b"my edit"
+    root.rename(root.with_name("backup"))
+    run(paper, "export", restore_missing=True)
+    assert target.read_bytes() == raw
+    root.rename(root.with_name("backup2"))
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("2,2,4", "2,9,4"))
+    proposal = run(paper, "rebuild")
+    with pytest.raises(ValueError):
+        accept(paper, proposal)
+    run(paper, "accept", proposal_id=proposal["proposal_id"], restore_missing=True)
+    assert first.exists() and target.read_bytes() == raw
+    assert run(paper, "export")["reused"]
+
+
+def test_renamed_panel_slug(paper):
+    from sciplot_core.study import previews
+
+    accept(paper, create(paper, panel("Treatment A")))
+    old = (paper.root / "figures/Treatment_A.pdf").read_bytes()
+    accept(paper, create(paper, panel("Treatment_A", "Z")))
+    doc = paper.document()[0]
+    assert previews.pdf_path(paper, doc, doc["figures"][0]).read_bytes() == old
+    assert run(paper, "export", formats=["pdf"])["panels"] == 2
+    key = run(paper, "history")["history"][0]["id"]
+    accept(paper, run(paper, "rollback", history_id=key))
+    assert (paper.root / "figures/Treatment_A.pdf").read_bytes() == old
+
+
+def test_page_first_reuse(paper, monkeypatch):
+    from sciplot_core.study import composer, brief, exports, plates
+    from sciplot_core.plot_backends.managed import Renderer
+
+    accept(paper, create(paper, panel()))
+    s = brief(paper, sidebar=True)
+    args = dict(group="Fig1", base_generation=s["generation"], base_grid_hash=s["grid_hash"])
+    args["base_grid_hash"] = composer.save(
+        paper, dict(args, cells=[dict(kind="panel", panel="Fig1a", row=0, col=0)])
+    )["grid_hash"]
+    with Renderer() as worker:
+        exports.page_export(paper, args, worker)
+
+    def fail(*args):
+        pytest.fail("redundant plate assembly")
+
+    monkeypatch.setattr(plates, "pdf", fail)
+    monkeypatch.setattr(plates, "svg", fail)
+    root = Path(run(paper, "export", formats=["pdf", "svg", "tiff"])["path"])
+    for fmt in ("svg", "pdf"):
+        assert (root / "plates" / ("Figure1." + fmt)).read_bytes() == (
+            root.parent / "plates" / ("Figure1." + fmt)
+        ).read_bytes()

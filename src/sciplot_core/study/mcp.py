@@ -147,6 +147,7 @@ TOOLS.extend(
                 side=dict(enum=["before", "after"]),
                 note=STRING,
                 reason=STRING,
+                restore_missing=dict(type="boolean"),
                 add_pin=OBJECT,
                 update_pin=OBJECT,
                 remove_pin=STRING,

@@ -394,7 +394,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 req.update({k: data[k] for k in ("base_generation", "base_grid_hash") if k in data})
             case ["api", "proposal", key, op] if op in ("accept", "reject"):
-                req = dict(op=op, proposal_id=key, reason=data.get("reason", ""))
+                req = dict(
+                    op=op,
+                    proposal_id=key,
+                    reason=data.get("reason", ""),
+                    restore_missing=data.get("restore_missing"),
+                )
             case ["api", "history", key, "rollback"]:
                 req = dict(
                     op="rollback",
@@ -404,7 +409,12 @@ class Handler(BaseHTTPRequestHandler):
                 if "base_grid_hash" in data:
                     req["base_grid_hash"] = data["base_grid_hash"]
             case ["api", "export"]:
-                req = dict(op="export", formats=data["formats"], archive=data.get("archive", False))
+                req = dict(
+                    op="export",
+                    formats=data["formats"],
+                    archive=data.get("archive", False),
+                    restore_missing=data.get("restore_missing"),
+                )
             case ["api", "deliver"]:
                 req = dict(data, op="deliver")
             case _:
