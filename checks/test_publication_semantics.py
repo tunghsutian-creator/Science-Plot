@@ -118,6 +118,53 @@ def test_z_unit(tmp_path):
     assert ("X", "Y", "Stress (MPa)") in sheet.iter_rows(max_col=3, values_only=True)
 
 
+@pytest.mark.parametrize("layout", ["waterfall", "overlay", "ordinary_xy"])
+def test_same_sample_keeps_series_in_workbooks(tmp_path, layout):
+    data = "Time (s),A-25,A-100\n0,3,8\n1,4,7\n2,2,13\n"
+    series = [dict(sample_id="A", label=f"{t} °C", y=f"A-{t}") for t in (25, 100)]
+    spec = dict(x="Time", y_label="Intensity", panel_size="120x55")
+    if layout == "waterfall":
+        spec["waterfall"] = dict(labels="right")
+    else:
+        prepared = tmp_path / "prepared"
+        prepared.mkdir()
+        for row, values in zip(series, ((3, 4, 2), (8, 7, 13)), strict=True):
+            path = prepared / (row["y"] + ".csv")
+            path.write_text(
+                "Time (s),Intensity\n" + "".join(f"{n},{v}\n" for n, v in enumerate(values))
+            )
+            row.update(source="prepared/" + path.name, y="Intensity")
+    if layout == "ordinary_xy":
+        spec.update(rule_id="ordinary_xy", series=series)
+    else:
+        spec["layers"] = [dict(row, type="line") for row in series]
+    make(tmp_path, data, **spec)
+    request = dict(op="export", formats=["pdf"])
+    handle(tmp_path, request)
+    assert handle(tmp_path, request)["reused"]
+    assert handle(tmp_path, dict(op="deliver"))["verified"] == 1
+    assert handle(tmp_path, dict(op="deliver"))["reused"]
+    expected = [
+        ("A", "25 °C", 0, 3),
+        ("A", "25 °C", 1, 4),
+        ("A", "25 °C", 2, 2),
+        ("A", "100 °C", 0, 8),
+        ("A", "100 °C", 1, 7),
+        ("A", "100 °C", 2, 13),
+    ]
+    for path in ("exports/submission/Source Data.xlsx", "delivery/source-data.xlsx"):
+        book = load_workbook(tmp_path / path, read_only=True)
+        try:
+            sheet = [tuple(v for v in row if v is not None) for row in book.active.values]
+        finally:
+            book.close()
+        if layout == "ordinary_xy" and path.startswith("delivery"):
+            assert any("25 °C" in row and "100 °C" in row for row in sheet)
+        else:
+            assert [row for row in sheet if row and row[0] == "A"] == expected
+            assert ("Sample", "Series", "Time (s)", "Intensity") in sheet
+
+
 def test_numeric_sample_column(tmp_path):
     make(
         tmp_path,

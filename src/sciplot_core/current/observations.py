@@ -96,6 +96,18 @@ def measured_sources(fig):
     return sources
 
 
+def needs_series(sources):
+    """Keep the declared series label if Sample, Condition and Component are not unique."""
+    seen = set()
+    for src in sources:
+        link = src.get("link", {})
+        key = src.get("sample_id", src["sample"]), link.get("condition"), link.get("component")
+        if key in seen:
+            return True
+        seen.add(key)
+    return False
+
+
 def composite_rows(fig):
     """One measurement block per bound observation set, independent of display projections."""
     from sciplot_core.rendering_contract.quantities import normalize_label
@@ -104,7 +116,7 @@ def composite_rows(fig):
     plan = fig["composition"]
     records = {}
     bindings = {}
-    headers = ["Sample"]
+    headers = []
     for source in measured_sources(fig):
         key = source["dataset_id"]
         if not plan.get("dependencies", {}).get(key, {}).get("observed", True):
@@ -146,15 +158,20 @@ def composite_rows(fig):
         for name in names.values():
             if name not in headers:
                 headers.append(name)
-        sample = source.get("sample_id", source["sample"])
-        channels = records.setdefault(identity, (sample, {}))[1]
+        channels = records.setdefault(identity, (source, {}))[1]
         for k, col in cols.items():
             values = col["values"]
             if channels.setdefault(names[k], values) != values:
                 raise ValueError("Conflicting observations in a shared measurement column.")
     if not records:
         raise ValueError("Supply measured inputs for a source data table.")
-    yield headers
-    for sample, channels in records.values():
+    series = needs_series(src for src, _ in records.values())
+    if series and "Series" in headers:
+        raise ValueError("Use distinct headings for series labels and measured columns.")
+    yield (["Sample", "Series"] if series else ["Sample"]) + headers
+    for src, channels in records.values():
+        keys = [src.get("sample_id", src["sample"])]
+        if series:
+            keys.append(src["sample"])
         for i in range(len(next(iter(channels.values())))):
-            yield [sample, *[channels[n][i] if n in channels else None for n in headers[1:]]]
+            yield keys + [channels[n][i] if n in channels else None for n in headers]

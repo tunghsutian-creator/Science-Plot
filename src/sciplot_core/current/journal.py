@@ -18,7 +18,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 
 from sciplot_core.rendering_contract.quantities import header, unit_suffix
 from .panel import data_layers
-from .observations import measured_sources
+from .observations import measured_sources, needs_series
 from . import submission
 
 PUBLIC = "source-data.xlsx"
@@ -93,9 +93,13 @@ def scope(codes, titles=None):
 
 
 def schema(figures):
-    if any("mean_evidence" in src for f in figures for src in f["sources"]):
-        return "measured-means-v5"
-    return "observed-columns-v4"
+    version = "observed-columns-v4"
+    for fig in figures:
+        if "composition" in fig and needs_series(fig["sources"]):
+            return "observed-series-v6"
+        if any("mean_evidence" in src for src in fig["sources"]):
+            version = "measured-means-v5"
+    return version
 
 
 def _block(fig, *, include_means=True):

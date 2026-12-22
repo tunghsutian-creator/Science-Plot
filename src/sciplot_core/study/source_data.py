@@ -6,19 +6,22 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
 
-from sciplot_core.current.observations import grid_row, measured_sources
+from sciplot_core.current.observations import grid_row, measured_sources, needs_series
 from sciplot_core.current.submission import block
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label
 from . import composer, plates
 
 
 def schema(figures):
+    version = "observed-columns-v4"
     for fig in figures:
+        if needs_series(fig["sources"]):
+            return "observed-series-v6"
         for src in fig["sources"]:
             link = src.get("link", {})
             if "row_samples" in link and (link.get("condition") or link.get("component")):
-                return "profile-conditions-v5"
-    return "observed-columns-v4"
+                version = "profile-conditions-v5"
+    return version
 
 
 def numbers(grid, plan):
@@ -74,22 +77,26 @@ def signature(figures, mapping):
     return project.digest([(title, inputs(figures[n])) for n, title in mapping.items()])
 
 
-def observations(fig, src):
+def observations(fig, src, series):
     cols = fig["datasets"][src["dataset_id"]]["columns"]
     labels = {k: normalize_label(col["label"], unit=col["unit"]) for k, col in cols.items()}
     quantity = catalog()["axes"].get(src.get("y_quantity"))
     if quantity and not cols["y"]["unit"] and not quantity[1]:
         labels["y"] = f"{quantity[0]} (1)"
+    reserved = {"Sample", "Condition", "Component"}
+    if series:
+        reserved.add("Series")
     headings = {
         k: title
-        if title not in {"Sample", "Condition", "Component"}
-        and list(labels.values()).count(title) == 1
+        if title not in reserved and list(labels.values()).count(title) == 1
         else f"{k} · {title}"
         for k, title in labels.items()
     }
     link = src.get("link", {})
     sample = src.get("sample_id", src["sample"])
     keys = {"Sample": sample}
+    if series:
+        keys["Series"] = src["sample"]
     for field in ("condition", "component"):
         if field in link:
             keys[field.title()] = link[field]
@@ -140,8 +147,10 @@ def rows(fig):
     # Peek one record per source; each observation is then consumed exactly once.
     streams = []
     fields = {}
-    for src in measured_sources(fig):
-        stream = observations(fig, src)
+    sources = measured_sources(fig)
+    series = needs_series(sources)
+    for src in sources:
+        stream = observations(fig, src, series)
         first = next(stream, None)
         if first:
             streams.append(chain((first,), stream))
@@ -152,8 +161,8 @@ def rows(fig):
                     and str(value).strip()
                 ):
                     fields[key] = None
-    order = {"Sample": 0, "Condition": 1, "Component": 2}
-    columns = sorted(fields, key=lambda key: order.get(key, 3))
+    order = {"Sample": 0, "Condition": 1, "Component": 2, "Series": 3}
+    columns = sorted(fields, key=lambda key: order.get(key, len(order)))
     yield columns
     for row in chain.from_iterable(streams):
         yield [row.get(k) for k in columns]
