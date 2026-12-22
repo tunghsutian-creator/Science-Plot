@@ -120,8 +120,8 @@ export function review(p,reviews,mode,feedback,spec) {
 }
 
 export function plateReview(plate,key,spec,mode) {
-  const side=(cells,title)=>`<figure><figcaption>${title}</figcaption>${board(cells,spec)}</figure>`
-  const views=side(plate.before,t('当前版'))+side(plate.after,t('新方案'))
+  const side=(key,title)=>`<figure data-side="${key}"><figcaption>${title}</figcaption>${board(plate[key],spec)}</figure>`
+  const views=side('before',t('当前版'))+side('after',t('新方案'))
   return `<div class="plate-proof"><h3>${html(plate.title)}</h3>
     ${pair(mode,key+plate.group,plate.title,views)}</div>`
 }

@@ -112,3 +112,52 @@ def test_equivalent_adjust(paper):
     assert run(paper, "rebuild")["status"] == "current"
     accept(paper, run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}}))
     assert not run(paper, "brief")["drift"]
+
+
+def test_resize_pending_manual_placement(paper):
+    from sciplot_core.study import brief, composer
+
+    accept(paper, create(paper, panel()))
+    change = run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
+    state = brief(paper, sidebar=True)
+    composer.save(
+        paper,
+        dict(
+            group="Fig1",
+            base_generation=state["generation"],
+            base_grid_hash=state["grid_hash"],
+            cells=[dict(kind="panel", panel="Fig1a", row=0, col=0)],
+        ),
+    )
+    with pytest.raises(project.Conflict):
+        accept(paper, change)
+    assert paper.document()[1] == state["generation"]
+    assert run(paper, "export")["plates"] == 1
+
+
+def test_mixed_rollback_in_app(paper):
+    from sciplot_core.study.app_resource import view
+
+    accept(paper, create(paper, panel()))
+
+    def move(row):
+        accept(
+            paper,
+            run(
+                paper,
+                "propose",
+                kind="compose",
+                group="Fig1",
+                cells=[dict(kind="panel", row=row, col=0, panel="Fig1a")],
+            ),
+        )
+
+    move(0)
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("2,2,4", "2,8,4"))
+    accept(paper, run(paper, "rebuild"))
+    move(1)
+    key = run(paper, "history")["history"][1]["id"]
+    run(paper, "rollback", history_id=key)
+    (review,) = view(paper)["reviews"]
+    assert review["plates"] and "source" in review["panels"]["Fig1a"]["change_kinds"]
+    assert review["warnings"][0]["code"] == "prepared_changed"

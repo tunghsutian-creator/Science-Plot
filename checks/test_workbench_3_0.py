@@ -1026,3 +1026,26 @@ def test_accept_preserves_newer_annotations(paper):
     ctx = op(paper, "brief")["context"]
     assert ctx["panel_notes"]["Fig1b"] == "added later"
     assert ctx["panel_pins"]["Fig1b"][0]["text"] == "after"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(kind="adjust", edits={"Fig1c": {"panel.size": "120x55"}}),
+        dict(kind="revise", theme="minimal"),
+    ],
+)
+def test_upstream_review_binding_before_decision(paper, change):
+    op(
+        paper,
+        "context",
+        selected_panel="Fig1c",
+        note="keep",
+        add_pin=dict(x=0.5, y=0.5, text="review"),
+    )
+    proposal = op(paper, "propose", **change)
+    change_curve(paper)
+    with pytest.raises(project.Conflict, match="curves.csv"):
+        op(paper, "accept", proposal_id=proposal["proposal_id"])
+    ctx = op(paper, "brief")["context"]
+    assert ctx["panel_notes"]["Fig1c"] == "keep" and ctx["panel_pins"]["Fig1c"]

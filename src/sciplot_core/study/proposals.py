@@ -281,14 +281,17 @@ def check_base(study, state, obj, *, preview=False):
     return doc
 
 
-def dependencies(state, doc, names):
-    links = lineage.graph(state, doc)
-    panels = previews.panels(doc)
-    used = [links["panels"][n] for n in names]
-    profiles = doc.get("paper", {}).get("samples", {})
+def dependency_files(state, doc, names):
+    links = lineage.graph(state, doc)["panels"]
+    pending = list(names)
+    used = {}
+    for name in pending:
+        if name not in used:
+            used[name] = links[name]
+            pending.extend(links[name]["reviews"])
     files = [
         (source, key, state[source][key])
-        for row in used
+        for row in used.values()
         for target, source in (
             ("tables", "tables"),
             ("raw", "raw_files"),
@@ -296,18 +299,29 @@ def dependencies(state, doc, names):
         )
         for key in row[target]
     ]
-    affected = set(names).union(*(r["reviews"] for r in used))
+    return (
+        used,
+        files,
+        {
+            f["path"]: lineage.input_sha(state, doc, key, f) if source == "tables" else f["sha256"]
+            for source, key, f in files
+        },
+    )
+
+
+def dependencies(state, doc, names):
+    used, files, inputs = dependency_files(state, doc, names)
+    affected = set(used)
+    panels = previews.panels(doc)
+    profiles = doc.get("paper", {}).get("samples", {})
     scoped = [
-        {k: profiles.get(k) for r in used for k in r["samples"]},
+        {k: profiles.get(k) for r in used.values() for k in r["samples"]},
         {n: panels[n] for n in affected},
         sorted(affected.intersection(state["locked_panels"])),
         panel_groups(state["grid"]),
         [f for _, _, f in files],
     ]
-    return project.digest(scoped), {
-        f["path"]: lineage.input_sha(state, doc, key, f) if source == "tables" else f["sha256"]
-        for source, key, f in files
-    }
+    return project.digest(scoped), inputs
 
 
 def annotations(ctx, name):
@@ -395,6 +409,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             record["inputs"].setdefault(v["path"], lineage.input_sha(state, doc, k, v))
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
+    if req["kind"] == "revise" and not rebuild:
+        _, _, inputs = dependency_files(dict(state, tables=tables), doc, affected)
+        record["inputs"].update(inputs)
     if req["kind"] == "adjust":
         record["edits"] = req.get("request", req)["edits"]
         record["dependencies"], linked_files = dependencies(state, base, record["edits"])
@@ -632,7 +649,11 @@ def decide(study, key, *, accept, reason=""):
             files[study.state] = state
         if accept:
             check_base(study, state, obj)
-            if obj["kind"] == "adjust":
+            if obj["kind"] == "adjust" and obj["grid"] != state["grid"]:
+                try:
+                    composer.validate(state["grid"], doc)
+                except ValueError as exc:
+                    raise project.Conflict(f"Plate changed during review: {exc}") from exc
                 obj["grid"] = state["grid"]
             if "submission_hash" in obj:
                 from .exports import verify_submission

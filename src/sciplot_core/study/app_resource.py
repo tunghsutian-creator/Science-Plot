@@ -83,6 +83,7 @@ def view(study):
                 rebuild=bool(row.get("rebuild")),
                 panels=panels,
                 stale=row["stale"],
+                warnings=row["warnings"],
                 plates=row.get("plates", []),
             )
         )

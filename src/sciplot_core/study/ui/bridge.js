@@ -128,22 +128,20 @@ async function renderApp(ticket) {
     },t('待审方案'))
     else content.innerHTML=`<h2 id="task">${html(reviewTitle(r))}</h2>`
     const proposal_id=r.proposal_id
-    let body='',canSlide,layout
-    if(r.plates.length){
-      canSlide=r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
-      layout=canSlide?compareMode:'both'
-      body=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
-    }else if(names.length){
+    const canSlide=Object.values(r.panels).every(aligned)&&
+      r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
+    const layout=canSlide?compareMode:'both'
+    let body=r.warnings.map(w=>`<p class="warning">${html(w.message??JSON.stringify(w))}</p>`).join('')
+    body+=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
+    if(names.length){
       const name=names.includes(selected)?selected:names[0]
       if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},t('切换分图'))
       const info=r.panels[name]
       const image=async side=>info[side+'_size']?await imageFor(name,proposal_id,side):''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
-      canSlide=aligned(info)
-      layout=canSlide?compareMode:'both'
-      body=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
-    }else{
+      body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
+    }else if(!r.plates.length){
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
     }
@@ -151,7 +149,7 @@ async function renderApp(ticket) {
     content.querySelector('.segment').onclick=e=>{
       if(e.target.dataset.mode){compareMode=e.target.dataset.mode;setComparison(content,compareMode)}
     }
-    if(r.plates.length)await paintBoard(content,imageFor)
+    if(r.plates.length)await paintBoard(content,imageFor,r)
     if(ticket!==epoch)return
     content.insertAdjacentHTML('beforeend',`<div class="footer glass">
       <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>

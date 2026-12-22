@@ -31,16 +31,18 @@ export function board(cells,spec,chosen,rows=plateHeight(cells)) {
   }).join('')}${plateTags(cells,spec,height)}</div>`
 }
 
-export async function paintBoard(root,source) {
+export async function paintBoard(root,source,proposal) {
   const images=new Map()
   for(const img of root.querySelectorAll('img[data-art]')) {
     const name=img.dataset.art
-    if(!images.has(name))images.set(name,[])
-    images.get(name).push(img)
+    const side=proposal?.panels[name] ? img.closest('[data-side]').dataset.side : ''
+    const key=JSON.stringify([name,side])
+    if(!images.has(key))images.set(key,{name,side,els:[]})
+    images.get(key).els.push(img)
   }
-  for(const [name,els] of images) {
-    if(!root.isConnected)return
-    const src=await source(name)
+  for(const {name,side,els} of images.values()) {
+    if(!els[0].isConnected)return
+    const src=side ? await source(name,proposal.proposal_id,side) : await source(name)
     for(const el of els)el.src=src
   }
 }

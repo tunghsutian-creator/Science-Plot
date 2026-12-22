@@ -195,7 +195,8 @@ function render() {
   })
   if (tab==='reviews') {
     main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
-    paintBoard(main,preview).catch(err=>notify(err.message))
+    paintBoard(main,(name,id,side)=>id ?
+      `/api/proposal/${id}/${side}/${url(name)}.png` : preview(name),active()).catch(err=>notify(err.message))
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
   if (offset && $('.jumps')) $('.jumps').scrollLeft = offset

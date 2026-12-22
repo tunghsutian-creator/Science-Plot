@@ -256,7 +256,7 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 .review-top { margin-bottom: 10px }
 .review h2 { font-size: 25px }
 .review > p { color: var(--quiet) }
-.review > p.danger, .review > p.warning { color: var(--alert) }
+.review > p.danger, .review > p.warning, #content>.warning { color: var(--alert) }
 .review > section { margin-top: 22px }
 .proof { display: grid; gap: 24px; margin: 10px 0 22px; align-items: start }
 @media(min-width:851px) {

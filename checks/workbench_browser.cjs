@@ -67,6 +67,29 @@ async function reconnect(){
   assert.equal(await p.inputValue('#note'),'original B')
   await p.close()
 }
+function reviewedChange(root){
+  const accept=p=>study(root,'accept',{proposal_id:p.proposal_id})
+  const place=row=>accept(study(root,'propose',{kind:'compose',group:'Fig1',
+    cells:[{row,col:0,kind:'panel',panel:'Fig1a'}]}))
+  place(0)
+  fs.writeFileSync(root+'/prepared/in.csv',sample.replace('2,2,9','2,8,9'))
+  accept(study(root,'rebuild'))
+  place(1)
+  const history_id=study(root,'history').history[1].id
+  return study(root,'rollback',{history_id})
+}
+async function checkSides(root){
+  const images=root.locator('[data-side] img')
+  await images.nth(1).waitFor()
+  const src=await images.evaluateAll(async els=>{
+    await Promise.all(els.map(el=>el.decode()))
+    return els.map(el=>el.src)
+  })
+  assert.equal(src.length,2)
+  assert.notEqual(src[0],src[1])
+  await root.locator('.warning').first().waitFor()
+  assert.equal(await root.locator('.proof .compare img').count(),2)
+}
 async function embedded(){
   const p=await page()
   let hold
@@ -126,6 +149,11 @@ async function embedded(){
   await app.locator('#compose').click()
   assert.equal(await app.locator('[data-op=undo]').count(),0)
   assert.equal(await app.locator('#asset').inputValue(),'shared')
+  reviewedChange(A)
+  await open(A,'Alpha')
+  await app.locator('#review').click()
+  await app.locator('.footer').waitFor()
+  await checkSides(app)
   await p.close()
 }
 async function check(){
@@ -136,8 +164,15 @@ async function check(){
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await reconnect()
   await embedded()
+  await stop()
+  await start(A)
+  const wb=await page()
+  await wb.goto(url)
+  await wb.click('[data-tab=reviews]')
+  await checkSides(wb)
+  await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: restart, note ownership, delayed plate undo')
+  console.log('PASS: restart, note ownership, delayed plate undo, mixed rollback in both clients')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()
