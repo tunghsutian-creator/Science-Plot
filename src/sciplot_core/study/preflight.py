@@ -76,21 +76,24 @@ def proof(study):
         return raw
 
 
-def inspect(doc, result):
-    gen = result["generation"]
+def contract_errors(doc, gen, drift):
     errors = []
-    if gen and not any(d["code"] == "statistics_pending" for d in result["drift"]):
+    if gen and not any(d["code"] == "statistics_pending" for d in drift):
         try:
             manuscript.inputs(manuscript.Snapshot(doc, gen, {}))
         except ValueError as exc:
             errors.append(str(exc))
+    return errors
+
+
+def inspect(doc, result):
     ctx = result["context"]
     names = result["lineage"]["panels"]
     notes = sum(bool(ctx["panel_notes"].get(n)) for n in names)
     pins = sum(len(ctx["panel_pins"].get(n, ())) for n in names)
     return dict(
         upstream=dict(drift=len(result["drift"]), untracked=len(result["untracked_files"])),
-        contract=errors,
+        contract=contract_errors(doc, result["generation"], result["drift"]),
         styles=conflicts(doc, result["samples"]),
         annotations=dict(notes=notes, pins=pins),
         review=dict(pending=len(result["reviews"]), current=bool(result["delivery"])),

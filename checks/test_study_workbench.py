@@ -148,6 +148,11 @@ def test_mcp_streamable(tmp_path):
                 )
             )["result"]
             assert not result["isError"]
+            body = json.loads(result["content"][0]["text"])
+            if args.get("rule_id"):
+                assert body["rules"][0]["contract"]
+            if name == "study_brief":
+                assert "generation" in body
             return result["structuredContent"]
 
         assert call("study_list")["papers"][0]["title"] == "sample"

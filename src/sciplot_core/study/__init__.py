@@ -36,7 +36,7 @@ def palette(doc, links):
     return profiles
 
 
-def brief(study, *, sidebar=False):
+def brief(study, *, sidebar=False, focus=False):
     with study.locked():
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.document()
@@ -49,6 +49,24 @@ def brief(study, *, sidebar=False):
     drift = lineage.detect_drift(study, state, doc, links)
     locked = state["locked_panels"]
     figures = previews.panels(doc)
+    result = dict(
+        title=state["title"],
+        project_file=str(study.file),
+        generation=gen,
+        figure_count=len(figures),
+        context=ctx,
+        locked_panels=locked,
+        drift=drift,
+        pending_proposals=[
+            {k: p[k] for k in ("proposal_id", "agent", "title", "kind", "created_at")}
+            | dict(panels=list(p["panels"]))
+            for p in pending
+        ],
+    )
+    if focus:
+        result["context"] = {k: ctx[k] for k in ("selected_panel", "panel_notes", "panel_pins")}
+        result["preflight_errors"] = preflight.contract_errors(doc, gen, drift)
+        return result
     health = {}
     for row in drift:
         for n in row["direct_panels"] + row["review_panels"]:
@@ -67,23 +85,11 @@ def brief(study, *, sidebar=False):
         )
 
     grid = [dict(g, panels=[slot(n) for n in g["panels"]]) for g in state["grid"]]
-    result = dict(
-        title=state["title"],
-        project_file=str(study.file),
-        generation=gen,
-        figure_count=len(figures),
-        context=ctx,
-        locked_panels=locked,
+    result.update(
         pinned_decisions=[d for d in state["decisions"] if d["pinned"]],
         samples=palette(doc, links),
         grid=grid,
-        drift=drift,
         untracked_files=lineage.untracked(study, state, links),
-        pending_proposals=[
-            {k: p[k] for k in ("proposal_id", "agent", "title", "kind", "created_at")}
-            | dict(panels=list(p["panels"]))
-            for p in pending
-        ],
     )
     if sidebar:
         from .rebuild import signature

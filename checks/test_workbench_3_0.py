@@ -339,6 +339,12 @@ def test_mcp_stdio_tools(paper):
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
     view, pending, impact, rules, info = [v["structuredContent"] for v in results]
+    text, proposal, links, index, panel = [json.loads(v["content"][0]["text"]) for v in results]
+    assert text["context"]["panel_pins"] == pins
+    assert text["context"]["panel_notes"] == {"Fig1a": "note"}
+    assert text["generation"] == view["generation"]
+    assert proposal["proposal_id"] == pending["proposal_id"]
+    assert links == impact and panel == info and len(index["rules"]) == 48
     assert "grid" not in view and pending["layout_ok"]
     assert view["context"]["panel_pins"] == pins and view["context"]["panel_notes"] == {
         "Fig1a": "note"

@@ -9,6 +9,7 @@ from .state import install, read
 def register(study, req):
     with study.locked():
         state = read(study.state)
+        changed = False
         for key, field, folder in (
             ("raw_files", "raw", "raw"),
             ("scripts", "scripts", "scripts"),
@@ -40,8 +41,11 @@ def register(study, req):
                         inputs=inputs,
                         outputs=[str(p.relative_to(study.root)) for p in paths],
                     )
-                state[key][name] = data
-        install(study.root, {study.state: state})
+                if state[key].get(name) != data:
+                    state[key][name] = data
+                    changed = True
+        if changed:
+            install(study.root, {study.state: state})
     return dict(raw_files=state["raw_files"], scripts=state["scripts"])
 
 

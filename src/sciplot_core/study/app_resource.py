@@ -61,27 +61,10 @@ def image(raw, width):
         if max(loaded.size) > width:
             tile = loaded
             tile.thumbnail((width, width))
-            if width <= 80:
-                tile = tile.convert("RGB").quantize(colors=16, dither=Image.Dither.NONE)
             out = BytesIO()
             tile.save(out, "PNG")
             raw = out.getvalue()
     return "data:image/png;base64," + b64encode(raw).decode()
-
-
-def attachment(study, worker, name=None, proposal=None):
-    app = dict(paper=str(study.root))
-    if proposal:
-        app["proposal_id"] = proposal["proposal_id"]
-        if proposal["panels"]:
-            name = next(iter(proposal["panels"]))
-            side = "after" if proposal["panels"][name]["after_size"] else "before"
-            raw = proposals.artifact(study, proposal, name, side)
-    elif name:
-        raw = previews.preview(study, worker, name)
-    if name:
-        app.update(panel=name, thumbnail=image(raw, 72))
-    return app
 
 
 def view(study):
@@ -89,7 +72,7 @@ def view(study):
     reviews = []
     for row in state["reviews"]:
         panels = {
-            n: {k: p[k] for k in ("before_size", "after_size", "change_kinds")}
+            n: {k: p[k] for k in ("before_size", "after_size", "change_kinds", "changes")}
             for n, p in row["panels"].items()
         }
         reviews.append(

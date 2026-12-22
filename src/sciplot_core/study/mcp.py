@@ -1,7 +1,6 @@
 """MCP over stdio. Stdout belongs exclusively to JSON-RPC."""
 
 from contextlib import redirect_stdout
-import json
 from pathlib import Path
 import sys
 
@@ -9,12 +8,23 @@ from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
+from .mcp_results import answer, bounded
+from .state import read
 from . import app_resource, Study, brief, handle, recent, previews, proposals
 
 
 def tool(name, description, properties=None, required=()):
     if name not in ("rules_catalog", "study_list"):
         properties = dict(properties or {}, paper=STRING)
+    if name in {"study_brief", "rules_catalog", "study_list", "panel_inspect", "study_impact"}:
+        properties = dict(
+            properties or {},
+            cursor=dict(
+                type="string",
+                pattern=r"^[0-9a-f]{64}:[0-9]+$",
+                description="Use next_cursor with the original query.",
+            ),
+        )
     schema = dict(type="object", properties=properties or {}, additionalProperties=False)
     if required:
         schema["required"] = list(required)
@@ -31,7 +41,7 @@ TOOLS = [
     tool(
         "study_brief",
         "Read active panel, panel_notes, panel_pins (normalized x/y from top left, optional SVG target), locks, drift and pending proposals. Use scope=full for all samples and panels.",
-        dict(scope=dict(enum=["focus", "full"])),
+        dict(scope=dict(enum=["focus", "full", "registry"])),
     ),
     tool(
         "study_impact",
@@ -179,26 +189,15 @@ def rules(args):
 
 
 def focus(study, scope):
+    if scope == "registry":
+        with study.locked():
+            state = read(study.state)
+            return {k: state[k] for k in ("raw_files", "scripts")}
+    if scope == "focus":
+        return brief(study, focus=True)
     view = brief(study, sidebar=True)
     view["preflight_errors"] = view["preflight"]["contract"]
-    if scope == "full":
-        return {k: v for k, v in view.items() if k not in ("lineage", "reviews", "history")}
-    result = {
-        k: view[k]
-        for k in (
-            "title",
-            "generation",
-            "figure_count",
-            "pending_proposals",
-            "drift",
-            "preflight_errors",
-            "locked_panels",
-        )
-    }
-    result["context"] = {
-        k: view["context"][k] for k in ("selected_panel", "panel_notes", "panel_pins")
-    }
-    return result
+    return {k: v for k, v in view.items() if k not in ("lineage", "reviews", "history")}
 
 
 def crop(study, worker, args):
@@ -228,20 +227,16 @@ def crop(study, worker, args):
     )
 
 
-def answer(data, summary):
-    return dict(content=[dict(type="text", text=summary)], structuredContent=data, isError=False)
-
-
 def invoke(path, worker, op, args, server):
     if op == "catalog":
         data = rules(args)
-        ids = [row["rule_id"] for row in data["rules"]]
-        if len(ids) > 12:
-            return answer(data, f"{len(ids)} rules · use query or rule_id for a contract")
-        return answer(data, ", ".join(ids) or "No rules")
+        rows = data["rules"]
+        if "rule_id" in args or ("query" in args and len(rows) == 1):
+            return answer(data)
+        index = [r["rule_id"] if not args else [r["rule_id"], r["summary"]] for r in rows]
+        return dict(answer(dict(rules=index)), structuredContent=data)
     if op == "list":
-        rows = recent.papers()
-        return answer(dict(papers=rows), " · ".join(r["title"] for r in rows) or "No recent papers")
+        return answer(dict(papers=recent.papers()))
     selector = args.pop("paper", None)
     if op == "init":
         if not Path(selector).is_absolute():
@@ -252,7 +247,7 @@ def invoke(path, worker, op, args, server):
         result = study.init(args.get("title"))
         if server:
             server.activate(study, result["title"])
-        return answer(result, result["title"])
+        return answer(result)
     study = Study(recent.resolve(selector) if selector or not path else path)
     if op == "switch":
         if server:
@@ -263,28 +258,36 @@ def invoke(path, worker, op, args, server):
             proposals.validate_grid(state["grid"], doc)
             title = state["title"]
             recent.papers(study, title)
-        return answer(dict(title=title, path=str(study.root)), title)
+        return answer(dict(title=title, path=str(study.root)))
     if op == "crop":
         return crop(study, worker, args)
     if op == "app":
         return answer(app_resource.action(study, worker, args), "")
     if op == "workbench":
         data = app_resource.view(study)
-        data["app"] = app_resource.attachment(study, worker, data["context"]["selected_panel"])
+        data["app"] = dict(paper=str(study.root))
         return answer(data, data["title"])
     if op == "brief":
         data = focus(study, args.get("scope", "focus"))
+        if "context" not in data:
+            return answer(data)
+        if args.get("scope") != "full":
+            data.pop("project_file")
         ctx = data["context"]
-        data["app"] = app_resource.attachment(study, worker, ctx["selected_panel"])
-        summary = f"{data['title']} · {data['figure_count']} panels · {ctx['selected_panel'] or 'no selection'} · {len(data['pending_proposals'])} pending"
-        if data["drift"] or data["preflight_errors"]:
-            summary += " · check upstream and contracts"
-        return answer(data, summary)
+        body = {k: v for k, v in data.items() if v or k in ("generation", "figure_count")}
+        body["context"] = {k: v for k, v in ctx.items() if v or k == "selected_panel"}
+        data["app"] = dict(paper=str(study.root), panel=ctx["selected_panel"])
+        return dict(answer(body), structuredContent=data)
     if "paper_config" in args:
         args["paper"] = args.pop("paper_config")
     data = handle(study.root, {**args, "op": op}, renderer=worker)
     if op == "propose":
-        app = app_resource.attachment(study, worker, proposal=data)
+        app = dict(
+            paper=str(study.root),
+            proposal_id=data["proposal_id"],
+            panel=next(iter(data["panels"]), None),
+        )
+        panels = list(data["panels"])
         data = {
             k: data[k]
             for k in (
@@ -297,11 +300,11 @@ def invoke(path, worker, op, args, server):
             )
             if k in data
         }
+        data["panels"] = panels
+        body = {k: v for k, v in data.items() if v and k != "layout_ok"}
         data["app"] = app
-        return answer(
-            data, "\n".join(["Pending " + data["proposal_id"], *data.get("layout_issues", [])])
-        )
-    return answer(data, json.dumps(data, ensure_ascii=False, separators=(",", ":"))[:340])
+        return dict(answer(body), structuredContent=data)
+    return answer(data)
 
 
 def call(path, worker, params, server=None):
@@ -314,19 +317,17 @@ def call(path, worker, params, server=None):
     args = params.get("arguments", {})
     error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
     if error:
-        raise ValueError(error.message[:250])
+        raise ValueError(error.message)
+    args = args.copy()
+    cursor = args.pop("cursor", None)
+    op = name.split("_")[-1]
     try:
-        result = invoke(path, worker, name.split("_")[-1], dict(args), server)
-        if len(encode_json_line(result)) >= 2**20 - 512:
-            raise ValueError("Response exceeds 1 MiB. Request a smaller selection.")
-        return result
+        action = args["action"] if op == "app" else op
+        result = invoke(path, worker, op, args, server)
+        return bounded(result, action, cursor)
     except Exception as exc:
         result = _failure(exc)
-        return dict(
-            content=[dict(type="text", text=result["message"][:320])],
-            structuredContent=result,
-            isError=True,
-        )
+        return dict(answer(result, result["message"] if op == "app" else None), isError=True)
 
 
 def reply(path, worker, msg, server=None):
