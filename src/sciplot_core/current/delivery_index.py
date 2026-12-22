@@ -105,7 +105,9 @@ def table(fig):
     """Rows are prepared observations, including data hidden by sparse markers."""
     out = io.StringIO(newline="")
     writer = csv.writer(out)
-    roles = ("x", "y", "y_low", "y_high", "z")
+    common = ("x", "y", "y_low", "y_high", "z")
+    extra = sorted({k for ds in fig["datasets"].values() for k in ds["columns"]} - set(common))
+    roles = (*common, *extra)
     writer.writerow(
         [
             "dataset",
@@ -121,6 +123,7 @@ def table(fig):
             "x_unit",
             "y_unit",
             "z_unit",
+            *(k + "_unit" for k in extra),
             *roles,
         ]
     )
@@ -146,7 +149,7 @@ def table(fig):
                     _text(layer["mapping_semantics"]["x"]),
                     _text(layer["mapping_semantics"]["y"]),
                     _text(item["quantity"]) if "z" in cols else "",
-                    *(_text(cols[k]["unit"]) if k in cols else "" for k in ("x", "y", "z")),
+                    *(_text(cols[k]["unit"]) if k in cols else "" for k in ("x", "y", "z", *extra)),
                     *(cols[k]["values"][i] if k in cols else "" for k in roles),
                 ]
             )

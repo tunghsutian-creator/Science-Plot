@@ -92,7 +92,7 @@ def scope(codes, titles=None):
 
 
 def _block(fig):
-    """Project actual mark channels, without row IDs, instrument fields or hidden replicates."""
+    """Project actual mark channels, including the measurements underlying statistical summaries."""
     view = fig["spec"]["views"][0]
     sources = fig["sources"]
     first = sources[0]
@@ -131,7 +131,7 @@ def _block(fig):
         )
     categorical = "categories" in first
     if not categorical and all(set(c) == {"x", "y"} for c in cols):
-        return 2, y, list(submission.block(fig))
+        return 2, y, list(submission.block(fig, observations_only=True))
     # A category index is a drawing coordinate, not a measured X value.
     if categorical:
         labels = axes[0]["tick_labels"]

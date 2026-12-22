@@ -6,10 +6,12 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
 
-from sciplot_core.current.observations import grid_row
+from sciplot_core.current.observations import grid_row, measured_sources
 from sciplot_core.current.submission import block
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label
 from . import composer, plates
+
+WORKBOOK_SCHEMA = "observed-columns-v3"
 
 
 def numbers(grid, plan):
@@ -51,6 +53,7 @@ def signature(figures, mapping):
             ]
             cols = ["observations-v2", cols, regions]
         return [
+            WORKBOOK_SCHEMA,
             cols,
             fig["sources"],
             extra.get("dependencies"),
@@ -126,7 +129,7 @@ def rows(fig):
     # Peek one record per source; each observation is then consumed exactly once.
     streams = []
     fields = {}
-    for src in fig["sources"]:
+    for src in measured_sources(fig):
         stream = observations(fig, src)
         first = next(stream, None)
         if first:

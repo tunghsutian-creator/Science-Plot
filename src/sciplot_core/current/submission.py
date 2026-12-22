@@ -39,7 +39,7 @@ def resolve_region(doc, region):
     return matches[0]
 
 
-def block(fig, region=None):
+def block(fig, region=None, *, observations_only=False):
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
 
@@ -50,7 +50,9 @@ def block(fig, region=None):
         return
     region = region or {}
     view = fig["spec"]["views"][0]
-    sources = fig["sources"]
+    from .observations import measured_sources
+
+    sources = measured_sources(fig) if observations_only else fig["sources"]
     src = sources[0]
     if "radar_values" in src:
         yield ["Material", *[f"{a['name']} ({a['unit']})" for a in src["link"]["axes"]]]
@@ -157,8 +159,10 @@ def block(fig, region=None):
     ) and "categories" not in src:
         columns, titles = [], []
         mode = region.get("sample_headers", "display")
-        for layer, s in zip(data_layers(view), sources, strict=True):
-            cols = fig["datasets"][layer["dataset_id"]]["columns"]
+        layers = {layer["dataset_id"]: layer for layer in data_layers(view)}
+        for s in sources:
+            layer = layers[s["dataset_id"]]
+            cols = fig["datasets"][s["dataset_id"]]["columns"]
             if mode == "display":
                 title = layer["label"]
             elif mode == "id condition" and "link" in s:
@@ -173,7 +177,7 @@ def block(fig, region=None):
             titles.extend([title, None])
             columns.extend([cols[k]["values"] for k in ("x", "y")])
         yield titles
-        yield labels * len(data_layers(view))
+        yield labels * len(sources)
         yield from zip_longest(*columns)
     else:
         raise ValueError("Map a paired curve, a summary, an individual or a by_condition block.")

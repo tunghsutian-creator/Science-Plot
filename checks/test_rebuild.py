@@ -279,3 +279,70 @@ def test_output_layout_and_single_page_reuse(tmp_path, monkeypatch):
         Path(handle(tmp_path, dict(op="export", archive=True))["path"])
         == tmp_path / "exports/Project.zip"
     )
+
+
+def test_fitted_line_requires_explicit_recheck(tmp_path):
+    from openpyxl import load_workbook
+
+    def run(op, **args):
+        return handle(tmp_path, dict(op=op, **args))
+
+    def write(name, last):
+        f = tmp_path / "prepared" / (name + ".csv")
+        f.write_text(f"Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,1\nA,2,{last}\n")
+        return dict(source="prepared/" + f.name, samples=["A"], layout="records")
+
+    run("init")
+    paper = dict(
+        samples=dict(A=dict(color="#315B78", marker="circle")),
+        tables=dict(measured=write("measured", 3), model=write("model", 2)),
+    )
+    groups = [
+        dict(table="measured", samples=["A"]),
+        dict(table="model", samples=["A"], series_role="fit"),
+    ]
+    draft = run(
+        "propose",
+        kind="create",
+        paper=paper,
+        figures=[dict(name="Fig1a", rule_id="tensile_curve", groups=groups)],
+    )
+    run("accept", proposal_id=draft["proposal_id"])
+    write("measured", 12)
+    assert run("rebuild")["status"] == "statistics_pending"
+    with pytest.raises(ValueError, match="review the fit"):
+        run("propose", kind="revise", refresh=[dict(table="measured")])
+    write("model", 11)
+    draft = run(
+        "propose", kind="revise", refresh=[dict(table="measured"), dict(table="model", review=True)]
+    )
+    run("accept", proposal_id=draft["proposal_id"])
+    assert run("rebuild")["status"] == "current"
+    run("export", formats=["pdf"])
+    data = load_workbook(tmp_path / "exports/submission/Source Data.xlsx").active
+    assert list(data.values)[1:] == [("A", 0, 0), ("A", 1, 1), ("A", 2, 12)]
+    run("deliver")
+    data = load_workbook(tmp_path / "delivery/source-data.xlsx").active
+    assert 12 in {c.value for row in data for c in row}
+    assert 11 not in {c.value for row in data for c in row}
+
+
+def test_repeat_delivery_keeps_verified_artifacts(tmp_path):
+    init(tmp_path)
+    receipt = handle(tmp_path, {"op": "deliver"})
+
+    def times():
+        return {f: f.stat().st_mtime_ns for f in tmp_path.rglob("*") if f.is_file()}
+
+    before = times()
+    again = handle(tmp_path, {"op": "deliver"})
+    assert (
+        again["reused"]
+        and again["manifest_sha256"] == receipt["manifest_sha256"]
+        and times() == before
+    )
+    (tmp_path / "delivery/figures/Fig1a.pdf").write_bytes(b"external edit")
+    from sciplot_core.current.manuscript import DeliveryError
+
+    with pytest.raises(DeliveryError):
+        handle(tmp_path, {"op": "deliver"})

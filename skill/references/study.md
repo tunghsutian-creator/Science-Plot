@@ -44,7 +44,7 @@ sciplot serve . --no-open
 
 工作台检测到标准表变化会显示「一键增量重建」。如果已有对应提案，点「查看对比」。定稿锁和待复核统计需要研究者先处理。
 
-在论文目录运行 `sciplot rebuild . --json` 或调用 `sciplot_study_rebuild`。仅数据变化的分图生成一次待审提案，未变化返回 `current`。遇到 `locked_conflict` 须请用户处理共享表的定稿锁。遇到 `statistics_pending` 须重新计算并显式复核派生结果。KDE、拟合或显著性层以 `derived` 声明方法、参数及从 1 开始的数据层序号。采纳重建保留未处理的批注和 Pin，并同步刷新从该版本导出的未修改投稿文件。独立归档保留原版本。
+在论文目录运行 `sciplot rebuild . --json` 或调用 `sciplot_study_rebuild`。仅数据变化的分图生成一次待审提案，未变化返回 `current`。遇到 `locked_conflict` 须请用户处理共享表的定稿锁。遇到 `statistics_pending` 须重新计算并显式复核派生结果。KDE、拟合或显著性层以 `derived` 声明方法、参数及从 1 开始的数据层序号。关联拟合表或其观测变化时，先复核拟合，再在同一次 revise 的 refresh 中提交观测表及带 `review:true` 的拟合表。投稿观测表排除拟合输出。采纳重建保留未处理的批注和 Pin，并同步刷新从该版本导出的未修改投稿文件。独立归档保留原版本。
 
 ## 登记与查影响
 

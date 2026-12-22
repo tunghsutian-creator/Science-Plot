@@ -10,6 +10,32 @@ from .samples import matches
 from sciplot_core.rendering_contract.quantities import header
 
 
+class FitReviewRequired(ValueError):
+    reason_code = "statistics_pending"
+
+    def __init__(self, fig, source):
+        table = source.get("link", {}).get("table")
+        self.issues = [
+            dict(name=fig["name"], method="fit", table=table, layer=source["dataset_id"])
+        ]
+        super().__init__(f"{fig['name']}: review the fit against the updated observations.")
+
+
+def check_fits(fig, changed, reviewed):
+    """Explicit dependency graphs handle composites. Pair ordinary fits by specimen."""
+    if "composition" in fig:
+        return
+    measured = [s for s in fig["sources"] if s.get("series_role") != "fit"]
+    for model in fig["sources"]:
+        if model.get("series_role") != "fit" or model["dataset_id"] in reviewed:
+            continue
+        linked = [s for s in measured if s.get("sample_id") == model.get("sample_id")]
+        if model["dataset_id"] in changed or any(
+            s["dataset_id"] in changed for s in linked or measured
+        ):
+            raise FitReviewRequired(fig, model)
+
+
 def _category_change(fig, old, src, hit, a, b):
     cats = old["categories"]
     if src.get("categories") != cats:
@@ -232,6 +258,9 @@ def update(edit, request):
         if key[0] not in changed:
             changed[key[0]] = token(fig)
         details.append(_replace(doc, fig, hit, item["prepared"], sample, cache))
+    for pid in changed:
+        selected = {row["dataset_id"] for row in details if row["plot_id"] == pid}
+        check_fits(project.select(doc, pid), selected, selected)
     return review(
         edit,
         request,
@@ -298,7 +327,7 @@ def refresh(edit, request):
     for item in request["refresh"]:
         only_keys(item, {"table", "source", "script", "review"})
         if type(item.get("review", False)) is not bool:
-            raise ValueError("Use review=true only for a reviewed statistics table.")
+            raise ValueError("Use review=true only for a reviewed statistics or fit table.")
         if item["table"] in pending:
             raise ValueError("Supply each table once.")
         pending[item["table"]] = item
@@ -362,11 +391,26 @@ def refresh(edit, request):
     from .records import coverage
 
     unused = coverage(cache, doc.get("paper", {}).get("samples", {}))
-    invalid = {name for name, item in pending.items() if item.get("review")} - {
-        hit["link"]["table"] for _, hit in reviews
-    }
+    fit_tables = set()
+    for fig in doc["figures"]:
+        reviewed = set()
+        for source in fig["sources"]:
+            table = source.get("link", {}).get("table")
+            if source.get("series_role") == "fit" and pending.get(table, {}).get("review"):
+                fit_tables.add(table)
+                reviewed.add(source["dataset_id"])
+        if fig["plot_id"] in changed:
+            changed_ids = {row["dataset_id"] for row in details if row["plot_id"] == fig["plot_id"]}
+            check_fits(fig, changed_ids, reviewed)
+    invalid = (
+        {name for name, item in pending.items() if item.get("review")}
+        - fit_tables
+        - {hit["link"]["table"] for _, hit in reviews}
+    )
     if invalid:
-        raise ValueError(f"Review requires a linked statistics dependency: {sorted(invalid)}.")
+        raise ValueError(
+            f"Review requires a linked statistics or fit dependency: {sorted(invalid)}."
+        )
     from .external_stats import fingerprint
 
     for fig, hit in reviews:

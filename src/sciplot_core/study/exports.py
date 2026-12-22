@@ -466,7 +466,7 @@ def publish(study, req, renderer):
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
         tables = {t["path"]: lineage.disk_hash(study, t["path"]) for t in state["tables"].values()}
-        key = project.digest([gen, grid, tables])
+        key = project.digest([gen, grid, tables, source_data.WORKBOOK_SCHEMA])
         if old_archive and key == state.get("archive_key"):
             return dict(
                 path=str(target),

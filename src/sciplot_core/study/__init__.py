@@ -143,6 +143,18 @@ def deliver(study, req):
     ):
         raise ValueError("Select a delivery directory under the study root.")
     old = state.get("delivery", {})
+    baseline = {}
+    if old.get("delivery") == str(dest) and dest.is_dir():
+        previous = manuscript.receipt(dest, old["manifest_sha256"])
+        if old["generation"] == gen and previous["tiff"] == req.get("tiff", False):
+            with study.locked():
+                latest = read(study.state)
+                if study.document()[1] != gen or latest.get("delivery") != old:
+                    raise project.Conflict("Delivery changed during verification.")
+                ensure_current(study, latest, doc)
+                return dict(old, reused=True)
+        if previous["panels"].keys() <= manuscript.named_panels(doc).keys():
+            baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
     with TemporaryDirectory(dir=study.meta) as tmp:
         stage = Path(tmp) / "export"
         request = Path(tmp) / "selection.json"
@@ -160,11 +172,6 @@ def deliver(study, req):
                 )
             )
         )
-        baseline = {}
-        if old.get("delivery") == str(dest) and dest.is_dir():
-            previous = manuscript.receipt(dest, old["manifest_sha256"])
-            if previous["panels"].keys() <= manuscript.named_panels(doc).keys():
-                baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
         report = manuscript.run(request, output_dir=stage, **baseline)
         digest = report["manifest_sha256"]
         verified = manuscript.run(request, verify=stage, manifest_sha256=digest)["verified"]

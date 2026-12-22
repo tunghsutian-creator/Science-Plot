@@ -88,6 +88,14 @@ def grid_row(cols, slot):
     return {k: {**c, "values": [c["values"][i] for i in indices]} for k, c in cols.items()}
 
 
+def measured_sources(fig):
+    """A fitted series is a model output, never another experimental replicate."""
+    sources = [s for s in fig["sources"] if s.get("series_role") != "fit"]
+    if not sources:
+        raise ValueError("Supply measured inputs for a source data table.")
+    return sources
+
+
 def composite_rows(fig):
     """One measurement block per bound observation set, independent of display projections."""
     from sciplot_core.rendering_contract.quantities import normalize_label
@@ -96,11 +104,9 @@ def composite_rows(fig):
     plan = fig["composition"]
     records = {}
     headers = ["Sample"]
-    for source in fig["sources"]:
+    for source in measured_sources(fig):
         key = source["dataset_id"]
-        if source.get("series_role") == "fit" or not plan.get("dependencies", {}).get(key, {}).get(
-            "observed", True
-        ):
+        if not plan.get("dependencies", {}).get(key, {}).get("observed", True):
             continue
         ds = fig["datasets"][key]
         path = source.get("relative_path", source["file"])

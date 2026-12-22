@@ -98,17 +98,18 @@ def prepare(study, base, generation, changeset):
         revision.refresh(edit, dict(refresh=refresh))
     checked = {}
     for f in doc["figures"]:
-        modified = False
+        modified = set()
         for src in f["sources"]:
             key = lineage.table_key(src)
             if "link" in src or key not in changeset:
                 continue
             row = changeset[key]
             if rebind(edit, study, f, src, row["path"]):
-                modified = True
+                modified.add(src["dataset_id"])
             ref = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
             checked.setdefault(key, set()).add(ref["sha256"])
         if modified:
+            revision.check_fits(f, modified, set())
             edit.touch(f, figure.fit(f))
     for key, hashes in checked.items():
         expected = changeset[key]["actual"]
@@ -145,6 +146,8 @@ def rebuild(study, renderer):
                     return summary(other)
         try:
             candidate = prepare(study, doc, gen, changeset)
+        except revision.FitReviewRequired as pending:
+            return dict(status="statistics_pending", issues=pending.issues)
         except StatisticsPending as pending:
             name, path = pending.args
             return dict(status="statistics_pending", issues=[dict(name=name, path=path)])

@@ -140,6 +140,14 @@ def test_projection(project, mode):
         assert len(rows) == 4 and "90°" in text
     else:
         assert len(rows) == 4 and "100" in text
+        import csv
+        from io import StringIO
+        from sciplot_core.current.delivery_index import table
+
+        channels = {}
+        for row in csv.DictReader(StringIO(table(f).decode("utf-8-sig"))):
+            channels.setdefault(row["dataset"], []).append(float(row["c"]))
+        assert channels == {"source:0": [8, 2, 2], "source:1": [8, 2, 2]}
     assert handle(project, dict(op="deliver"))["verified"] == 1
 
 
@@ -199,3 +207,15 @@ def test_contour_color_range_is_display_only():
     for bounds in ([0.1, 1], [0, 0.9], [1, 0], [0], [False, 1], [0, float("inf")]):
         with pytest.raises(ValueError, match="color_range"):
             field(cols, dict(color_range=bounds))
+
+
+def test_complete_csv_channels(project):
+    from sciplot_core.current.delivery_index import table
+    import csv
+    from io import StringIO
+
+    def read(f):
+        return list(csv.DictReader(StringIO(table(f).decode("utf-8-sig"))))
+
+    f, _, _ = create(project, layers=[dict(type="polygon", low="Y", high="Z")])
+    assert [float(r["upper"]) for r in read(f)] == [3, 4, 3]
