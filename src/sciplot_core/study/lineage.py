@@ -215,6 +215,35 @@ def equivalent(state, doc, key, table, actual):
     )
 
 
+def verified_versions(state, doc):
+    """An equivalence proof covers only the bindings present before an append."""
+    return {
+        key: digest
+        for key, (_, digest) in state.get("equivalent_inputs", {}).items()
+        if key in state["tables"] and equivalent(state, doc, key, state["tables"][key], digest)
+    }
+
+
+def record_checks(doc, versions):
+    """Keep original observations intact when only part of a table was re-read."""
+    if not versions:
+        return
+    origins = {k: set() for k in versions}
+    for fig in doc["figures"]:
+        for src in fig["sources"]:
+            key = table_key(src)
+            if "link" not in src and key in origins:
+                ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+                origins[key].add(ref["sha256"])
+    for key, hashes in origins.items():
+        if hashes and hashes != {versions[key]}:
+            doc.setdefault("prepared_checks", {})[key] = dict(
+                sha256=versions[key], origins=sorted(hashes)
+            )
+        elif "prepared_checks" in doc:
+            doc["prepared_checks"].pop(key, None)
+
+
 def alternatives(state, doc, tables, inputs):
     paths = {}
     for key, table in tables.items():

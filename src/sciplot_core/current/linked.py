@@ -146,7 +146,7 @@ def _record_workbooks(policy, by_path):
         policy["workbooks"] = sorted(sorted(group) for group in groups)
 
 
-def register(doc, supplied, cache, *, refreshing=False):
+def register(doc, supplied, cache, *, refreshing=False, verified=None):
     """An added panel may reuse a table only from the last checked input snapshot."""
     existing = {
         s["link"]["table"]: s["link"] for f in doc["figures"] for s in f["sources"] if "link" in s
@@ -169,7 +169,7 @@ def register(doc, supplied, cache, *, refreshing=False):
             by_path.setdefault(path, set()).add(name)
         settings = {k: v for k, v in config.items() if k in TABLE_FIELDS}
         if name in existing and not refreshing:
-            if before.get("sha256") != data.sha256:
+            if before.get("sha256") != data.sha256 and (verified or {}).get(name) != data.sha256:
                 raise ValueError(
                     f"{name}: refresh the original table before adding a panel from changed data."
                 )
@@ -177,7 +177,7 @@ def register(doc, supplied, cache, *, refreshing=False):
                 raise ValueError(
                     f"{name}: reuse the saved layout. Select samples or conditions on the new panel."
                 )
-        elif before.get("sha256") != data.sha256:
+        if before.get("sha256") != data.sha256:
             saved[name] = dict(**settings, file=data.name, sha256=data.sha256)
         tables[name] = {**settings, "source": data}
     if not refreshing:

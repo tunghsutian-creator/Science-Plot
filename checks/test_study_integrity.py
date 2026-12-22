@@ -920,3 +920,44 @@ transaction.install(root/".sciplot",{svg:b"export",root/"figures/other.svg":b"ot
     transaction.recover(paper.meta)
     assert target.read_bytes() == b"original" if replacing else not target.exists()
     assert run(paper, "brief")["figure_count"] == 0
+
+
+def test_new_binding_uses_only_reverified_table(paper):
+    accept(paper, create(paper, panel()))
+    source = paper.root / "prepared/in.csv"
+    old = create(paper, panel("Fig1b", "Z"))
+    source.write_text(INITIAL.replace("2,2,4", "2,2.000,66"))
+    assert run(paper, "rebuild")["status"] == "current"
+    with pytest.raises(project.Conflict):
+        accept(paper, old)
+    fresh = create(paper, panel("Fig1b", "Z"))
+    source.write_text(INITIAL)
+    with pytest.raises(project.Conflict):
+        accept(paper, fresh)
+    source.write_text(INITIAL.replace("2,2,4", "2,2.000,66"))
+    accept(paper, fresh)
+    assert run(paper, "rebuild")["status"] == "current"
+    assert (
+        run(paper, "inspect", panel="Fig1b", watch={"s1": [{"i": 1}]})["watch"]["s1"][0][-1] == 66
+    )
+    assert run(paper, "export")["panels"] == 2
+    source.write_text(INITIAL)
+    assert run(paper, "rebuild")["panels"] == ["Fig1b"]
+
+
+def test_reverified_named_table_can_add_panel(paper):
+    data = "Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,5\nA,2,10\n"
+    f = dict(name="Fig1a", table="t", rule_id="tensile_curve", panel_size="60x55")
+    linked_study(paper, data, [f], ["A"])
+    source = paper.root / "prepared/in.csv"
+    source.write_text(data.replace("A,1,5", "A,1,5.0"))
+    assert run(paper, "rebuild")["status"] == "current"
+    request = dict(
+        op="propose",
+        kind="create",
+        figures=[dict(f, name="Fig1b")],
+        paper={"tables": {"t": "prepared/in.csv"}},
+    )
+    accept(paper, handle(paper.root, request))
+    assert not run(paper, "brief")["drift"]
+    assert run(paper, "export")["panels"] == 2

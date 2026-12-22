@@ -74,7 +74,7 @@ def inputs(study, data):
                 inputs(study, value)
 
 
-def draw(study, doc, gen, req, grid, paths):
+def draw(study, doc, gen, req, grid, paths, state):
     kind = req["kind"]
     body = deepcopy(
         req.get(
@@ -117,7 +117,21 @@ def draw(study, doc, gen, req, grid, paths):
             if key in paths and paths[key] != path:
                 raise ValueError(f"{key}: refresh the named table before changing its path.")
             paths[key] = path
-        added, _, _ = service.assemble(doc, body, body["figures"])
+        verified = lineage.verified_versions(state, doc)
+        added, _, _ = service.assemble(doc, body, body["figures"], verified=verified)
+        # Only promote a checked version when the new binding actually consumed it.
+        promoted = {}
+        for fig in added:
+            for src in fig["sources"]:
+                key = lineage.table_key(src)
+                if "link" in src or key not in state["tables"]:
+                    continue
+                ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+                if ref["sha256"] != state["tables"][key]["sha256"]:
+                    if verified.get(key) != ref["sha256"]:
+                        raise project.Conflict(f"{key}: rebuild before adding a panel.")
+                    promoted[key] = ref["sha256"]
+        lineage.record_checks(doc, promoted)
         target = req.get("grid_target", grid[0]["id"])
         group = next((g for g in grid if g["id"] == target), None)
         if not group or not added:
@@ -350,7 +364,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
-        draw(study, doc, gen, req, grid, paths)
+        draw(study, doc, gen, req, grid, paths, state)
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)

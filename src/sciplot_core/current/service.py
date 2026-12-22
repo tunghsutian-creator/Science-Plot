@@ -79,7 +79,7 @@ def inspect(path, plot_id=None, *, full=False, index=False):
     }
 
 
-def assemble(doc, request, figures, origin=None, review=None):
+def assemble(doc, request, figures, origin=None, review=None, *, verified=None):
     """Prepare one project in memory. Save or draw only after validation."""
     from .planning import Review
 
@@ -115,7 +115,7 @@ def assemble(doc, request, figures, origin=None, review=None):
             ):
                 raise ValueError("Switch the whole paper with revise.")
             doc["paper"]["theme"] = canonical(config["theme"])
-        tables = register(doc, tables, cache)
+        tables = register(doc, tables, cache, verified=verified)
 
     for number, definition in enumerate(figures, 1):
         validator.start(number, definition)

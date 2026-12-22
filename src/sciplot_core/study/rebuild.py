@@ -101,7 +101,6 @@ def prepare(study, base, generation, changeset):
             key = item["table"]
             if named[key]["sha256"] != changeset[key]["actual"]:
                 raise project.Conflict(f"{key}: table changed during rebuild.")
-    checked = {}
     for f in doc["figures"]:
         modified = set()
         for src in f["sources"]:
@@ -110,19 +109,10 @@ def prepare(study, base, generation, changeset):
                 continue
             if rebind(edit, study, f, src, changeset[key]):
                 modified.add(src["dataset_id"])
-            ref = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
-            checked.setdefault(key, set()).add(ref["sha256"])
         if modified:
             revision.check_fits(f, modified, set())
             edit.touch(f, figure.fit(f))
-    for key, hashes in checked.items():
-        expected = changeset[key]["actual"]
-        if hashes != {expected}:
-            doc.setdefault("prepared_checks", {})[key] = dict(
-                sha256=expected, origins=sorted(hashes)
-            )
-        elif "prepared_checks" in doc:
-            doc["prepared_checks"].pop(key, None)
+    lineage.record_checks(doc, {k: row["actual"] for k, row in changeset.items() if k not in named})
     changes.finalize(doc)
     return doc
 
