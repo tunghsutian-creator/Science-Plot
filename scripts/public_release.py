@@ -44,6 +44,7 @@ def inventory(*, staged=False):
 class Audit:
     def __init__(self, policy):
         self.signatures = set(policy["digests"])
+        self.printed = {value.encode() for value in self.signatures}
         values = [v for v in policy["terms"] if v]
         if not values or not self.signatures:
             raise ValueError("Supply local private terms and protected file hashes.")
@@ -69,6 +70,9 @@ class Audit:
                 self.counts["vendor_path_matches"] += 1
             if homes - vendor_paths or any(x in raw for x in self.terms):
                 self.matches[name] = "private text"
+                self.kinds[name] = kind
+            if self.printed.intersection(re.findall(rb"[0-9a-f]{64}", raw)):
+                self.matches[name] = "protected digest"
                 self.kinds[name] = kind
 
         scan(name.encode(errors="surrogateescape"))
@@ -121,6 +125,7 @@ class Audit:
             hits=len(self.matches),
             by_kind=dict(Counter(self.kinds.values())),
             protected=sum(reason == "protected file" for reason in self.matches.values()),
+            references=sum(reason == "protected digest" for reason in self.matches.values()),
             findings=sorted(
                 sha256(k.encode(errors="surrogateescape")).hexdigest()[:12] for k in self.matches
             ),
@@ -128,21 +133,19 @@ class Audit:
 
 
 def history(audit):
-    # Scan every tree (including historical file names), annotated tag and commit.
-    objects = git("rev-list", "--objects", "--all", "--no-object-names").splitlines()
+    # Old unreachable objects are readable until pruned. Include them in release checks.
     audit.inspect("refs", git("for-each-ref", "--format=%(refname)"), "refs")
     with subprocess.Popen(
-        ["git", "cat-file", "--batch"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ["git", "cat-file", "--batch", "--batch-all-objects", "--unordered"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
     ) as proc:
-        for oid in objects:
-            proc.stdin.write(oid + b"\n")
-            proc.stdin.flush()
-            key, kind, size = proc.stdout.readline().split()
+        while header := proc.stdout.readline():
+            key, kind, size = header.split()
             payload = proc.stdout.read(int(size))
-            if key != oid or proc.stdout.read(1) != b"\n":
+            if len(payload) != int(size) or proc.stdout.read(1) != b"\n":
                 raise ValueError("Incomplete Git object.")
             audit.inspect(key.decode(), payload, kind.decode())
-        proc.stdin.close()
         if proc.wait():
             raise ValueError("Git history audit failed.")
 

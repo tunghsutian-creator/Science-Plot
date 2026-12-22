@@ -13,9 +13,11 @@ def test_nested_public_audit():
     with ZipFile(stream, "w") as bundle:
         bundle.writestr("private-name.csv", "signal")
         bundle.writestr("copied.bin", data)
+        bundle.writestr("record.txt", "sha256=" + sha256(data).hexdigest().upper())
         bundle.writestr("image.svg", "<svg><metadata>Private&#45;Name</metadata></svg>")
     report.inspect("case.zip", stream.getvalue())
-    assert len(report.matches) == 3
+    assert len(report.matches) == 4
+    assert report.report()["references"] == 1
     assert report.report()["protected"] == 1
     assert "private-name" not in str(report.report())
 
