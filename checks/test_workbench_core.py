@@ -279,12 +279,19 @@ def test_sidecar_grid_and_feedback(tmp_path):
             with pytest.raises(HTTPError) as err:
                 api("state", Host="other.example")
             assert err.value.code == 403
-            grid = api("state")["grid"]
+            current = api("state")
+            grid = current["grid"]
             grid[0]["title"] = "Updated"
-            proposal = api("grid", dict(grid=grid))
+            with pytest.raises(HTTPError) as err:
+                api("grid", dict(grid=grid))
+            assert err.value.code == 409
+            proposal = api("grid", dict(grid=grid, study_epoch=current["study_epoch"]))
             key = proposal["proposal_id"]
             assert api("state")["reviews"][0]["before_grid"][0]["title"] == "Figure 1"
-            api("proposal/" + key + "/reject", dict(reason="Keep"))
+            api(
+                "proposal/" + key + "/reject",
+                dict(reason="Keep", study_epoch=current["study_epoch"]),
+            )
             assert api("state")["context"]["last_feedback"] == "Keep"
         finally:
             server.shutdown()

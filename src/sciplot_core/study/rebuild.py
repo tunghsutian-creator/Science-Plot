@@ -58,7 +58,13 @@ def rebind(edit, study, f, src, path):
         for lo, y, hi in zip(*(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True)
     ):
         raise ValueError("Intervals must enclose each observation.")
-    if src.keys() & {"statistics", "boxes", "box_review", "mean_evidence", "radar_values"}:
+    dependency = f.get("composition", {}).get("dependencies", {}).get(src["dataset_id"])
+    if (
+        src.keys() & {"statistics", "boxes", "box_review", "mean_evidence", "radar_values"}
+        or src.get("series_role") == "fit"
+        or dependency
+        and not dependency["observed"]
+    ):
         raise StatisticsPending(f["name"], path)
     ds["columns"] = values
     ref.update(

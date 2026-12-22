@@ -32,13 +32,43 @@ def entries(value, path=()):
         yield entry
 
 
+def page_start(cursor, version):
+    if not cursor:
+        return 0
+    token, offset = cursor.split(":")
+    if token != version:
+        raise ValueError("Result changed. Restart without cursor.")
+    return int(offset)
+
+
+def view_page(result, cursor):
+    raw = encode_json_line(result["structuredContent"])
+    if not cursor and len(raw) + 128 < BUDGET:
+        return result
+    version = sha256(raw).hexdigest()
+    start = page_start(cursor, version)
+    text = raw.decode()
+    if start >= len(text):
+        raise ValueError("Invalid cursor.")
+    end = start + (BUDGET - 512) // 4
+    page = dict(fragment=text[start:end])
+    if end < len(text):
+        page["next_cursor"] = f"{version}:{end}"
+    return answer(page, "")
+
+
 def bounded(result, op, cursor, *, paper):
+    if op == "view":
+        return view_page(result, cursor)
     encoded = encode_json_line(result)
     if not cursor and len(encoded) < BUDGET:
         return result
     if op == "crop":
         raise ValueError("Choose a smaller crop to fit the 1 MiB image limit.")
     data = result["structuredContent"]
+    if op == "workbench":
+        # The embedded App will fetch its state via the paper-bound view tool.
+        return answer(dict(app=data["app"]), "")
     if op in (
         "register",
         "rebuild",
@@ -66,16 +96,13 @@ def bounded(result, op, cursor, *, paper):
     if op not in ("catalog", "list", "inspect", "impact", "brief"):
         raise ValueError("Response exceeds 1 MiB. Request a smaller selection.")
     version = sha256(encoded).hexdigest()
-    start = 0
-    if cursor:
-        token, offset = cursor.split(":")
-        if token != version:
-            raise ValueError("Result changed. Restart without cursor.")
-        start = int(offset)
+    start = page_start(cursor, version)
     rows = list(entries(data))
     if not (0 <= start < len(rows)):
         raise ValueError("Invalid cursor.")
     page = dict(total=len(rows), start=start, entries=[])
+    if "app" in data:
+        page["app"] = data["app"]
     size = 0
     for row in rows[start:]:
         size += len(encode_json_line(row))

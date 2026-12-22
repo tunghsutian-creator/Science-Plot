@@ -468,8 +468,10 @@ def publish(study, req, renderer):
                 plates=len(plates.planned(state["grid"])),
                 reused=True,
             )
-    restore = req.get("restore_missing") is True
+    restore = bundle or req.get("restore_missing") is True
     previous = existing(root, state, restore=restore)
+    if restore and not bundle:
+        formats.update(state.get("submission_formats", []))
     job = Publication(study, state, doc, formats, root, previous)
     result = dict(
         path=str(target), panels=len(job.figures), plates=len(job.plan), formats=sorted(formats)

@@ -276,7 +276,8 @@ def check_base(study, state, obj, *, preview=False):
             return
         files = {**files, **expected}
     for path, digest in files.items():
-        if lineage.disk_hash(study, path) != digest:
+        actual = lineage.disk_hash(study, path)
+        if actual != digest and actual != obj.get("equivalent_inputs", {}).get(path, digest):
             raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
     return doc
 
@@ -290,7 +291,7 @@ def dependency_files(state, doc, names):
             used[name] = links[name]
             pending.extend(links[name]["reviews"])
     files = [
-        (source, key, state[source][key])
+        state[source][key]
         for row in used.values()
         for target, source in (
             ("tables", "tables"),
@@ -299,14 +300,7 @@ def dependency_files(state, doc, names):
         )
         for key in row[target]
     ]
-    return (
-        used,
-        files,
-        {
-            f["path"]: lineage.input_sha(state, doc, key, f) if source == "tables" else f["sha256"]
-            for source, key, f in files
-        },
-    )
+    return used, files, {f["path"]: f["sha256"] for f in files}
 
 
 def dependencies(state, doc, names):
@@ -319,7 +313,7 @@ def dependencies(state, doc, names):
         {n: panels[n] for n in affected},
         sorted(affected.intersection(state["locked_panels"])),
         panel_groups(state["grid"]),
-        [f for _, _, f in files],
+        files,
     ]
     return project.digest(scoped), inputs
 
@@ -405,8 +399,8 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 for v in container.values()
             }
         )
-        for k, v in tables.items():
-            record["inputs"].setdefault(v["path"], lineage.input_sha(state, doc, k, v))
+        for v in tables.values():
+            record["inputs"].setdefault(v["path"], v["sha256"])
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
     if req["kind"] == "revise" and not rebuild:
@@ -422,6 +416,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 raise project.Conflict("Panel dependencies changed.")
             record.update(created_at=renew["created_at"], renewed_from=renew["generation"])
         record["inputs"].update(linked_files)
+    if req["kind"] in ("adjust", "revise") and state.get("equivalent_inputs"):
+        # Seal equivalence against the proposed bindings. A later rebuild of the
+        # current paper cannot vouch for a new column used only in the proposal.
+        alternatives = lineage.alternatives(state, doc, tables, record["inputs"])
+        if alternatives:
+            record["equivalent_inputs"] = alternatives
     if grid != state["grid"] and req["kind"] in ("grid", "rollback", "compose"):
         record["before_grid"] = state["grid"]
         if plates := composer.difference(state["grid"], grid):
@@ -597,11 +597,8 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     for name, info in obj["panels"].items():
         if name not in figures:
             path = previews.pdf_path(study, base, old[name])
-            receipt = state.get("renders", {}).pop(name, {})
-            if path.exists():
-                if previews.sha(path.read_bytes()) != receipt.get("pdf_sha256"):
-                    raise project.Conflict(f"Cannot remove modified PDF: {name}")
-                files[path] = None
+            state.get("renders", {}).pop(name, None)
+            files[path] = None
             continue
         f = figures[name]
         evidence = info["receipt"]
@@ -624,21 +621,24 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     return doc, files, previous
 
 
-def relocate_panels(study, state, base, doc, files):
-    """Adding or removing a slug collision can rename an otherwise unchanged panel."""
-    old = previews.panels(base)
-    for f in doc["figures"]:
-        name = f["name"]
-        if name not in old:
+def prepare_panel_files(study, state, base, doc, changed, files):
+    """Under the commit lock, verify replaced PDFs and carry over renamed panels."""
+    old, new = previews.panels(base), previews.panels(doc)
+    for name in old.keys() | new.keys() if old.keys() != new.keys() else changed:
+        source = previews.pdf_path(study, base, old[name]) if name in old else None
+        target = previews.pdf_path(study, doc, new[name]) if name in new else None
+        if source == target and name not in changed:
             continue
-        source = previews.pdf_path(study, base, old[name])
-        target = previews.pdf_path(study, doc, f)
-        if source == target or target in files:
-            continue
-        raw = source.read_bytes()
-        if previews.sha(raw) != state["renders"][name]["pdf_sha256"] or target.exists():
-            raise project.Conflict(f"Check the panel files before renaming {name}.")
-        files[target] = raw
+        if target and target != source and target.exists():
+            raise project.Conflict(f"PDF already exists: {name}")
+        if source and source.exists():
+            raw = source.read_bytes()
+            if previews.sha(raw) != state.get("renders", {}).get(name, {}).get("pdf_sha256"):
+                raise project.Conflict(f"{name} 的 PDF 已变化，请备份改稿后再同步。")
+            if target and target not in files:
+                files[target] = raw
+        elif target and target not in files:
+            raise project.Conflict(f"Missing PDF: {name}")
 
 
 def decide(study, key, *, accept, reason="", renderer=None, restore=False):
@@ -682,6 +682,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                 if current_files != previous:
                     raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
+            prepare_panel_files(study, state, base, doc, obj["panels"], files)
             if obj["base_generation"]:
                 files.update(history.snapshot(study, state, obj))
             if ctx["selected_panel"] in obj["panels"] and ctx[
@@ -713,8 +714,6 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
             files[study.state] = state
-            if set(previews.panels(base)) != set(previews.panels(doc)):
-                relocate_panels(study, state, base, doc, files)
             files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:
             ctx["last_feedback"] = reason

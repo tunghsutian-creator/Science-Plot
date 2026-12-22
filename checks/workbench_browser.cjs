@@ -93,13 +93,19 @@ async function checkSides(root){
 async function embedded(){
   const p=await page()
   let hold
+  function pause(action){
+    const gate={action}
+    gate.arrival=new Promise(done=>gate.arrived=done)
+    gate.wait=new Promise(done=>gate.release=done)
+    return gate
+  }
   const writes=[]
   await p.exposeFunction('relay',async({method,params})=>{
     if(method==='ui/initialize')return {hostContext:{locale:'zh-CN'}}
     const r=await rpc(method,params)
     const a=params.arguments
     if(a.action==='context')writes.push(a)
-    if(a.action==='plate'&&hold){hold.arrived();await hold.wait}
+    if(a.action===hold?.action){hold.arrived();await hold.wait}
     return r
   })
   const {contents}=await rpc('resources/read',{uri:'ui://sciplot/workbench.html'})
@@ -128,6 +134,14 @@ async function embedded(){
   assert(writes.some(w=>w.paper===A&&w.note==='private A'))
   assert.equal(study(A,'brief').context.panel_notes.Fig1a,'private A')
   assert.equal(study(B,'brief').context.panel_notes.Fig1a,'original B')
+  await call('app',{paper:A,action:'context',selected_panel:'Fig1a',note:'new from other viewer'})
+  await open(A,'Alpha')
+  await app.locator('.tile').click()
+  assert.equal(await app.locator('#note').inputValue(),'new from other viewer')
+  await app.locator('#note').focus()
+  await app.locator('#exit-view').click()
+  await open(B,'Beta')
+  assert.equal(writes.filter(w=>w.note==='private A').length,1)
   for(const [root,note] of [[A,'private asset'],[B,'shared']]){
     const data=(await call('open_workbench',{paper:root})).structuredContent
     await call('app',{paper:root,action:'plate',group:'Fig1',base_generation:data.generation,
@@ -136,11 +150,9 @@ async function embedded(){
   await open(A,'Alpha')
   await app.locator('#compose').click()
   await app.locator('#asset').fill('shared')
-  hold={}
-  const arrived=new Promise(done=>hold.arrived=done)
-  hold.wait=new Promise(done=>hold.release=done)
+  hold=pause('plate')
   await app.locator('[data-op=placeholder]').click()
-  await Promise.race([arrived,delay(5000,null,{ref:false}).then(()=>{throw Error('No plate save')})])
+  await Promise.race([hold.arrival,delay(5000,null,{ref:false}).then(()=>{throw Error('No plate save')})])
   await open(B,'Beta')
   await app.locator('#compose').click()
   await app.locator('#asset').waitFor()
@@ -154,6 +166,29 @@ async function embedded(){
   await app.locator('#review').click()
   await app.locator('.footer').waitFor()
   await checkSides(app)
+  const notes=path.join(tmp,'Notes')
+  setup(notes,'Notes','Y')
+  const f={name:'Fig1b',panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]}
+  const create=study(notes,'propose',{kind:'create',figures:[f]})
+  study(notes,'accept',{proposal_id:create.proposal_id})
+  const large='n'.repeat(530000)
+  for(const name of ['Fig1a','Fig1b'])await call('app',{action:'context',paper:notes,selected_panel:name,note:name+large})
+  const edit=study(notes,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':'120x55'}}})
+  await open(notes,'Notes')
+  await app.locator('.tile').first().click()
+  assert.equal(await app.locator('#note').inputValue(),'Fig1a'+large)
+  await app.locator('#exit-view').click()
+  await p.waitForFunction(()=>document.querySelector('iframe').contentDocument.querySelector('#viewer').open===false)
+  await app.locator('#review').click()
+  hold=pause('accept')
+  await app.locator('button[value=accept]').click()
+  await Promise.race([hold.arrival,delay(8000,null,{ref:false}).then(()=>{throw Error('No decision')})])
+  assert(writes.some(w=>w.paper===notes&&w.selected_panel==='Fig1a'))
+  await app.locator('#sheets').click()
+  hold.release()
+  await app.locator('#review').waitFor({state:'hidden'})
+  assert.equal(await app.locator('#sheets').getAttribute('aria-pressed'),'true')
+  assert(!fs.existsSync(notes+'/.sciplot/proposals/'+edit.proposal_id))
   const dense=path.join(tmp,'dense')
   const csv='X,Y\n'+Array.from({length:100000},(_,i)=>i+','+(Math.sin(i/3200)*Math.exp(-i/68000)+0.15*Math.sin(i/480))).join('\n')+'\n'
   setup(dense,'Dense','Y',csv)
@@ -201,6 +236,23 @@ async function physicalScale(){
       }
     }
   }
+  let release, arrived
+  const held=new Promise(done=>release=done)
+  const first=new Promise(done=>arrived=done)
+  const ids=[]
+  await p.route('**/api/proposal/*/reject',async route=>{
+    ids.push(route.request().url().split('/').at(-2))
+    if(ids.length===1){arrived();await held}
+    await route.continue()
+  })
+  await p.click('[data-action=reject]')
+  await Promise.race([first,delay(5000,null,{ref:false}).then(()=>{throw Error('No rejection')})])
+  await p.selectOption('#choose',changes[0][1])
+  const next=p.waitForResponse(r=>r.url().endsWith('/reject')&&r.ok())
+  await p.click('[data-action=reject]')
+  try{await next}finally{release()}
+  assert.deepEqual(ids,changes.map(item=>item[1]).reverse())
+  await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
   await p.close()
   await stop()
 }
@@ -224,6 +276,26 @@ async function restoreSubmission(){
     const expected=errors.findIndex(msg=>msg.includes('409 (Conflict)'))
     if(expected>=0)errors.splice(expected,1)
   }
+  let switchAttempted=false
+  await p.route('**/api/switch',route=>{
+    switchAttempted=true
+    return route.fulfill({json:{ok:true}})
+  })
+  await p.route('**/api/context',route=>route.request().postDataJSON().note?
+    route.fulfill({status:409,json:{message:'Retry this note',reason_code:'project_conflict'}}):route.continue())
+  await p.click('.tile')
+  await p.fill('#note','remember draft')
+  await p.click('#exit-view')
+  await p.click('#papers')
+  await p.fill('#folder',A)
+  await p.press('#folder','Enter')
+  await p.locator('#recent [role=alert]').filter({hasText:'Fig1a'}).waitFor()
+  assert(!switchAttempted)
+  await p.keyboard.press('Escape')
+  await p.click('.tile')
+  assert.equal(await p.inputValue('#note'),'remember draft')
+  const conflict=errors.findIndex(msg=>msg.includes('409 (Conflict)'))
+  if(conflict>=0)errors.splice(conflict,1)
   await p.close()
 }
 async function check(){

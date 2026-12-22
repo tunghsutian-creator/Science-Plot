@@ -208,11 +208,29 @@ def binding(doc, key, table):
     return project.digest([table, bindings])
 
 
-def input_sha(state, doc, key, table):
+def equivalent(state, doc, key, table, actual):
     verified = state.get("equivalent_inputs", {}).get(key)
-    if verified and verified[0] == binding(doc, key, table):
-        return verified[1]
-    return table["sha256"]
+    return (
+        verified is not None and verified[1] == actual and verified[0] == binding(doc, key, table)
+    )
+
+
+def alternatives(state, doc, tables, inputs):
+    paths = {}
+    for key, table in tables.items():
+        path = table["path"]
+        if path in inputs:
+            paths.setdefault(path, []).append(key)
+    result = {}
+    for path, keys in paths.items():
+        verified = state["equivalent_inputs"].get(keys[0])
+        if verified and all(
+            tables[k]["sha256"] == inputs[path]
+            and equivalent(state, doc, k, tables[k], verified[1])
+            for k in keys
+        ):
+            result[path] = verified[1]
+    return result
 
 
 def detect_drift(study, state, doc, links):
@@ -227,9 +245,9 @@ def detect_drift(study, state, doc, links):
             if info["path"] not in scanned:
                 scanned[info["path"]] = disk_hash(study, info["path"])
             actual = scanned[info["path"]]
-            if field == "table" and actual == input_sha(state, doc, name, info):
-                continue
             if actual != info["sha256"]:
+                if field == "table" and equivalent(state, doc, name, info, actual):
+                    continue
                 drift.append(
                     dict(
                         code=code,

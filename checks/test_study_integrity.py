@@ -112,6 +112,9 @@ def test_equivalent_adjust(paper):
     assert run(paper, "rebuild")["status"] == "current"
     accept(paper, run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}}))
     assert not run(paper, "brief")["drift"]
+    (paper.root / "prepared/in.csv").write_text(INITIAL)
+    assert not run(paper, "brief")["drift"]
+    accept(paper, run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "60x55"}}))
 
 
 def test_resize_pending_manual_placement(paper):
@@ -175,6 +178,8 @@ def test_sealed_vector_cache(paper):
         assert first != second
         a.write_bytes(second)
         b.write_bytes(first)
+        assert previews.svg(paper, worker, "Fig1a") == first
+        a.write_bytes(b"broken" + first[first.rindex(previews.SEAL_PREFIX) :])
         assert previews.svg(paper, worker, "Fig1a") == first
     root = Path(run(paper, "export")["path"])
     assert (root / "figures/Fig1b.svg").read_bytes() == second
@@ -247,3 +252,84 @@ def test_page_first_reuse(paper, monkeypatch):
         assert (root / "plates" / ("Figure1." + fmt)).read_bytes() == (
             root.parent / "plates" / ("Figure1." + fmt)
         ).read_bytes()
+
+
+def test_same_observations_after_partial_rebuild(paper):
+    path = paper.root / "prepared/in.csv"
+    path.write_text("X,Y,L,H\n1,2,1,3\n2,4,3,5\n3,6,5,7\n")
+    layers = [
+        dict(type="line", sample_id="A"),
+        dict(type="errorbar", sample_id="A", low="L", high="H"),
+    ]
+    accept(paper, create(paper, panel(layers=layers)))
+    dest = Path(run(paper, "export")["path"])
+    path.write_text("X,H,Y,L\n1,3,2,1\n2,9,4,3\n3,7,6,5\n")
+    accept(paper, run(paper, "rebuild"))
+    assert run(paper, "deliver")["verified"] == 1
+    for file in [dest / "Source Data.xlsx", paper.root / "delivery/source-data.xlsx"]:
+        assert rows(file) == [("A", 1, 2, 1, 3), ("A", 2, 4, 3, 9), ("A", 3, 6, 5, 7)]
+
+
+def test_revise_cannot_borrow_equivalence_from_different_columns(paper):
+    accept(paper, create(paper, panel(layers=[dict(type="line", sample_id="A")])))
+    change = run(
+        paper,
+        "propose",
+        kind="revise",
+        panel="Fig1a",
+        prepared=dict(
+            source="prepared/in.csv",
+            x="X",
+            y="Z",
+            x_quantity="abscissa",
+            y_quantity="ordinate",
+            label="A",
+        ),
+    )
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("2,2,4", "2,2,99"))
+    assert run(paper, "rebuild")["status"] == "current"
+    with pytest.raises(project.Conflict, match="in.csv"):
+        accept(paper, change)
+
+
+@pytest.mark.parametrize(
+    "overlay", [dict(type="fit"), dict(type="line", derived=dict(method="KDE", inputs=[1]))]
+)
+def test_external_output_change_requires_review(paper, overlay):
+    f = panel(layers=[dict(type="scatter", y="Y"), dict(overlay, y="Z")])
+    del f["y"]
+    accept(paper, create(paper, f))
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("2,2,4", "2,2,99"))
+    assert run(paper, "rebuild")["status"] == "statistics_pending"
+    assert not list(paper.proposals.iterdir())
+
+
+def test_protect_external_pdf_during_view_and_accept(paper):
+    from sciplot_core.plot_backends.managed import Renderer
+    from sciplot_core.study import previews
+
+    accept(paper, create(paper, panel()))
+    change = run(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})
+    file = paper.root / "figures/Fig1a.pdf"
+    marked = file.read_bytes() + b"\n% Review\n"
+    file.write_bytes(marked)
+    with Renderer() as engine, pytest.raises(project.Conflict, match="PDF"):
+        previews.ensure(paper, engine, "Fig1a")
+    with pytest.raises(project.Conflict, match="PDF"):
+        accept(paper, change)
+    assert file.read_bytes() == marked
+    assert run(paper, "sync")["synced"] == 1
+    accept(paper, change)
+
+
+def test_restore_formats_and_independent_archive(paper):
+    accept(paper, create(paper, panel()))
+    dest = Path(run(paper, "export", formats=["pdf", "svg", "tiff"])["path"])
+    tiff = dest / "figures/Fig1a.tiff"
+    stamp = tiff.stat().st_mtime_ns
+    missing = dest / "figures/Fig1a.svg"
+    missing.unlink()
+    assert Path(run(paper, "export", archive=True)["path"]).is_file()
+    assert not missing.exists()
+    run(paper, "export", restore_missing=True)
+    assert tiff.stat().st_mtime_ns == stamp and missing.is_file()

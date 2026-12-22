@@ -1,5 +1,6 @@
 const english={
   "分图": "Panels",
+  "请先重试保存批注": "Retry saving notes before switching papers",
   "按审定稿补齐缺失的投稿文件？": "Restore missing submission files from the approved figures?",
   "拼版": "Compose",
   "待审": "Review",

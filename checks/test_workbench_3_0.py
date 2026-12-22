@@ -617,7 +617,7 @@ def test_undo_append_reviews_removal_and_preserves_external_edits(paper):
     path = paper / "figures/Extra.pdf"
     pdf = path.read_bytes()
     path.write_bytes(b"modified")
-    with pytest.raises(project.Conflict, match="modified PDF"):
+    with pytest.raises(project.Conflict, match="Extra 的 PDF 已变化"):
         op(paper, "accept", proposal_id=undo["proposal_id"])
     path.write_bytes(pdf)
     op(paper, "accept", proposal_id=undo["proposal_id"])

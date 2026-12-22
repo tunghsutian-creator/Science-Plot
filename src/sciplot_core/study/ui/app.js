@@ -13,7 +13,8 @@ const main = $('main')
 const viewer = $('#viewer')
 const systemTheme = matchMedia('(prefers-color-scheme: dark)')
 let historical, state, timer, busy = false, refreshing = false, pending = false, composing = false, sequence = 0
-const operations = new Set()
+const operations = new Set(), unsavedNotes = new Map()
+let navigation=0
 let redrawGallery=false, settling=0
 let tab = 'figures', mode = 'curtain', reviewId, current
 let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
@@ -113,6 +114,7 @@ async function refresh() {
   render()
 }
 function selectTab(next) {
+  navigation++
   historical = null
   expanded = false
   $('#options').hidePopover()
@@ -324,6 +326,7 @@ function context(data, done) {
   currentWrite++
   writes = writes.then(async () => {
     const result = await api('context', data)
+    if('note' in data)unsavedNotes.delete(data.selected_panel)
     // An older, slower paper preflight must not undo a freshly saved edit.
     if (refreshing && !busy) {
       sequence++
@@ -334,6 +337,7 @@ function context(data, done) {
     state.locked_panels = result.locked_panels
     if (done || 'lock' in data || 'unlock' in data) render()
   }).catch(err => {
+    if('note' in data)unsavedNotes.set(data.selected_panel,err)
     notify(err.message)
     render()
   }).finally(() => currentWrite--)
@@ -373,28 +377,30 @@ async function savePlate(data) {
     if(pending)sync()
   }
 }
-async function perform(button, run) {
-  const key = button.id || button.dataset.output || button.dataset.action || Object.keys(button.dataset).join()
+async function perform(button, run, proposal) {
+  const key=proposal||button.id||button.dataset.output||button.dataset.action||Object.keys(button.dataset).join()
   if (operations.has(key)) return
   operations.add(key)
   sequence++
+  settling++
   button.disabled = true
   try {
     await writes
     const after = await run()
-    pending = false
-    settling++
-    try {
+    // Review artifacts disappear on commit. Read the new list once all decisions settle.
+    if(proposal)pending=true
+    else{
+      pending=false
       await refresh()
       after?.()
-    } finally {
-      settling--
     }
     return true
   } catch (err) {
     notify(err.message)
-    render()
+    if(proposal)pending=true
+    else render()
   } finally {
+    settling--
     operations.delete(key)
     button.disabled = false
     if (pending) sync()
@@ -524,12 +530,15 @@ document.addEventListener('click',e => {
   }
   if (action==='accept' || action==='reject') {
     const composed=active().plates?.length
-    const key = active().proposal_id, reason = $('#reason').value
+    const key = active().proposal_id, reason = $('#reason').value, page=navigation
     return perform(button,async () => {
       await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{reason,restore_missing}))
       feedback.delete(key)
-      return () => selectTab(composed&&action==='accept'?'compose':'figures')
-    })
+      if(page===navigation){
+        tab=composed&&action==='accept'?'compose':'figures'
+        window.scrollTo(0,0)
+      }
+    },key)
   }
 })
 // Do not let a redundant SSE read race the state read following a decision.
@@ -549,7 +558,10 @@ async function sync() {
   }
 }
 const events = new EventSource('/api/events')
-connectPapers(api,()=>state.project_file,()=>writes)
+connectPapers(api,()=>state.project_file,async()=>{
+  await writes
+  if(unsavedNotes.size)throw Error(t('请先重试保存批注')+' · '+[...unsavedNotes.keys()].join(', '))
+})
 history.scrollRestoration = 'manual'
 events.onmessage = e => {
   if (e.data==='switched') {

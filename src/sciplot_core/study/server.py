@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             case ["api", "pdf", item] if item.endswith(".pdf") and len(item) > 4:
                 name = item[:-4]
-                raw, _ = previews.sync(w, self.server.renderer, name)[name]
+                raw, _ = previews.ensure(w, self.server.renderer, name)[name]
                 return self.send(200, raw, "application/pdf")
         self.send_error(404)
 

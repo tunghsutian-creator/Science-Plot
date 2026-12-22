@@ -5,6 +5,7 @@ import fcntl
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
+from xml.etree.ElementTree import ParseError
 
 from sciplot_core.current import figure, project
 from sciplot_core.current.dialogue import _panel_slug
@@ -47,7 +48,7 @@ def png(root, slug, fig):
     return bytes(buffer.data())
 
 
-def cached(study, doc, fig, entry, ir):
+def cached(study, doc, fig, entry, ir, repair):
     if not entry or entry["ir_hash"] != ir["ir_hash"]:
         return None
     path = pdf_path(study, doc, fig)
@@ -55,6 +56,8 @@ def cached(study, doc, fig, entry, ir):
         return None
     raw = path.read_bytes()
     if sha(raw) != entry["pdf_sha256"]:
+        if not repair:
+            raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请备份改稿后再同步。")
         return None
     cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
     image = cache.read_bytes() if cache.is_file() and not cache.is_symlink() else b""
@@ -68,9 +71,9 @@ def cached(study, doc, fig, entry, ir):
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
+def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, repair=False):
     ir = figure.compile_plot(fig)
-    if hit := cached(study, doc, fig, entry, ir):
+    if hit := cached(study, doc, fig, entry, ir, repair):
         return hit
     with TemporaryDirectory(dir=study.meta) as tmp:
         root = Path(tmp)
@@ -116,15 +119,14 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
     return raw, image, evidence
 
 
-def sync(study, renderer, name=None):
+def sync(study, renderer):
     from . import gc
 
-    result = ensure(study, renderer, name)
-    if name is None:
-        with study.locked():
-            files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
-            if files:
-                install(study.meta, files)
+    result = ensure(study, renderer, repair=True)
+    with study.locked():
+        files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
+        if files:
+            install(study.meta, files)
     return result
 
 
@@ -141,14 +143,16 @@ def batch(renderer, names, task):
         del app
 
 
-def ensure(study, renderer, name=None):
+def ensure(study, renderer, name=None, *, repair=False):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     figures = panels(doc)
     names = [name] if name else list(figures)
 
     def one(worker, key):
-        return render(study, doc, figures[key], worker, state.get("renders", {}).get(key))
+        return render(
+            study, doc, figures[key], worker, state.get("renders", {}).get(key), repair=repair
+        )
 
     outputs = batch(renderer, names, one)
     result = {}
@@ -165,6 +169,11 @@ def ensure(study, renderer, name=None):
             if study.document()[1] != gen:
                 raise project.Conflict("Project changed. Request the current preview.")
             latest = read(study.state)
+            if not repair:
+                for key in updates:
+                    path = pdf_path(study, doc, figures[key])
+                    if path.exists() and path.read_bytes() != files[path]:
+                        raise project.Conflict(f"{key} 的 PDF 已变化，请备份改稿后再同步。")
             latest.setdefault("renders", {}).update(updates)
             install(study.meta, {**files, study.state: latest})
     return result
@@ -182,7 +191,7 @@ def preview(study, renderer, name):
                 raw = path.read_bytes()
                 if sha(raw) == receipt["png_sha256"]:
                     return raw
-    return sync(study, renderer, name)[name][1]
+    return ensure(study, renderer, name)[name][1]
 
 
 def vector_path(study, receipt):
@@ -202,7 +211,11 @@ def read_vector(study, path, receipt):
     content, marker, proof = raw.rpartition(SEAL_PREFIX)
     if not marker:
         return None
-    vector = upgrade(content)
+    try:
+        vector = upgrade(content)
+    except ParseError:
+        # A damaged cache is never an authority. Regenerate from the approved panel.
+        return None
     if vector_seal(receipt, sha(vector)) != marker + proof:
         return None
     if vector != content:

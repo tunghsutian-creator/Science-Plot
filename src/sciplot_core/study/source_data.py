@@ -46,9 +46,10 @@ def signature(figures, mapping):
         axes = fig["spec"]["views"][0]["axes"]
         extra = fig.get("composition", {})
         if "composition" in fig:
-            # Older workbooks could merge different snapshots at the same column index.
-            origins = [d["provenance"]["sources"][0] for d in fig["datasets"].values()]
-            cols = ["observations-v2", cols, [(r["sha256"], r["column_indices"]) for r in origins]]
+            regions = [
+                d["provenance"]["sources"][0]["table_selection"] for d in fig["datasets"].values()
+            ]
+            cols = ["observations-v2", cols, regions]
         return [
             cols,
             fig["sources"],

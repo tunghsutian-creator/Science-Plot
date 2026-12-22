@@ -65,6 +65,19 @@ def test_pages_and_write_receipt(tmp_path, monkeypatch):
 
 
 @pytest.mark.usefixtures("study_home")
+def test_empty_app_selection_does_not_write_to_recent_paper(tmp_path):
+    study = Study(tmp_path)
+    study.init("Current")
+    result = mcp.call(
+        None,
+        None,
+        dict(name="sciplot_app", arguments=dict(action="context", paper="", selected_group="SI")),
+    )
+    assert result["isError"]
+    assert study.snapshot()[1]["selected_group"] == "Fig1"
+
+
+@pytest.mark.usefixtures("study_home")
 def test_large_app_vector_pages_are_exact_and_snapshot_bound(tmp_path):
     from sciplot_core.foundation.strict_json import encode_json_line
     from sciplot_core.study import previews
@@ -100,3 +113,55 @@ def test_large_app_vector_pages_are_exact_and_snapshot_bound(tmp_path):
     assert "".join(parts).encode() == vector and stamp == path.stat().st_mtime_ns
     path.write_bytes(vector.replace(b"Test", b"Edit"))
     assert request(vector_cursor=first["structuredContent"]["next_cursor"])["isError"]
+
+
+@pytest.mark.usefixtures("study_home")
+def test_app_oversize_context_recovers_without_repeating_the_write(tmp_path, monkeypatch):
+    from sciplot_core.study import mcp_results, handle
+    from sciplot_core.foundation.strict_json import encode_json_line
+
+    monkeypatch.setattr(mcp_results, "BUDGET", 8192)
+    study = Study(tmp_path)
+    study.init("Long")
+    (tmp_path / "prepared/raw.csv").write_text("x,y\n1,2\n2,3\n")
+    item = dict(
+        name="Fig1a",
+        rule_id="composite_plot",
+        source="prepared/raw.csv",
+        x="x",
+        y="y",
+        layers=[dict(type="line")],
+    )
+    prop = handle(tmp_path, dict(op="propose", kind="create", figures=[item]))
+    handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+
+    def tool(name, **params):
+        result = mcp.call(
+            None, None, dict(name="sciplot_" + name, arguments=dict(paper=str(tmp_path), **params))
+        )
+        assert not result["isError"], result["content"]
+        assert len(encode_json_line(result)) < mcp_results.BUDGET
+        return result["structuredContent"]
+
+    note = '量 "A"\n' * 2400
+    ack = tool("app", action="context", selected_panel="Fig1a", note=note)
+    assert ack["completed"]
+    stamp = study.context.stat().st_mtime_ns
+    assert tool("open_workbench")["app"]["paper"] == str(tmp_path)
+    first = tool("app", action="view")
+    page = first
+    pieces = [page["fragment"]]
+    while "next_cursor" in page:
+        page = tool("app", action="view", view_cursor=page["next_cursor"])
+        pieces.append(page["fragment"])
+    assert json.loads("".join(pieces))["context"]["panel_notes"] == {"Fig1a": note}
+    assert study.context.stat().st_mtime_ns == stamp
+    study.focus(dict(note="short"))
+    assert mcp.call(
+        None,
+        None,
+        dict(
+            name="sciplot_app",
+            arguments=dict(paper=str(tmp_path), action="view", view_cursor=first["next_cursor"]),
+        ),
+    )["isError"]

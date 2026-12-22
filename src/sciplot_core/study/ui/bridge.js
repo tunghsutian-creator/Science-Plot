@@ -21,7 +21,8 @@ function updateLanguage(){
   if($('#viewer').open)presentApp(study,selected,slides)
 }
 document.addEventListener('localechange',updateLanguage)
-let seq=0, epoch=0, transition=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
+let seq=0, epoch=0, transition=0, refreshID=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
+const deciding=new Set()
 updateLanguage()
 const pending=new Map()
 const send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*')
@@ -33,9 +34,20 @@ function rpc(method,params) {
   })
 }
 async function tool(action,args={},target=paper) {
-  const result=await rpc('tools/call',{name:'sciplot_app',arguments:{paper:target,action,...args}})
-  if(result.isError) throw failure(result.structuredContent)
-  return result.structuredContent
+  async function request(options){
+    const result=await rpc('tools/call',{name:'sciplot_app',arguments:{paper:target,action,...options}})
+    if(result.isError)throw failure(result.structuredContent)
+    return result.structuredContent
+  }
+  let data=await request(args)
+  if(action==='context'&&data.completed)return tool('view',{},target)
+  if(action!=='view'||!data.next_cursor)return data
+  const parts=[data.fragment]
+  while(data.next_cursor){
+    data=await request({view_cursor:data.next_cursor})
+    parts.push(data.fragment)
+  }
+  return JSON.parse(parts.join(''))
 }
 function alertError(e) {
   const dialog=$('#viewer'), notice=$('#notice')
@@ -154,26 +166,38 @@ async function renderApp(ticket) {
     content.insertAdjacentHTML('beforeend',`<div class="footer glass">
       <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>
       <button value="accept" class="primary" ${r.stale?'disabled':''}>${names.length>1?t('采纳整组'):t('采纳')}</button></div></div>`)
+    $('.footer').dataset.id=proposal_id
     const reason=$('.footer input')
     reason.value=reasons.get(proposal_id)||''
     reason.oninput=()=>reasons.set(proposal_id,reason.value)
+    const decision=JSON.stringify([paper,proposal_id])
+    if(deciding.has(decision))$('.footer').inert=true
     $('.footer').onclick=async e=>{
-      if(e.target.tagName!=='BUTTON')return
+      if(e.target.tagName!=='BUTTON'||deciding.has(decision))return
       const action=e.target.value
       const form=e.currentTarget
-      for(const button of form.querySelectorAll('button'))button.disabled=true
+      const target=paper
+      deciding.add(decision)
+      form.inert=true
       try {
-        const target=paper
+        await writing
         await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
-        if(ticket!==epoch)return
+        if(target!==paper)return
         reasons.delete(proposal_id)
         imagesApp.clear()
-        const next=await tool('view')
-        if(ticket!==epoch)return
+        const request=++refreshID
+        const next=await tool('view',{},target)
+        if(target!==paper||request!==refreshID)return
         study=next
         reviewGrid=study.grid_hash
-        show(r.plates.length?'compose':'sheets')
-      }catch(err){if(ticket===epoch){show('review');alertError(err)}}
+        const leave=ticket===epoch||mode==='review'&&!study.reviews.length
+        show(leave?(r.plates.length?'compose':'sheets'):mode)
+      }catch(err){
+        if(target===paper)alertError(err)
+      }finally{
+        deciding.delete(decision)
+        if(target===paper&&mode==='review'&&$('.footer')?.dataset.id===proposal_id)$('.footer').inert=false
+      }
     }
     return
   }
@@ -194,13 +218,17 @@ async function renderApp(ticket) {
     b.querySelector('img').src=src
   }
 }
-let slides=[],writing=Promise.resolve()
+let slides=[],writing=Promise.resolve(),writeCount=0
 function openDetail(name,order) {
   if(!name)return
   selected=name
   $('#notice').textContent=''
   slides=order||study.grid.flatMap(g=>g.panels.map(p=>p.name))
   presentApp(study,name,slides)
+  if(writeCount||study.context.selected_panel!==name){
+    const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
+    writeApp({selected_panel:name,selected_group:group.id})
+  }
 }
 const presentApp=lightbox({
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta],slides),
@@ -216,26 +244,28 @@ const presentApp=lightbox({
     return parts.join('')
   },
   report:message=>alertError(Error(message)),
-  write(data,done){
-    const target=paper
-    writing=writing.then(async()=>{
-      const result=await tool('context',data,target)
-      if(target!==paper)return
-      study.context=result.context
-      study.locked_panels=result.locked_panels
-      done?.()
-      const name=data.selected_panel||data.lock||data.unlock
-      const card=document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
-      if(card){
-        const panel=study.grid.flatMap(g=>g.panels).find(p=>p.name===name)
-        const info=cardInfo(panel,study)
-        card.setAttribute('aria-label',info.label)
-        card.querySelector('.caption').innerHTML=info.caption
-      }
-      if($('#viewer').open)presentApp(study,selected,slides)
-    }).catch(err=>{if(target===paper)alertError(err)})
-  }
+  write:writeApp
 })
+function writeApp(data,done){
+  const target=paper, request=transition
+  writeCount++
+  writing=writing.then(async()=>{
+    const result=await tool('context',data,target)
+    done?.()
+    if(target!==paper||request!==transition)return
+    study.context=result.context
+    study.locked_panels=result.locked_panels
+    const name=data.selected_panel||data.lock||data.unlock
+    const card=document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
+    if(card){
+      const panel=study.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+      const info=cardInfo(panel,study)
+      card.setAttribute('aria-label',info.label)
+      card.querySelector('.caption').innerHTML=info.caption
+    }
+    if($('#viewer').open)presentApp(study,selected,slides)
+  }).catch(err=>{if(target===paper)alertError(err)}).finally(()=>writeCount--)
+}
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)
 rpc('ui/initialize',{appInfo:{name:'SciPlot',version:'__SCIPLOT_VERSION__'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   theme(result.hostContext||{})

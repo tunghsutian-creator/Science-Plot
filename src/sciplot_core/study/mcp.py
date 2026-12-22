@@ -136,7 +136,9 @@ TOOLS.extend(
                 ),
                 panel=STRING,
                 vector_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
+                view_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 selected_panel=STRING,
+                selected_group=STRING,
                 lock=STRING,
                 unlock=STRING,
                 group=STRING,
@@ -233,6 +235,8 @@ def bind_study(path, op, args, server):
     if op in ("catalog", "list"):
         return None
     selector = args.pop("paper", None)
+    if selector is not None and not selector.strip():
+        raise ValueError("Supply a nonempty paper selector.")
     if op == "init":
         if not Path(selector).is_absolute():
             raise ValueError("Supply the absolute directory for the new study.")
@@ -334,6 +338,10 @@ def call(path, worker, params, server=None):
     op = name.split("_")[-1]
     try:
         action = args["action"] if op == "app" else op
+        if "view_cursor" in args:
+            if action != "view":
+                raise ValueError("Only a view can be resumed.")
+            cursor = args.pop("view_cursor")
         study = bind_study(path, op, args, server)
         result = invoke(study, worker, op, args, server)
         return bounded(result, action, cursor, paper=str(study.root) if study else None)

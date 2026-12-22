@@ -108,15 +108,17 @@ def composite_rows(fig):
         ref = ds["provenance"]["sources"][0]
         # A scatter overlay can be a strict subset of a field, e.g. ABC over ABCZ.
         selection = ref["table_selection"]
-        indices = ref["column_indices"]
+        # A refresh may update only an overlay. The same observation can have
+        # different file digests and column positions, but keeps its named axes.
         identity = (
             path,
-            ref["sha256"],
             digest(selection),
             source.get("sample_id"),
-            indices["x"],
-            indices["y"],
-            indices.get("c"),
+            tuple(
+                (k, c["label"], c["unit"])
+                for k in ("x", "y", "c")
+                if (c := ds["columns"].get(k)) is not None
+            ),
         )
         cols = {
             k: ds["columns"][k]
