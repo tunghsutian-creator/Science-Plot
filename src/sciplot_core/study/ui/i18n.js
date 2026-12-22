@@ -1,0 +1,235 @@
+const english={
+  "分图": "Panels",
+  "拼版": "Compose",
+  "待审": "Review",
+  "切换论文": "Switch paper",
+  "工作台": "Workspace",
+  "切换主题": "Change appearance",
+  "导出与更多": "Export and more",
+  "本机论文目录": "Local paper folder",
+  "输入本机论文目录…": "Enter a local paper folder…",
+  "打开": "Open",
+  "语言": "Language",
+  "跟随系统": "Automatic",
+  "切换为浅色": "Use light appearance",
+  "切换为暗色": "Use dark appearance",
+  "在访达中显示": "Show in Finder",
+  "的统计结果待复核": "needs statistical review",
+  "请先核对上游文件": "Check source files first",
+  "数据更新待审": "Data update pending",
+  "查看对比": "Review changes",
+  "上游数据已更新": "Source data changed",
+  "一键增量重建": "Rebuild changes",
+  "已锁定，无法同步更新": "is locked. Unlock before rebuilding.",
+  "搜索分图（/）": "Search panels (/)",
+  "补充材料": "Supplementary",
+  "等待提交建图方案": "Waiting for a figure proposal",
+  "清除筛选": "Clear filters",
+  "全部": "All",
+  "正文": "Main",
+  "搜索分图": "Search panels",
+  "待 AI 修改": "Needs AI edits",
+  "已锁定": "Locked",
+  "正在导出本页…": "Exporting page…",
+  "请等待当前操作完成": "Wait for the current action to finish.",
+  "请至少选择一种矢量格式": "Select SVG or PDF.",
+  "正在打包工程…": "Creating project archive…",
+  "正在导出投稿文件…": "Exporting submission files…",
+  "已导出完整工程包": "Project exported",
+  "投稿文件已导出": "Submission exported",
+  "工程已更新，请重新选择版本": "Project changed. Select a version again.",
+  "连接中断，正在重连…": "Reconnecting…",
+  "切换图组": "Select group",
+  "暂无待审方案": "No pending changes",
+  "待审方案": "Proposal",
+  "切换分图": "Select panel",
+  "请在工作台核对图组顺序": "Check the group order in the workbench.",
+  "驳回意见": "Reason for rejection",
+  "驳回意见（可选）": "Reason for rejection (optional)",
+  "驳回": "Reject",
+  "采纳": "Accept",
+  "采纳整组": "Accept group",
+  "等待建图": "Waiting for panels",
+  "出版风格": "Style",
+  "物理尺寸": "Size",
+  "参考线": "Reference lines",
+  "图例可见": "Show legend",
+  "图例位置": "Legend position",
+  "图例列数": "Legend columns",
+  "X 轴范围": "X range",
+  "Y 轴范围": "Y range",
+  "X 轴刻度": "X ticks",
+  "Y 轴刻度": "Y ticks",
+  "X 轴留白": "X margin",
+  "Y 轴留白": "Y margin",
+  "图例顺序": "Legend order",
+  "图例名称": "Legend labels",
+  "标记": "Marker",
+  "标记颜色": "Marker color",
+  "填充颜色": "Fill color",
+  "线宽 (pt)": "Line width (pt)",
+  "线条颜色": "Line color",
+  "标记半径 (pt)": "Marker radius (pt)",
+  "标签": "Label",
+  "数据点数": "Point count",
+  "无": "None",
+  "方向": "Axis",
+  "位置": "Position",
+  "线型": "Line style",
+  "颜色": "Color",
+  "虚线": "Dashed",
+  "实线": "Solid",
+  "点线": "Dotted",
+  "默认": "Default",
+  "经典全框": "Enclosed",
+  "极简高对比": "Minimal",
+  "参数变化": "Changes",
+  "对比方式": "Compare",
+  "并排": "Side by side",
+  "卷帘": "Wipe",
+  "仅适用于等尺寸对比": "Requires matching dimensions",
+  "卷帘分割位置": "Wipe position",
+  "当前版": "Current",
+  "新方案": "Proposed",
+  "无此分图": "No panel",
+  "移除分图": "Removed",
+  "新增分图": "Added",
+  "含数据更新": "Data changed",
+  "空": "Empty",
+  "工程已更新，请基于最新版本重新提交。": "The project changed. Resubmit against the latest version.",
+  "当前图组": "Current groups",
+  "新图组": "Proposed groups",
+  "外部占位": "Placeholder",
+  "空白": "Blank",
+  "向下": "Down",
+  "向上": "Up",
+  "左右": "Both sides",
+  "向右": "Right",
+  "向左": "Left",
+  "放大批注": "Annotate",
+  "移出分图": "Remove",
+  "对半分割": "Split",
+  "上下拆分": "Unstack",
+  "合并相邻": "Merge cells",
+  "还原小格": "Reset grid",
+  "外部素材名": "Asset name",
+  "外部素材名（可选）": "Asset name (optional)",
+  "更新名称": "Rename",
+  "清空占位": "Remove placeholder",
+  "空白格": "Blank cell",
+  "拼版图组": "Figure group",
+  "撤销": "Undo",
+  "减行": "Remove row",
+  "加行": "Add row",
+  "导出本页": "Export Page",
+  "放入分图": "Insert panel",
+  "张可用": "available",
+  "待刷新": "Out of date",
+  "待复核": "Needs review",
+  "有批注": "Annotated",
+  "对比历史版本": "Compare versions",
+  "生成回退提案": "Propose restore",
+  "历史回退": "Version history",
+  "返回分图": "Back to panels",
+  "历史记录": "History",
+  "历史快照": "Snapshot",
+  "投稿格式": "Submission formats",
+  "包含 Source Data.xlsx": "Includes Source Data.xlsx",
+  "导出投稿文件": "Export for Submission",
+  "导出完整工程包": "Export Project",
+  "切换出版风格": "Choose style",
+  "预览全稿风格": "Preview style for all panels",
+  "图例": "Legend",
+  "坐标轴": "Axes",
+  "放大窗": "Inset",
+  "定点批注": "Pin",
+  "从最近论文移除": "Remove from recent papers",
+  "无效矢量图": "Invalid SVG",
+  "非绘图元素": "Unexpected SVG element",
+  "不允许的图形属性": "Unsupported SVG attribute",
+  "关闭": "Close",
+  "定点批注 (P)": "Pin comment (P)",
+  "锁定定稿": "Lock panel",
+  "打开 PDF": "Open PDF",
+  "下载 SVG": "Download SVG",
+  "给 AI 留批注…": "Leave a note for AI…",
+  "定点批注内容": "Pin comment",
+  "删除批注": "Delete comment",
+  "取消": "Cancel",
+  "保存批注": "Save comment",
+  "上一张": "Previous panel",
+  "下一张": "Next panel",
+  "缩放": "Zoom",
+  "恢复 100%": "Reset to 100%",
+  "整图批注": "Panel note",
+  "清除整图批注": "Clear panel note",
+  "无法加载矢量图": "Unable to load SVG",
+  "解除定稿": "Unlock panel",
+  "更新标准表": "Rebuild from prepared data"
+}
+// Only interface literals enter this catalogue. Paper data stays verbatim.
+export const t=key=>document.documentElement.lang==='en' ? english[key] : key
+let hostLocale, preference='auto', storage
+try {
+  storage=window.localStorage
+  preference=storage.getItem('sciplot-language') || preference
+} catch(error) {
+  if(error.name!=='SecurityError')throw error
+}
+
+export function languagePicker(){
+  return `<select id="language" aria-label="${t('语言')}">
+    ${[['auto',t('跟随系统')],['zh','中文'],['en','English']].map(([value,name])=>
+      `<option value="${value}" ${preference===value?'selected':''}>${name}</option>`).join('')}
+  </select>`
+}
+export function applyLanguage(locale){
+  if(locale)hostLocale=locale
+  const choice=preference==='auto'?hostLocale||navigator.language:preference
+  const language=/^zh(-|$)/i.test(choice)?'zh-CN':'en'
+  const changed=document.documentElement.lang!==language
+  document.documentElement.lang=language
+  return changed
+}
+applyLanguage()
+document.addEventListener('change',e=>{
+  if(e.target.id!=='language')return
+  preference=e.target.value
+  storage?.setItem('sciplot-language',preference)
+  applyLanguage()
+  document.dispatchEvent(new Event('localechange'))
+})
+
+// Capture only static controls at mount time, before a paper is displayed.
+export function bindLabels(root){
+  const labels=[]
+  for(const node of root.querySelectorAll('[aria-label],[title],[placeholder],[data-label]')){
+    for(const attr of ['aria-label','title','placeholder']){
+      const key=node.getAttribute(attr)
+      if(key && Object.hasOwn(english,key))labels.push(()=>node.setAttribute(attr,t(key)))
+    }
+    if(node.hasAttribute('data-label')){
+      const key=node.textContent
+      labels.push(()=>node.textContent=t(key))
+    }
+  }
+  const update=()=>labels.forEach(render=>render())
+  document.addEventListener('localechange',update)
+  update()
+}
+
+export function failure(data){
+  const {message,reason_code:code,panel}=data
+  if(document.documentElement.lang!=='en')return Error(message)
+  const action={
+    project_conflict:'The paper changed. Refresh and retry.',
+    project_sync_failed:'Reopen the paper to sync.',
+    missing_file:'Check the source file and retry.',
+    output_exists:'Select a different output folder.',
+    permission_denied:'Check folder permissions.',
+    io_error:'Check the file and try again.',
+    invalid_request:'Check your selection and try again.'
+  }[code] || 'Unable to complete this action. Try again.'
+  return Error([panel,action,message].filter(Boolean).join(' · '),{cause:data})
+}
+export const reviewTitle=row=>row.rebuild?t('更新标准表'):row.title

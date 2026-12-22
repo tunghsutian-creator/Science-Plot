@@ -1,3 +1,4 @@
+import { t } from './i18n.js'
 import { html, icon, sizes } from './common.js'
 
 export const plateHeight = cells => Math.max(...cells.map(c=>c.row+c.row_span))
@@ -21,7 +22,7 @@ export function board(cells,spec,chosen,rows=plateHeight(cells)) {
   const edit=chosen!==undefined, tag=edit?'button':'div'
   const height=paperHeight(rows,spec)
   return `<div class="board ${edit?'editing':''}" style="--rows:${rows};--height:${height};--gutter:${spec.gap_mm/height*100}%">${cells.map(c=>{
-    const title=html(c.panel || c.note || (c.kind==='placeholder'?'外部占位':'空白'))
+    const title=html(c.panel || c.note || (c.kind==='placeholder'?t('外部占位'):t('空白')))
     const attrs=edit?`data-slot="${c.id}" aria-pressed="${chosen===c.id}" title="${title} · ${measure(c,spec)}"`:''
     return `<${tag} class="slot ${c.kind==='empty'?'vacant':c.kind}" ${attrs} style="grid-column:${c.col+1}/span ${c.col_span};grid-row:${c.row+1}/span ${c.row_span}">
       ${c.kind==='panel'?`<img data-art="${html(c.panel)}" draggable="false" alt="${title}">`:
@@ -54,7 +55,7 @@ function joins(cells,c,spec) {
       if(group.length!==count||group.some(t=>t.kind!=='empty'))continue
       if(group.some((t,j)=>j && group[j-1][axis]+group[j-1][span]!==t[axis]))continue
       const next={...c,[span]:group.reduce((n,t)=>n+t[span],0)}
-      const way=axis==='row'?(i===index?'向下':'向上'):count===3&&i===index-1?'左右':i===index?'向右':'向左'
+      const way=axis==='row'?(i===index?t('向下'):t('向上')):count===3&&i===index-1?t('左右'):i===index?t('向右'):t('向左')
       result.push(`<option value="${group.map(t=>t.id)}">${way} · ${measure(next,spec)}</option>`)
     }
   }
@@ -101,16 +102,16 @@ export function composer() {
     function inspector(){
       const merge=joins(cells,c,spec)
       const edit=c.kind==='panel'?`<div class="row panel-actions">
-          ${action('inspect','放大批注','search')}${action('clear','移出分图','cross')}</div>`:`
+          ${action('inspect',t('放大批注'),'search')}${action('clear',t('移出分图'),'cross')}</div>`:`
         ${c.kind==='empty'?`<div class="row geometry">
-          ${c.col_span%2===0?action('split','对半分割','split'):''}${c.row_span%2===0?action('unstack','上下拆分'):''}
-          ${merge?dropdown('join','合并相邻',`<option value="">合并相邻</option>${merge}`):''}
-          ${c.col_span>2||c.row_span>1?action('reset','还原小格'):''}
+          ${c.col_span%2===0?action('split',t('对半分割'),'split'):''}${c.row_span%2===0?action('unstack',t('上下拆分')):''}
+          ${merge?dropdown('join',t('合并相邻'),`<option value="">${t('合并相邻')}</option>${merge}`):''}
+          ${c.col_span>2||c.row_span>1?action('reset',t('还原小格')):''}
         </div>`:''}
-        <div class="row external"><input aria-label="外部素材名" id="asset" placeholder="外部素材名（可选）" maxlength="180" value="${html(c.note)}">
-        ${action('placeholder',c.kind==='empty'?'外部占位':'更新名称')}
-        ${c.kind==='placeholder'?`<button data-op="clear" title="清空占位" aria-label="清空占位">${icon('trash')}</button>`:''}</div>`
-      return `<div class="row between"><h3>${c.kind==='empty'?'空白格':c.kind==='panel'?html(c.panel):'外部占位'}</h3><small>${measure(c,spec)}</small></div>
+        <div class="row external"><input aria-label="${t('外部素材名')}" id="asset" placeholder="${t('外部素材名（可选）')}" maxlength="180" value="${html(c.note)}">
+        ${action('placeholder',c.kind==='empty'?t('外部占位'):t('更新名称'))}
+        ${c.kind==='placeholder'?`<button data-op="clear" title="${t('清空占位')}" aria-label="${t('清空占位')}">${icon('trash')}</button>`:''}</div>`
+      return `<div class="row between"><h3>${c.kind==='empty'?t('空白格'):c.kind==='panel'?html(c.panel):t('外部占位')}</h3><small>${measure(c,spec)}</small></div>
           ${edit}`
     }
     const pages=cells.filter(item=>item.kind==='panel').map(item=>item.panel)
@@ -118,16 +119,16 @@ export function composer() {
     root.innerHTML=`<section class="composer">
       <div class="desk">
         <div class="row between desk-top">
-          ${dropdown('figure-group','拼版图组',state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
+          ${dropdown('figure-group',t('拼版图组'),state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
           <small>180 × ${paperHeight(plateHeight(cells),spec)} mm</small>
-          <div class="row">${prior?action('undo','撤销','undo'):''}${plateHeight(cells)>3?action('trim','减行'):''}${action('append','加行','add')}
-            ${canExport?action('export','导出本页'):''}</div>
+          <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${plateHeight(cells)>3?action('trim',t('减行')):''}${action('append',t('加行'),'add')}
+            ${canExport?action('export',t('导出本页')):''}</div>
         </div>
         ${board(cells,spec,c.id)}
       </div>
       <div class="studio card">
         <div class="selection">${inspector()}</div>
-        ${available.length ? `<div class="row between tray-title"><h3>放入分图</h3><small>${available.length} 张可用</small></div>
+        ${available.length ? `<div class="row between tray-title"><h3>${t('放入分图')}</h3><small>${available.length} ${t('张可用')}</small></div>
         <div class="tray" data-id="${html(group.id)}">${available.map(p=>`<button draggable="true" data-artwork="${html(p.name)}" title="${html(p.name)} · ${sizes(p.panel_size)} mm">
           <img draggable="false" data-art="${html(p.name)}" alt=""><span>${html(p.name)}${p.panel_size==='60x55'?'':`<small>${html(sizes(p.panel_size))}</small>`}</span></button>`).join('')}</div>` : ''}
       </div>

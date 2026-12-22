@@ -1,10 +1,11 @@
+import { t } from './i18n.js'
 import { $ } from './common.js'
 
 // Markers move with the artwork. The editor stays at screen size, inside the viewport.
 export function annotations(write) {
   const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
-  const badge=$('#pin-target'), labels={legend:'图例',axes:'坐标轴',inset:'放大窗'}
+  const badge=$('#pin-target')
   let panel, pins=[], active, focused, hide
   function mode(on) {
     point.setAttribute('aria-pressed',on)
@@ -54,7 +55,7 @@ export function annotations(write) {
     b.type='button'
     b.pin=pin
     b.className='marker'+(pin.id?'':' pending')
-    b.setAttribute('aria-label','定点批注 '+(i+1))
+    b.setAttribute('aria-label',t('定点批注')+' '+(i+1))
     b.style.left=pin.x*100+'%'
     b.style.top=pin.y*100+'%'
     b.innerHTML=`<span>${i+1}</span>`
@@ -78,7 +79,7 @@ export function annotations(write) {
     const b=pin.id?layer.children[i]:dot(pin,i)
     b.classList.add('active')
     remove.hidden=!pin.id
-    const label=pin.target?.startsWith('series-')?pin.target.slice(7):labels[pin.target]
+    const label=pin.target?.startsWith('series-')?pin.target.slice(7):{legend:t('图例'),axes:t('坐标轴'),inset:t('放大窗')}[pin.target]
     badge.textContent=label||''
     badge.hidden=!label
     text.value=pin.text

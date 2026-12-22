@@ -1,6 +1,6 @@
-# SciPlot 6.0.1 论文工作台
+# SciPlot 6.0.2 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.1 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.2 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -35,7 +35,10 @@ sciplot serve . --no-open
 
 回退采纳时同样消解更新分图的批注，保留定稿锁、原件、脚本、标准表及交付文件。若表已变化，先处理漂移再交付。删除追加分图前工作台会核对现有 PDF 摘要。历史目录仅限本机使用，勿发给期刊。
 
-在「拼版」双击已放入的图或点「放大批注」。翻页只遍历本页分图，关闭后回到原格。按 ⌘Z 或 Ctrl+Z 逐步撤销。点「导出本页」在课题目录的「拼版导出」中获得独立 SVG 和 PDF，重复导出复用未变的文件。单页文件是当次快照，后续修改后可再次导出。
+在「拼版」双击已放入的图或点「放大批注」。翻页只遍历本页分图，关闭后回到原格。按 ⌘Z 或 Ctrl+Z 逐步撤销。点「导出本页」获得 SVG 和 PDF。单页文件是当次快照，后续修改后可再次导出。
+
+更多 → 语言可选跟随系统、中文或 English。新工程投稿文件保存在 `exports/submission/`，单页优先复用当前投稿成品，缺失时输出到 `exports/plates/`，工程包为 `exports/Project.zip`。旧工程沿用 `投稿文件/`、`拼版导出/` 和 `完整工程.zip`。点「在访达中显示」直达成品。正式交付 `delivery/` 独立复验。
+
 
 ## 标准表增量更新
 
@@ -122,7 +125,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 - `{"op":"context"}` 读取焦点。可传 `selected_panel`、`note`、`selected_sample` 或 `decisions:[{"id":"d1","text":"保留原始单位","pinned":true}]`。用户可用 `lock` 或 `unlock` 指定图名。遇到 `panel_locked` 停止改动相关分图，勿自行解锁。
 - `{"op":"proposals"}` 查询方案。多个候选可并存。请用户对照旧图、新图、差异和警告后自行采纳或驳回。相应操作为 `accept` 或 `reject` 加 `proposal_id`，驳回可带 `reason`。若报 `project_conflict`，重新读取 brief 后基于新版本提案。
-- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `投稿文件/`。在工作台导出后，点「在访达中显示」打开目录或定位工程包。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `完整工程.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
+- 用 `brief` 检查漂移和未登记文件，按需查 `impact`。右上角「导出投稿文件」或 `{"op":"export","formats":["svg","pdf","tiff"]}` 将审定稿写入 `exports/submission/`。在工作台导出后，点「在访达中显示」打开目录或定位工程包。至少选一种矢量格式，TIFF 为 300 dpi。`plates/` 中是已拼整页，外部占位在独立参考层。整页小写角标沿用论文的 `font.family`，字号为 `font.size_pt + 1`，加粗并避开长纵轴标题。`figures/` 与 `Source Data.xlsx` 按分图编号对应。没有实验条件的 Sheet 省略 `Condition` 列。`{"op":"export","archive":true}` 另存 `exports/Project.zip`，含工程、拼版、标准表、矢量图和源数据工作簿，仅供协作。
 - 核实整稿后运行 `sciplot study . --request '{"op":"deliver","output_dir":"delivery","tiff":false}' --json`。核对返回的 `verified`、`generation` 和 `manifest_sha256`。交付会立即复验。默认规格也可用 `sciplot manuscript --request Paper.sciplot --verify delivery --manifest-sha256 DIGEST --json` 独立复查。保留包外摘要。原交付内容有人工修改时请换空目录。
 - 投稿前在 Illustrator 中放入外部素材并隐藏占位层。仅外发审定图与纯数据表。勿外发 `internal/trace.xlsx`、脚本或整个课题目录。
 

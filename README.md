@@ -1,4 +1,4 @@
-# SciPlot 6.0.1
+# SciPlot 6.0.2
 
 [中文](README_CN.md) · [Interactive atlas](docs/index.html) · [Example inputs](docs/assets/atlas.zip) · [Layered SVG](docs/assets/showcase_plate.svg) · [PDF](docs/assets/showcase_plate.pdf) · [Source Data.xlsx](docs/assets/Source%20Data.xlsx)
 
@@ -6,14 +6,14 @@ Build a figure at its final print size. Review proposed changes in a local workb
 
 | Five synthetic experiments · 180 × 170 mm | Local workbench |
 |:---:|:---:|
-| ![Five-panel plate](docs/assets/showcase_plate.svg) | ![Review workspace](docs/assets/workbench.png) |
+| ![Five-panel plate](docs/assets/showcase_plate.svg) | ![Review workspace](docs/assets/workbench-en.png) |
 
 ## Your first figure with AI
 
 **1 · Install** on an Apple silicon Mac. Download the source snapshot and a trusted Mac archive for the same release. Run these commands inside the unpacked source directory.
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.1-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.2-macos-arm64.zip"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -38,8 +38,10 @@ The agent calls `sciplot_study_init` with the new directory’s absolute path, p
 - **Draw.** Choose one of 48 rules, including `composite_plot`. Combine polygons, filled contours, lines, points, boxes and intervals. Add significance bridges, insets or broken axes. Choose Cartesian, ternary or polar coordinates. Supply derived values, the method, parameters and input layers. The plotting engine does no hypothesis testing.
 - **Review.** Arrow keys navigate. Enter opens an inline SVG. Press P and pin a comment to a curve, axis or legend. Pinch up to 400%. Compare side by side or with a wipe. Lock final panels. Revisit up to 15 snapshots from the menu.
 - **Rebuild.** Click the rebuild banner or run `sciplot rebuild . --json` after editing a prepared table. A changed measurement opens a proposal. A shared lock blocks partial updates and stale external statistics require review. Acceptance keeps outstanding comments and refreshes eligible submission files. Verify delivery separately using its pinned manifest.
-- **Compose.** Place panels at their physical sizes on a 30 mm grid. Use placeholders for external artwork. The default three rows have 2.5 mm gaps. Manual edits autosave with ⌘Z or Ctrl+Z undo. Double-click a panel to annotate it. Export a single page to `拼版导出/` as SVG and PDF. AI layouts require review. Export layered SVG, PDF, TIFF and a sheet per panel. The workbook excludes display offsets, jitter and derived density vertices.
+- **Compose.** Place panels at their physical sizes on a 30 mm grid. Use placeholders for external artwork. The default three rows have 2.5 mm gaps. Manual edits autosave with ⌘Z or Ctrl+Z undo. Double-click a panel to annotate it. Choose **Export Page** for SVG and PDF. AI layouts require review. Export layered SVG, PDF, TIFF and a sheet per panel. The workbook excludes display offsets, jitter and derived density vertices.
 - **Reproduce.** Choose default, enclosed, minimal or a named inherited style. The project embeds the complete style contract. Keep originals, preparation scripts and the internal trace workbook separate from submission files.
+
+Choose **More → Language** to use English, Chinese, or the system language. For new papers, **Export for Submission** writes to `exports/submission/`, **Export Page** reuses matching submission files or writes to `exports/plates/`, and **Export Project** creates `exports/Project.zip`. Use **Show in Finder** to locate the result. Existing projects keep their original destinations. Manifest-verified delivery stays separate in `delivery/`.
 
 ## Advanced automation
 

@@ -1,3 +1,4 @@
+import { t, bindLabels, failure } from './i18n.js'
 import { menu, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
@@ -5,6 +6,8 @@ import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
 import { $, html, url, icon } from './common.js'
 import { panelsView, navigate } from './gallery.js'
+bindLabels($('header'))
+bindLabels($('#recent'))
 const mountComposer=composer()
 const main = $('main')
 const viewer = $('#viewer')
@@ -33,7 +36,7 @@ function theme(value) {
   const dark = (value || (systemTheme.matches ? 'dark' : 'light')) === 'dark'
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   $('#theme').innerHTML = icon(dark ? 'sun' : 'moon')
-  $('#theme').title = dark ? '切换为浅色' : '切换为暗色'
+  $('#theme').title = dark ? t('切换为浅色') : t('切换为暗色')
 }
 theme(localStorage.getItem('sciplot-theme'))
 systemTheme.onchange = () => theme(localStorage.getItem('sciplot-theme'))
@@ -42,6 +45,16 @@ $('#theme').onclick = () => {
   localStorage.setItem('sciplot-theme',value)
   theme(value)
 }
+document.addEventListener('localechange',()=>{
+  const draft=$('#asset')?.value
+  const formats=Array.from(document.querySelectorAll('#options input'),el=>el.checked)
+  $('#options').hidePopover()
+  theme(document.documentElement.dataset.theme)
+  render()
+  if(draft!==undefined && $('#asset'))$('#asset').value=draft
+  document.querySelectorAll('#options input').forEach((el,i)=>el.checked=formats[i])
+  $('#more').focus({preventScroll:true})
+})
 $('#tools').onclick = () => {
   expanded = !expanded
   render()
@@ -60,7 +73,7 @@ function notify(message,target,figure) {
   box.hidden = false
   if(target){
     const button=document.createElement('button')
-    button.textContent='在访达中显示'
+    button.textContent=t('在访达中显示')
     button.onclick=async()=>{
       button.disabled=true
       try {
@@ -82,7 +95,7 @@ async function api(path, data) {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data,study_epoch:state.study_epoch})
   })
   const body = await res.json()
-  if (!res.ok) throw new Error(body.message)
+  if (!res.ok) throw failure(body)
   return body
 }
 async function refresh() {
@@ -117,11 +130,11 @@ function showUpstream(){
   if(bar.hidden)return
   const stats=changes.find(d=>d.code==='statistics_pending')
   const blocked=state.drift.find(d=>d.code!=='prepared_changed'||d.actual===null)
-  if(stats)bar.textContent=`${stats.name} 的统计结果待复核`
-  else if(blocked)bar.textContent=`请先核对上游文件 · ${blocked.path}`
-  else if(review)bar.innerHTML=`数据更新待审<button data-rebuild="${review.proposal_id}">查看对比</button>`
+  if(stats)bar.textContent=`${stats.name} ${t('的统计结果待复核')}`
+  else if(blocked)bar.textContent=`${t('请先核对上游文件')} · ${blocked.path}`
+  else if(review)bar.innerHTML=`${t('数据更新待审')}<button data-rebuild="${review.proposal_id}">${t('查看对比')}</button>`
   else if(rebuildIssue)bar.textContent=rebuildIssue.message
-  else bar.innerHTML='上游数据已更新<button data-rebuild="">一键增量重建</button>'
+  else bar.innerHTML=`${t('上游数据已更新')}<button data-rebuild="">${t('一键增量重建')}</button>`
 }
 $('#upstream').onclick=e=>{
   const b=e.target.closest('button')
@@ -138,10 +151,10 @@ $('#upstream').onclick=e=>{
       }
       if(key!==state.rebuild_key||result.status==='current')return
       const message=result.status==='locked_conflict'?
-        `${result.locked_panels.join('、')} 已锁定，无法同步更新`:
+        `${result.locked_panels.join(document.documentElement.lang==='en'?', ':'、')} ${t('已锁定，无法同步更新')}`:
         result.status==='statistics_pending'?
-          `${[...new Set(result.issues.map(i=>i.name))].join('、')} 的统计结果待复核`:
-          '请先核对上游文件'
+          `${[...new Set(result.issues.map(i=>i.name))].join(document.documentElement.lang==='en'?', ':'、')} ${t('的统计结果待复核')}`:
+          t('请先核对上游文件')
       rebuildIssue={key,message}
       showUpstream()
     }
@@ -169,7 +182,7 @@ function render() {
   const tools=$('#tools')
   tools.hidden = tab !== 'figures' || !groups.length
   tools.innerHTML=icon('search')
-  tools.title='搜索分图（/）'
+  tools.title=t('搜索分图（/）')
   tools.setAttribute('aria-label',tools.title)
   tools.setAttribute('aria-expanded',expanded)
   tools.classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
@@ -216,11 +229,11 @@ function gallery() {
     if (!groups.length) return ''
     if (!fold) visible.push(...groups.flatMap(g => g.panels.map(p => p.name)))
     const toggle = canFold ? `<button data-action="fold" aria-expanded="${!fold}">
-      补充材料 ${icon(fold ? 'down' : 'up')}</button>` : ''
+      ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
     return `<section class="group">${toggle}${fold ? '' : panelsView(groups,state)}</section>`
   }).join('')
-  if (!state.figure_count) return '<section class="empty">等待提交建图方案</section>'
-  return items || '<section class="empty">没有匹配的分图 <button data-action="reset">清除筛选</button></section>'
+  if (!state.figure_count) return `<section class="empty">${t('等待提交建图方案')}</section>`
+  return items || `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
 }
 function figures(scopes,todos) {
   if(!state.figure_count)return gallery()
@@ -231,14 +244,14 @@ function figures(scopes,todos) {
   const toolbar = expanded || scopes || jumps.length>1 || todos || state.locked_panels.length || filtered
   if(!toolbar)return `<div id="groups">${galleryContent}</div>`
   return `<div class="toolbar row ${expanded ? 'expanded' : ''}">
-    ${scopes?`<div class="scope">${Object.entries({all:'全部',body:'正文',si:'SI'}).map(([id,text]) =>
+    ${scopes?`<div class="scope">${Object.entries({all:t('全部'),body:t('正文'),si:'SI'}).map(([id,text]) =>
       `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>`:''}
     ${jumps.length>1?`<div class="jumps">${jumps.join('')}</div>`:''}
     <div class="filters">
-      ${expanded?`<label class="search">${icon('search')}<input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" title="搜索分图（/）" value="${html(query)}"></label>`:''}
-      ${['note','lock'].filter(k=>k==='note'?todos:state.locked_panels.length).map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? '待 AI 修改 '+todos : '已锁定'}</button>`).join('')}
+      ${expanded?`<label class="search">${icon('search')}<input id="search" type="search" aria-label="${t('搜索分图')}" placeholder="${t('搜索分图')}" title="${t('搜索分图（/）')}" value="${html(query)}"></label>`:''}
+      ${['note','lock'].filter(k=>k==='note'?todos:state.locked_panels.length).map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? t('待 AI 修改')+' '+todos : t('已锁定')}</button>`).join('')}
     </div>
-    ${!expanded && filtered && visible.length?'<button class="clear" data-action="reset">清除筛选</button>':''}</div><div id="groups">${galleryContent}</div>`
+    ${!expanded && filtered && visible.length?`<button class="clear" data-action="reset">${t('清除筛选')}</button>`:''}</div><div id="groups">${galleryContent}</div>`
 }
 
 const present=lightbox({
@@ -344,12 +357,12 @@ async function publishing(control,message,path,data) {
 }
 function exportPage(button,group){
   return perform(button,async()=>{
-    const {figure,target}=await publishing(button,'正在导出本页…','plate/export',{group,base_generation:state.generation,base_grid_hash:state.grid_hash})
+    const {figure,target}=await publishing(button,t('正在导出本页…'),'plate/export',{group,base_generation:state.generation,base_grid_hash:state.grid_hash})
     return ()=>notify(`${figure}.pdf · ${figure}.svg`,target,figure)
   })
 }
 async function savePlate(data) {
-  if(busy)throw Error('请等待当前操作完成')
+  if(busy)throw Error(t('请等待当前操作完成'))
   busy=true
   sequence++
   try {
@@ -424,15 +437,15 @@ document.addEventListener('click',e => {
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
     const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
-    if(!archive&&!formats.some(f=>f!=='tiff'))return notify('请至少选择一种矢量格式')
+    if(!archive&&!formats.some(f=>f!=='tiff'))return notify(t('请至少选择一种矢量格式'))
     return perform(button,async()=>{
       $('#options').hidePopover()
       const control=$('#more')
       control.disabled=true
-      const message=archive?'正在打包工程…':'正在导出投稿文件…'
+      const message=archive?t('正在打包工程…'):t('正在导出投稿文件…')
       try {
-        const result=await publishing(control,message,'export',{formats,archive})
-        return ()=>notify(archive?'已导出完整工程包':`已导出 ${result.panels} 张分图${result.plates?'、'+result.plates+' 张拼版':''}`,
+        await publishing(control,message,'export',{formats,archive})
+        return ()=>notify(archive?t('已导出完整工程包'):t('投稿文件已导出'),
           archive?'archive':'submission')
       } finally {
         control.disabled=false
@@ -485,7 +498,7 @@ document.addEventListener('click',e => {
     return perform(button,async () => {
       const info = await api(`history/${id}/diff/${url(name)}`)
       return () => {
-        if (state.generation!==info.generation) return notify('工程已更新，请重新选择版本')
+        if (state.generation!==info.generation) return notify(t('工程已更新，请重新选择版本'))
         historical = {id,name,info}
         render()
         window.scrollTo(0,0)
@@ -539,4 +552,4 @@ events.onmessage = e => {
     location.reload()
   } else sync()
 }
-events.onerror = () => notify('连接中断，正在重连…')
+events.onerror = () => notify(t('连接中断，正在重连…'))

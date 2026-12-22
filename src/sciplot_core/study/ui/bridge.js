@@ -1,6 +1,28 @@
+import { t, languagePicker, bindLabels, applyLanguage, failure, reviewTitle } from './i18n.js'
 // Embedded workbench. The parent is the only transport, including for images.
+bindLabels($('header'))
 const mountAppComposer=composer()
+const imagesApp=new Map(), reasons=new Map()
+let compareMode='curtain'
+function imageFor(panel,proposal_id,side) {
+  const key=JSON.stringify([study.generation,proposal_id,panel,side])
+  if(!imagesApp.has(key))imagesApp.set(key,tool('image',{panel,proposal_id,side}).then(r=>r.src).catch(error=>{
+    imagesApp.delete(key)
+    throw error
+  }))
+  return imagesApp.get(key)
+}
+function updateLanguage(){
+  $('#app-language').innerHTML=languagePicker()+icon('down')
+  if(!study)return
+  const draft=$('#asset')?.value
+  show(mode)
+  if(draft!==undefined && $('#asset'))$('#asset').value=draft
+  if($('#viewer').open)presentApp(study,selected,slides)
+}
+document.addEventListener('localechange',updateLanguage)
 let seq=0, epoch=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
+updateLanguage()
 const pending=new Map()
 const send=msg=>parent.postMessage({jsonrpc:'2.0',...msg},'*')
 function rpc(method,params) {
@@ -12,7 +34,7 @@ function rpc(method,params) {
 }
 async function tool(action,args={}) {
   const result=await rpc('tools/call',{name:'sciplot_app',arguments:{paper,action,...args}})
-  if(result.isError) throw Error(result.content[0].text)
+  if(result.isError) throw failure(result.structuredContent)
   return result.structuredContent
 }
 function alertError(e) {
@@ -22,6 +44,7 @@ function alertError(e) {
   notice.textContent=e.message
 }
 function theme(host) {
+  if(applyLanguage(host.locale))document.dispatchEvent(new Event('localechange'))
   if(host.theme) document.documentElement.dataset.theme=host.theme
   for(const [key,value] of Object.entries(host.styles?.variables||{}))
     if(key.startsWith('--'))document.documentElement.style.setProperty(key,value)
@@ -42,6 +65,7 @@ window.addEventListener('message',e=>{
 async function load(data) {
   const ticket=++epoch
   if($('#viewer').open)$('#viewer').close()
+  if(paper!==data.app.paper){imagesApp.clear();reasons.clear()}
   paper=data.app.paper
   reviewID=data.app.proposal_id
   const state=data.reviews?data:await tool('view')
@@ -66,7 +90,7 @@ function show(next) {
   $('#tools-app').replaceChildren()
   renderApp(ticket).catch(alertError)
 }
-function select(items,index,onchange,label='切换图组') {
+function select(items,index,onchange,label=t('切换图组')) {
   const el=document.createElement('select')
   el.replaceChildren(...items.map((item,i)=>new Option(item,String(i))))
   el.selectedIndex=index
@@ -82,7 +106,7 @@ async function renderApp(ticket) {
   const content=$('#content')
   if(mode==='compose'){
     study.project_file=paper
-    mountAppComposer(content,study,{inspect:openDetail,save:data=>tool('plate',data),image:async panel=>(await tool('image',{panel})).src,
+    mountAppComposer(content,study,{inspect:openDetail,save:data=>tool('plate',data),image:imageFor,
       report:message=>$('#notice').textContent=message})
     return
   }
@@ -94,44 +118,47 @@ async function renderApp(ticket) {
       reviewGrid=study.grid_hash
     }
     const reviews=study.reviews
-    if(!reviews.length){content.innerHTML='<div class="empty">暂无待审方案</div>';return}
+    if(!reviews.length){content.innerHTML=`<div class="empty">${t('暂无待审方案')}</div>`;return}
     const r=reviews.find(r=>r.proposal_id===reviewID)||reviews[0]
     const names=Object.keys(r.panels)
-    if(reviews.length>1)select(reviews.map(r=>r.title),reviews.indexOf(r),i=>{
+    if(reviews.length>1)select(reviews.map(r=>reviewTitle(r)),reviews.indexOf(r),i=>{
       reviewID=reviews[i].proposal_id
       selected=null
       show(mode)
-    },'待审方案')
-    else content.innerHTML=`<h2 id="task">${html(r.title)}</h2>`
+    },t('待审方案'))
+    else content.innerHTML=`<h2 id="task">${html(reviewTitle(r))}</h2>`
     const proposal_id=r.proposal_id
     let body='',canSlide,layout
     if(r.plates.length){
       canSlide=r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
-      layout=canSlide?'curtain':'both'
+      layout=canSlide?compareMode:'both'
       body=r.plates.map(plate=>plateReview(plate,proposal_id,study.plate_label,layout)).join('')
     }else if(names.length){
       const name=names.includes(selected)?selected:names[0]
-      if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},'切换分图')
+      if(names.length>1)select(names,names.indexOf(name),i=>{selected=names[i];show(mode)},t('切换分图'))
       const info=r.panels[name]
-      const image=async side=>info[side+'_size']?(await tool('image',{panel:name,proposal_id,side})).src:''
+      const image=async side=>info[side+'_size']?await imageFor(name,proposal_id,side):''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
       canSlide=aligned(info)
-      layout=canSlide?'curtain':'both'
+      layout=canSlide?compareMode:'both'
       body=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,before,after})
     }else{
-      content.insertAdjacentHTML('beforeend','<div class="empty">请在工作台核对图组顺序</div>')
+      content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
     }
     content.insertAdjacentHTML('beforeend',comparisonSwitch(layout,canSlide)+body)
     content.querySelector('.segment').onclick=e=>{
-      if(e.target.dataset.mode)setComparison(content,e.target.dataset.mode)
+      if(e.target.dataset.mode){compareMode=e.target.dataset.mode;setComparison(content,compareMode)}
     }
-    if(r.plates.length)await paintBoard(content,async panel=>(await tool('image',{panel})).src)
+    if(r.plates.length)await paintBoard(content,imageFor)
     if(ticket!==epoch)return
     content.insertAdjacentHTML('beforeend',`<div class="footer glass">
-      <input aria-label="驳回意见" placeholder="驳回意见（可选）"><div class="row controls"><button value="reject">驳回</button>
-      <button value="accept" class="primary" ${r.stale?'disabled':''}>采纳${names.length>1?'整组':''}</button></div></div>`)
+      <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>
+      <button value="accept" class="primary" ${r.stale?'disabled':''}>${names.length>1?t('采纳整组'):t('采纳')}</button></div></div>`)
+    const reason=$('.footer input')
+    reason.value=reasons.get(proposal_id)||''
+    reason.oninput=()=>reasons.set(proposal_id,reason.value)
     $('.footer').onclick=async e=>{
       if(e.target.tagName!=='BUTTON')return
       const action=e.target.value
@@ -139,6 +166,8 @@ async function renderApp(ticket) {
       for(const button of form.querySelectorAll('button'))button.disabled=true
       try {
         await tool(action,{proposal_id,reason:form.querySelector('input').value})
+        reasons.delete(proposal_id)
+        imagesApp.clear()
         study=await tool('view')
         reviewGrid=study.grid_hash
         show(r.plates.length?'compose':'sheets')
@@ -149,7 +178,7 @@ async function renderApp(ticket) {
   const groups=study.grid.filter(g=>g.panels.length)
   const group=groups.find(g=>g===study.grid[groupIndex])||groups[0]
   if(!group){
-    content.innerHTML='<div class="empty">等待建图</div>';return
+    content.innerHTML=`<div class="empty">${t('等待建图')}</div>`;return
   }
   if(groups.length>1)select(groups.map(g=>g.title),groups.indexOf(group),i=>{
     groupIndex=study.grid.indexOf(groups[i]);selected=null;show(mode)
@@ -158,7 +187,7 @@ async function renderApp(ticket) {
   content.innerHTML=group.panels.map(p=>panelCard(p,study)).join('')
   for(const b of content.children)b.onclick=()=>openDetail(b.dataset.panel)
   for(const b of content.children){
-    const {src}=await tool('image',{panel:b.dataset.panel})
+    const src=await imageFor(b.dataset.panel)
     if(ticket!==epoch)return
     b.querySelector('img').src=src
   }

@@ -21,9 +21,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button></h1>
     </div>
     <nav class="segment row" aria-label="工作台">
-      <button data-tab="figures" data-icon="gallery" aria-pressed="true">分图</button>
-      <button data-tab="compose" data-icon="sheet">拼版</button>
-      <button data-tab="reviews" data-icon="compare" hidden>待审<span id="count" hidden></span></button>
+      <button data-tab="figures" data-icon="gallery" aria-pressed="true"><span data-label>分图</span></button>
+      <button data-tab="compose" data-icon="sheet"><span data-label>拼版</span></button>
+      <button data-tab="reviews" data-icon="compare" hidden><span data-label>待审</span><span id="count" hidden></span></button>
     </nav>
     <div class="row actions">
       <button id="tools" hidden aria-expanded="false"></button>
@@ -35,7 +35,7 @@
     <div id="choices"></div>
     <form id="switch-paper" class="row">
       <input id="folder" required aria-label="本机论文目录" placeholder="输入本机论文目录…" autocomplete="off">
-      <button class="save">打开</button>
+      <button class="save"><span data-label>打开</span></button>
     </form>
     <p role="alert"></p>
   </div>

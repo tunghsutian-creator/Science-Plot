@@ -1,16 +1,17 @@
+import { t } from './i18n.js'
 import { $ } from './common.js'
 
 // Admit only the semantic writer's drawing vocabulary into the live document.
 function drawing(raw) {
   const root=new DOMParser().parseFromString(raw,'image/svg+xml').documentElement
   const tags=new Set(['svg','defs','clipPath','g','path','rect','polyline','polygon','ellipse','circle','line','image','text','tspan'])
-  if(root.localName!=='svg'||!root.viewBox?.baseVal.width)throw Error('无效矢量图')
+  if(root.localName!=='svg'||!root.viewBox?.baseVal.width)throw Error(t('无效矢量图'))
   for(const el of [root,...root.querySelectorAll('*')]){
-    if(el.namespaceURI!=='http://www.w3.org/2000/svg'||!tags.has(el.localName))throw Error('非绘图元素')
+    if(el.namespaceURI!=='http://www.w3.org/2000/svg'||!tags.has(el.localName))throw Error(t('非绘图元素'))
     for(const {localName,value} of el.attributes){
       if(/^on|^style$/i.test(localName) ||
          localName==='href'&&!value.startsWith('data:image/png;base64,') ||
-         /url\s*\(/i.test(value)&&!/^url\(#[\w.-]+\)$/.test(value))throw Error('不允许的图形属性')
+         /url\s*\(/i.test(value)&&!/^url\(#[\w.-]+\)$/.test(value))throw Error(t('不允许的图形属性'))
     }
   }
   return document.importNode(root,true)

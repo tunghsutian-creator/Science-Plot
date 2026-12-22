@@ -386,3 +386,27 @@ def test_mcp_does_not_block_or_cross_switch(tmp_path, monkeypatch):
             release.set()
         assert future.result()["isError"]
         assert not list(a.proposals.iterdir()) and not list(b.proposals.iterdir())
+
+
+def test_workbench_language_catalog():
+    import re
+    from sciplot_core.study import app_resource, server
+
+    ui = app_resource.UI
+    assert "/i18n.js" in server.STATIC
+    script = (ui / "i18n.js").read_text()
+    words, tail = json.JSONDecoder().raw_decode(script.split("=", 1)[1])
+    page = app_resource.resource()["text"]
+    assert "const english=" in page and "import {" not in page
+    sources = [
+        p.read_text() for p in ui.iterdir() if p.suffix in {".html", ".js"} and p.name != "i18n.js"
+    ]
+    source = "\n".join(sources + [script.split("=", 1)[1][tail:]])
+    expected = set(re.findall(r"\bt\('([^']+)'\)", source))
+    expected.update(re.findall(r"<span data-label>([^<]+)<", source))
+    expected.update(
+        re.findall(r'(?:aria-label|placeholder|title)="([^"$]*[\u4e00-\u9fff][^"$]*)"', source)
+    )
+    expected.update(re.findall(r"button\('[a-z-]+','[a-z-]+','([^']+)'\)", source))
+    assert expected == words.keys()
+    assert all(words.values())

@@ -4,7 +4,10 @@
 /*css*/
 :root { font-family:var(--font-sans,-apple-system,"PingFang SC",sans-serif) }
 body { background:var(--color-background-primary,var(--bg)); color:var(--color-text-primary,var(--ink)); min-height:100vh }
-header { justify-content:space-between }
+#app-language {justify-self:end}
+#app-language select {font-size:13px;padding:6px 28px 6px 12px}
+#app-language svg {right:8px}
+#stage .footer .controls {display:flex}
 #review-count { font-variant-numeric:tabular-nums }
 #stage { max-width:1080px; margin:0 auto; padding:22px 0 }
 #tools-app .select { min-width:0; max-width:100% }
@@ -24,11 +27,11 @@ header { justify-content:space-between }
 #notice { text-align:center; padding:10px; color:var(--alert) }
 dialog #notice {position:absolute;bottom:125px;z-index:3;justify-self:center;background:var(--card);box-shadow:var(--shade);border-radius:16px}
 #notice:empty {display:none}
-@media(max-width:700px){ header { display:flex; flex-direction:column; align-items:stretch } header nav.segment {width:100%} h1 {text-align:center} }
+@media(max-width:700px){ #app-language {grid-area:1/2} header nav.segment {width:100%} }
 </style>
 <header class="glass"><h1>SciPlot</h1><nav class="segment row">
-<button id="sheets">分图</button><button id="compose">拼版</button><button id="review" hidden>待审 <span id="review-count"></span></button>
-</nav></header>
+<button id="sheets"><span data-label>分图</span></button><button id="compose"><span data-label>拼版</span></button><button id="review" hidden><span data-label>待审</span> <span id="review-count"></span></button>
+</nav><div id="app-language" class="select"></div></header>
 <div id="notice" role="alert"></div>
 <main id="stage">
 <div id="commands" class="row">

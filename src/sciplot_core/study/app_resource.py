@@ -37,6 +37,7 @@ def resource():
     scripts = "\n".join(
         inline(k)
         for k in (
+            "i18n",
             "common",
             "gallery",
             "composer",
@@ -79,6 +80,7 @@ def view(study):
             dict(
                 proposal_id=row["proposal_id"],
                 title=row["title"],
+                rebuild=bool(row.get("rebuild")),
                 panels=panels,
                 stale=row["stale"],
                 plates=row.get("plates", []),

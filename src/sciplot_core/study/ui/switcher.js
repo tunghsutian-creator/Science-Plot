@@ -1,3 +1,4 @@
+import { t } from './i18n.js'
 import { $, icon, html } from './common.js'
 
 export function connectPapers(api,active,flush) {
@@ -31,7 +32,7 @@ export function connectPapers(api,active,flush) {
         row.append(button)
         if (!same) {
           const remove=document.createElement('button')
-          remove.title='从最近论文移除'
+          remove.title=t('从最近论文移除')
           remove.setAttribute('aria-label',remove.title)
           remove.innerHTML=icon('cross')
           remove.onclick=async()=>{

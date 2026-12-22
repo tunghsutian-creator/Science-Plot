@@ -1,12 +1,13 @@
+import { t } from './i18n.js'
 import { html, icon, url } from './common.js'
 
 function cardInfo(p,state) {
   const name=p.name
   const note=state.context.panel_notes[name] || state.context.panel_pins[name]?.length
   const locked=state.locked_panels.includes(name)
-  const status={stale:'待刷新',statistics_pending:'待复核'}[p.status]
+  const status={stale:t('待刷新'),statistics_pending:t('待复核')}[p.status]
   return {
-    label:name+(locked?' 已锁定':'')+(note?' 有批注':''),
+    label:name+(locked?' ' + t('已锁定'):'')+(note?' ' + t('有批注'):''),
     caption:`<b>${html(name)}</b><span class="badges row">${note?icon('note'):''}${locked?icon('lock'):''}
       ${status?`<span class="danger">${status}</span>`:''}</span>`
   }

@@ -1,4 +1,4 @@
-# SciPlot 6.0.1
+# SciPlot 6.0.2
 
 [English](README.md) · [交互图鉴](docs/index.html) · [合成示例](docs/assets/atlas.zip) · [分层 SVG](docs/assets/showcase_plate.svg) · [整页 PDF](docs/assets/showcase_plate.pdf) · [观测数据](docs/assets/Source%20Data.xlsx)
 
@@ -13,7 +13,7 @@
 **1 · 安装**　在 Apple Silicon Mac 上下载同一版本的源码和可信安装包。从解压的源码目录运行，以下示例假设安装包在下载文件夹。
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.1-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.2-macos-arm64.zip"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -38,7 +38,10 @@ AI 用 `sciplot_study_init` 指定新目录的绝对路径，在 `prepared/` 准
 - **绘图**　48 条规则含 `composite_plot`。在直角、三元或极坐标下组合数据层。支持半密度轮廓、等高色带、显著性桥和共用强度比例尺的瀑布光谱。统计检验和 KDE 由分析者完成，记录方法、参数和输入层。
 - **审定**　方向键巡图，回车打开矢量灯箱。按 P 给曲线、图例或坐标轴留批注。捏合最高放大到 400%。支持并排和卷帘对比、锁定定稿、最近 15 条历史回退。
 - **增量**　修改标准表后，点击「一键增量重建」或运行 `sciplot rebuild . --json`。仅观测值受影响的图进入提案，共享数据遇到定稿锁时整体阻止。派生结果过期需要人工复核。采纳重建保留批注，联动更新同版本且未被外部改动的投稿文件。完整交付另用清单摘要复验。
-- **拼版**　用 30 mm 网格组合原尺寸分图，外部图留占位，标准行距 2.5 mm。手动拼版自动保存，⌘Z 或 Ctrl+Z 连续撤销。双击分图可直接批注。「导出本页」将 SVG 和 PDF 保存到「拼版导出」。AI 提交的拼版需要审定。导出可选 SVG、PDF、TIFF 和分 Sheet 的 Source Data.xlsx。数据表保留真实观测，排除显示偏移、散点抖动与密度轮廓顶点。
+- **拼版**　用 30 mm 网格组合原尺寸分图，外部图留占位，标准行距 2.5 mm。手动拼版自动保存，⌘Z 或 Ctrl+Z 连续撤销。双击分图可直接批注。「导出本页」提供 SVG 和 PDF。AI 提交的拼版需要审定。导出可选 SVG、PDF、TIFF 和分 Sheet 的 Source Data.xlsx。数据表保留真实观测，排除显示偏移、散点抖动与密度轮廓顶点。
+
+更多 → 语言可选跟随系统、中文或 English。新工程投稿文件保存在 `exports/submission/`，单页优先复用当前投稿成品，缺失时输出到 `exports/plates/`，工程包为 `exports/Project.zip`。旧工程沿用 `投稿文件/`、`拼版导出/` 和 `完整工程.zip`。点「在访达中显示」直达成品。正式交付 `delivery/` 独立复验。
+
 - **复现**　内置 default、enclosed、minimal 三种风格，也可从中继承自定义风格。工程固化完整样式契约。原件、处理脚本和内部追溯文件与投稿产物分开保管。
 
 ## 进阶自动化

@@ -1,3 +1,4 @@
+import { t, bindLabels } from './i18n.js'
 import { canvasView } from './vector.js'
 import { $, icon, url } from './common.js'
 import { annotations } from './pins.js'
@@ -34,6 +35,7 @@ function controls(files) {
 export function lightbox({write,step,image,report,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
+  bindLabels(dialog)
   const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note')
   const pins=annotations(write), canvas=canvasView(step,pins), drafts=new Map()
   let name, revision, feedback
@@ -97,7 +99,7 @@ export function lightbox({write,step,image,report,files=false}) {
     try{
       const raw=await image(name)
       if(id===revision)canvas.show(raw,name)
-    }catch(err){if(id===revision)report('无法加载矢量图 · '+err.message)}
+    }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
   }
   return function show(state,panel,slides) {
     if(panel!==name)note.blur()
@@ -109,7 +111,7 @@ export function lightbox({write,step,image,report,files=false}) {
     $('#following').disabled=index===slides.length-1
     $('#panel-title').textContent=name
     lock.setAttribute('aria-checked',locked)
-    lock.title=locked?'解除定稿':'锁定定稿'
+    lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
     if(files){
       $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'

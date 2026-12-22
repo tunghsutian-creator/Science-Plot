@@ -37,6 +37,7 @@ STATIC = {
     **{
         "/" + name + ".js": (name + ".js", "text/javascript")
         for name in (
+            "i18n",
             "common",
             "gallery",
             "app",
