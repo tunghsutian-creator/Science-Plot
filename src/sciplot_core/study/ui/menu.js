@@ -27,6 +27,7 @@ export function menu(state) {
   return `<div class="menu-section">
     <b>${t('投稿格式')}</b>
     <div class="row formats">${['SVG','PDF','TIFF'].map(k=>`<label><input type="checkbox" value="${k.toLowerCase()}" ${k==='TIFF'?'':'checked'}>${k==='TIFF'?'TIFF 300 dpi':k}</label>`).join('')}</div>
+    <p role="alert"></p>
     <button id="publish" class="save" title="${t('包含 Source Data.xlsx')}" data-output="submission">${t('导出投稿文件')}</button>
   </div>
   <button data-output="archive">${icon('layers')}${t('导出完整工程包')}</button>

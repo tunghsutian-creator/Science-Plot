@@ -92,6 +92,7 @@ export { comparison, aligned }
 export function review(p,reviews,mode,feedback,spec) {
   if (!p) return `<section class="empty">${t('暂无待审方案')}</section>`
   const groupList = grid => grid.map(g => `<p>${html(g.title)} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
+  const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = Object.entries(p.panels)
   const plates=p.plates||[]
   const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
@@ -99,7 +100,7 @@ export function review(p,reviews,mode,feedback,spec) {
   return `<section class="review">
     <div class="row between review-top">
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
-        `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${html(q.agent)} · ${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
+        `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${showAgent?html(q.agent)+' · ':''}${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
       ${items.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${p.warnings.map(w => `<p class="warning">${html(w.message ?? JSON.stringify(w))}</p>`).join('')}

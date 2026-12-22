@@ -126,7 +126,7 @@ function showUpstream(){
   const changes=state.drift.filter(d=>['prepared_changed','statistics_pending'].includes(d.code))
   const review=key&&state.reviews.find(r=>r.rebuild===key&&!r.stale)
   if(rebuildIssue?.key!==key)rebuildIssue=null
-  bar.hidden=!changes.length || !!(review&&tab==='reviews'&&active()===review)
+  bar.hidden=!changes.length || !!(review&&tab==='reviews')
   if(bar.hidden)return
   const stats=changes.find(d=>d.code==='statistics_pending')
   const blocked=state.drift.find(d=>d.code!=='prepared_changed'||d.actual===null)
@@ -423,6 +423,7 @@ document.addEventListener('compositionend',e => {
 })
 document.addEventListener('change',e => {
   const input = e.target
+  if(input.closest('.formats'))$('#options [role=alert]').textContent=''
   if (input.id==='style-preset') perform(input,async()=>{
     $('#options').hidePopover()
     const p=await api('theme',{theme:input.value,base_generation:state.generation})
@@ -437,7 +438,10 @@ document.addEventListener('click',e => {
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
     const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
-    if(!archive&&!formats.some(f=>f!=='tiff'))return notify(t('请至少选择一种矢量格式'))
+    if(!archive&&!formats.some(f=>f!=='tiff')){
+      $('#options [role=alert]').textContent=t('请至少选择一种矢量格式')
+      return
+    }
     return perform(button,async()=>{
       $('#options').hidePopover()
       const control=$('#more')

@@ -32,7 +32,17 @@ The optional measurement script uses tiktoken 0.14.0 with o200k_base. Each build
 | rules_catalog | 3995 / 4342 | 11 / 878 | 11 / 878 |
 | propose | 907 / 946 | 20 / 603 | 19 / 600 |
 
-The full brief grew relative to 4.0.0 because it carries a selected-panel thumbnail. The unfiltered catalog in 6.0 returns an index. Request one rule to retrieve its complete contract.
+The 6.0.0 full brief includes a selected-panel thumbnail. In 6.0.2, the App requests images only when displayed. Text-only clients can read the generation, notes, locks, rule index and proposal ID directly. Request one rule for its full contract.
+
+| Same four-row study | 6.0.1 text / full | 6.0.2 text / full |
+|---|---:|---:|
+| SKILL.md | 390 / 390 | 390 / 390 |
+| brief | 13 / 805 | 56 / 200 |
+| rules_catalog | 11 / 878 | 239 / 1108 |
+| propose | 20 / 605 | 40 / 171 |
+| Three calls plus the skill | 434 / 2678 | 725 / 1869 |
+
+Full results including the skill cost 30.2% fewer tokens on this fixture. The text channel grew because the old summaries omitted information required to use the tools. Payload size alone cannot establish task success.
 
 ## Public release checks
 

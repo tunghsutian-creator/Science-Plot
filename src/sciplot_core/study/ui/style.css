@@ -3,7 +3,7 @@
   --bg: #F5F5F7;
   --card: #FFFFFF;
   --ink: #1d1d1f;
-  --quiet: #66666b;
+  --quiet: #56565b;
   --soft: rgba(90,90,100,.075);
   --line: rgba(60,60,67,.11);
   --accent: #0071E3;
@@ -61,7 +61,7 @@ button, input, textarea, select, a {
   font: inherit; font-size: 13px; line-height: 1.35; color: inherit; text-decoration: none; background: var(--soft);
 }
 button, select, summary, a { cursor: pointer; font-weight: 510 }
-button, a, select { transition: background .28s var(--ease), box-shadow .28s var(--ease), transform .28s var(--ease) }
+button, a, select { transition: background .18s var(--ease), box-shadow .18s var(--ease), transform .18s var(--ease) }
 button:disabled { opacity: .42; cursor: default }
 button:active:enabled { transform: scale(.97) }
 :focus-visible, .wipe:has(:focus-visible) .glass { outline: 2px solid var(--accent); outline-offset: 3px }
@@ -111,7 +111,7 @@ header { position: sticky; top: 12px; z-index: 4; display: flex; align-items: ce
 #folder { flex:1 }
 #switch-paper { margin:8px 2px 2px }
 #recent [role=alert]:not(:empty) { margin:10px; color:var(--alert) }
-.identity { margin-right: auto; gap: 13px }
+.identity { max-width:100%; margin-right: auto; gap: 13px }
 .logo { width: 40px; height: 40px }
 .segment { border-radius: 40px; padding: 4px; gap: 2px; width: fit-content; flex: none }
 .segment button, .actions button, .jumps button, .filters button { background: transparent; color: var(--quiet); white-space: nowrap }
@@ -133,6 +133,7 @@ nav.segment { background:var(--soft) }
   .filters .search:only-child input {width:min(28vw,280px)}
 }
 .toolbar .clear {flex:none}
+.toolbar:has(#search:not(:placeholder-shown)) .jumps {display:none}
 #tools.filtered, #tools[aria-expanded=true], .filters button[aria-pressed=true] { color: var(--accent); background: var(--soft) }
 #upstream {margin:18px auto 0;max-width:min(100%,720px);width:fit-content;padding:9px 16px;
   gap:12px;border-radius:22px;justify-content:center;flex-wrap:wrap;text-align:center}
@@ -261,7 +262,6 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 @media(min-width:851px) {
   .proof:has(> .wipe):has(> .parameters) {grid-template-columns:minmax(0,1fr) minmax(290px,32%)}
 }
-.wipe:has(input:focus-visible) .glass {outline:3px solid var(--accent)}
 
 .compare {display:grid;align-items:start}
 .compare figure {min-width:0}
@@ -296,14 +296,14 @@ figcaption {margin-bottom:10px;font-weight:530}
 .change li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px }
 .change li:last-child { padding-bottom:0 }
 .change small { margin-left:4px }
-.values { display: flex; align-items: center; gap: 10px; color: var(--quiet) }
+.values { display:flex; align-items:center; gap:10px; color:var(--quiet); max-width:100%; flex-wrap:wrap }
 .values span { display: inline-block }
 .values del, .values ins { padding: 4px 9px; border-radius: 8px; background: var(--soft); text-decoration: none }
-.values del { flex: none; max-width: 40% }
+.values del,.values ins {max-width:100%;overflow-wrap:break-word}
 .values ins { color: var(--ink); font-weight: 580 }
 .color { display: inline-block; width: 11px; height: 11px; border-radius: 4px; margin-right: 5px }
-.footer { position: sticky; bottom:max(16px,env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px;
-  max-width: 760px; width: 100%; margin: auto auto 0; padding: 11px; border-radius: 32px; z-index: 2 }
+.footer { display: flex; align-items: center; gap: 12px;
+  max-width: 760px; width: 100%; margin: auto auto env(safe-area-inset-bottom,0); padding: 11px; border-radius: 32px }
 .footer input { flex: 1 }
 .footer button, .footer input { min-height: 40px; white-space: nowrap; font-size: 14px; padding-inline: 19px }
 
@@ -349,18 +349,21 @@ figcaption {margin-bottom:10px;font-weight:530}
   .identity { margin: 0; gap: 8px; padding-left: 3px }
   .identity .logo { display: block; width: 26px; height: 26px; flex:none }
   h1 { font-size: 14px }
-  .actions button { width: 32px }
   form button { min-height: 28px; padding-block: 5px }
   .actions { grid-area: 1/2 }
   nav.segment { width: 100%; grid-column: 1/-1; padding: 3px }
   nav button, .review .segment button { flex: 1; padding-inline: 4px; min-height: 32px }
   .toolbar:not(.expanded):not(:has(.clear)), .toolbar:not(.expanded) > :not(.clear) { display: none }
   .toolbar:not(.expanded):has(.clear) {padding:0;justify-content:end}
+  .toolbar.expanded .filters {order:-1}
   .filters {flex-wrap:wrap}
   .filters .search {flex-basis:100%;margin:0 0 4px}
+  .filters .search input {min-height:44px;font-size:16px}
+  .desk-top button,.panel-actions button,#options select,#options button {min-height:44px}
   .actions {gap:0}
   .filters button,.scope button,.jumps button,.actions button,.segment button {min-height:44px}
   .actions button {width:44px}
+  .segment button svg {flex:none}
 
   .toolbar { border-radius: 18px; padding: 12px; gap: 8px; margin-bottom: 14px }
   .toolbar .scope, .jumps { flex: 1 0 100% }
@@ -377,7 +380,11 @@ figcaption {margin-bottom:10px;font-weight:530}
   .history-view .parameters { margin-top:16px }
   .review > section { margin-top: 10px }
   .card { padding: 18px }
-  .parameters { padding:14px 18px }
+  .parameters { padding:12px 16px }
+  .parameters:has(li:only-child) ul {margin:4px 0 0}
+  .parameters:has(li:only-child) li {padding:0}
+  .proof {gap:12px;margin:8px 0 16px}
+  .proof:has(.parameters) .wipe img {max-height:36dvh}
   .history li { grid-template-columns: 1fr auto }
   .history time { grid-column: 1/-1 }
   .history button { padding: 6px 10px }
@@ -391,11 +398,9 @@ figcaption {margin-bottom:10px;font-weight:530}
   .compare.both img {max-height:27dvh}
   .compare.both figcaption {margin-bottom:5px}
   .proof:has(.both) {gap:12px}
-  .review:has(.both) .footer, #content:has(.both) .footer {position:relative;bottom:0}
 }
 @media (max-width:390px) {
   .segment button { padding-inline: 5px; font-size: 12px }
-  .actions { gap: 0 }
   .footer svg, .filters button svg { display: none }
 }
 @media (prefers-contrast:more) {
@@ -409,6 +414,8 @@ figcaption {margin-bottom:10px;font-weight:530}
 #options { position:fixed; inset:calc(var(--header) + 22px) max(var(--gap), (100vw - 1180px)/2) auto auto;
   width:min(304px,94vw); max-height:calc(100dvh - var(--header) - 38px); margin:0; border:0; border-radius:22px;
   padding:10px; color:inherit; font-size:14px; background:color-mix(in srgb,var(--card) 91%,transparent) }
+.menu-section [role=alert] {color:var(--alert);font-size:13px}
+.menu-section [role=alert]:empty {display:none}
 #options>button { width:100%; border-radius:13px; justify-content:flex-start; background:transparent; padding:11px 12px; font-size:14px }
 #options>button:hover {background:var(--soft)}
 .menu-section { padding:9px 11px 16px; margin-bottom:5px; border-bottom:1px solid var(--line) }
@@ -419,7 +426,8 @@ figcaption {margin-bottom:10px;font-weight:530}
 .formats input {margin:0;min-height:0;width:15px;height:15px;accent-color:var(--ink)}
 .preset {padding:5px 12px}
 .preset select {max-width:164px}
-#more.working svg {animation:wait 1.1s linear infinite}
+@media (prefers-reduced-motion:no-preference) {#more.working svg {animation:wait 1.1s linear infinite}}
+.working {cursor:progress}
 @keyframes wait {to{transform:rotate(360deg)}}
 
 /* The physical canvas and inspector share the same layout in the App. */
@@ -494,9 +502,9 @@ figcaption {margin-bottom:10px;font-weight:530}
   .desk-top {gap:9px;margin-bottom:8px}
   .desk-top select {font-size:16px}
   .desk-top .select {max-width:36%}
-  .desk-top .row {gap:4px}
+  .desk-top .row {gap:4px;flex-wrap:wrap;justify-content:end}
   .desk-top:has([data-op=trim], [data-op=undo]) small {display:none}
-  @container (width < 370px) { .desk-top small {display:none} }
+  @container (width < 420px) { .desk-top small {display:none} }
   .desk-top {flex-wrap:wrap}
   .desk-top .row {margin-left:auto}
   .desk-top:has([data-op=export]) [data-op=undo] svg {display:none}
