@@ -96,15 +96,22 @@ def measured_sources(fig):
     return sources
 
 
+def sample_fields(src):
+    fields = {"Sample": src.get("sample_id", src["sample"])}
+    for name in ("condition", "component"):
+        value = src.get("link", {}).get(name)
+        if value is not None and str(value).strip():
+            fields[name.title()] = value
+    return fields
+
+
 def needs_series(sources):
-    """Keep the declared series label if Sample, Condition and Component are not unique."""
-    seen = set()
+    """Keep a series label only where the same specimen fields describe different curves."""
+    labels = {}
     for src in sources:
-        link = src.get("link", {})
-        key = src.get("sample_id", src["sample"]), link.get("condition"), link.get("component")
-        if key in seen:
+        key = tuple(sample_fields(src).items())
+        if labels.setdefault(key, src["sample"]) != src["sample"]:
             return True
-        seen.add(key)
     return False
 
 

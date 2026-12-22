@@ -6,7 +6,12 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
 
-from sciplot_core.current.observations import grid_row, measured_sources, needs_series
+from sciplot_core.current.observations import (
+    grid_row,
+    measured_sources,
+    needs_series,
+    sample_fields,
+)
 from sciplot_core.current.submission import block
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label
 from . import composer, plates
@@ -92,15 +97,10 @@ def observations(fig, src, series):
         else f"{k} · {title}"
         for k, title in labels.items()
     }
-    link = src.get("link", {})
-    sample = src.get("sample_id", src["sample"])
-    keys = {"Sample": sample}
+    keys = sample_fields(src)
     if series:
         keys["Series"] = src["sample"]
-    for field in ("condition", "component"):
-        if field in link:
-            keys[field.title()] = link[field]
-    if profiles := link.get("row_samples"):
+    if profiles := src.get("link", {}).get("row_samples"):
         for i, name in enumerate(profiles, 1):
             row = grid_row(cols, i)
             for x, z in zip(row["x"]["values"], row["z"]["values"], strict=True):
@@ -154,13 +154,7 @@ def rows(fig):
         first = next(stream, None)
         if first:
             streams.append(chain((first,), stream))
-            for key, value in first.items():
-                if (
-                    key not in {"Condition", "Component"}
-                    or value is not None
-                    and str(value).strip()
-                ):
-                    fields[key] = None
+            fields.update(first)
     order = {"Sample": 0, "Condition": 1, "Component": 2, "Series": 3}
     columns = sorted(fields, key=lambda key: order.get(key, len(order)))
     yield columns
