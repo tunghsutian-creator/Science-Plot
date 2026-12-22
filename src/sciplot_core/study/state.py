@@ -3,10 +3,9 @@
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from copy import deepcopy
-import os
 import re
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from .transaction import install as install, recover
 from uuid import uuid4
 
 from sciplot_core.current import project
@@ -45,55 +44,6 @@ def read(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing or linked state file: {path.name}")
     return decode_json(path.read_bytes())
-
-
-def install(root, replacements, *, retire=(), private=False):
-    """Caller holds the project lease. Restore earlier files on any failed swap."""
-    staged, done = [], []
-    with TemporaryDirectory(dir=root) as tmp:
-        # Prepare every file before changing the first public path.
-        for index, (target, data) in enumerate(replacements.items()):
-            if target.is_symlink() or target.exists() and not target.is_file():
-                raise ValueError(f"Expected a regular file: {target.name}")
-            backup = Path(tmp) / f"old-{index}"
-            if target.exists():
-                os.link(target, backup)
-            new = None
-            if data is not None:
-                new = Path(tmp) / f"new-{index}"
-                raw = data if isinstance(data, bytes) else project.encode(data)
-                with new.open("xb") as out:
-                    if private:
-                        os.fchmod(out.fileno(), 0o600)
-                    if out.write(raw) != len(raw):
-                        raise OSError("Incomplete study write.")
-                    out.flush()
-                    os.fsync(out.fileno())
-            staged.append((target, new, backup))
-        try:
-            for target, new, backup in staged:
-                if new is None:
-                    target.unlink()
-                else:
-                    os.replace(new, target)
-                done.append((target, backup))
-            for folder in retire:
-                backup = Path(tmp) / folder.name
-                os.replace(folder, backup)
-                done.append((folder, backup))
-            for parent in {p.parent for p, _ in done}:
-                fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-        except BaseException:
-            for target, backup in reversed(done):
-                if backup.exists():
-                    os.replace(backup, target)
-                else:
-                    target.unlink(missing_ok=True)
-            raise
 
 
 def edit_pins(ctx, req):
@@ -183,6 +133,8 @@ class Study:
         if init:
             self.root.mkdir(exist_ok=True, parents=True)
         with project.directory_lock(self.root):
+            if not self.meta.is_symlink():
+                recover(self.meta)
             if (
                 not init
                 and not self.meta.is_symlink()
@@ -239,7 +191,7 @@ class Study:
                 ):
                     files[guide] = GUIDE.encode()
             if files:
-                install(self.root, files)
+                install(self.meta, files)
         from . import recent
 
         title = read(self.state)["title"]

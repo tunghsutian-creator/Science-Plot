@@ -55,7 +55,7 @@ def _panel_slug(fig, doc):
 
 def _in_place(scene, doc, gen, fig, stage, report, extra):
     path = writable(scene.path)
-    folder = path.parent / "figures"
+    folder = path.parent / "figures" / path.stem
     pdf = folder / (_panel_slug(fig, doc) + ".pdf")
     if (
         report["scientific_audit"] != "passed"
@@ -72,9 +72,9 @@ def _in_place(scene, doc, gen, fig, stage, report, extra):
     @contextmanager
     def install():
         publication.recheck(scene.guards)
-        folder.mkdir(exist_ok=True)
-        if folder.is_symlink():
+        if folder.resolve() != folder:
             raise ValueError("Use a local figures directory without links.")
+        folder.mkdir(parents=True, exist_ok=True)
         replaced = []
         try:
             for source, target in files:

@@ -333,3 +333,59 @@ def test_restore_formats_and_independent_archive(paper):
     assert not missing.exists()
     run(paper, "export", restore_missing=True)
     assert tiff.stat().st_mtime_ns == stamp and missing.is_file()
+
+
+def test_atomic_restart(paper):
+    import subprocess
+    import sys
+
+    accept(paper, create(paper, panel()))
+    old = paper.file.read_bytes()
+    pdf = paper.root / "figures/Fig1a.pdf"
+    original = pdf.read_bytes()
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("3,3,5", "3,40,5"))
+    pending = run(paper, "rebuild")
+    # Stop a disposable writer after the first public rename, outside exception handling.
+    code = """
+import os, sys
+from pathlib import Path
+from sciplot_core.study import handle
+root = Path(sys.argv[1])
+replace = os.replace
+def interrupted(source, target):
+    replace(source, target)
+    if target == root / "Paper.sciplot":
+        os._exit(93)
+os.replace = interrupted
+handle(root, dict(op="accept",proposal_id=sys.argv[2]))
+"""
+    result = subprocess.run([sys.executable, "-c", code, str(paper.root), pending["proposal_id"]])
+    assert result.returncode == 93 and old != paper.file.read_bytes()
+    assert run(paper, "brief")["drift"]
+    assert paper.file.read_bytes() == old and original == pdf.read_bytes()
+    assert not list(paper.meta.glob(".commit-*"))
+    accept(paper, pending)
+    assert pdf.read_bytes() != original
+    run(paper, "export", formats=["pdf"])
+
+
+def test_interrupted_legacy_export(paper):
+    accept(paper, create(paper, panel()))
+    (paper.root / "prepared/in.csv").write_text(INITIAL.replace("3,3,5", "3,40,5"))
+    key = run(paper, "rebuild")["proposal_id"]
+    paper.file.write_bytes((paper.proposals / key / "candidate.sciplot").read_bytes())
+    with pytest.raises(project.Conflict, match="渲染记录"):
+        run(paper, "export", formats=["pdf"])
+    assert not (paper.root / "exports").exists()
+
+
+def test_standalone_cannot_update_paper(paper):
+    from sciplot_core.current import dialogue
+
+    accept(paper, create(paper, panel()))
+    run(paper, "context", lock="Fig1a")
+    before = paper.file.read_bytes()
+    ref = dialogue.handle(paper.file, dict(op="open", panel="Fig1a"))["ref"]
+    with pytest.raises(project.Conflict, match="study proposal"):
+        dialogue.handle(paper.file, dict(op="adjust", ref=ref, edits={"panel.size": "120x55"}))
+    assert paper.file.read_bytes() == before

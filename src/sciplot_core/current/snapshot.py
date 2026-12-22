@@ -55,6 +55,7 @@ def _owner(path):
 
 
 def writable(path):
+    project.standalone(path)
     if _owner(path):
         raise ValueError("Keep a released copy intact. Select a fresh --publish-to directory.")
     return path

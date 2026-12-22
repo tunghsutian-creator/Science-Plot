@@ -19,7 +19,7 @@ sciplot plot intent Study.sciplot --request apply.json --json
 sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir Selected --tiff --json
 ```
 
-普通草稿可用 `sciplot ai Study.sciplot --stream --json` 原地改图。先 open 获取 ref，再发送下例。省略 out 时核验通过后覆盖本图 PDF 和工程，保留其他面板。
+普通草稿可用 `sciplot ai Study.sciplot --stream --json` 原地改图。先 open 获取 ref，再发送下例。省略 out 时核验通过后将 PDF 和可选预览写入 `figures/<工程名>/`，仅更新本工程。工作台管理的 `Paper.sciplot` 必须通过课题提案修改。
 
 ```json
 {"op":"adjust","ref":"R","edits":{"panel.size":"120x55","panel.reference_lines":[{"axis":"x","value":124.6}],"s1.fill_color":"#ffffff"}}

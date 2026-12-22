@@ -1,6 +1,5 @@
 """Shared operations for the CLI, stdio tools and loopback sidecar."""
 
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -175,23 +174,13 @@ def deliver(study, req):
             if study.document()[1] != gen or latest.get("delivery", {}) != old:
                 raise project.Conflict("Recheck the latest project before delivery.")
             ensure_current(study, latest, doc)
-            backup = Path(tmp) / "previous"
             if dest.is_symlink():
                 raise ValueError("Linked delivery directory.")
             if dest.exists() and any(dest.iterdir()):
                 if old.get("delivery") != str(dest):
                     raise ValueError("Choose an empty output directory.")
                 manuscript.receipt(dest, old["manifest_sha256"])
-                os.replace(dest, backup)
-            try:
-                os.replace(stage, dest)
-                install(study.meta, {study.state: dict(latest, delivery=result)})
-            except BaseException:
-                if not stage.exists():
-                    os.replace(dest, stage)
-                if backup.exists():
-                    os.replace(backup, dest)
-                raise
+            install(study.meta, {dest: stage, study.state: dict(latest, delivery=result)})
     return result
 
 

@@ -217,6 +217,11 @@ def directory_lock(parent):
         os.close(fd)
 
 
+def standalone(path):
+    if path.name.casefold() == "paper.sciplot" and (path.parent / ".sciplot/study.json").is_file():
+        raise Conflict("Use a study proposal to edit this managed paper.")
+
+
 def save(path, project, expected=None, *, install=None):
     """Check a staged snapshot, then compare and swap under a short directory lease."""
     path = project_path(path)
@@ -232,6 +237,7 @@ def save(path, project, expected=None, *, install=None):
         if unpack(Path(candidate).read_bytes())[1] != generation:
             raise OSError("The staged project changed before installation.")
         with directory_lock(path.parent) as parent_fd:
+            standalone(path)
             if expected is None:
                 try:
                     os.link(candidate, path)

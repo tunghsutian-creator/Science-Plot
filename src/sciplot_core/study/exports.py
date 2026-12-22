@@ -121,6 +121,8 @@ def page_export(study, req, renderer):
     figures = previews.panels(doc)
     spec = plate_labels.style(doc)
     receipts = {n: state["renders"][n] for n in names}
+    for name, receipt in receipts.items():
+        previews.check_receipt(figures[name], receipt)
     signature = page_key(items, spec, receipts)
     stem = f"Figure{code}"
     folder = location(study, state, "plate")
@@ -284,6 +286,8 @@ class Publication:
             if candidate and name in candidate["panels"]:
                 pdfs[name] = candidate["files"][previews.pdf_path(self.study, self.doc, fig)]
             else:
+                if candidate:
+                    previews.check_receipt(fig, receipt)
                 pdfs[name] = approved_pdf(self.study, self.doc, fig, receipt)
             if stem + ".pdf" in self.missing:
                 self.outputs[stem + ".pdf"] = pdfs[name]
@@ -452,6 +456,8 @@ def publish(study, req, renderer):
         raise ValueError("请选择 SVG 或 PDF。")
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
+    for fig in doc["figures"]:
+        previews.check_receipt(fig, state["renders"][fig["name"]])
     root = location(study, state, "submission")
     target = location(study, state, "archive") if bundle else root
     grid = project.digest(state["grid"])

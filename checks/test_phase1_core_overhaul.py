@@ -186,7 +186,7 @@ def test_in_place_exact_panel_size_and_guarded_edit(tmp_path):
     fig = project.read(path)[0]["figures"][0]
     assert fig["min_width"] == fig["fixed_width_mm"] == 120
     assert compile_plot(fig)["layout"]["width_mm"] == 120
-    assert Path(saved["pdf"]) == tmp_path / "figures/Fig1a.pdf"
+    assert Path(saved["pdf"]) == tmp_path / "figures/work/Fig1a.pdf"
     with pymupdf.open(saved["pdf"]) as pdf:
         assert [pdf[0].rect.width * MM, pdf[0].rect.height * MM] == pytest.approx(
             [120, 55], abs=0.0001
@@ -643,3 +643,17 @@ def test_previous_ticks_require_an_exact_sealed_projection(tmp_path):
         compile_plot(fig)
     fit(old)
     assert old["spec"]["views"][0]["axes"][0]["ticks"][-1] == 0.3
+
+
+def test_distinct_projects_preserve_same_named_outputs(tmp_path):
+    outputs = {}
+    for label, width in (("Dry", "120x55"), ("Wet", "60x110")):
+        path = tmp_path / f"{label}.sciplot"
+        service.create(dict(tensile(tmp_path, panel_size="60x55", name="Fig1a"), project_file=path))
+        ref = handle(path, dict(op="open", panel="Fig1a"))["ref"]
+        result = handle(path, dict(op="adjust", ref=ref, edits={"panel.size": width}, preview={}))
+        for k in ("pdf", "preview"):
+            file = Path(result[k])
+            assert file not in outputs
+            outputs[file] = file.read_bytes()
+    assert all(p.read_bytes() == v for p, v in outputs.items())

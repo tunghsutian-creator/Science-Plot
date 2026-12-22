@@ -18,6 +18,28 @@ paint_lock = RLock()
 SEAL_PREFIX = b"\n<!--sciplot:"
 
 
+def check_receipt(fig, receipt):
+    """Legacy receipts predate figure bindings. Verify their compiled IR on first use."""
+    identity = project.digest(fig)
+    key = identity, receipt["ir_hash"]
+    if "binding" in receipt:
+        valid = receipt["binding"] == project.digest([*key, receipt["pdf_sha256"]])
+    elif key in _verified:
+        return
+    else:
+        valid = figure.compile_plot(fig)["ir_hash"] == key[1]
+        if valid:
+            with paint_lock:
+                if len(_verified) >= 512:
+                    _verified.clear()
+                _verified.add(key)
+    if not valid:
+        raise project.Conflict(f"{fig['name']} 的渲染记录与工程不一致，请同步分图。")
+
+
+_verified = set()
+
+
 def sha(data):
     return sha256(data).hexdigest()
 
@@ -104,6 +126,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
 
     evidence = dict(
         ir_hash=ir["ir_hash"],
+        binding=project.digest([project.digest(fig), ir["ir_hash"], digest]),
         pdf_sha256=digest,
         png_sha256=sha(image),
         scientific_audit="passed",
@@ -269,9 +292,10 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
 def svg(study, renderer, name):
     with study.locked():
         receipt = read(study.state)["renders"][name]
+        doc = study.view_document()[0]
+        fig = panels(doc)[name]
+        check_receipt(fig, receipt)
         path = vector_path(study, receipt)
         if result := read_vector(study, path, receipt):
             return result
-        doc = study.document()[0]
-        fig = panels(doc)[name]
     return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]

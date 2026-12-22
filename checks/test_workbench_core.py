@@ -50,7 +50,13 @@ def test_state_registration_and_drift(tmp_path):
     w = setup(tmp_path)
     args = creation()
     args["paper"]["tables"]["curve"]["source"] = str(tmp_path / "prepared/curves.csv")
-    service.create(dict(args, project_file=w.file))
+    from sciplot_core.current import project
+    from sciplot_core.study import handle
+
+    with pytest.raises(project.Conflict, match="study proposal"):
+        service.create(dict(args, project_file=w.file))
+    proposal = handle(tmp_path, dict(op="propose", kind="create", **args))
+    handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
     state, _, doc, _ = w.snapshot()
     assert lineage.untracked(w, state, lineage.graph(state, doc)) == [
         "raw/r.csv",
