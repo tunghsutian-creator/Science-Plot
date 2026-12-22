@@ -204,6 +204,24 @@ def ticks(scale, length, compact):
     return ticks[::step]
 
 
+def bleed_mm(view):
+    return max(
+        0.35,
+        *(
+            0.5
+            * (
+                m["style"].get("marker_size_pt", 0)
+                + m["style"].get("marker_line_width_pt", 0)
+                + m["style"].get("line_width_pt", 0)
+            )
+            * 25.4
+            / 72
+            for layer in view["layers"]
+            for m in layer["marks"]
+        ),
+    )
+
+
 def materialize(ir):
     """Project the sealed composition to Veusz views shared by audit and export."""
     if "composite" not in ir:
@@ -235,8 +253,14 @@ def materialize(ir):
             if n:
                 cell[k] = box[k]
             cell[k + 2] = end - cell[k]
+        if "coordinate" in ir["composite"]:
+            part["bleed_mm"] = bleed_mm(view)
         for j, (a, original) in enumerate(zip(view["axes"], ir["scales"], strict=True)):
             scale = dict(original, domain=unit["domains"][j])
+            if "bleed_mm" in part:
+                lo, hi = scale["domain"]
+                pad = (hi - lo) * part["bleed_mm"] / box[2 + j]
+                scale["native_domain"] = [lo - pad, hi + pad]
             if n:
                 scale["id"] += f":{n}"
                 a["id"] += f":{n}"

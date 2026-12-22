@@ -1,0 +1,77 @@
+"""Structural checks applied equally to published and regenerated plates."""
+
+from math import isclose
+from xml.etree import ElementTree as ET
+import csv
+import pymupdf
+from openpyxl import load_workbook
+
+from .showcase import WIDTHS, NAMES, CELLS
+
+PT = 72 / 25.4
+
+
+def vector(stem, w, h=55):
+    root = ET.parse(stem.with_suffix(".svg")).getroot()
+    assert root.get("width") == f"{w}mm" and root.get("height") == f"{h}mm"
+    assert not root.findall(".//{*}image") and root.findall(".//{*}text")
+    ids = [g.get("id") for g in root.iter() if g.get("id")]
+    assert len(ids) == len(set(ids))
+    if h == 55:
+        assert "axes" in ids and any(k.startswith("series-") for k in ids)
+    with pymupdf.open(stem.with_suffix(".pdf")) as pdf:
+        assert len(pdf) == 1 and not pdf[0].get_images()
+        assert len(pdf[0].get_drawings()) > 5 and pdf[0].get_text()
+        assert all(
+            isclose(x, mm * PT, abs_tol=0.55) for x, mm in zip(pdf[0].rect[2:], (w, h), strict=True)
+        )
+    return root
+
+
+def geometry(folder, published=False):
+    for name, width, cell in zip(NAMES, WIDTHS, CELLS, strict=True):
+        stem = folder / name if published else folder / "figures" / cell["panel"]
+        panel = vector(stem, width)
+        ids = [g.get("id") for g in panel]
+        if name == "phase":
+            assert ids.index("series-Field") < ids.index("series-Domain")
+        if name == "raincloud":
+            assert "***" in "".join(panel.itertext())
+    root = vector(folder / ("showcase_plate" if published else "plates/Figure1"), 180, 170)
+    assert "".join(root.find("./*[@id='labels']").itertext()) == "abcde"
+    for key, cell, width in zip("abcde", CELLS, WIDTHS, strict=True):
+        node = root.find(f"./*[@id='panel-{key}']")[0]
+        for axis, mm in zip(
+            ("x", "y", "width", "height"),
+            (cell["col"] * 30, cell["row"] * 57.5, width, 55),
+            strict=True,
+        ):
+            assert isclose(float(node.get(axis)), mm * PT, abs_tol=1e-5)
+
+
+def source_data(folder, prepared):
+    book = load_workbook(folder / "Source Data.xlsx", read_only=True)
+    try:
+        assert book.sheetnames == [f"Fig 1{k}" for k in "abcde"]
+        files = ["response", "orientation", "field", "mixtures", "spectra"]
+        for page, name in zip(book, files, strict=True):
+            with (prepared / (name + ".csv")).open() as f:
+                rows = csv.reader(f)
+                headers = next(rows)
+                raw = [list(map(float, row)) for row in rows]
+            data = iter(page.values)
+            titles = next(data)
+            if name == "spectra":
+                raw = [
+                    [f"{key[1:]} °C", row[0], row[i]]
+                    for i, key in enumerate(headers[1:], 1)
+                    for row in raw
+                ]
+                assert titles == ("Sample", "Wavenumber (cm⁻¹)", "Intensity")
+            else:
+                data = (row[1:] for row in data)
+                assert all(k in title for k, title in zip(headers, titles[1:], strict=True))
+            for expected, record in zip(raw, data, strict=True):
+                assert list(record) == expected
+    finally:
+        book.close()

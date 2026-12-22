@@ -3,7 +3,7 @@
 from math import cos, sin, tau
 from sciplot_core.plot_grammar.coordinates import direction
 from sciplot_core.plot_grammar.domain_values import linear_ticks
-from .figure_marks import graph_path, number_unit
+from .figure_marks import graph_path, number_unit, scale_name
 
 
 def grid(ir, view, frame, graphs, label):
@@ -13,13 +13,17 @@ def grid(ir, view, frame, graphs, label):
 
     def draw(points, *, outline=False):
         pts = list(points)
+        if plan["coordinate"] == "polar":
+            pts = [(2 * a - 1, 2 * b - 1) for a, b in pts]
         graphs.append(
             dict(
                 type="line",
                 path=graph_path(view["id"]) + f"/grid{len(graphs)}",
                 role="axis_grid",
                 settings={
-                    "positioning": "relative",
+                    "positioning": "axes",
+                    "xAxis": scale_name(view["axes"][0]["scale_id"]),
+                    "yAxis": scale_name(view["axes"][1]["scale_id"]),
                     "mode": "point-to-point",
                     "xPos": [a for a, _ in pts[:-1]],
                     "yPos": [b for _, b in pts[:-1]],
@@ -69,10 +73,36 @@ def grid(ir, view, frame, graphs, label):
                 pos(0.5 + 0.5 * cs, 0.5 + 0.5 * sn, cs * 4.3, -sn * 3.1),
             )
         ticks = [v for v in linear_ticks([0, radius]) if 0 < v < radius] + [radius]
+        points = [
+            (a, b)
+            for d in ir["datasets"].values()
+            for a, b in zip(*(d["columns"][k]["values"] for k in "xy"), strict=True)
+        ]
+
+        # Choose a gap between spokes that clears the data trace at the tick positions.
+        def positions(t):
+            return [
+                (
+                    cos(t) * r * w / (2 * radius),
+                    sin(t) * r * h / (2 * radius) + (1.7 if sin(t) > 0 else -1.7),
+                )
+                for r in ticks
+            ]
+
+        def clearance(pt):
+            u, v = pt
+            return min(
+                ((a * w / 2 - u) / 2.1) ** 2 + ((b * h / 2 - v) / 1.4) ** 2 for a, b in points
+            )
+
+        options = (positions(direction(d + 22.5, plan["polar"])) for d in range(0, 360, 45))
+        labels = max(options, key=lambda pts: sum(min(clearance(pt), 1) for pt in pts))
         for i, v in enumerate(ticks):
             r = v / radius / 2
             draw(
                 ((0.5 + r * cos(tau * j / 120), 0.5 + r * sin(tau * j / 120)) for j in range(121)),
                 outline=v == radius,
             )
-            label(f"radial-{i}", f"{v:.3g}", pos(0.5 + r * cos(1.18), 0.5 + r * sin(1.18), 0, 1.25))
+            if clearance(labels[i]) >= 1 or v == radius:
+                u, vv = labels[i]
+                label(f"radial-{i}", f"{v:.3g}", pos(0.5, 0.5, u, -vv))

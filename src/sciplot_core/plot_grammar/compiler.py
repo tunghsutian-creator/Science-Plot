@@ -353,7 +353,7 @@ def _project_views(spec, scales, scopes, resolver):
                     index=series_index,
                 )
             result["layers"].append(resolved)
-        if spec.get("publication_spacing"):
+        if spec.get("publication_spacing") and "composite" not in spec:
             _curve_depth(result["layers"])
         views.append(result)
     return views, flat_axes

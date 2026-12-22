@@ -112,6 +112,7 @@ def ornaments(ir, view, panel, graphs, foreground):
     if "color_key" in ir:
         key = ir["color_key"]
         levels = key["limits"]
+        key_x = x + w + (7.2 if plan.get("coordinate") == "ternary" else 4)
 
         def level_y(z):
             return y + h * (levels[-1] - z) / (levels[-1] - levels[0])
@@ -125,7 +126,7 @@ def ornaments(ir, view, panel, graphs, foreground):
                     role="colorbar",
                     settings={
                         "positioning": "relative",
-                        "xPos": [(x + w + 4) / width],
+                        "xPos": [key_x / width],
                         "yPos": [1 - (top + bottom) / (2 * height)],
                         "width": [3 / width],
                         "height": [(bottom - top) / height],
@@ -141,8 +142,8 @@ def ornaments(ir, view, panel, graphs, foreground):
             if i and i < len(levels) - 1 and (last - pos < 3.1 or pos - y < 3.1):
                 continue
             last = pos
-            label(f"scale-{i}", f"{z:.3g}", [x + w + 6.4, pos], "left")
-        label("scale-title", key["title"], [width - 2.6, y + h / 2], angle=-90)
+            label(f"scale-{i}", f"{z:.3g}", [key_x + 2.4, pos], "left")
+        label("scale-title", key["title"], [key_x + 2, y - 2.8])
     for j, d in enumerate(plan["decorations"]):
         name = f"guide{j}"
         if d["type"] == "bracket":

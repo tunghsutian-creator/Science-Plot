@@ -73,7 +73,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         }:
             scale = scale_records[scale_id]
             axis = graph.getChild(scale_name(scale_id))
-            domain = list(scale["domain"])
+            domain = list(scale.get("native_domain", scale["domain"]))
             if scale["direction"] == "descending":
                 domain.reverse()
             expected_axis = {

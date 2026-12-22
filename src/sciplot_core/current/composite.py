@@ -186,7 +186,7 @@ def build_composite(req, doc, cache, contract, rule):
     categories = []
     for d in definitions:
         if d["type"] == "box":
-            coords["x"].update(quantity="category", label="Sample")
+            coords["x"].update(quantity="category", label=req.get("x_label", "Sample"))
             categories = list(d["boxes"])
     scales, axes = _figure_axes(query, name, coords, columns, rule, categories, {}, None)
     if dims:

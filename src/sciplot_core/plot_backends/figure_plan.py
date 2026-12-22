@@ -308,6 +308,8 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
     for view in sorted(ir["views"], key=lambda v: v["id"] != "view:inset"):
         panel = next(p for p in layout["panels"] if p["view_id"] == view["id"])
         x, y, w, h = panel["plot_mm"]
+        # Give boundary glyphs a native clip outside the fixed coordinate frame.
+        bleed = panel.get("bleed_mm", 0)
         if view.get("panel_label"):
             page_foreground.append(
                 page_label(
@@ -333,10 +335,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                         if "rendering_contract" in ir
                         else {}
                     ),
-                    "leftMargin": number_unit(x, "mm"),
-                    "topMargin": number_unit(y, "mm"),
-                    "rightMargin": number_unit(width - x - w, "mm"),
-                    "bottomMargin": number_unit(height - y - h, "mm"),
+                    "leftMargin": number_unit(x - bleed, "mm"),
+                    "topMargin": number_unit(y - bleed, "mm"),
+                    "rightMargin": number_unit(width - x - w - bleed, "mm"),
+                    "bottomMargin": number_unit(height - y - h - bleed, "mm"),
                 },
             }
         )
@@ -349,7 +351,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         )
         for identity in used:
             scale = scales[identity]
-            low, high = scale["domain"]
+            low, high = scale.get("native_domain", scale["domain"])
             if scale["direction"] == "descending":
                 low, high = high, low
             graph_nodes.append(

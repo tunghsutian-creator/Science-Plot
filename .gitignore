@@ -41,3 +41,7 @@ ftir_output/
 /third_party/veusz/ChangeLog
 /third_party/veusz/INSTALL.md
 /third_party/veusz/README.md
+
+# Static catalogue and audited, synthetic examples.
+!/docs/index.html
+!/docs/assets/

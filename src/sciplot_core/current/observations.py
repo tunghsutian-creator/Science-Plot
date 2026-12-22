@@ -116,6 +116,8 @@ def composite_rows(fig):
             if k in ds["columns"]
         }
         names = {k: normalize_label(c["label"], unit=c["unit"]) for k, c in cols.items()}
+        if "waterfall" in plan:
+            names["y"] = fig["spec"]["views"][0]["axes"][1]["label"]
         if len(set(names.values())) != len(names):
             raise ValueError("Use distinguishable measurement headings.")
         for name in names.values():
