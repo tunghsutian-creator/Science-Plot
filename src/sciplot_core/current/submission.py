@@ -43,6 +43,11 @@ def block(fig, region=None):
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
 
+    if "composition" in fig:
+        from .observations import composite_rows
+
+        yield from composite_rows(fig)
+        return
     region = region or {}
     view = fig["spec"]["views"][0]
     sources = fig["sources"]
@@ -347,7 +352,7 @@ def sheet_rows(code, fig):
 
     for layer, s in zip(data_layers(fig["spec"]["views"][0]), fig["sources"], strict=True):
         cols = fig["datasets"][s["dataset_id"]]["columns"]
-        keys = [k for k in ("x", "y", "y_low", "y_high", "z") if k in cols]
+        keys = [k for k in ("x", "y", "y_low", "y_high", "z", "c", "upper", "group") if k in cols]
         yield [layer["label"], s["y_quantity"]]
         yield [
             "Sample ID",

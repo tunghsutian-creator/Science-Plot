@@ -86,3 +86,47 @@ def grid_row(cols, slot):
         key=cols["x"]["values"].__getitem__,
     )
     return {k: {**c, "values": [c["values"][i] for i in indices]} for k, c in cols.items()}
+
+
+def composite_rows(fig):
+    """One measurement block per bound observation set, independent of display projections."""
+    from sciplot_core.rendering_contract.quantities import normalize_label
+    from .project import digest
+
+    plan = fig["composition"]
+    records = []
+    headers = ["Sample"]
+    seen = set()
+    for source in fig["sources"]:
+        key = source["dataset_id"]
+        if source.get("series_role") == "fit" or not plan.get("dependencies", {}).get(key, {}).get(
+            "observed", True
+        ):
+            continue
+        ds = fig["datasets"][key]
+        path = source.get("relative_path", source["file"])
+        # Dataset ids distinguish drawing layers, not experiments.
+        ref = ds["provenance"]["sources"][0]
+        identity = (path, digest({k: v for k, v in ref.items() if k != "source_id"}))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        cols = {
+            k: ds["columns"][k]
+            for k in ("x", "y", "c", "z", "y_low", "y_high", "upper", "group")
+            if k in ds["columns"]
+        }
+        names = {k: normalize_label(c["label"], unit=c["unit"]) for k, c in cols.items()}
+        if len(set(names.values())) != len(names):
+            raise ValueError("Use distinguishable measurement headings.")
+        for name in names.values():
+            if name not in headers:
+                headers.append(name)
+        records.append((source.get("sample_id", source["sample"]), cols, names))
+    if not records:
+        raise ValueError("Supply measured inputs for a source data table.")
+    yield headers
+    for sample, cols, names in records:
+        channels = {names[k]: col["values"] for k, col in cols.items()}
+        for i in range(len(cols["x"]["values"])):
+            yield [sample, *[channels[n][i] if n in channels else None for n in headers[1:]]]

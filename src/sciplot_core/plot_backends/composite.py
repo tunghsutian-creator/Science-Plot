@@ -94,6 +94,10 @@ def ornaments(ir, view, panel, graphs, foreground):
             page_label(name, text, pos, style, layout, role=role, angle=angle, view_id=view["id"])
         )
 
+    if "coordinate" in plan:
+        from .coordinate_axes import grid
+
+        grid(ir, view, frame, graphs, label)
     if "waterfall" in plan:
         right = plan["waterfall"].get("labels", "inline") == "right"
         for i, layer in enumerate(view["layers"]):

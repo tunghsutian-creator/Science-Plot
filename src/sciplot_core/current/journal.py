@@ -98,6 +98,8 @@ def _block(fig):
     axes = view["axes"]
     x, y = [a["label"] for a in axes]
     cols = [fig["datasets"][s["dataset_id"]]["columns"] for s in sources]
+    if "composition" in fig:
+        return 1, fig["name"], list(submission.block(fig))
     if "radar_values" in first:
         return 1, "Performance", list(submission.block(fig))
     if fig["rule_id"] == "performance_comparison" and "material" in first.get("link", {}):

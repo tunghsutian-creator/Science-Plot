@@ -86,6 +86,11 @@ def observations(fig, src):
 
 
 def rows(fig):
+    if "composition" in fig:
+        from sciplot_core.current.observations import composite_rows
+
+        yield from composite_rows(fig)
+        return
     if "radar_values" in fig["sources"][0]:
         yield from block(fig)
         return

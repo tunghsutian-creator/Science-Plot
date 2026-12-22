@@ -128,7 +128,8 @@ export function annotations(write) {
   function anchor(e) {
     if(!frame.classList.contains('pointing'))return close()
     const r=photo.getBoundingClientRect()
-    const target=e.target.closest('g:is([id^="series-"],#axes,#legend,#inset)')?.id
+    const group=e.target.closest('g:is([id^="series-"],#axes,#legend,#inset,[data-target])')
+    const target=group?.dataset.target||group?.id
     open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,target,text:''},true)
   }
   function dismiss() {

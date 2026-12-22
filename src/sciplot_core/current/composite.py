@@ -17,11 +17,19 @@ DECORATIONS = {
 
 
 def build_composite(req, doc, cache, contract, rule):
+    mode = req.get("coordinate", "cartesian")
+    if mode not in ("cartesian", "ternary", "polar"):
+        raise ValueError("Unknown coordinate system.")
+    dims = {"cartesian": (), "polar": ("theta", "r"), "ternary": ("a", "b", "c")}[mode]
     layouts = {"stack", "inset", "axis_break", "waterfall"} & req.keys()
     only_keys(
         req,
         BINDINGS
         | {
+            "coordinate",
+            *dims,
+            *({"polar"} if mode == "polar" else set()),
+            *({"labels"} if mode == "ternary" else set()),
             "rule_id",
             "name",
             "layers",
@@ -41,12 +49,31 @@ def build_composite(req, doc, cache, contract, rule):
     plan = {k: deepcopy(req[k]) for k in layouts}
     if "axis_break" in plan and plan["axis_break"]["axis"] not in {"x", "y"}:
         raise ValueError("Choose x or y.")
+    if dims:
+        if layouts or any(req.get(k, "linear") != "linear" for k in ("x_scale", "y_scale")):
+            raise ValueError("Polar and ternary coordinates require a single linear frame.")
+        plan["coordinate"] = mode
+        if mode == "polar":
+            options = req.get("polar", {})
+            only_keys(options, {"unit", "radius", "origin_deg", "clockwise"})
+            if (
+                options.get("unit", "deg") not in ("deg", "rad")
+                or type(options.get("clockwise", False)) is not bool
+            ):
+                raise ValueError("Use deg/rad and a boolean clockwise flag.")
+            plan["polar"] = options
     plan["decorations"] = []
     inputs = []
     channels = []
     definitions = []
     for layer in req["layers"]:
         kind = layer["type"]
+        if (
+            dims
+            and kind not in ("line", "scatter", "polygon")
+            and not (mode == "ternary" and kind == "contour")
+        ):
+            raise ValueError(f"{mode} does not support {kind}.")
         if kind in DECORATIONS:
             only_keys(layer, DECORATIONS[kind] | {"type"})
             plan["decorations"].append(deepcopy(layer))
@@ -58,9 +85,17 @@ def build_composite(req, doc, cache, contract, rule):
             "polygon": {"group", "opacity"},
             "contour": {"z", "levels", "z_label", "triangles"},
         }
-        only_keys(layer, BINDINGS | {"type", "derived"} | extras.get(kind, set()))
+        if kind == "line" and dims:
+            extras["line"] = {"closed"}
+        only_keys(layer, BINDINGS | {"type", "derived", *dims} | extras.get(kind, set()))
         sid = f"source:{len(inputs)}"
         channels.append({k: layer[k] for k in ("z", "group") if k in layer})
+        if mode == "ternary":
+            if kind == "contour" and not layer.get("triangles"):
+                raise ValueError("Declare ternary contour triangles explicitly.")
+            channels[-1]["c"] = layer.get("c", req.get("c"))
+        if layer.get("closed"):
+            plan.setdefault("closed", []).append(sid)
         if kind in ("polygon", "contour"):
             path = {"type": kind}
             if kind == "contour":
@@ -79,6 +114,17 @@ def build_composite(req, doc, cache, contract, rule):
                     raise ValueError("Polygon opacity must be a fraction.")
             plan.setdefault("paths", {})[sid] = path
         row = {k: v for k, v in layer.items() if k in BINDINGS}
+        if dims:
+            if any(k in req or k in layer for k in ("x", "y", "low", "high")) or any(
+                layer.get(d, req.get(d)) is None for d in dims
+            ):
+                raise ValueError(f"Bind {dims} directly.")
+            row.update(
+                {
+                    role: layer.get(dim, req.get(dim))
+                    for role, dim in zip("xy", dims[:2], strict=True)
+                }
+            )
         if "upper" in channels[-1]:
             row["y"] = row.pop("low")
             row.pop("high")
@@ -93,7 +139,11 @@ def build_composite(req, doc, cache, contract, rule):
         definitions.append(layer)
     if not inputs:
         raise ValueError("A composite needs data layers.")
-    query = {k: v for k, v in req.items() if k not in layouts | {"layers"}}
+    query = {
+        k: v
+        for k, v in req.items()
+        if k not in layouts | {"layers", "coordinate", "polar", "labels", *dims}
+    }
     query.update(series=inputs, x_quantity="abscissa", y_quantity="ordinate")
     name = "composite_plot"
     stack = plan.get("stack")
@@ -130,7 +180,7 @@ def build_composite(req, doc, cache, contract, rule):
         coords[independent].update(unit="", label=independent.upper(), label_runs=None)
     dependencies(plan, definitions, data)
     columns = [
-        {k: c for k, c in ds["columns"].items() if k not in {"z", "group", "upper"}}
+        {k: c for k, c in ds["columns"].items() if k not in {"z", "group", "upper", "c"}}
         for ds in data.values()
     ]
     categories = []
@@ -139,6 +189,23 @@ def build_composite(req, doc, cache, contract, rule):
             coords["x"].update(quantity="category", label="Sample")
             categories = list(d["boxes"])
     scales, axes = _figure_axes(query, name, coords, columns, rule, categories, {}, None)
+    if dims:
+        if mode == "ternary":
+            names = req.get(
+                "labels", [data["source:0"]["columns"][k]["label"] for k in ("x", "y", "c")]
+            )
+            if len(names) != 3 or not all(isinstance(n, str) and n.strip() for n in names):
+                raise ValueError("Supply three component headings.")
+            plan["labels"] = names
+        for scale, axis in zip(scales, axes, strict=True):
+            lo = -1 if mode == "polar" else 0
+            scale.update(
+                domain=[lo, 1],
+                domain_rule=dict(
+                    minimum=dict(mode="fixed", value=lo), maximum=dict(mode="fixed", value=1)
+                ),
+            )
+            axis.update(visible=False, label_visible=False)
     if "waterfall" in plan:
         only_keys(plan["waterfall"], {"labels", "offset_fraction", "reverse"})
         if (
@@ -188,6 +255,7 @@ def build_composite(req, doc, cache, contract, rule):
         visible=req.get(
             "legend",
             len(inputs) > 1
+            and not dims
             and not layouts
             and "paths" not in plan
             and not any(d["type"] == "bracket" for d in plan["decorations"]),
@@ -307,4 +375,8 @@ def projection(spec, data, composition):
         for i, ds in enumerate(data.values()):
             k = len(cols) - 1 - i if wf.get("reverse", False) else i
             ds["columns"]["y"]["values"] = [y + k * step for y in cols[i]]
+    if "coordinate" in plan:
+        from sciplot_core.plot_grammar.coordinates import projected
+
+        data = projected(data, plan)
     return dict(spec, composite=plan), data

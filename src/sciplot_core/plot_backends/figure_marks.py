@@ -108,6 +108,11 @@ def mark_geometry(
 ) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
+    if layer["dataset_id"] in ir.get("composite", {}).get("closed", ()):
+        cols = ir["datasets"][layer["dataset_id"]]["columns"]
+        xs, ys = (cols[k]["values"] for k in "xy")
+        close = (xs[0], ys[0]) != (xs[-1], ys[-1])
+        return [dict(xData=xs + xs[: int(close)], yData=ys + ys[: int(close)])]
     if layer["dataset_id"] in ir.get("vector_paths", {}):
         return ir["vector_paths"][layer["dataset_id"]]
     if kind == "point" and mark["style"].get("marker_density") == "physical":

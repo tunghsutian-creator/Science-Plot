@@ -23,7 +23,9 @@ def create(project, **kw):
     f = dict(
         rule_id="composite_plot", name="Fig1a", source="prepared/curve.csv", x="X", legend=False
     )
-    if "low" not in kw["layers"][0]:
+    if "coordinate" in kw:
+        del f["x"]
+    elif "low" not in kw["layers"][0]:
         f["y"] = "Y"
     result = handle(project, dict(op="propose", kind="create", figures=[f | kw]))
     handle(project, dict(op="accept", proposal_id=result["proposal_id"]))
@@ -101,3 +103,78 @@ def test_bridge_fixed_conflict(project):
     f["spec"]["scales"][1]["domain_rule"]["maximum"] = {"mode": "fixed", "value": 3}
     with pytest.raises(ValueError, match="headroom"):
         fit(f)
+
+
+@pytest.mark.parametrize("mode", ["ternary", "polar"])
+def test_projection(project, mode):
+    from sciplot_core.study.source_data import rows
+
+    (project / "prepared/abc.csv").write_text("A,B,C,Z\n1,1,8,2\n2,6,2,4\n7,1,2,6\n")
+    if mode == "ternary":
+        opts = dict(
+            a="A",
+            b="B",
+            c="C",
+            layers=[dict(type="contour", z="Z", triangles=[[0, 1, 2]]), dict(type="scatter")],
+        )
+    else:
+        opts = dict(
+            theta="A",
+            r="B",
+            polar=dict(unit="rad"),
+            layers=[dict(type="polygon"), dict(type="line", closed=True)],
+        )
+    f, svg, text = create(
+        project, coordinate=mode, source="prepared/abc.csv", panel_size="60x55", **opts
+    )
+    ir = compile_plot(f)
+    _, _, w, h = ir["layout"]["panels"][0]["plot_mm"]
+    assert w / h == pytest.approx(2 / 3**0.5 if mode == "ternary" else 1)
+    rows = list(rows(f))
+    assert rows[1][1:] == ([1, 1, 8, 2] if mode == "ternary" else [1, 1])
+    if mode == "polar":
+        assert len(rows) == 4 and "90°" in text
+    else:
+        assert "100" in text
+    assert handle(project, dict(op="deliver"))["verified"] == 1
+
+
+def test_invalid_components():
+    from sciplot_core.plot_grammar.coordinates import triangular
+
+    for vals in [(0, 0, 0), (-1, 2, 4)]:
+        with pytest.raises(ValueError):
+            triangular(*vals)
+    assert triangular(1, 1, 1) == pytest.approx((0.5, 1 / 3))
+
+
+def test_vector_style_replay(project):
+    from pathlib import Path
+    from sciplot_core.current.figure import token
+    from sciplot_core.study.source_data import rows
+    import json
+
+    path = Path.home() / ".sciplot/styles/Ink.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"extends": "minimal", "line.width_pt": 1.1}))
+    original, _, _ = create(
+        project,
+        layers=[
+            dict(type="line", sample_id="A"),
+            dict(
+                type="polygon",
+                sample_id="B",
+                derived=dict(inputs=[1], method="density", params={"bw": 0.4}),
+            ),
+        ],
+    )
+    assert len(list(rows(original))) == 4
+    for theme in ("enclosed", "minimal", "Ink", "default"):
+        q = handle(project, dict(op="propose", kind="revise", theme=theme))
+        handle(project, dict(op="accept", proposal_id=q["proposal_id"]))
+        if theme == "Ink":
+            path.unlink()
+        f = Study(project).document()[0]["figures"][0]
+        assert token(f)["scientific_hash"] == token(original)["scientific_hash"]
+        with Renderer() as worker:
+            assert b"series-" in previews.svg(Study(project), worker, "Fig1a")

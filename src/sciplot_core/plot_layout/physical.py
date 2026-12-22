@@ -39,6 +39,17 @@ def regions(frame, canvas, margins, first, with_key, column, plan=None):
             top=cy - half,
             bottom=height - cy - half,
         )
+    if plan and "coordinate" in plan:
+        from math import sqrt
+
+        ratio = 2 / sqrt(3) if plan["coordinate"] == "ternary" else 1
+        side_room = 15 if "field" in plan else 0
+        available = width - side_room
+        h = min(height - 17, (available - 18) / ratio)
+        w = h * ratio
+        left = (available - w) / 2
+        top = (height - h) / 2
+        return dict(left=left, right=width - left - w, top=top, bottom=height - h - top), None
     if plan:
         if "field" in plan:
             margins["right"] += 15

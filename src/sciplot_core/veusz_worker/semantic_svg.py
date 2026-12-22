@@ -31,7 +31,9 @@ def groups(ir, names):
         path = node["path"]
         if path.startswith(graph_path("view:inset")):
             group = "inset"
-        elif node.get("role") in ("axis_label", "tick_label") or node["type"] == "axis":
+        elif (
+            node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis"
+        ):
             group = "axes"
         elif node["type"] == "image":
             group = "series-field"
@@ -62,7 +64,7 @@ def _flatten(element, attrs):
         yield element
 
 
-def _document(raw, layers, mm):
+def _document(raw, layers, mm, *, ordered=False):
     source = ET.fromstring(raw)
     root = ET.Element(
         "svg",
@@ -95,6 +97,8 @@ def _document(raw, layers, mm):
     full = {f"url(#{el.get('id')})" for el in defs if el[0].get("d", "").startswith("m0,0l")}
     used = set()
     clips = {}
+    previous = None
+    counts = {}
     for record in drawing:
         group = layers[int(record.attrib.pop("data-record"))]
         for primitive in _flatten(record, {}):
@@ -111,17 +115,22 @@ def _document(raw, layers, mm):
                         "stroke": "none",
                     },
                 )
-            if group not in targets:
-                targets[group] = ET.SubElement(root, "g", id=group)
+            if group not in targets or (ordered and group != previous and group != "paper"):
+                counts[group] = counts.get(group, 0) + 1
+                ident = group if counts[group] == 1 else f"{group}--{counts[group]}"
+                targets[group] = ET.SubElement(root, "g", id=ident)
+                if ident != group:
+                    targets[group].set("data-target", group)
+            previous = group
             parent = targets[group]
             if clip := item.attrib.pop("clip-path", None):
                 if clip in full:
                     parent.append(item)
                     continue
                 used.add(clip)
-                if (group, clip) not in clips:
-                    clips[group, clip] = ET.SubElement(parent, "g", {"clip-path": clip})
-                parent = clips[group, clip]
+                if (parent, clip) not in clips:
+                    clips[parent, clip] = ET.SubElement(parent, "g", {"clip-path": clip})
+                parent = clips[parent, clip]
             parent.append(item)
     for g in targets.values():
         if len(g) == 1 and g[0].tag == "g":
@@ -172,4 +181,4 @@ def export(document, ir, names, path):
         paint(helper.rootstate)
     finally:
         painter.end()
-    path.write_bytes(_document(output.getvalue(), layers, mm))
+    path.write_bytes(_document(output.getvalue(), layers, mm, ordered="composite" in ir))
