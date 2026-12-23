@@ -74,10 +74,12 @@ window.addEventListener('message',e=>{
 })
 async function load(data) {
   const ticket=++transition, target=data.app.paper
-  if($('#viewer').open)$('#viewer').close()
+  presentApp.detach()
   const next=data.reviews?data:await tool('view',{},target)
   if(ticket!==transition)return
-  if($('#viewer').open)$('#viewer').close()
+  presentApp.detach()
+  appOpener=null
+  refreshCards=false
   if(paper!==target){imagesApp.clear();reasons.clear()}
   finder.reset()
   paper=target
@@ -232,7 +234,7 @@ async function renderApp(ticket) {
   }
   content.innerHTML=finder.view([group],study)
   for(const b of content.querySelectorAll('[data-panel],[data-comment]')){
-    b.onclick=()=>openDetail(b.dataset.panel||b.dataset.comment,slides,{...b.dataset})
+    b.onclick=e=>openDetail(b.dataset.panel||b.dataset.comment,slides,{...b.dataset,thumbnail:e.target.closest('img')})
   }
   for(const b of content.querySelectorAll('.tile')){
     const src=await imageFor(b.dataset.panel)
@@ -278,7 +280,7 @@ const presentApp=lightbox({
     return parts.join('')
   },
   report:message=>alertError(Error(message)),
-  write:writeApp
+  write:writeApp, closed:closeDetail
 })
 installGlass()
 function redrawCards(focus){
@@ -286,15 +288,14 @@ function redrawCards(focus){
   if(focus?.panel||focus?.comment||focus?.more)
     (galleryTarget($('#content'),focus)||$('#content button')||$('#tools')).focus({preventScroll:true})
 }
-$('#viewer').addEventListener('close',()=>{
-  if($('#viewer').open)return
+function closeDetail(){
   if(mode==='sheets'){
     if(refreshCards)redrawCards(appOpener)
     else if(appOpener)galleryTarget($('#content'),appOpener)?.focus({preventScroll:true})
   }
   refreshCards=false
   appOpener=null
-})
+}
 async function appError(err,request){
   if(request!==transition)return
   if(err.cause?.reason_code==='project_conflict'){

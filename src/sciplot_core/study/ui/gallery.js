@@ -81,6 +81,69 @@ const isSI = g => /^(si($|[\s_.\d-])|s\d|fig(?:ure)?\s*s\d|supplement|supporting
 const label = g => g.id.replace(/^fig(?:ure)?\s*(s?\d+)$/i,'Fig $1')
 const normalize = s => s.toLowerCase().replace(/\s+/g,'')
 
+// Keep a single indicator across renders. Only a new selection slides;
+// layout changes (including translations and the review count) snap to fit.
+function slidingChoice(track) {
+  const pill=document.createElement('span')
+  pill.className='selection-pill'
+  if(!CSS.registerProperty)pill.classList.add('untyped')
+  pill.setAttribute('aria-hidden','true')
+  track.append(pill)
+  let selected, left, width
+  function align(){
+    const button=track.querySelector('button[aria-pressed=true]:not([hidden])')
+    const box=button?.getBoundingClientRect()
+    if(!box?.width){
+      pill.hidden=true
+      selected=null
+      return
+    }
+    const x=box.left-track.getBoundingClientRect().left
+    if(button===selected && left===x && width===box.width)return
+    pill.classList.toggle('sliding',!!selected&&selected!==button)
+    pill.style.setProperty('--pill-x',x+'px')
+    pill.style.setProperty('--pill-width',box.width+'px')
+    pill.hidden=false
+    selected=button
+    left=x
+    width=box.width
+  }
+  // Resize events run before the next animation frame. ResizeObserver also
+  // covers changes local to the track, such as translated text or badges.
+  window.addEventListener('resize',align)
+  const sizes=new ResizeObserver(align)
+  sizes.observe(track)
+  const choices=new MutationObserver(align)
+  for(const button of track.querySelectorAll('button')){
+    sizes.observe(button)
+    choices.observe(button,{attributeFilter:['aria-pressed','hidden']})
+  }
+  align()
+}
+
+// Some engines remove a popover from the top layer before its exit can
+// paint. Keep that same fixed element visible, but inert, for the exit.
+function popoverExits() {
+  if(CSS.supports('overlay','auto'))return
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  for(const menu of document.querySelectorAll('#recent,#options,#group-menu')){
+    let timer
+    function clear(){
+      clearTimeout(timer)
+      menu.classList.remove('exiting')
+      menu.inert=false
+    }
+    menu.addEventListener('beforetoggle',e=>{
+      clear()
+      if(e.newState!=='closed'||reduced.matches||document.hidden)return
+      menu.classList.add('exiting')
+      menu.inert=true
+      timer=setTimeout(clear,210)
+    })
+    reduced.addEventListener('change',clear)
+  }
+}
+
 // Both hosts share a persistent editor and controls. A workbench jump scrolls
 // to the matching card, while the embedded host loads only the chosen group.
 export function galleryControls(change,jump) {
@@ -102,6 +165,9 @@ export function galleryControls(change,jump) {
     '<button id="group-picker" popovertarget="group-menu">'+icon('layers')+'<span></span>'+icon('down')+'</button>'+
     '<div class="filters"><button data-flag="note"></button><button data-flag="lock"></button></div>'
   bindLabels(row)
+  popoverExits()
+  slidingChoice($('nav.segment'))
+  slidingChoice(row.querySelector('.scope'))
   const picker=$('#group-picker')
   search.insertAdjacentHTML('beforebegin',icon('search'))
   function expand(open) {

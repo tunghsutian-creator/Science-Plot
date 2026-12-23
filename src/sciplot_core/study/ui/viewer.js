@@ -35,16 +35,186 @@ function controls(files) {
   </div>`
 }
 
-export function lightbox({write,step,image,report,files=false}) {
+// Only a resting pointer on the canvas can dim the controls. Never hide a
+// keyboard editor, interrupt composition, or dim while a pointer is held.
+function viewerIdle(dialog,reduced) {
+  const held=new Set()
+  let timer, canvas=false, composing=false, gesture=false
+  function busy(){
+    return !dialog.open||reduced.matches||!canvas||held.size||composing||gesture||
+      document.activeElement?.matches('input,textarea,select,[contenteditable]')
+  }
+  function wake(){
+    clearTimeout(timer)
+    dialog.classList.remove('dimmed')
+    if(!busy())timer=setTimeout(()=>{if(!busy())dialog.classList.add('dimmed')},2000)
+  }
+  function reset(){
+    held.clear()
+    canvas=composing=gesture=false
+    wake()
+  }
+  function pointer(e){
+    canvas=!!e.target.closest('#viewport')&&!e.target.closest('#pin-form,.marker')
+    if(e.type==='pointerdown')held.add(e.pointerId)
+    if(e.type==='pointerup'||e.type==='pointercancel')held.delete(e.pointerId)
+    wake()
+  }
+  for(const type of ['pointermove','pointerover','pointerdown','pointerup','pointercancel','wheel'])
+    dialog.addEventListener(type,pointer,{capture:true,passive:true})
+  dialog.addEventListener('pointerleave',()=>{canvas=false;wake()})
+  for(const type of ['focusin','focusout','input','keydown'])dialog.addEventListener(type,wake,true)
+  dialog.addEventListener('compositionstart',()=>{composing=true;wake()})
+  dialog.addEventListener('compositionend',()=>{composing=false;wake()})
+  dialog.addEventListener('gesturestart',()=>{gesture=true;wake()},true)
+  dialog.addEventListener('gestureend',()=>{gesture=false;wake()},true)
+  window.addEventListener('blur',reset)
+  reduced.addEventListener('change',wake)
+  return reset
+}
+
+// One shared drawing, one owner. Skipping a ViewTransition does not cancel
+// its update callback, so a superseded callback must never touch a new visit.
+function viewerMotion(dialog,closed) {
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const resetIdle=viewerIdle(dialog,reduced)
+  const root=document.documentElement, photo=$('#photo')
+  let visit, flight, fade
+  function finish(restore=true){
+    if(!visit)return
+    const before=visit
+    visit=null
+    fade?.cancel()
+    fade=null
+    dialog.classList.remove('leaving')
+    if(dialog.open)dialog.close()
+    resetIdle()
+    closed(restore)
+    if(restore){
+      const target=document.activeElement
+      let y=before.y
+      if(before.anchor && target?.matches('[data-panel],[data-comment]')){
+        const anchored=scrollY+target.getBoundingClientRect().top-before.top
+        // Ignore the two-pixel hover lift. Keep the source in place on reflow.
+        if(innerWidth!==before.width||Math.abs(anchored-before.y)>2.1)y=anchored
+      }
+      window.scrollTo({left:before.x,top:y,behavior:'instant'})
+    }
+  }
+  function clear(task){
+    if(flight!==task)return
+    task.node?.style.removeProperty('view-transition-name')
+    flight=null
+    dialog.classList.remove('capturing')
+    delete root.dataset.flight
+  }
+  function interrupt(){
+    const task=flight
+    if(!task)return
+    clear(task)
+    task.animation?.skipTransition()
+    if(task.exit&&!task.applied)finish()
+  }
+  function transfer(from,exit){
+    const task=flight={node:from,exit,applied:false,panel:visit.anchor.dataset.panel}
+    root.dataset.flight=exit?'out':'in'
+    if(!exit)dialog.classList.add('capturing')
+    from.style.viewTransitionName='sciplot-figure'
+    function update(){
+      if(flight!==task||task.applied)return
+      task.applied=true
+      from.style.removeProperty('view-transition-name')
+      dialog.classList.remove('capturing')
+      if(exit)finish()
+      const target=exit?document.activeElement?.querySelector('img'):photo
+      if(!target?.isConnected||!target.offsetWidth||
+         (exit&&document.activeElement.dataset.panel!==task.panel)){
+        interrupt()
+        return
+      }
+      task.node=target
+      target.style.viewTransitionName='sciplot-figure'
+    }
+    function done(){
+      if(flight!==task)return
+      if(!task.applied&&exit)finish()
+      clear(task)
+    }
+    try{
+      const animation=task.animation=document.startViewTransition(update)
+      animation.ready.catch(done)
+      animation.updateCallbackDone.catch(done)
+      animation.finished.then(done,done)
+    }catch{done()}
+  }
+  function open(source){
+    interrupt()
+    const anchor=source?.closest('.tile')
+    visit={source,anchor,x:scrollX,y:scrollY,width:innerWidth,
+      top:anchor?.getBoundingClientRect().top}
+    resetIdle()
+    dialog.showModal()
+  }
+  function enter(){
+    const source=visit.source
+    if(source?.naturalWidth&&!document.hidden&&document.startViewTransition&&!reduced.matches)
+      transfer(source,false)
+  }
+  function changed(){
+    if(!visit)return
+    visit.changed=true
+    interrupt()
+  }
+  function leave(){
+    if(!visit)return
+    const interrupted=!!flight
+    interrupt()
+    if(!visit)return
+    if(document.hidden||reduced.matches||fade||interrupted)return finish()
+    const {source,changed}=visit
+    if(!changed&&source?.isConnected&&source.naturalWidth&&photo.firstElementChild&&
+        document.startViewTransition)return transfer(photo,true)
+    if(!changed)return finish()
+    dialog.classList.add('leaving')
+    const out=fade=dialog.animate([{opacity:1},{opacity:0}],{duration:180,fill:'forwards',easing:'ease-out'})
+    const end=()=>{if(fade===out)finish()}
+    out.finished.then(end,end)
+  }
+  function cancel(){
+    interrupt()
+    if(fade)finish()
+  }
+  function detach(){
+    if(flight)flight.applied=true
+    interrupt()
+    finish(false)
+  }
+  for(const type of ['pointerdown','keydown','wheel','gesturestart'])
+    document.addEventListener(type,interrupt,{capture:true,passive:true})
+  window.addEventListener('resize',interrupt)
+  document.addEventListener('visibilitychange',cancel)
+  reduced.addEventListener('change',cancel)
+  dialog.addEventListener('close',()=>{
+    if(!dialog.open&&visit){interrupt();finish()}
+  })
+  return {open,enter,changed,leave,detach}
+}
+
+export function lightbox({write,step,image,report,closed,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
   const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note')
   let generation
   const save=(data,done)=>write({...data,base_generation:generation},done)
-  const pins=annotations(save), canvas=canvasView(step,pins), drafts=new Map()
   let name, revision, feedback, draftKey, savedNote
-  $('#exit-view').onclick=()=>dialog.close()
+  const motion=viewerMotion(dialog,restore=>{
+    canvas.clear(true)
+    revision=null
+    if(restore)closed()
+  })
+  const pins=annotations(save), canvas=canvasView(step,pins,motion.changed), drafts=new Map()
+  $('#exit-view').onclick=motion.leave
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
   lock.onclick=()=>save({[lock.getAttribute('aria-checked')==='true'?'unlock':'lock']:name})
@@ -104,12 +274,10 @@ export function lightbox({write,step,image,report,files=false}) {
     if(document.activeElement===note)note.blur()
     else saveNote()
   }
-  dialog.oncancel=e=>{if(pins.dismiss())e.preventDefault()}
-  dialog.addEventListener('close',()=>{
-    if(dialog.open)return
-    canvas.clear(true)
-    revision=null
-  })
+  dialog.oncancel=e=>{
+    e.preventDefault()
+    if(!pins.dismiss())motion.leave()
+  }
   document.addEventListener('keydown',e=>{
     if(!dialog.open||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return
     if(e.key==='Escape'&&pins.dismiss()){e.preventDefault();return}
@@ -140,10 +308,11 @@ export function lightbox({write,step,image,report,files=false}) {
     generation=state.generation
     draftKey=key
     const index=slides.indexOf(name), locked=state.locked_panels.includes(name)
-    if(!dialog.open){
+    const opening=!dialog.open
+    if(opening){
       revision=null
-      dialog.showModal()
-    }
+      motion.open(destination?.thumbnail)
+    }else if(key!==revision?.key)motion.changed()
     $('#position').textContent=`${index+1}/${slides.length}`
     $('#previous').disabled=index===0
     $('#following').disabled=index===slides.length-1
@@ -163,6 +332,7 @@ export function lightbox({write,step,image,report,files=false}) {
       canvas.clear()
       clearTimeout(feedback)
       $('#annotation > svg').outerHTML=icon('note')
+      if(opening&&destination?.thumbnail?.naturalWidth)canvas.preview(destination.thumbnail)
       load(revision)
     }
     savedNote=state.context.panel_notes[name]??''
@@ -171,6 +341,7 @@ export function lightbox({write,step,image,report,files=false}) {
     clear.hidden=!value
     compareNote()
     pins.sync(name,state.context.panel_pins[name]??[])
+    if(opening)motion.enter()
     if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})
   }
   return {show,
@@ -178,11 +349,8 @@ export function lightbox({write,step,image,report,files=false}) {
       return state.grid.flatMap(g=>g.panels).filter(p=>drafts.has(JSON.stringify([state.project_file,p.name,state.generation]))).map(p=>p.name)
     },
     detach(){
+      motion.detach()
       draftKey=null
-      if(dialog.open)dialog.close()
-      pins.dismiss()
-      canvas.clear(true)
-      revision=null
     }
   }
 }

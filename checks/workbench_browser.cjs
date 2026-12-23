@@ -153,13 +153,107 @@ async function checkPinLink(host,edit){
   }else{
     assert.equal(await host.locator('#position').textContent(),'1/1')
     await host.locator('.marker.active').press('Escape')
-    assert(await host.locator('#pin-form').isHidden())
+    const editor=host.locator('#pin-form')
+    assert(await editor.evaluate(el=>el.hidden&&el.inert))
+    await editor.waitFor({state:'hidden'})
   }
   await host.locator('#exit-view').click()
   // Native dialog focus can return to the old row before the close event redraws it.
   await host.locator('details .pin-entry:focus').filter({hasText:'复核横轴单位'}).waitFor()
   await more.click()
   assert.equal(await host.locator('.pin-entry:visible').count(),1)
+}
+
+function expectPills(p){
+  return p.waitForFunction(()=>['nav.segment','.scope'].every(selector=>{
+    const group=document.querySelector(selector)
+    const selected=group.querySelector('[aria-pressed=true]')
+    if(!group.offsetWidth||!selected)return true
+    const box=group.querySelector('.selection-pill').getBoundingClientRect()
+    const button=selected.getBoundingClientRect()
+    return Math.abs(box.left-button.left)<.1&&Math.abs(box.right-button.right)<.1
+  }))
+}
+
+async function checkMotion(p){
+  const tile='[data-panel=Fig2a]', image=tile+' img'
+  const settled=()=>p.waitForFunction(()=>!document.documentElement.dataset.flight&&
+    !document.querySelector('[style*="view-transition-name"],#viewer.capturing,#viewer.leaving'))
+  // A narrow screen can have wider buttons than a desktop track.
+  await p.evaluate(()=>{
+    window.escaped=false
+    window.addEventListener('resize',()=>{
+      for(const pill of document.querySelectorAll('.selection-pill')){
+        if(!pill.offsetWidth)continue
+        const box=pill.getBoundingClientRect(), track=pill.parentElement.getBoundingClientRect()
+        if(box.left<track.left-.1||box.right>track.right+.1)window.escaped=true
+      }
+    })
+  })
+  for(const width of [1280,760,420,1280,420]){
+    await p.setViewportSize({width,height:564})
+    await expectPills(p)
+  }
+  assert(!await p.evaluate(()=>window.escaped))
+  await p.evaluate(()=>{
+    const scope=document.querySelector('.scope')
+    for(const key of ['si','body','all'])scope.querySelector('[data-scope='+key+']').click()
+    window.flights=[]
+    const start=document.startViewTransition.bind(document)
+    document.startViewTransition=update=>{
+      const state={direction:document.documentElement.dataset.flight}
+      flights.push(state)
+      const transition=start(update)
+      transition.ready.then(()=>{
+        const names=direction=>getComputedStyle(document.documentElement,
+          '::view-transition-'+direction+'(sciplot-figure)').display
+        state.layers=[names('old'),names('new')].filter(display=>display!=='none').length
+        state.targets=document.querySelectorAll('[style*="view-transition-name"]').length
+      },()=>{state.skipped=true})
+      return transition
+    }
+  })
+  await expectPills(p)
+  await p.locator(image).evaluate(im=>{im.scrollIntoView({block:'center'});return im.decode()})
+  const y=await p.evaluate(()=>scrollY)
+  assert(y>0)
+  await p.locator(image).click()
+  await p.waitForSelector('#photo svg')
+  await settled()
+  await p.click('#exit-view')
+  await settled()
+  assert.deepEqual(await p.evaluate(()=>flights),['in','out'].map(direction=>({direction,layers:1,targets:1})))
+  for(let i=0;i<8;i++){
+    await p.locator(image).evaluate(im=>im.click())
+    if(i%2)await delay(43)
+    await p.locator('#exit-view').evaluate(button=>button.click())
+    await p.waitForFunction(()=>!document.querySelector('#viewer').open)
+  }
+  await settled()
+  assert(await p.evaluate(()=>flights.every(f=>f.skipped||f.layers===1&&f.targets===1)))
+  await p.locator(image).click()
+  await p.waitForSelector('#photo svg')
+  await settled()
+  const entries=await p.evaluate(()=>flights.length)
+  await p.locator('#photo svg').hover()
+  await p.waitForFunction(()=>getComputedStyle(document.querySelector('#dock')).opacity==='0.55')
+  await p.locator('#note').focus()
+  assert.equal(await p.locator('.viewer-bar').evaluate(el=>getComputedStyle(el).opacity),'1')
+  await p.click('#following')
+  await p.click('#previous')
+  await p.waitForSelector('#photo svg')
+  await p.click('#exit-view')
+  await settled()
+  await p.locator(tile+':focus').waitFor()
+  assert.equal(await p.evaluate(()=>scrollY),y)
+  assert.equal(await p.evaluate(()=>flights.length),entries)
+  await p.emulateMedia({reducedMotion:'reduce'})
+  await p.locator(image).click()
+  await p.waitForSelector('#photo svg')
+  await p.click('#exit-view')
+  assert.equal(await p.evaluate(()=>flights.length),entries)
+  assert(!await p.locator('#viewer').isVisible())
+  await p.emulateMedia({reducedMotion:'no-preference'})
 }
 
 async function filteredGallery(){
@@ -248,6 +342,7 @@ async function filteredGallery(){
   await p.fill('#search','no such panel')
   await p.click('[data-action=reset]')
   assert.equal(await p.locator('.tile').count(),4)
+  await checkMotion(p)
   await checkGlass(p)
   const cdp=await p.context().newCDPSession(p)
   await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]})
@@ -498,6 +593,7 @@ async function physicalScale(){
   try{await next}finally{release()}
   assert.deepEqual(ids,changes.map(item=>item[1]).reverse())
   await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
+  await expectPills(p)
   await p.close()
   await stop()
 }
@@ -589,6 +685,7 @@ async function concurrentEditors(){
   const propose=size=>study(root,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':size}}})
   const a=propose('120x55'),b=propose('180x55')
   await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
+  await expectPills(p)
   assert.equal(await p.inputValue('#asset'),'pending diagram')
   await p.click('[data-tab=reviews]')
   await p.fill('#reason','for this proposal only')
@@ -720,7 +817,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: sliding choices, single-image transitions, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

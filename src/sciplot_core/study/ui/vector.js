@@ -29,6 +29,7 @@ function paging(frame,step) {
     frame.classList.remove('tracking')
     frame.style.translate=''
   }
+  reduced.addEventListener('change',settle)
   function move(dx,time) {
     const gap=time-last, amount=Math.abs(dx), dir=Math.sign(dx)
     // A slow tail can include large gaps. Require a new burst after
@@ -75,15 +76,16 @@ function paging(frame,step) {
   }
 }
 
-export function canvasView(step,pins) {
+export function canvasView(step,pins,onZoom) {
   const frame=$('#viewport'), photo=$('#photo'), markers=$('#markers')
   const slider=$('#zoom'), percent=$('#percent')
   const swipe=paging(frame,step)
   let scale=1,x=0,y=0,drag,gesture,snap
   const clamp=(n,b)=>Math.max(-b,Math.min(n,b))
   function paint(rect) {
-    const box=photo.firstElementChild?.viewBox.baseVal
-    if(!box)return
+    const child=photo.firstElementChild
+    const box=child?.viewBox?.baseVal || (child && {width:child.naturalWidth,height:child.naturalHeight})
+    if(!box?.width||!box.height)return
     const frameBox=rect||frame.getBoundingClientRect()
     const {width,height,left,top}=scale===1?pins.area(frameBox.width,frameBox.height,box.width/box.height):
       {width:frameBox.width,height:frameBox.height,left:0,top:0}
@@ -106,6 +108,7 @@ export function canvasView(step,pins) {
     const cy=event?event.clientY-box.top-box.height/2:0
     x=cx+(x-cx)*next/scale
     y=cy+(y-cy)*next/scale
+    if(next>1)onZoom()
     scale=next
     slider.value=100*scale
     slider.style.setProperty('--fill',(scale-1)*100/3+'%')
@@ -159,7 +162,7 @@ export function canvasView(step,pins) {
     paint()
   }
   photo.onlostpointercapture=()=>{drag=null}
-  photo.onclick=pins.anchor
+  photo.onclick=e=>{if(photo.firstElementChild?.viewBox)pins.anchor(e)}
   frame.onclick=e=>{if(e.target===frame)pins.dismiss()}
   const observer=new ResizeObserver(()=>paint())
   observer.observe(frame)
@@ -172,6 +175,16 @@ export function canvasView(step,pins) {
       photo.replaceChildren()
       pins.dismiss()
       zoom(1)
+    },
+    // Reuse the decoded preview so motion never waits for vector transport.
+    preview(thumbnail){
+      const img=new Image()
+      img.alt=''
+      img.draggable=false
+      img.onload=()=>{if(img.parentNode===photo)paint()}
+      img.src=thumbnail.currentSrc||thumbnail.src
+      photo.replaceChildren(img)
+      paint()
     },
     show(raw,label,pin){
       const svg=drawing(raw)

@@ -21,10 +21,11 @@ export function annotations(write) {
     active=null
     located=false
     focused=false
+    card.inert=true
     card.hidden=true
     layer.querySelector('.pending')?.remove()
     const marker=layer.querySelector('.active')
-    marker?.classList.remove('active')
+    marker?.classList.remove('active','pulse')
     marker?.removeAttribute('aria-current')
   }
   // Only a deliberate jump from the list may change the fit. A hover must
@@ -92,6 +93,10 @@ export function annotations(write) {
     return b
   }
   function open(pin,focus,locate=false) {
+    if(active===pin&&focus){
+      text.focus({preventScroll:true})
+      return
+    }
     close()
     mode(false)
     active=pin
@@ -101,12 +106,17 @@ export function annotations(write) {
     const i=pin.id?pins.findIndex(p=>p.id===pin.id):pins.length
     const b=pin.id?layer.children[i]:dot(pin,i)
     b.classList.add('active')
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      b.classList.add('pulse')
+      b.onanimationend=b.onanimationcancel=()=>b.classList.remove('pulse')
+    }
     b.setAttribute('aria-current','true')
     remove.hidden=!pin.id
     const label=pinLabel(pin.target)
     badge.textContent=label||''
     badge.hidden=!label
     text.value=pin.text
+    card.inert=false
     card.hidden=false
     place()
     if(focus)text.focus({preventScroll:true})
@@ -158,7 +168,12 @@ export function annotations(write) {
   $('#cancel-pin').onclick=close
   point.onclick=()=>{close();mode(!frame.classList.contains('pointing'))}
   function sync(name,rows) {
-    if(panel!==name){close();mode(false)}
+    if(panel!==name){
+      close()
+      mode(false)
+      // An outgoing editor must never float over the next drawing.
+      for(const motion of card.getAnimations())motion.cancel()
+    }
     if(name===panel&&JSON.stringify(rows)===JSON.stringify(pins))return
     panel=name
     pins=rows

@@ -19,6 +19,7 @@
   --choice: #fff;
   --alert: #b34026;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring:var(--ease);
   --gap: clamp(12px,2.5vw,32px);
   --header: 74px;
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
@@ -26,6 +27,9 @@
   background: var(--bg);
   color: var(--ink);
   scroll-padding-top: calc(var(--header) + 34px);
+}
+@supports (transition-timing-function:linear(0, 0.52 22%, 0.88 46%, 1.025 72%, 1)) {
+  :root {--spring:linear(0, 0.52 22%, 0.88 46%, 1.025 72%, 1)}
 }
 :root[data-theme=dark] {
   color-scheme: dark;
@@ -147,6 +151,24 @@ header { position:sticky; top:max(10px,env(safe-area-inset-top)); z-index:4; dis
   color: var(--ink); background: var(--choice); font-weight: 620;
   box-shadow: inset 0 1px 0 #ffffff38, 0 1px 4px #0002, 0 3px 12px #00000009;
 }
+/* Registered lengths let the spring overshoot while the pill stays in its track. */
+@property --pill-x {syntax:"<length>";inherits:false;initial-value:0px}
+@property --pill-width {syntax:"<length>";inherits:false;initial-value:0px}
+nav.segment,.scope {position:relative;isolation:isolate}
+:is(nav.segment,.scope) button {position:relative;z-index:1}
+:is(nav.segment,.scope) button:active:enabled {transform:none}
+:is(nav.segment,.scope) button[aria-pressed=true] {background:transparent;box-shadow:none}
+.selection-pill {
+  position:absolute;pointer-events:none;inset-block:3px;
+  width:var(--pill-width);max-width:calc(100% - 2px);
+  left:clamp(1px,var(--pill-x),100% - var(--pill-width) - 1px);
+  border-radius:calc(var(--control) - 3px);background:var(--choice);
+  box-shadow:inset 0 1px 0 #ffffff38,0 1px 4px #0002,0 3px 12px #00000009
+}
+@media(prefers-reduced-motion:no-preference) {
+  .selection-pill.sliding {transition:--pill-x 270ms var(--spring),--pill-width 270ms var(--spring)}
+  .selection-pill.untyped.sliding {transition-property:left,width}
+}
 #count { font-size: 11px; padding: 2px 5px; min-width: 18px; border-radius: 12px }
 .actions { justify-self:end; gap:4px }
 .actions button, .viewer-bar button { padding: 0; width: 36px; height: 36px; color: var(--ink) }
@@ -267,12 +289,13 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 #finalize[aria-checked=true] {background:var(--ink);color:var(--bg)}
 #viewport {position:relative;width:100%;min-height:0;overscroll-behavior:contain;
   user-select:none;-webkit-user-select:none;z-index:2}
-#viewport:not(.tracking) {transition:translate .32s var(--ease)}
+#viewport:not(.tracking) {transition:translate .26s var(--ease)}
 #viewport.magnified {overflow:clip;border-radius:16px}
 #photo {position:absolute;overflow:hidden;border-radius:16px;background:white;color:#000;
   box-shadow:0 1px 2px #0000000a,0 8px 24px #0000000d;touch-action:none}
 [data-theme=dark] #photo {box-shadow:0 2px 4px #0003,0 10px 32px #0005}
 #photo:empty,#photo:empty+#markers {visibility:hidden}
+#photo > img {height:100%;object-fit:contain;pointer-events:none}
 #photo > svg {display:block;width:100%;height:100%;font-variant-numeric:normal}
 #viewport.pointing #photo g:is([id^="series-"],#legend,#axes,#inset):hover {
   filter:drop-shadow(0 0 .85px #0071e3a8)}
@@ -339,6 +362,25 @@ dialog[open]:has(#note-conflict:not([hidden])) {grid-template-rows:auto minmax(0
   #dock,.viewer-bar {gap:4px}
   .viewer-bar button,.viewer-bar a,.pager button {min-width:30px}
 }
+
+/* Only the figure travels. Leave text and controls live and paint a single
+   image throughout, even when the preview and the SVG have different ratios. */
+:root[data-flight] {view-transition-name:none}
+:root[data-flight]::view-transition {pointer-events:none}
+:root[data-flight]::view-transition-group(sciplot-figure) {
+  animation-duration:260ms;animation-timing-function:var(--ease);overflow:hidden;
+  border-radius:14px;background:#fff;box-shadow:var(--shade)
+}
+:root[data-flight]::view-transition-old(sciplot-figure),
+:root[data-flight]::view-transition-new(sciplot-figure) {
+  animation:none;mix-blend-mode:normal;object-fit:contain;width:100%;height:100%
+}
+:root[data-flight=in]::view-transition-old(sciplot-figure),
+:root[data-flight=out]::view-transition-new(sciplot-figure) {display:none}
+#viewer.capturing,#viewer.capturing::backdrop {opacity:0}
+:root[data-flight] #markers {visibility:hidden}
+#viewer.leaving::backdrop {opacity:0;transition:opacity 180ms ease-out}
+#viewer.leaving > * {pointer-events:none}
 
 /* Review */
 .review { display:flex; flex-direction:column; min-height:calc(100dvh - var(--header) - 64px) }
@@ -526,7 +568,37 @@ figcaption {margin-bottom:10px;font-weight:530}
   :root,:root[data-theme=dark] {--quiet:var(--ink)}
   button, input, select {outline:1px solid currentColor}
 }
-@media (prefers-reduced-motion:reduce) { * { transition: none !important } }
+/* The closed state cannot intercept a second tap during a discrete exit. */
+[popover].exiting:not(:popover-open) {display:block;z-index:5}
+#recent {transform-origin:top left}
+#options {transform-origin:top right}
+#group-menu {transform-origin:top center}
+:is(#recent,#options,#group-menu):not(:popover-open),#pin-form[hidden] {pointer-events:none}
+@media(prefers-reduced-motion:no-preference) {
+  :is(#recent,#options,#group-menu,#pin-form) {
+    transition:opacity 200ms var(--ease),scale 200ms var(--spring);
+    transition:opacity 200ms var(--ease),scale 200ms var(--spring),
+      display 200ms allow-discrete,overlay 200ms allow-discrete
+  }
+  :is(#recent,#options,#group-menu):not(:popover-open),#pin-form[hidden] {opacity:0;scale:.968}
+  @starting-style {
+    :is(#recent,#options,#group-menu):popover-open,#pin-form:not([hidden]) {opacity:0;scale:.968}
+  }
+  .panel-card {transition:translate 180ms var(--ease),box-shadow 180ms var(--ease)}
+  @media(hover:hover) and (pointer:fine) {
+    .panel-card:hover {translate:0 -2px}
+  }
+  .marker.pulse::after {
+    content:"";grid-area:1/1;width:14px;height:14px;border-radius:50%;pointer-events:none;
+    border:2px solid #0071e3aa;animation:pin-pulse 280ms var(--ease) both
+  }
+  #viewer.dimmed :is(.viewer-bar,#dock) {opacity:.55;transition:opacity 200ms var(--ease)}
+}
+@keyframes pin-pulse {from {opacity:.8;scale:.65} to {opacity:0;scale:2.6}}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {transition:none !important;animation:none !important}
+  button:active:enabled {transform:none}
+}
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active) {
   .glass, #viewer::backdrop { background:var(--surface); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:var(--shade) }
   #viewer::backdrop { background:var(--bg) }

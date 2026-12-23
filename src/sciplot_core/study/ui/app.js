@@ -47,6 +47,9 @@ document.addEventListener('localechange',()=>{
   document.querySelectorAll('#options input').forEach((el,i)=>el.checked=formats[i])
   $('#more').focus({preventScroll:true})
 })
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let jumpMotion
+reducedMotion.addEventListener('change',()=>jumpMotion?.cancel())
 const finder=galleryControls(area=>{
   if(area==='si')collapsed=false
   filter()
@@ -55,8 +58,8 @@ const finder=galleryControls(area=>{
   if(!tile)return
   tile.scrollIntoView()
   tile.focus({preventScroll:true})
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    tile.animate([{opacity:.5},{opacity:1}],{duration:240})
+  jumpMotion?.cancel()
+  if(!reducedMotion.matches)jumpMotion=tile.animate([{opacity:.5},{opacity:1}],{duration:240})
 })
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header', entry.target.offsetHeight + 'px')
@@ -247,7 +250,7 @@ function figures() {
 }
 
 const present=lightbox({
-  files:true, write:context, report:notify,
+  files:true, write:context, report:notify, closed:closePanel,
   image:async name=>{
     const res=await fetch('/api/svg/'+url(name)+'.svg?epoch='+state.study_epoch+'&v='+state.generation)
     if(!res.ok)throw Error((await res.json()).message)
@@ -270,8 +273,7 @@ function openPanel(name,order=visible,destination) {
   inspect(destination)
   if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
-viewer.onclose=()=>{
-  if(viewer.open)return
+function closePanel(){
   if(redrawGallery)render(opener||{})
   else if(tab==='figures'&&opener)restoreFocus(opener,visible)
   if(tab==='compose'){
@@ -450,7 +452,7 @@ document.addEventListener('click',e => {
       }
     })
   }
-  if (name) return openPanel(name)
+  if (name) return openPanel(name,visible,{panel:name,thumbnail:e.target.closest('img')})
   if (button.dataset.comment) return openPanel(button.dataset.comment,visible,{...button.dataset})
   if (target==='reviews' || action==='review')return choose(active()?.proposal_id)
   if (target) return selectTab(target)
