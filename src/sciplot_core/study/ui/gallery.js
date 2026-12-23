@@ -1,31 +1,56 @@
 import { t, bindLabels } from './i18n.js'
-import { $, html, icon, url } from './common.js'
+import { $, html, icon } from './common.js'
+import { pinLabel } from './pins.js'
 
-function cardInfo(p,state) {
-  const name=p.name
-  const note=state.context.panel_notes[name] || state.context.panel_pins[name]?.length
-  const locked=state.locked_panels.includes(name)
+function pinEntry(name,pin,index) {
+  const label=pinLabel(pin.target)
+  return `<button class="pin-entry" data-comment="${html(name)}" data-pin="${html(pin.id)}">
+    <span class="pin-label">${icon('pin')}${t('定点批注')} ${index+1}${label?' · '+html(label):''}</span>
+    <span class="pin-summary">${html(pin.text)}</span></button>`
+}
+
+function panelCard(p,state,anchor,src,list,expanded) {
+  const name=p.name, locked=state.locked_panels.includes(name)
+  const note=state.context.panel_notes[name]||'', pins=state.context.panel_pins[name]||[]
+  const hasNote=!!note.trim(), annotated=hasNote||pins.length>0
   const status={stale:t('待刷新'),statistics_pending:t('待复核')}[p.status]
-  return {
-    label:name+(locked?' ' + t('已锁定'):'')+(note?' ' + t('有批注'):'')+(status?' '+status:''),
-    caption:`<b>${html(name)}</b><span class="badges row">${note?icon('note'):''}${locked?icon('lock'):''}
-      ${status?`<span class="danger">${status}</span>`:''}</span>`
+  const label=[name,locked&&t('已锁定'),annotated&&t('有批注'),status].filter(Boolean).join(' · ')
+  const tile=`<button class="tile" data-panel="${html(name)}" ${anchor} title="${html(name)}" aria-label="${html(label)}">
+    <img loading="lazy" alt="" draggable="false" ${src?`src="${html(src)}"`:''}>
+    <span class="caption row"><b>${html(name)}</b>${locked?icon('lock'):''}
+      ${status?`<span class="danger">${status}</span>`:''}</span></button>`
+  if(!list){
+    const shortcut=annotated?`<button class="annotation-link" data-comment="${html(name)}"
+      ${hasNote?'':`data-pin="${html(pins[0].id)}"`} aria-label="${html(name)} · ${hasNote?t('整图批注'):t('定点批注')}">${icon('note')}</button>`:''
+    return `<article class="panel-card">${tile}${shortcut}</article>`
   }
+  const whole=hasNote?`<button class="note-body" data-comment="${html(name)}">${html(note)}</button>`:''
+  const extra=pins.length>1?`<details data-extra="${html(name)}" ${expanded?'open':''}>
+    <summary data-more="${html(name)}"><span>${t('另 {n} 条').replace('{n}',pins.length-1)}</span><span>${t('收起')}</span>${icon('down')}</summary>
+    ${pins.slice(1).map((pin,i)=>pinEntry(name,pin,i+1)).join('')}</details>`:''
+  return `<article class="note-row">${tile}${whole}${pins.length?pinEntry(name,pins[0],0):''}${extra}</article>`
 }
 
-export function panelCard(p,state,anchor='',src='') {
-  const [w,h]=p.panel_size.split('x')
-  const info=cardInfo(p,state)
-  return `<button class="tile" data-panel="${html(p.name)}" ${anchor}
-      title="${html(p.name)}" aria-label="${html(info.label)}" style="--span:${p.span}">
-      <img loading="lazy" width="${w*10}" height="${h*10}" alt="" draggable="false" ${src?`src="${src}"`:''}>
-      <span class="caption row">${info.caption}</span></button>`
-}
-
-export function panelsView(groups,state) {
-  const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
-    `/api/preview/${url(p.name)}.png?v=${state.generation}&epoch=${state.study_epoch}`)).join(''))
-  return `<div class="grid">${rows.join('')}</div>`
+// The viewer may stay open across a refresh or the removal of a note.
+// Return to the exact trigger when possible, then to the surviving figure.
+export function galleryTarget(root,{panel,comment,pin,more}) {
+  const name=panel||comment||more
+  if(!name)return
+  const key=CSS.escape(name)
+  if(more){
+    const summary=root.querySelector(`[data-more="${key}"]`)
+    if(summary)return summary
+  }
+  if(comment){
+    const match=pin?`[data-pin="${CSS.escape(pin)}"]`:':not([data-pin])'
+    const entry=root.querySelector(`[data-comment="${key}"]${match}`)
+    if(entry){
+      const details=entry.closest('details')
+      if(details)details.open=true
+      return entry
+    }
+  }
+  return root.querySelector(`[data-panel="${key}"]`)
 }
 
 export function navigate(tile,key) {
@@ -60,7 +85,17 @@ const normalize = s => s.toLowerCase().replace(/\s+/g,'')
 // to the matching card, while the embedded host loads only the chosen group.
 export function galleryControls(change,jump) {
   const tools=$('#tools'), search=$('#search'), row=$('#gallery-tools'), menu=$('#group-menu')
-  const flags=new Set()
+  const flags=new Set(), expanded=new Set()
+  document.addEventListener('toggle',e=>{
+    const name=e.target.dataset?.extra
+    if(name)e.target.open?expanded.add(name):expanded.delete(name)
+  },true)
+  function view(groups,state,preview){
+    const list=flags.has('note')
+    const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
+      preview?.(p.name),list,expanded.has(p.name))).join(''))
+    return `<div class="${list?'note-list':'grid'}">${rows.join('')}</div>`
+  }
   let scope='all', query=''
   row.innerHTML='<div class="scope"><button data-scope="all"><span data-label>全部</span></button>'+
     '<button data-scope="body"><span data-label>正文</span></button><button data-scope="si">SI</button></div>'+
@@ -94,6 +129,7 @@ export function galleryControls(change,jump) {
   function reset(){
     scope='all'
     flags.clear()
+    expanded.clear()
     search.value=query=''
     expand(false)
   }
@@ -169,7 +205,7 @@ export function galleryControls(change,jump) {
       const panels=g.panels.filter(p=>{
         if(flags.has('lock')&&!state.locked_panels.includes(p.name))return false
         const note=panel_notes[p.name]?.trim(), pins=panel_pins[p.name]||[]
-        if(text && !normalize([g.title,g.id,p.name,p.rule_id,note,...pins.map(pin=>pin.text),...p.samples,
+        if(text && !normalize([g.title,g.id,p.name,p.rule_id,note,...pins.flatMap(pin=>[pin.text,pinLabel(pin.target)]),...p.samples,
           ...p.samples.map(id=>state.samples?.[id]?.label)].join(' ')).includes(text))return false
         const annotated=!!(note||pins.length)
         if(annotated)count++
@@ -207,5 +243,5 @@ export function galleryControls(change,jump) {
     }
     return shown
   }
-  return {results,reset,hide,canFold:()=>!query&&!flags.size}
+  return {results,view,reset,hide,notes:()=>flags.has('note'),canFold:()=>!query&&!flags.size}
 }

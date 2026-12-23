@@ -75,18 +75,22 @@ export function installGlass() {
   svg.setAttribute('aria-hidden','true')
   svg.style.cssText='position:absolute;top:0;left:0;width:0;height:0;pointer-events:none'
   document.body.append(svg)
-  const layers=[...document.querySelectorAll('.glass')]
+  const layers=new Map()
+  let serial=0
+  function clear(el){
+    svg.querySelector('#'+layers.get(el))?.remove()
+    el.style.removeProperty('--lens')
+    delete el.dataset.lens
+  }
   const observer=new ResizeObserver(entries=>{
     for(const {target:el} of entries){
       const w=el.offsetWidth,h=el.offsetHeight
-      if(!w || !h || reduced.matches)continue
-      const id='sciplot-lens-'+layers.indexOf(el)
+      const id=layers.get(el)
+      if(!id || !w || !h || reduced.matches)continue
       const radius=parseFloat(getComputedStyle(el).borderTopLeftRadius)
       const size=[w,h,radius].join('-')
       if(el.dataset.lens===size)continue
-      el.style.removeProperty('--lens')
-      delete el.dataset.lens
-      document.getElementById(id)?.remove()
+      clear(el)
       // Cap allocations even for an exceptionally long menu or notification.
       if(!radius || w*h>500000)continue
       const filter=document.createElementNS(svg.namespaceURI,'filter')
@@ -107,7 +111,7 @@ export function installGlass() {
       try { map.src=rimMap(w,h,radius) }
       catch { continue }
       map.decode().then(()=>{
-        if(reduced.matches||!filter.isConnected)return
+        if(reduced.matches||!filter.isConnected||!el.isConnected)return
         image.setAttribute('href',map.src)
         el.dataset.lens=size
         el.style.setProperty('--lens','url(#'+id+') blur(4px) saturate(180%)')
@@ -115,15 +119,37 @@ export function installGlass() {
       svg.append(filter)
     }
   })
-  function update(){
-    observer.disconnect()
-    svg.replaceChildren()
-    for(const el of layers){
-      el.style.removeProperty('--lens')
-      delete el.dataset.lens
-      if(!reduced.matches)observer.observe(el)
+  function register(el){
+    if(layers.has(el) || !el.isConnected)return
+    layers.set(el,'sciplot-lens-'+serial++)
+    if(el.hasAttribute('data-lens'))clear(el)
+    if(!reduced.matches)observer.observe(el)
+  }
+  document.querySelectorAll('.glass').forEach(register)
+  // Only inspect newly mounted HTML subtrees. The figure SVG and the lens
+  // filters themselves can contain thousands of nodes.
+  new MutationObserver(records=>{
+    for(const el of layers.keys()){
+      if(el.isConnected && el.matches('.glass'))continue
+      observer.unobserve(el)
+      clear(el)
+      layers.delete(el)
+    }
+    for(const record of records){
+      if(record.type==='attributes' && record.target.matches('.glass'))register(record.target)
+      for(const node of record.addedNodes){
+        if(!(node instanceof HTMLElement))continue
+        if(node.matches('.glass'))register(node)
+        node.querySelectorAll('.glass').forEach(register)
+      }
+    }
+  }).observe(document.body,{childList:true,subtree:true,attributeFilter:['class']})
+  reduced.onchange=()=>{
+    for(const el of layers.keys()){
+      if(reduced.matches){
+        observer.unobserve(el)
+        clear(el)
+      }else observer.observe(el)
     }
   }
-  reduced.onchange=update
-  update()
 }

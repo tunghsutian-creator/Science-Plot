@@ -93,31 +93,133 @@ async function checkSides(root){
   assert.equal(await root.locator('.proof .compare img').count(),2)
 }
 const filteredPaper=path.join(tmp,'Filtered')
+async function checkGlass(p){
+  await p.locator('header[data-lens]').waitFor()
+  await p.evaluate(()=>{
+    const holder=document.createElement('div')
+    holder.id='dynamic'
+    const menu=document.createElement('div')
+    menu.className='glass'
+    menu.popover='auto'
+    menu.style.width='146px'
+    menu.textContent='SciPlot'
+    holder.append(menu)
+    document.body.append(holder)
+    menu.showPopover()
+  })
+  const menu=p.locator('#dynamic [data-lens]')
+  await menu.waitFor()
+  const lens=await menu.evaluate(el=>el.style.getPropertyValue('--lens').match(/#([\w-]+)/)[1])
+  assert.equal(await p.locator('#'+lens).count(),1)
+  const size=await menu.getAttribute('data-lens')
+  await menu.evaluate(el=>el.style.width='196px')
+  await p.waitForFunction(size=>{
+    const layer=document.querySelector('#dynamic [data-lens]')
+    return layer&&layer.dataset.lens!==size
+  },size)
+  await menu.evaluate(el=>el.classList.remove('glass'))
+  await p.locator('#'+lens).waitFor({state:'detached'})
+  await p.locator('#dynamic [popover]').evaluate(el=>el.classList.add('glass'))
+  await menu.waitFor()
+  const next=await menu.evaluate(el=>el.style.getPropertyValue('--lens').match(/#([\w-]+)/)[1])
+  await p.locator('#dynamic').evaluate(el=>el.remove())
+  await p.locator('#'+next).waitFor({state:'detached'})
+  assert(await p.locator('header[data-lens]').isVisible())
+}
+
+async function checkPinLink(host,edit){
+  const current=edit?'检查横轴单位':'复核横轴单位'
+  const more=host.locator('[data-more=S1a]')
+  assert.match(await more.innerText(),/另 1 条/)
+  assert.equal(await host.locator('.pin-entry:visible').count(),1)
+  assert.match(await host.locator('.pin-label').first().innerText(),/E2/)
+  await more.press('Enter')
+  const pin=host.locator('details .pin-entry')
+  await pin.waitFor()
+  assert.match(await pin.innerText(),/坐标轴/)
+  await pin.click()
+  await host.locator('#photo svg').waitFor()
+  await host.locator('.marker.active:focus').waitFor()
+  assert.equal(await host.locator('.marker.active').textContent(),'2')
+  assert.equal(await host.locator('#pin-text').inputValue(),current)
+  assert.equal(await host.locator('#pin-target').textContent(),'坐标轴')
+  const card=await host.locator('#pin-form').boundingBox(), plot=await host.locator('#photo').boundingBox()
+  assert(card.y>=plot.y+plot.height||card.x>=plot.x+plot.width||
+    card.y+card.height<=plot.y||card.x+card.width<=plot.x)
+  if(edit){
+    await host.locator('#pin-text').fill('复核横轴单位')
+    await host.locator('#pin-text').press('Enter')
+    await host.locator('#pin-form').waitFor({state:'hidden'})
+  }else{
+    assert.equal(await host.locator('#position').textContent(),'1/1')
+    await host.locator('.marker.active').press('Escape')
+    assert(await host.locator('#pin-form').isHidden())
+  }
+  await host.locator('#exit-view').click()
+  // Native dialog focus can return to the old row before the close event redraws it.
+  await host.locator('details .pin-entry:focus').filter({hasText:'复核横轴单位'}).waitFor()
+  await more.click()
+  assert.equal(await host.locator('.pin-entry:visible').count(),1)
+}
+
 async function filteredGallery(){
   const root=filteredPaper
   setup(root,'Filtered','Y')
   const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
   accept({kind:'create',figures:['Fig1b','Fig2a','S1a'].map(name=>({
-    name,panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]
+    name,panel_size:({Fig1b:'120x55',Fig2a:'180x55'})[name]||'60x55',
+    rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]
   }))})
   accept({kind:'grid',grid:[
     {id:'Fig1',title:'First',panels:['Fig1a','Fig1b']},
     {id:'Fig2',title:'Second',panels:['Fig2a']},
     {id:'SI',title:'Extra',panels:['S1a']}
   ]})
-  study(root,'context',{selected_panel:'Fig2a',note:'second'})
-  study(root,'context',{selected_panel:'S1a',add_pin:{x:.5,y:.5,text:'extra'}})
+  const whole='second <b> & '+('long note '.repeat(24))+'end'
+  study(root,'context',{selected_panel:'Fig2a',note:whole})
+  study(root,'context',{selected_panel:'S1a',add_pin:{x:.55,y:.31,target:'series-E2',text:'extra'}})
+  study(root,'context',{selected_panel:'S1a',add_pin:{x:.26,y:.85,target:'axes',text:'检查横轴单位'}})
   study(root,'context',{selected_panel:'Fig1b',note:'first',lock:'Fig1a'})
   await start(root)
   const p=await page()
   await p.goto(url)
   await p.click('#tools')
   const notes=p.locator('[data-flag=note]')
+  for(const width of [420,699,700,760,1099,1100,1280]){
+    await p.setViewportSize({width,height:860})
+    const columns=await p.locator('.grid').first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length)
+    assert.equal(columns,width<700?2:width<1100?3:4)
+    assert(await p.locator('.tile img').evaluateAll(images=>images.every(im=>
+      Math.abs(im.offsetHeight-images[0].offsetHeight)<=1 && Math.abs(im.offsetWidth-images[0].offsetWidth)<=1 &&
+      getComputedStyle(im).objectFit==='contain')))
+  }
+  assert.equal(await p.locator('.panel-card>.annotation-link').count(),3)
+  assert.equal(await p.locator('.tile button').count(),0)
+  await p.locator('[data-panel=Fig1b]').focus()
+  await p.keyboard.press('Tab')
+  await p.locator('.annotation-link[data-comment=Fig1b]:focus').waitFor()
+  await p.keyboard.press('Enter')
+  await p.locator('#note:focus').waitFor()
+  assert.equal(await p.inputValue('#note'),'first')
+  await p.keyboard.press('Escape')
+  await p.locator('.annotation-link[data-comment=Fig1b]:focus').waitFor()
   await notes.click()
+  assert.equal(await p.locator('.note-row').count(),3)
+  const body=p.locator('.note-body[data-comment=Fig2a]')
+  assert.equal(await body.textContent(),whole)
+  assert.equal(await body.locator('b').count(),0)
+  await body.click()
+  await p.locator('#note:focus').waitFor()
+  await p.click('#exit-view')
+  await p.locator('.note-body[data-comment=Fig2a]:focus').waitFor()
+  await checkPinLink(p,true)
+  await p.evaluate(()=>window.scrollTo(0,0))
   for(const width of [420,760,1280]){
     await p.setViewportSize({width,height:860})
     assert(await p.locator('.toolbar').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.offsetHeight<=54))
     assert((await p.locator('.tile').first().boundingBox()).y<220)
+    assert((await p.locator('.note-list').boundingBox()).width<=820)
+    assert(await body.evaluate(b=>b.scrollHeight<=b.clientHeight&&b.scrollWidth<=b.clientWidth))
   }
   for(const [scope,n] of [['all',3],['body',2],['si',1],['all',3]]){
     await p.locator('[data-scope='+scope+']').press('Enter')
@@ -146,6 +248,7 @@ async function filteredGallery(){
   await p.fill('#search','no such panel')
   await p.click('[data-action=reset]')
   assert.equal(await p.locator('.tile').count(),4)
+  await checkGlass(p)
   const cdp=await p.context().newCDPSession(p)
   await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]})
   await p.waitForFunction(()=>getComputedStyle(document.querySelector('header')).backdropFilter==='none')
@@ -200,6 +303,7 @@ async function embedded(){
   await app.locator('[data-scope=si]').click()
   assert(await app.locator('#group-picker').isHidden())
   assert.equal(await app.locator('.tile').getAttribute('data-panel'),'S1a')
+  await checkPinLink(app,false)
   await p.setViewportSize({width:1280,height:860})
   await open(A,'Alpha')
   await app.locator('.tile').click()
@@ -616,7 +720,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: filters, focus, embedded paging, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

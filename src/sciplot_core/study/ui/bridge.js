@@ -230,10 +230,11 @@ async function renderApp(ticket) {
     }
     return
   }
-  content.className='grid'
-  content.innerHTML=group.panels.map(p=>panelCard(p,study)).join('')
-  for(const b of content.children)b.onclick=()=>openDetail(b.dataset.panel)
-  for(const b of content.children){
+  content.innerHTML=finder.view([group],study)
+  for(const b of content.querySelectorAll('[data-panel],[data-comment]')){
+    b.onclick=()=>openDetail(b.dataset.panel||b.dataset.comment,slides,{...b.dataset})
+  }
+  for(const b of content.querySelectorAll('.tile')){
     const src=await imageFor(b.dataset.panel)
     if(ticket!==epoch)return
     b.querySelector('img').src=src
@@ -250,12 +251,14 @@ const finder=galleryControls(filterApp,index=>{
   $('#content .tile')?.focus({preventScroll:true})
 })
 let slides=[],writing=Promise.resolve(),writeCount=0, refreshCards=false
-function openDetail(name,order=slides) {
+let appOpener
+function openDetail(name,order=slides,destination) {
   if(!name)return
+  if(!$('#viewer').open)appOpener=destination
   selected=name
   $('#notice').textContent=''
   slides=order
-  presentApp.show(study,name,slides)
+  presentApp.show(study,name,slides,destination)
   if(writeCount||study.context.selected_panel!==name){
     const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
     writeApp({selected_panel:name,selected_group:group.id})
@@ -278,13 +281,19 @@ const presentApp=lightbox({
   write:writeApp
 })
 installGlass()
-$('#viewer').addEventListener('close',()=>{
-  if(!refreshCards||$('#viewer').open)return
-  refreshCards=false
-  if(mode!=='sheets')return
-  const before=document.activeElement.dataset.panel
+function redrawCards(focus){
   show(mode)
-  if(before)($(`[data-panel="${CSS.escape(before)}"]`)||$('#content button'))?.focus({preventScroll:true})
+  if(focus?.panel||focus?.comment||focus?.more)
+    (galleryTarget($('#content'),focus)||$('#content button')||$('#tools')).focus({preventScroll:true})
+}
+$('#viewer').addEventListener('close',()=>{
+  if($('#viewer').open)return
+  if(mode==='sheets'){
+    if(refreshCards)redrawCards(appOpener)
+    else if(appOpener)galleryTarget($('#content'),appOpener)?.focus({preventScroll:true})
+  }
+  refreshCards=false
+  appOpener=null
 })
 async function appError(err,request){
   if(request!==transition)return
@@ -317,17 +326,9 @@ function writeApp(data,done){
     $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
-    const name=data.selected_panel||data.lock||data.unlock
-    const card=name&&document.querySelector(`.tile[data-panel="${CSS.escape(name)}"]`)
-    if(card){
-      const panel=study.grid.flatMap(g=>g.panels).find(p=>p.name===name)
-      const info=cardInfo(panel,study)
-      card.setAttribute('aria-label',info.label)
-      card.querySelector('.caption').innerHTML=info.caption
-    }
     if(mode==='sheets' && (done||data.lock||data.unlock)){
       refreshCards=$('#viewer').open
-      if(!refreshCards)show(mode)
+      if(!refreshCards)redrawCards(document.activeElement.dataset)
     }
     if($('#viewer').open)presentApp.show(study,selected,slides)
   }).catch(err=>appError(err,request)).catch(alertError).finally(()=>writeCount--)

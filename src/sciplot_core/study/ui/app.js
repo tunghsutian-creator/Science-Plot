@@ -5,7 +5,7 @@ import { connectPapers } from './switcher.js'
 import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
 import { $, url, icon, installGlass } from './common.js'
-import { panelsView, navigate, galleryControls } from './gallery.js'
+import { galleryTarget, navigate, galleryControls } from './gallery.js'
 bindLabels($('header'))
 bindLabels($('#recent'))
 const mountComposer=composer()
@@ -215,12 +215,13 @@ function render(focus = document.activeElement.dataset) {
   }
 }
 function restoreFocus(focus,previous) {
-  const key = ['reset','fold'].includes(focus.action) ? 'action' : focus.panel && 'panel'
-  if (!key) return
-  let target = main.querySelector(`[data-${key}="${CSS.escape(focus[key])}"]`)
-  if (!target && key==='panel') {
-    const index = Math.min(previous.indexOf(focus.panel),visible.length-1)
-    target = main.querySelectorAll('[data-panel]')[index]
+  const action=['reset','fold'].includes(focus.action)
+  const name=focus.panel||focus.comment||focus.more
+  if(!name&&!action)return
+  let target=action?main.querySelector(`[data-action="${focus.action}"]`):galleryTarget(main,focus)
+  if(!target&&name){
+    const index=Math.min(previous.indexOf(name),visible.length-1)
+    target=main.querySelectorAll('[data-panel]')[index]
   }
   const next = target || main.querySelector('[data-action=reset]') || $('#tools')
   next.focus({preventScroll:true})
@@ -230,6 +231,10 @@ function figures() {
   const groups=finder.results(state,collapsed)
   if(!state.figure_count)return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
   if(!groups.length)return `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
+  if(finder.notes()){
+    visible=groups.flatMap(g=>g.panels.map(p=>p.name))
+    return finder.view(groups,state,preview)
+  }
   return [false,true].map(si=>{
     const rows=groups.filter(g=>g.si===si)
     if(!rows.length)return ''
@@ -237,7 +242,7 @@ function figures() {
     if(!fold)visible.push(...rows.flatMap(g=>g.panels.map(p=>p.name)))
     const toggle=si&&finder.canFold() ? `<button data-action="fold" aria-expanded="${!fold}">
       ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
-    return `<section class="group">${toggle}${fold?'':panelsView(rows,state)}</section>`
+    return `<section class="group">${toggle}${fold?'':finder.view(rows,state,preview)}</section>`
   }).join('')
 }
 
@@ -251,24 +256,24 @@ const present=lightbox({
   step:delta=>openPanel(slides[slides.indexOf(current)+delta])
 })
 installGlass()
-function inspect() {
+function inspect(destination) {
   if(!group(current))return viewer.close()
-  present.show(state,current,slides)
+  present.show(state,current,slides,destination)
 }
-function openPanel(name,order=visible) {
+function openPanel(name,order=visible,destination) {
   if(!name||!group(name))return
   if(!viewer.open){
     slides=order.slice()
-    opener=name
+    opener=destination||{panel:name}
   }
   current=name
-  inspect()
+  inspect(destination)
   if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
 viewer.onclose=()=>{
   if(viewer.open)return
-  if(redrawGallery)render({panel:opener})
-  else if(tab==='figures')restoreFocus({panel:opener},visible)
+  if(redrawGallery)render(opener||{})
+  else if(tab==='figures'&&opener)restoreFocus(opener,visible)
   if(tab==='compose'){
     if(main.dataset.grid!==state.grid_hash||main.dataset.generation!==String(state.generation))render()
     main.querySelector('.slot[aria-pressed=true]')?.focus({preventScroll:true})
@@ -283,10 +288,11 @@ document.addEventListener('keydown', e => {
   const tile = e.target.closest('.tile')
   if (key.startsWith('arrow')) {
     e.preventDefault()
-    navigate(tile,key)
+    const origin=tile||e.target.closest('.note-row,.panel-card')?.querySelector('.tile')
+    navigate(origin,key)
     return
   }
-  if (!tile && e.target.closest('button,a')) return
+  if (!tile && e.target.closest('button,a,summary')) return
   const name = tile?.dataset.panel || (visible.includes(selected()) ? selected() : visible[0])
   if (!name || e.repeat) return
   if (key==='l') context({[locked(name) ? 'unlock' : 'lock']:name})
@@ -445,6 +451,7 @@ document.addEventListener('click',e => {
     })
   }
   if (name) return openPanel(name)
+  if (button.dataset.comment) return openPanel(button.dataset.comment,visible,{...button.dataset})
   if (target==='reviews' || action==='review')return choose(active()?.proposal_id)
   if (target) return selectTab(target)
   if (next) {

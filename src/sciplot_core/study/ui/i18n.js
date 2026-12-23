@@ -36,6 +36,8 @@ const english={
   "图组": "Groups",
   "关闭搜索": "Close search",
   "给 AI 的批注": "Notes for AI",
+  "另 {n} 条": "{n} more",
+  "收起": "Show less",
   "已锁定": "Locked",
   "正在导出本页…": "Exporting page…",
   "请等待当前操作完成": "Wait for the current action to finish.",

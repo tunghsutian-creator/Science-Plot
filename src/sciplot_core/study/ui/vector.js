@@ -84,14 +84,16 @@ export function canvasView(step,pins) {
   function paint(rect) {
     const box=photo.firstElementChild?.viewBox.baseVal
     if(!box)return
-    const {width,height}=rect||frame.getBoundingClientRect()
+    const frameBox=rect||frame.getBoundingClientRect()
+    const {width,height,left,top}=scale===1?pins.area(frameBox.width,frameBox.height,box.width/box.height):
+      {width:frameBox.width,height:frameBox.height,left:0,top:0}
     if(!width||!height)return
     const fit=Math.min(width/box.width,height/box.height)
     const w=box.width*fit, h=box.height*fit
     x=clamp(x,w*(scale-1)/2)
     y=clamp(y,h*(scale-1)/2)
     const bounds={width:w*scale+'px',height:h*scale+'px',
-      left:(width-w*scale)/2+x+'px',top:(height-h*scale)/2+y+'px'}
+      left:left+(width-w*scale)/2+x+'px',top:top+(height-h*scale)/2+y+'px'}
     Object.assign(photo.style,bounds)
     Object.assign(markers.style,bounds)
     pins.place()
@@ -159,7 +161,9 @@ export function canvasView(step,pins) {
   photo.onlostpointercapture=()=>{drag=null}
   photo.onclick=pins.anchor
   frame.onclick=e=>{if(e.target===frame)pins.dismiss()}
-  new ResizeObserver(()=>paint()).observe(frame)
+  const observer=new ResizeObserver(()=>paint())
+  observer.observe(frame)
+  observer.observe($('#pin-form'))
   return {
     clear(closed=false){
       if(closed)swipe.reset()
@@ -169,11 +173,12 @@ export function canvasView(step,pins) {
       pins.dismiss()
       zoom(1)
     },
-    show(raw,label){
+    show(raw,label,pin){
       const svg=drawing(raw)
       svg.setAttribute('aria-label',label)
       svg.setAttribute('role','img')
       photo.replaceChildren(svg)
+      if(pin)pins.reveal(pin)
       paint()
       swipe.arrive()
     }

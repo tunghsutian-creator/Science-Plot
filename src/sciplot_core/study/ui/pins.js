@@ -1,12 +1,17 @@
 import { t } from './i18n.js'
 import { $ } from './common.js'
 
+export function pinLabel(target) {
+  if(target?.startsWith('series-'))return target.slice(7)
+  return {legend:t('图例'),axes:t('坐标轴'),inset:t('放大窗')}[target]||''
+}
+
 // Markers move with the artwork. The editor stays at screen size, inside the viewport.
 export function annotations(write) {
   const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
   const badge=$('#pin-target')
-  let panel, pins=[], active, focused, hide
+  let panel, pins=[], active, focused, hide, located
   function mode(on) {
     point.setAttribute('aria-pressed',on)
     frame.classList.toggle('pointing',on)
@@ -14,10 +19,26 @@ export function annotations(write) {
   function close() {
     clearTimeout(hide)
     active=null
+    located=false
     focused=false
     card.hidden=true
     layer.querySelector('.pending')?.remove()
-    layer.querySelector('.active')?.classList.remove('active')
+    const marker=layer.querySelector('.active')
+    marker?.classList.remove('active')
+    marker?.removeAttribute('aria-current')
+  }
+  // Only a deliberate jump from the list may change the fit. A hover must
+  // never move the plot beneath the pointer. Use existing margins first.
+  function area(width,height,ratio) {
+    const full={left:0,top:0,width,height}
+    if(!located)return full
+    const dx=card.offsetWidth+42, dy=card.offsetHeight+42
+    if(width-height*ratio>=2*dx || height-width/ratio>=2*dy)return full
+    const side=Math.min(width-dx,height*ratio)
+    const vertical=Math.min(width,(height-dy)*ratio)
+    if(Math.max(side,vertical)<Math.min(width,height*ratio)*.5)return full
+    if(side>vertical)return {...full,width:width-dx,left:active.x<.5?dx:0}
+    return {...full,height:height-dy,top:active.y<.5?dy:0}
   }
   function place() {
     if(!layer.childElementCount)return
@@ -35,8 +56,8 @@ export function annotations(write) {
       let dx=x-bw/2, dy=y-34
       if(above||below){
         dy=above&&(!below||y<h/2)?Math.min(top-12,y-34)-bh:Math.max(top+height+12,y+34)
-      }else if(left>=bw*.8&&Math.min(x-left,left+width-x)<bw){
-        dx=x<w/2?left-bw-12:left+width+12
+      }else if(left>=bw+20||w-left-width>=bw+20){
+        dx=left>=bw+20&&(x<w/2||w-left-width<bw+20)?Math.min(left-12,x-32)-bw:Math.max(left+width+12,x+32)
       }else if(x>=bw+44||w-x>=bw+44){
         dx=x>=bw+44&&(x<w/2||w-x<bw+44)?x-bw-36:x+36
       }else{
@@ -70,23 +91,30 @@ export function annotations(write) {
     layer.append(b)
     return b
   }
-  function open(pin,focus) {
+  function open(pin,focus,locate=false) {
     close()
     mode(false)
     active=pin
     pending(saving===pin)
-    focused=focus
+    located=locate
+    focused=focus||locate
     const i=pin.id?pins.findIndex(p=>p.id===pin.id):pins.length
     const b=pin.id?layer.children[i]:dot(pin,i)
     b.classList.add('active')
+    b.setAttribute('aria-current','true')
     remove.hidden=!pin.id
-    const label=pin.target?.startsWith('series-')?pin.target.slice(7):{legend:t('图例'),axes:t('坐标轴'),inset:t('放大窗')}[pin.target]
+    const label=pinLabel(pin.target)
     badge.textContent=label||''
     badge.hidden=!label
     text.value=pin.text
     card.hidden=false
     place()
     if(focus)text.focus({preventScroll:true})
+    if(locate)b.focus({preventScroll:true})
+  }
+  function reveal(id) {
+    const pin=pins.find(p=>p.id===id)
+    if(pin)open(pin,false,true)
   }
   let saving
   function pending(busy){
@@ -129,7 +157,6 @@ export function annotations(write) {
   remove.onclick=()=>save({remove_pin:active.id})
   $('#cancel-pin').onclick=close
   point.onclick=()=>{close();mode(!frame.classList.contains('pointing'))}
-  new ResizeObserver(place).observe(card)
   function sync(name,rows) {
     if(panel!==name){close();mode(false)}
     if(name===panel&&JSON.stringify(rows)===JSON.stringify(pins))return
@@ -143,6 +170,7 @@ export function annotations(write) {
       if(i<0)close()
       else {
         layer.children[i].classList.add('active')
+        layer.children[i].setAttribute('aria-current','true')
         if(saving!==active&&text.value===active.text){
           active=pins[i]
           text.value=active.text
@@ -164,5 +192,5 @@ export function annotations(write) {
     mode(false)
     return true
   }
-  return {sync,anchor,dismiss,place}
+  return {sync,anchor,dismiss,place,reveal,area}
 }

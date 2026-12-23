@@ -130,17 +130,20 @@ export function lightbox({write,step,image,report,files=false}) {
   async function load(id) {
     try{
       const raw=await image(name)
-      if(id===revision)canvas.show(raw,name)
+      if(id===revision&&dialog.open)canvas.show(raw,name,id.pin)
     }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
   }
-  function show(state,panel,slides) {
+  function show(state,panel,slides,destination) {
     const key=JSON.stringify([state.project_file,panel,state.generation])
     if(key!==draftKey){note.blur();pins.dismiss()}
     name=panel
     generation=state.generation
     draftKey=key
     const index=slides.indexOf(name), locked=state.locked_panels.includes(name)
-    if(!dialog.open)dialog.showModal()
+    if(!dialog.open){
+      revision=null
+      dialog.showModal()
+    }
     $('#position').textContent=`${index+1}/${slides.length}`
     $('#previous').disabled=index===0
     $('#following').disabled=index===slides.length-1
@@ -154,13 +157,13 @@ export function lightbox({write,step,image,report,files=false}) {
       $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query
       $('#get-svg').download=name+'.svg'
     }
-    const id=draftKey
-    if(id!==revision) {
-      revision=id
+    if(key!==revision?.key) {
+      // A second visit to the same panel must not reuse an earlier request.
+      revision={key,pin:destination?.pin}
       canvas.clear()
       clearTimeout(feedback)
       $('#annotation > svg').outerHTML=icon('note')
-      load(id)
+      load(revision)
     }
     savedNote=state.context.panel_notes[name]??''
     const value=drafts.get(draftKey)?.text??savedNote
@@ -168,6 +171,7 @@ export function lightbox({write,step,image,report,files=false}) {
     clear.hidden=!value
     compareNote()
     pins.sync(name,state.context.panel_pins[name]??[])
+    if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})
   }
   return {show,
     pending(state){

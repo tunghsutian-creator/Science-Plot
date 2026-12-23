@@ -133,7 +133,7 @@ export function composer() {
           <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${plateHeight(cells)>3?action('trim',t('减行')):''}${action('append',t('加行'),'add')}
             ${canExport?action('export',t('导出本页')):''}</div>
         </div>
-        ${board(cells,spec,c.id)}
+        <div class="board-space">${board(cells,spec,c.id)}</div>
       </div>
       <div class="studio card">
         <div class="selection">${inspector()}</div>
