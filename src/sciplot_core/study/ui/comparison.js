@@ -50,7 +50,7 @@ function differences(info) {
     <summary>${t('参数变化')}</summary><ul class="change">${changes}</ul></details>` : ''
 }
 export function comparisonSwitch(mode,enabled) {
-  return `<div class="segment glass row" role="group" aria-label="${t('对比方式')}">
+  return `<div class="segment row" role="group" aria-label="${t('对比方式')}">
     <button data-mode="both" aria-pressed="${mode==='both'}">${t('并排')}</button>
     <button data-mode="curtain" aria-pressed="${mode==='curtain'}" ${enabled?'':`disabled title="${t('仅适用于等尺寸对比')}"`}>${t('卷帘')}</button></div>`
 }
@@ -66,7 +66,7 @@ export function setComparison(root,mode) {
 function pair(mode,key,name,views,geometry='') {
   const value=splits.get(key)??50
   return `<div class="compare ${mode==='both'?'both':'wipe'}" style="${geometry}--split:${value}%">
-    ${views}<i><span class="glass">${icon('slide')}</span></i>
+    ${views}<i><span class="wipe-handle">${icon('slide')}</span></i>
     <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} ${t('卷帘分割位置')}">
   </div>`
 }
@@ -137,7 +137,7 @@ export function review(p,reviews,mode,feedback,spec) {
       before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
       after:`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}
-    <div class="footer glass"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
+    <div class="footer"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
       <div class="row controls"><button class="reject" data-action="reject">${icon('cross')}${t('驳回')}</button>
       <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button></div></div>
   </section>`

@@ -21,7 +21,7 @@ function controls(files) {
         <button class="save" aria-label="保存批注" title="保存批注">${icon('send')}</button></div>
     </div>
   </div>
-  <div id="note-conflict" class="glass" role="alert" hidden>
+  <div id="note-conflict" role="alert" hidden>
     <span></span><div class="row"><button id="keep-note">${t('采用对方批注')}</button><button id="replace-note">${t('保存我的修改')}</button></div>
   </div>
   <div id="dock" class="glass row">

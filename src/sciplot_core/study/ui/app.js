@@ -4,8 +4,8 @@ import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
 import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
-import { $, html, url, icon } from './common.js'
-import { panelsView, navigate } from './gallery.js'
+import { $, url, icon, installGlass } from './common.js'
+import { panelsView, navigate, galleryControls } from './gallery.js'
 bindLabels($('header'))
 bindLabels($('#recent'))
 const mountComposer=composer()
@@ -17,19 +17,12 @@ const operations = new Set()
 let navigation=0
 let redrawGallery=false, settling=0
 let tab = 'figures', mode = 'curtain', reviewId, current, opener
-let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
-const flags = new Set()
+let collapsed = false, visible = [], slides = []
 const feedback = new Map()
 const locked = name => state.locked_panels.includes(name)
-const note = name => state.context.panel_notes[name]?.trim() || ''
-const pins = name => state.context.panel_pins[name] ?? []
-const annotated = name => !!(note(name) || pins(name).length)
 const selected = () => state.context.selected_panel
 const group = name => state.grid.find(g => g.panels.some(p => p.name === name))
 const active = () => state.reviews.find(p => p.proposal_id === (reviewId ?? state.context.selected_proposal)) ?? state.reviews[0]
-const isSI = g => /^(si($|[\s_.\d-])|s\d|fig(?:ure)?\s*s\d|supplement|supporting|补充|附图)/i.test(g.id) ||
-  /^(si\b|supplement|supporting|补充|附图)/i.test(g.title)
-const label = g => g.id.replace(/^fig(?:ure)?\s*(\d+)$/i,'Fig $1')
 const preview = (name, kind = 'preview') => `/api/${kind}/${url(name)}.png?v=${state.generation}&epoch=${state.study_epoch}`
 
 for (const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon))
@@ -54,14 +47,17 @@ document.addEventListener('localechange',()=>{
   document.querySelectorAll('#options input').forEach((el,i)=>el.checked=formats[i])
   $('#more').focus({preventScroll:true})
 })
-$('#tools').onclick = () => {
-  expanded = !expanded
-  render()
-  if (expanded) {
-    window.scrollTo(0,0)
-    $('#search').focus({preventScroll:true})
-  }
-}
+const finder=galleryControls(area=>{
+  if(area==='si')collapsed=false
+  filter()
+},index=>{
+  const tile=$('#g'+index)
+  if(!tile)return
+  tile.scrollIntoView()
+  tile.focus({preventScroll:true})
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    tile.animate([{opacity:.5},{opacity:1}],{duration:240})
+})
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header', entry.target.offsetHeight + 'px')
 }).observe($('header'))
@@ -114,10 +110,8 @@ async function refresh() {
     tab='figures'
     mode='curtain'
     historical=reviewId=current=opener=rebuildIssue=null
-    expanded=collapsed=redrawGallery=false
-    scope='all'
-    query=''
-    flags.clear()
+    collapsed=redrawGallery=false
+    finder.reset()
     feedback.clear()
     navigation++
     window.scrollTo(0,0)
@@ -130,13 +124,14 @@ async function refresh() {
     tab='figures'
     navigation++
   }
+  if(!state)$('#more').disabled=false
   state = next
   render()
 }
 function selectTab(next) {
   navigation++
   historical = null
-  expanded = false
+  finder.hide()
   $('#options').hidePopover()
   tab = next
   render()
@@ -195,20 +190,10 @@ function render(focus = document.activeElement.dataset) {
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
   showUpstream()
-  const groups=state.grid.filter(g=>g.panels.length)
-  const scopes=groups.some(isSI)&&groups.some(g=>!isSI(g))
-  if(!scopes)scope='all'
-  const tools=$('#tools')
-  tools.hidden = tab !== 'figures' || !groups.length
-  tools.innerHTML=icon('search')
-  tools.title=t('搜索分图（/）')
-  tools.setAttribute('aria-label',tools.title)
-  tools.setAttribute('aria-expanded',expanded)
-  tools.classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
+  if(tab!=='figures')finder.hide()
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
-  const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
-  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures(scopes)
+  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
   if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
     image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
@@ -218,20 +203,19 @@ function render(focus = document.activeElement.dataset) {
       `/api/proposal/${id}/${side}/${url(name)}.png` : preview(name),active()).catch(err=>notify(err.message))
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
-  if (offset && $('.jumps')) $('.jumps').scrollLeft = offset
   if (viewer.open) {
     slides = slides.filter(group)
     inspect()
   }
   if (tab==='figures' && !viewer.open) restoreFocus(focus,previous)
   const next = editing && !viewer.open && document.getElementById(field.id)
-  if (next && next.selectionStart !== null) {
+  if (next && next!==field && next.selectionStart !== null) {
     next.focus({preventScroll:true})
     next.setSelectionRange(field.selectionStart,field.selectionEnd)
   }
 }
 function restoreFocus(focus,previous) {
-  const key = focus.action==='reset' ? 'action' : ['scope','flag','panel'].find(k=>focus[k])
+  const key = ['reset','fold'].includes(focus.action) ? 'action' : focus.panel && 'panel'
   if (!key) return
   let target = main.querySelector(`[data-${key}="${CSS.escape(focus[key])}"]`)
   if (!target && key==='panel') {
@@ -241,63 +225,20 @@ function restoreFocus(focus,previous) {
   const next = target || main.querySelector('[data-action=reset]') || $('#tools')
   next.focus({preventScroll:true})
 }
-const normalize = s => s.toLowerCase().replace(/\s+/g,'')
-function matches(g, p, text) {
-  if (flags.has('lock') && !locked(p.name)) return false
-  return !text || normalize([g.title,g.id,p.name,p.rule_id,note(p.name),...pins(p.name).map(pin=>pin.text),...p.samples,
-    ...p.samples.map(id => state.samples[id]?.label)].join(' ')).includes(text)
-}
-function gallery() {
-  visible = []
-  const text = normalize(query)
-  let todos = 0
-  const jumps = []
-  const items = [false,true].map(si => {
-    if (scope !== 'all' && si !== (scope === 'si')) return ''
-    const canFold = si && !query && !flags.size
-    const fold = canFold && collapsed
-    const groups = state.grid.flatMap((g,index) => {
-      if (isSI(g)!==si) return []
-      const matching = g.panels.filter(p=>matches(g,p,text))
-      const noted = matching.filter(p=>annotated(p.name))
-      todos += noted.length
-      const panels = flags.has('note') ? noted : matching
-      return panels.length ? [{...g,index,panels}] : []
-    })
-    if (!groups.length) return ''
-    if (!fold) for (const g of groups) {
-      visible.push(...g.panels.map(p=>p.name))
-      jumps.push(`<button data-jump="${g.index}" title="${html(g.title)}">${html(label(g))}</button>`)
-    }
-    const toggle = canFold ? `<button data-action="fold" aria-expanded="${!fold}">
+function figures() {
+  visible=[]
+  const groups=finder.results(state,collapsed)
+  if(!state.figure_count)return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
+  if(!groups.length)return `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
+  return [false,true].map(si=>{
+    const rows=groups.filter(g=>g.si===si)
+    if(!rows.length)return ''
+    const fold=rows[0].folded
+    if(!fold)visible.push(...rows.flatMap(g=>g.panels.map(p=>p.name)))
+    const toggle=si&&finder.canFold() ? `<button data-action="fold" aria-expanded="${!fold}">
       ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
-    return `<section class="group">${toggle}${fold ? '' : panelsView(groups,state)}</section>`
+    return `<section class="group">${toggle}${fold?'':panelsView(rows,state)}</section>`
   }).join('')
-  return {
-    galleryContent:items || `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`,
-    jumps:jumps.length>1 ? `<div class="jumps">${jumps.join('')}</div>` : '',
-    buttons:['note','lock'].filter(k=>flags.has(k)||(k==='note'?todos:state.locked_panels.length))
-      .map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? t('待 AI 修改')+' '+todos : t('已锁定')}</button>`).join('')
-  }
-}
-function figures(scopes) {
-  if (!state.figure_count) {
-    visible = []
-    return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
-  }
-  const {galleryContent,jumps,buttons} = gallery()
-  const filtered = query || flags.size || scope!=='all'
-  const toolbar = expanded || scopes || jumps || buttons || filtered
-  if(!toolbar)return `<div id="groups">${galleryContent}</div>`
-  return `<div class="toolbar row ${expanded ? 'expanded' : ''}">
-    ${scopes?`<div class="scope">${Object.entries({all:t('全部'),body:t('正文'),si:'SI'}).map(([id,text]) =>
-      `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>`:''}
-    ${jumps}
-    <div class="filters">
-      ${expanded?`<label class="search">${icon('search')}<input id="search" type="search" aria-label="${t('搜索分图')}" placeholder="${t('搜索分图')}" title="${t('搜索分图（/）')}" value="${html(query)}"></label>`:''}
-      ${buttons}
-    </div>
-    ${!expanded && filtered && visible.length?`<button class="clear" data-action="reset">${t('清除筛选')}</button>`:''}</div><div id="groups">${galleryContent}</div>`
 }
 
 const present=lightbox({
@@ -309,6 +250,7 @@ const present=lightbox({
   },
   step:delta=>openPanel(slides[slides.indexOf(current)+delta])
 })
+installGlass()
 function inspect() {
   if(!group(current))return viewer.close()
   present.show(state,current,slides)
@@ -337,19 +279,7 @@ document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
   const key = e.key.toLowerCase()
   if(viewer.open)return
-  if(key==='escape'&&expanded) {
-    e.preventDefault()
-    $('#tools').click()
-    $('#tools').focus({preventScroll:true})
-    return
-  }
   if(tab!=='figures'||e.target.matches('textarea,input,select'))return
-  if (key==='/' && state.figure_count) {
-    e.preventDefault()
-    if (!expanded && $('#tools').offsetWidth) $('#tools').click()
-    $('#search').focus()
-    return
-  }
   const tile = e.target.closest('.tile')
   if (key.startsWith('arrow')) {
     e.preventDefault()
@@ -463,33 +393,19 @@ async function perform(button, run, proposal) {
   }
 }
 function filter() {
-  render()
-  window.scrollTo(0,0)
-}
-function search(field) {
-  if (query===field.value) return
-  query = field.value
-  $('#tools').classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
-  // Keep the native search editor and its undo history intact.
-  const {galleryContent,jumps,buttons} = gallery()
-  const filters = $('.filters')
-  $('.jumps')?.remove()
-  filters.insertAdjacentHTML('beforebegin',jumps)
-  filters.querySelectorAll('[data-flag]').forEach(button=>button.remove())
-  filters.insertAdjacentHTML('beforeend',buttons)
-  $('#groups').innerHTML = galleryContent
+  const focus=document.activeElement.dataset, previous=visible
+  main.innerHTML=figures()
+  restoreFocus(focus,previous)
   window.scrollTo(0,0)
 }
 document.addEventListener('input',e => {
   const input = e.target
-  if (input.id === 'search' && !e.isComposing) search(input)
   if (input.id === 'reason') feedback.set(active().proposal_id,input.value)
 })
 // A proposal arriving over SSE must not replace the active IME editor.
 document.addEventListener('compositionstart',() => { composing = true })
-document.addEventListener('compositionend',e => {
+document.addEventListener('compositionend',() => {
   composing = false
-  if (e.target.id === 'search') search(e.target)
   if (pending) sync()
 })
 document.addEventListener('change',e => {
@@ -505,7 +421,7 @@ document.addEventListener('change',e => {
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
   if (!button || !state || button.disabled || viewer.contains(button)) return
-  const {action,tab:target,mode:next,panel:name,flag,scope:area,jump,undo} = button.dataset
+  const {action,tab:target,mode:next,panel:name,undo} = button.dataset
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
     const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
@@ -535,28 +451,8 @@ document.addEventListener('click',e => {
     mode = next
     return setComparison(main,mode)
   }
-  if (area) {
-    scope = area
-    if (area === 'si') collapsed = false
-    return filter()
-  }
-  if (flag) {
-    if (flags.has(flag)) flags.delete(flag)
-    else flags.add(flag)
-    return filter()
-  }
-  if (jump) {
-    const tile = $('#g'+jump)
-    tile.scrollIntoView()
-    tile.focus({preventScroll:true})
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      tile.animate([{opacity:.5},{opacity:1}],{duration:320})
-    return
-  }
   if (action==='reset') {
-    scope = 'all'
-    query = ''
-    flags.clear()
+    finder.reset()
     return filter()
   }
   if (action==='fold') {

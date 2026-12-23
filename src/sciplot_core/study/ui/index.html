@@ -20,15 +20,16 @@
       <h1><button id="papers" popovertarget="recent" aria-label="切换论文"><span id="title">SciPlot</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button></h1>
     </div>
+    <label class="search" hidden><input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" autocomplete="off"></label>
     <nav class="segment row" aria-label="工作台">
       <button data-tab="figures" data-icon="gallery" aria-pressed="true"><span data-label>分图</span></button>
       <button data-tab="compose" data-icon="sheet"><span data-label>拼版</span></button>
       <button data-tab="reviews" data-icon="compare" hidden><span data-label>待审</span><span id="count" hidden></span></button>
     </nav>
     <div class="row actions">
-      <button id="tools" hidden aria-expanded="false"></button>
+      <button id="tools" hidden aria-controls="search" aria-expanded="false"></button>
       <button id="theme" aria-label="切换主题"></button>
-      <button id="more" data-icon="more" popovertarget="options" aria-label="导出与更多" title="导出与更多"></button>
+      <button id="more" disabled data-icon="more" popovertarget="options" aria-label="导出与更多" title="导出与更多"></button>
     </div>
   </header>
   <div id="recent" class="glass" popover>
@@ -41,8 +42,10 @@
   </div>
   <div id="options" popover class="glass"></div>
   <div id="upstream" class="glass row" role="status" hidden></div>
+  <div id="gallery-tools" class="toolbar row" hidden></div>
+  <div id="group-menu" class="glass" popover></div>
   <main></main>
   <dialog id="viewer" aria-labelledby="panel-title"></dialog>
-  <div id="toast" role="status" hidden></div>
+  <div id="toast" class="glass" role="status" hidden></div>
 </body>
 </html>

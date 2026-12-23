@@ -3,13 +3,14 @@
 <title>SciPlot</title><style>
 /*css*/
 :root { font-family:var(--font-sans,-apple-system,"PingFang SC",sans-serif) }
-body { background:var(--color-background-primary,var(--bg)); color:var(--color-text-primary,var(--ink)); min-height:100vh }
-#app-language {justify-self:end}
+body { min-height:100vh }
+#app-language {max-width:115px}
 #app-language select {font-size:13px;padding:6px 28px 6px 12px}
 #app-language svg {right:8px}
 #stage .footer .controls {display:flex}
 #review-count { font-variant-numeric:tabular-nums }
-#stage { max-width:1080px; margin:0 auto; padding:22px 0 }
+#stage { max-width:1080px; margin:0 auto; padding:16px 0 }
+#gallery-tools {max-width:1080px}
 #tools-app .select { min-width:0; max-width:100% }
 #tools-app select { min-width:130px; font-size:14px; padding-inline:16px 32px }
 #commands:has(#tools-app:empty) {display:none}
@@ -27,12 +28,18 @@ body { background:var(--color-background-primary,var(--bg)); color:var(--color-t
 #notice { text-align:center; padding:10px; color:var(--alert) }
 dialog #notice {position:absolute;bottom:125px;z-index:3;justify-self:center;background:var(--card);box-shadow:var(--shade);border-radius:16px}
 #notice:empty {display:none}
-@media(max-width:700px){ #app-language {grid-area:1/2} header nav.segment {width:100%} }
 </style>
-<header class="glass"><h1>SciPlot</h1><nav class="segment row">
+<header class="glass">
+<div class="identity"><h1>SciPlot</h1></div>
+<label class="search" hidden><input id="search" type="search" aria-label="搜索分图" placeholder="搜索分图" autocomplete="off"></label>
+<nav class="segment row">
 <button id="sheets"><span data-label>分图</span></button><button id="compose"><span data-label>拼版</span></button><button id="review" hidden><span data-label>待审</span> <span id="review-count"></span></button>
-</nav><div id="app-language" class="select"></div></header>
+</nav><div class="row actions">
+<button id="tools" hidden aria-controls="search" aria-expanded="false"></button>
+<div id="app-language" class="select"></div></div></header>
 <div id="notice" role="alert"></div>
+<div id="gallery-tools" class="toolbar row" hidden></div>
+<div id="group-menu" class="glass" popover></div>
 <main id="stage">
 <div id="commands" class="row">
 <div id="tools-app" class="row"></div>

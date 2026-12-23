@@ -79,6 +79,7 @@ async function load(data) {
   if(ticket!==transition)return
   if($('#viewer').open)$('#viewer').close()
   if(paper!==target){imagesApp.clear();reasons.clear()}
+  finder.reset()
   paper=target
   reviewID=data.app.proposal_id
   study=next
@@ -90,6 +91,7 @@ async function load(data) {
 function show(next) {
   if(!study)return
   mode=next
+  if(mode!=='sheets')finder.hide()
   const ticket=++epoch
   $('#notice').textContent=''
   $('h1').textContent=study.title
@@ -176,7 +178,7 @@ async function renderApp(ticket) {
     }
     if(r.plates.length)await paintBoard(content,imageFor,r)
     if(ticket!==epoch)return
-    content.insertAdjacentHTML('beforeend',`<div class="footer glass">
+    content.insertAdjacentHTML('beforeend',`<div class="footer">
       <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>
       <button value="accept" class="primary" ${r.stale?'disabled':''}>${names.length>1?t('采纳整组'):t('采纳')}</button></div></div>`)
     $('.footer').dataset.id=proposal_id
@@ -216,15 +218,18 @@ async function renderApp(ticket) {
     }
     return
   }
-  const groups=study.grid.filter(g=>g.panels.length)
-  const group=groups.find(g=>g===study.grid[groupIndex])||groups[0]
+  const groups=finder.results(study,false,groupIndex)
+  const group=groups.find(g=>g.index===groupIndex)||groups[0]
   slides=group ? group.panels.map(p=>p.name) : []
   if(!group){
-    content.innerHTML=`<div class="empty">${study.reviews.length?t('请在待审中核对建图方案'):t('等待建图')}</div>`;return
+    if(study.grid.some(g=>g.panels.length)){
+      content.innerHTML=`<div class="empty"><button data-action="reset">${t('清除筛选')}</button></div>`
+      content.querySelector('button').onclick=()=>{finder.reset();filterApp();$('#tools').focus()}
+    }else{
+      content.innerHTML=`<div class="empty">${study.reviews.length?t('请在待审中核对建图方案'):t('等待建图')}</div>`
+    }
+    return
   }
-  if(groups.length>1)select(groups.map(g=>g.title),groups.indexOf(group),i=>{
-    groupIndex=study.grid.indexOf(groups[i]);selected=null;show(mode)
-  })
   content.className='grid'
   content.innerHTML=group.panels.map(p=>panelCard(p,study)).join('')
   for(const b of content.children)b.onclick=()=>openDetail(b.dataset.panel)
@@ -234,7 +239,17 @@ async function renderApp(ticket) {
     b.querySelector('img').src=src
   }
 }
-let slides=[],writing=Promise.resolve(),writeCount=0
+function filterApp(){
+  selected=null
+  show('sheets')
+  window.scrollTo(0,0)
+}
+const finder=galleryControls(filterApp,index=>{
+  groupIndex=index
+  filterApp()
+  $('#content .tile')?.focus({preventScroll:true})
+})
+let slides=[],writing=Promise.resolve(),writeCount=0, refreshCards=false
 function openDetail(name,order=slides) {
   if(!name)return
   selected=name
@@ -261,6 +276,15 @@ const presentApp=lightbox({
   },
   report:message=>alertError(Error(message)),
   write:writeApp
+})
+installGlass()
+$('#viewer').addEventListener('close',()=>{
+  if(!refreshCards||$('#viewer').open)return
+  refreshCards=false
+  if(mode!=='sheets')return
+  const before=document.activeElement.dataset.panel
+  show(mode)
+  if(before)($(`[data-panel="${CSS.escape(before)}"]`)||$('#content button'))?.focus({preventScroll:true})
 })
 async function appError(err,request){
   if(request!==transition)return
@@ -300,6 +324,10 @@ function writeApp(data,done){
       const info=cardInfo(panel,study)
       card.setAttribute('aria-label',info.label)
       card.querySelector('.caption').innerHTML=info.caption
+    }
+    if(mode==='sheets' && (done||data.lock||data.unlock)){
+      refreshCards=$('#viewer').open
+      if(!refreshCards)show(mode)
     }
     if($('#viewer').open)presentApp.show(study,selected,slides)
   }).catch(err=>appError(err,request)).catch(alertError).finally(()=>writeCount--)

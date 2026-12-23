@@ -92,6 +92,68 @@ async function checkSides(root){
   await root.locator('.warning').first().waitFor()
   assert.equal(await root.locator('.proof .compare img').count(),2)
 }
+const filteredPaper=path.join(tmp,'Filtered')
+async function filteredGallery(){
+  const root=filteredPaper
+  setup(root,'Filtered','Y')
+  const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
+  accept({kind:'create',figures:['Fig1b','Fig2a','S1a'].map(name=>({
+    name,panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]
+  }))})
+  accept({kind:'grid',grid:[
+    {id:'Fig1',title:'First',panels:['Fig1a','Fig1b']},
+    {id:'Fig2',title:'Second',panels:['Fig2a']},
+    {id:'SI',title:'Extra',panels:['S1a']}
+  ]})
+  study(root,'context',{selected_panel:'Fig2a',note:'second'})
+  study(root,'context',{selected_panel:'S1a',add_pin:{x:.5,y:.5,text:'extra'}})
+  study(root,'context',{selected_panel:'Fig1b',note:'first',lock:'Fig1a'})
+  await start(root)
+  const p=await page()
+  await p.goto(url)
+  await p.click('#tools')
+  const notes=p.locator('[data-flag=note]')
+  await notes.click()
+  for(const width of [420,760,1280]){
+    await p.setViewportSize({width,height:860})
+    assert(await p.locator('.toolbar').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.offsetHeight<=54))
+    assert((await p.locator('.tile').first().boundingBox()).y<220)
+  }
+  for(const [scope,n] of [['all',3],['body',2],['si',1],['all',3]]){
+    await p.locator('[data-scope='+scope+']').press('Enter')
+    assert.equal(await p.evaluate(()=>document.activeElement.dataset.scope),scope)
+    assert.equal(await notes.locator('span').textContent(),'给 AI 的批注 '+n)
+    assert.equal(await p.isVisible('#group-picker'),n>1)
+    assert.equal(await p.locator('.tile').count(),n)
+  }
+  await p.click('#group-picker')
+  await p.keyboard.press('Enter')
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.panel),'Fig1b')
+  assert.equal(await p.locator('.tile').count(),3)
+  await p.keyboard.press('Enter')
+  await p.click('#following')
+  await p.keyboard.press('Escape')
+  await p.locator('[data-panel="Fig1b"]:focus').waitFor()
+  await p.fill('#search','extra')
+  assert.equal(await notes.locator('span').textContent(),'给 AI 的批注 1')
+  assert(await p.isHidden('#group-picker'))
+  await p.fill('#search','')
+  await p.click('[data-flag=lock]')
+  assert.equal(await notes.locator('span').textContent(),'给 AI 的批注 0')
+  assert(await p.isVisible('[data-action=reset]'))
+  await notes.press('Enter')
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.flag),'lock')
+  await p.fill('#search','no such panel')
+  await p.click('[data-action=reset]')
+  assert.equal(await p.locator('.tile').count(),4)
+  const cdp=await p.context().newCDPSession(p)
+  await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]})
+  await p.waitForFunction(()=>getComputedStyle(document.querySelector('header')).backdropFilter==='none')
+  await p.click('#group-picker')
+  assert.equal(await p.locator('#group-menu').evaluate(el=>getComputedStyle(el).backdropFilter),'none')
+  await p.close()
+  await stop()
+}
 async function embedded(){
   const p=await page()
   let hold
@@ -126,6 +188,19 @@ async function embedded(){
       jsonrpc:'2.0',method:'ui/notifications/tool-result',params},'*'),params)
     await app.locator('h1').filter({hasText:title}).waitFor()
   }
+  await p.setViewportSize({width:420,height:860})
+  await open(filteredPaper,'Filtered')
+  await app.locator('[data-flag=note]').click()
+  await app.locator('#group-picker').click()
+  await app.locator('[data-jump="0"]').click()
+  await app.locator('[data-panel=Fig1b]').click()
+  assert.equal(await app.locator('#position').textContent(),'1/1')
+  assert(await app.locator('#following').isDisabled())
+  await app.locator('#exit-view').click()
+  await app.locator('[data-scope=si]').click()
+  assert(await app.locator('#group-picker').isHidden())
+  assert.equal(await app.locator('.tile').getAttribute('data-panel'),'S1a')
+  await p.setViewportSize({width:1280,height:860})
   await open(A,'Alpha')
   await app.locator('.tile').click()
   await app.locator('#note').fill('private A')
@@ -395,7 +470,8 @@ async function concurrentEditors(){
   assert(!await p.isEditable('#pin-text'))
   await p.press('#pin-text','Enter')
   await p.locator('#pin-form').waitFor({state:'hidden'})
-  await p.waitForLoadState('networkidle')
+  // The events stream stays open. Wait for the saved pin to replace its draft.
+  await p.locator('#markers .marker:not(.pending)').waitFor()
   assert.equal(pins.length,1)
   assert(pins[0].base_generation)
   await p.click('.marker')
@@ -524,6 +600,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await filteredGallery()
   await operationOrder()
   await concurrentEditors()
   await physicalScale()
@@ -539,7 +616,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: filters, focus, embedded paging, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

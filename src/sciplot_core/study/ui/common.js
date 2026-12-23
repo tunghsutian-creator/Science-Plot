@@ -36,3 +36,94 @@ function icon(key) {
     <path d="${paths[key]}"/></svg>`
 }
 export { $, html, url, sizes, icon }
+
+// A neutral centre and a rounded, inward-sampling rim. Only the control's
+// geometry enters this map. The browser samples the live backdrop itself.
+function rimMap(width,height,radius) {
+  const canvas=document.createElement('canvas')
+  canvas.width=width
+  canvas.height=height
+  const ctx=canvas.getContext('2d')
+  const pixels=ctx.createImageData(width,height)
+  const r=Math.min(radius,width/2,height/2), rim=Math.min(11,r)
+  for(let y=0;y<height;y++){
+    const dy=Math.max(r-y-.5,0)+Math.min(height-r-y-.5,0)
+    for(let x=0;x<width;x++){
+      const dx=Math.max(r-x-.5,0)+Math.min(width-r-x-.5,0)
+      const d=Math.sqrt(dx*dx+dy*dy)
+      const slope=Math.max(0,1-(r-d)/rim)
+      const bend=d ? 122*Math.min(1,slope*slope)/d : 0
+      const i=(y*width+x)*4
+      pixels.data[i]=128+dx*bend
+      pixels.data[i+1]=128+dy*bend
+      pixels.data[i+3]=255
+    }
+  }
+  ctx.putImageData(pixels,0,0)
+  return canvas.toDataURL()
+}
+
+// WebKit accepts the syntax without painting the SVG backdrop. Keep the
+// ordinary CSS material until a Chromium lens has actually loaded.
+export function installGlass() {
+  const blink=navigator.userAgentData?.brands.some(b=>b.brand==='Chromium') ||
+    /(?:Chrome|Chromium)\//.test(navigator.userAgent)
+  if(!blink || !window.SVGFEDisplacementMapElement ||
+     !CSS.supports('backdrop-filter','url(#lens) blur(4px)'))return
+  const reduced=matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more)')
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('aria-hidden','true')
+  svg.style.cssText='position:absolute;top:0;left:0;width:0;height:0;pointer-events:none'
+  document.body.append(svg)
+  const layers=[...document.querySelectorAll('.glass')]
+  const observer=new ResizeObserver(entries=>{
+    for(const {target:el} of entries){
+      const w=el.offsetWidth,h=el.offsetHeight
+      if(!w || !h || reduced.matches)continue
+      const id='sciplot-lens-'+layers.indexOf(el)
+      const radius=parseFloat(getComputedStyle(el).borderTopLeftRadius)
+      const size=[w,h,radius].join('-')
+      if(el.dataset.lens===size)continue
+      el.style.removeProperty('--lens')
+      delete el.dataset.lens
+      document.getElementById(id)?.remove()
+      // Cap allocations even for an exceptionally long menu or notification.
+      if(!radius || w*h>500000)continue
+      const filter=document.createElementNS(svg.namespaceURI,'filter')
+      filter.id=id
+      filter.setAttribute('color-interpolation-filters','sRGB')
+      filter.setAttribute('filterUnits','userSpaceOnUse')
+      filter.setAttribute('x',0)
+      filter.setAttribute('y',0)
+      filter.setAttribute('width',w)
+      filter.setAttribute('height',h)
+      // Percent dimensions inherit the zero-sized SVG viewport in Chromium.
+      filter.innerHTML='<feImage preserveAspectRatio="none" result="rim"/>'+
+        '<feDisplacementMap in="SourceGraphic" in2="rim" scale="28" xChannelSelector="R" yChannelSelector="G"/>'
+      const image=filter.firstElementChild
+      image.setAttribute('width',w)
+      image.setAttribute('height',h)
+      const map=new Image()
+      try { map.src=rimMap(w,h,radius) }
+      catch { continue }
+      map.decode().then(()=>{
+        if(reduced.matches||!filter.isConnected)return
+        image.setAttribute('href',map.src)
+        el.dataset.lens=size
+        el.style.setProperty('--lens','url(#'+id+') blur(4px) saturate(180%)')
+      }).catch(()=>filter.remove())
+      svg.append(filter)
+    }
+  })
+  function update(){
+    observer.disconnect()
+    svg.replaceChildren()
+    for(const el of layers){
+      el.style.removeProperty('--lens')
+      delete el.dataset.lens
+      if(!reduced.matches)observer.observe(el)
+    }
+  }
+  reduced.onchange=update
+  update()
+}
