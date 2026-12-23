@@ -196,7 +196,10 @@ function render(focus = document.activeElement.dataset) {
   if(tab!=='figures')finder.hide()
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   redrawGallery=tab==='figures'&&viewer.open
-  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures()
+  if (tab==='figures'&&!redrawGallery){
+    present.beforeRedraw()
+    main.innerHTML = figures()
+  }
   if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
     image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
@@ -250,7 +253,7 @@ function figures() {
 }
 
 const present=lightbox({
-  files:true, write:context, report:notify, closed:closePanel,
+  files:true, write:context, report:notify, closed:closePanel, preview, canReturn:()=>!redrawGallery,
   image:async name=>{
     const res=await fetch('/api/svg/'+url(name)+'.svg?epoch='+state.study_epoch+'&v='+state.generation)
     if(!res.ok)throw Error((await res.json()).message)

@@ -95,6 +95,7 @@ function show(next) {
   mode=next
   if(mode!=='sheets')finder.hide()
   const ticket=++epoch
+  presentApp.beforeRedraw()
   $('#notice').textContent=''
   $('h1').textContent=study.title
   $('#review-count').textContent=study.reviews.length||''
@@ -269,18 +270,18 @@ function openDetail(name,order=slides,destination) {
 const presentApp=lightbox({
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
   async image(panel){
-    const target=paper, request=epoch, parts=[]
+    const target=paper, request=transition, generation=study.generation, parts=[]
     let vector_cursor
     do{
-      const chunk=await tool('vector',{panel,vector_cursor,base_generation:study.generation},target)
-      if(request!==epoch)return
+      const chunk=await tool('vector',{panel,vector_cursor,base_generation:generation},target)
+      if(request!==transition||generation!==study.generation)return
       parts.push(chunk.svg)
       vector_cursor=chunk.next_cursor
     }while(vector_cursor)
     return parts.join('')
   },
   report:message=>alertError(Error(message)),
-  write:writeApp, closed:closeDetail
+  write:writeApp, closed:closeDetail, preview:imageFor, canReturn:()=>!refreshCards
 })
 installGlass()
 function redrawCards(focus){

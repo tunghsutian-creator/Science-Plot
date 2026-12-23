@@ -1,6 +1,6 @@
 import { t, bindLabels } from './i18n.js'
 import { canvasView } from './vector.js'
-import { $, icon, url } from './common.js'
+import { $, icon, url, blink } from './common.js'
 import { annotations } from './pins.js'
 
 function controls(files) {
@@ -14,6 +14,7 @@ function controls(files) {
   </div>
   <div id="viewport">
     <div id="photo"></div><div id="markers"></div>
+    <span id="image-loading" role="status" hidden><span data-label>正在加载图像…</span></span>
     <div id="pin-form" class="glass" hidden>
       <span id="pin-target" hidden></span>
       <textarea id="pin-text" rows="1" placeholder="给 AI 留批注…" aria-label="定点批注内容"></textarea>
@@ -73,9 +74,23 @@ function viewerIdle(dialog,reduced) {
   return reset
 }
 
-// One shared drawing, one owner. Skipping a ViewTransition does not cancel
-// its update callback, so a superseded callback must never touch a new visit.
-function viewerMotion(dialog,closed) {
+// Measure the ink's image rectangle inside the padded, letterboxed thumbnail.
+// A covered or partially scrolled-out origin cannot travel above the sticky bar.
+function thumbnailBox(img){
+  if(!img?.isConnected||!img.complete||!img.naturalWidth)return
+  const r=img.getBoundingClientRect(), bar=$('header')?.getBoundingClientRect()
+  if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||
+     (bar&&r.top<bar.bottom&&r.bottom>bar.top&&r.right>bar.left&&r.left<bar.right))return
+  const padding=parseFloat(getComputedStyle(img).paddingLeft)
+  const scale=Math.min((r.width-2*padding)/img.naturalWidth,(r.height-2*padding)/img.naturalHeight)
+  if(!(scale>0))return
+  const width=img.naturalWidth*scale, height=img.naturalHeight*scale
+  return {left:r.left+(r.width-width)/2,top:r.top+(r.height-height)/2,width,height}
+}
+
+// The only named node is the current drawing's decoded bitmap. Its size stays
+// constant. Both directions animate a translation and a uniform scale.
+function viewerMotion(dialog,closed,canReturn) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const resetIdle=viewerIdle(dialog,reduced)
   const root=document.documentElement, photo=$('#photo')
@@ -95,7 +110,6 @@ function viewerMotion(dialog,closed) {
       let y=before.y
       if(before.anchor && target?.matches('[data-panel],[data-comment]')){
         const anchored=scrollY+target.getBoundingClientRect().top-before.top
-        // Ignore the two-pixel hover lift. Keep the source in place on reflow.
         if(innerWidth!==before.width||Math.abs(anchored-before.y)>2.1)y=anchored
       }
       window.scrollTo({left:before.x,top:y,behavior:'instant'})
@@ -103,10 +117,17 @@ function viewerMotion(dialog,closed) {
   }
   function clear(task){
     if(flight!==task)return
-    task.node?.style.removeProperty('view-transition-name')
     flight=null
+    const {bitmap,exit,origin}=task
+    bitmap.removeAttribute('style')
+    bitmap.classList.remove('travelling')
+    origin.classList.remove('returning')
     dialog.classList.remove('capturing')
     delete root.dataset.flight
+    root.removeAttribute('data-live-figure')
+    if(exit)bitmap.remove()
+    else if(visit===task.owner)photo.replaceChildren(bitmap)
+    task.resolve()
   }
   function interrupt(){
     const task=flight
@@ -115,25 +136,37 @@ function viewerMotion(dialog,closed) {
     task.animation?.skipTransition()
     if(task.exit&&!task.applied)finish()
   }
-  function transfer(from,exit){
-    const task=flight={node:from,exit,applied:false,panel:visit.anchor.dataset.panel}
+  function transfer(exit,box,from){
+    const {source:origin,bitmap}=visit
+    const full=photo.getBoundingClientRect()
+    // Use the transition group's centre origin so its sampled matrix can
+    // start a reversal without adding a second translation.
+    const pose=r=>'translate('+(r.left+(r.width-full.width)/2)+'px,'+
+      (r.top+(r.height-full.height)/2)+'px) scale('+r.width/full.width+')'
+    const task=flight={owner:visit,bitmap,origin,exit,applied:false}
+    const settled=new Promise(resolve=>{task.resolve=resolve})
+    const live=!exit&&blink
     root.dataset.flight=exit?'out':'in'
+    root.toggleAttribute('data-live-figure',live)
     if(!exit)dialog.classList.add('capturing')
-    from.style.viewTransitionName='sciplot-figure'
+    bitmap.classList.add('travelling')
+    Object.assign(bitmap.style,{width:full.width+'px',height:full.height+'px',
+      transform:from||pose(exit?full:box),viewTransitionName:'sciplot-figure'})
+    dialog.append(bitmap)
     function update(){
-      if(flight!==task||task.applied)return
+      // skipTransition does not cancel the browser's queued update callback.
+      if(flight!==task)return
       task.applied=true
-      from.style.removeProperty('view-transition-name')
       dialog.classList.remove('capturing')
-      if(exit)finish()
-      const target=exit?document.activeElement?.querySelector('img'):photo
-      if(!target?.isConnected||!target.offsetWidth||
-         (exit&&document.activeElement.dataset.panel!==task.panel)){
-        interrupt()
-        return
+      if(exit){
+        finish()
+        origin.classList.add('returning')
+        box=thumbnailBox(origin)
+        if(!box||document.activeElement!==origin.closest('.tile'))return interrupt()
+        document.body.append(bitmap)
       }
-      task.node=target
-      target.style.viewTransitionName='sciplot-figure'
+      bitmap.style.transform=pose(exit?box:full)
+      if(!live)bitmap.style.opacity='0'
     }
     function done(){
       if(flight!==task)return
@@ -146,73 +179,105 @@ function viewerMotion(dialog,closed) {
       animation.updateCallbackDone.catch(done)
       animation.finished.then(done,done)
     }catch{done()}
+    return settled
+  }
+  function currentPose(){
+    if(!flight?.applied)return
+    const transform=getComputedStyle(root,'::view-transition-group(sciplot-figure)').transform
+    return transform&&transform!=='none'?transform:undefined
   }
   function open(source){
+    const from=flight?.exit&&flight.origin===source?currentPose():undefined
     interrupt()
     const anchor=source?.closest('.tile')
-    visit={source,anchor,x:scrollX,y:scrollY,width:innerWidth,
-      top:anchor?.getBoundingClientRect().top}
+    visit={source,anchor,from,x:scrollX,y:scrollY,width:innerWidth,top:anchor?.getBoundingClientRect().top}
     resetIdle()
     dialog.showModal()
   }
-  function enter(){
-    const source=visit.source
-    if(source?.naturalWidth&&!document.hidden&&document.startViewTransition&&!reduced.matches)
-      transfer(source,false)
+  function enter(bitmap){
+    const box=thumbnailBox(visit.source)
+    if(!visit.source||document.hidden||reduced.matches)return
+    if(bitmap&&box&&document.startViewTransition&&photo.offsetWidth){
+      visit.bitmap=bitmap
+      return transfer(false,box,visit.from)
+    }
+    fade=dialog.animate([{opacity:0},{opacity:1}],{duration:180,easing:'ease-out'})
   }
   function changed(){
-    if(!visit)return
+    if(!visit||visit.closing)return
     visit.changed=true
+    visit.bitmap=null
     interrupt()
   }
   function leave(){
-    if(!visit)return
-    const interrupted=!!flight
+    if(!visit||visit.closing)return
+    visit.closing=true
+    const entering=flight
+    const from=currentPose()
+    const opacity=getComputedStyle(dialog).opacity
     interrupt()
-    if(!visit)return
-    if(document.hidden||reduced.matches||fade||interrupted)return finish()
-    const {source,changed}=visit
-    if(!changed&&source?.isConnected&&source.naturalWidth&&photo.firstElementChild&&
-        document.startViewTransition)return transfer(photo,true)
-    if(!changed)return finish()
+    fade?.cancel()
+    if(document.hidden||reduced.matches||entering&&!from)return finish()
+    const {source,bitmap,changed}=visit
+    const box=bitmap&&canReturn()&&thumbnailBox(source)
+    if(box&&photo.offsetWidth&&document.startViewTransition)return transfer(true,box,from)
+    if(!changed&&!source)return finish()
     dialog.classList.add('leaving')
-    const out=fade=dialog.animate([{opacity:1},{opacity:0}],{duration:180,fill:'forwards',easing:'ease-out'})
+    const out=fade=dialog.animate([{opacity},{opacity:0}],{duration:180,fill:'forwards',easing:'ease-out'})
     const end=()=>{if(fade===out)finish()}
     out.finished.then(end,end)
   }
   function cancel(){
     interrupt()
-    if(fade)finish()
+    if(visit?.closing)finish()
+    else fade?.cancel()
   }
   function detach(){
     if(flight)flight.applied=true
     interrupt()
     finish(false)
   }
-  for(const type of ['pointerdown','keydown','wheel','gesturestart'])
-    document.addEventListener(type,interrupt,{capture:true,passive:true})
-  window.addEventListener('resize',interrupt)
+  // Assistive activation can dispatch click without any preceding key/pointer event.
+  dialog.addEventListener('click',e=>{
+    if(visit?.closing){e.preventDefault();e.stopImmediatePropagation()}
+  },true)
+  for(const type of ['pointerdown','keydown','wheel','gesturestart']){
+    document.addEventListener(type,e=>{
+      if(flight?.exit&&flight.applied&&!(type==='pointerdown'&&e.target===flight.origin))interrupt()
+      if(visit?.closing){
+        if(type!=='wheel')e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },{capture:true,passive:type==='wheel'})
+  }
+  window.addEventListener('resize',cancel)
   document.addEventListener('visibilitychange',cancel)
   reduced.addEventListener('change',cancel)
   dialog.addEventListener('close',()=>{
     if(!dialog.open&&visit){interrupt();finish()}
   })
-  return {open,enter,changed,leave,detach}
+  function beforeRedraw(){
+    if(flight?.exit&&flight.applied)interrupt()
+  }
+  return {open,enter,changed,leave,detach,beforeRedraw,closing:()=>!!visit?.closing}
 }
 
-export function lightbox({write,step,image,report,closed,files=false}) {
+export function lightbox({write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
-  const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note')
+  const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note'), loading=$('#image-loading')
   let generation
-  const save=(data,done)=>write({...data,base_generation:generation},done)
+  const save=(data,done)=>{
+    motion.changed()
+    return write({...data,base_generation:generation},done)
+  }
   let name, revision, feedback, draftKey, savedNote
   const motion=viewerMotion(dialog,restore=>{
     canvas.clear(true)
     revision=null
     if(restore)closed()
-  })
+  },canReturn)
   const pins=annotations(save), canvas=canvasView(step,pins,motion.changed), drafts=new Map()
   $('#exit-view').onclick=motion.leave
   $('#previous').onclick=()=>step(-1)
@@ -238,6 +303,7 @@ export function lightbox({write,step,image,report,closed,files=false}) {
     saveNote()
   }
   function changed() {
+    motion.changed()
     const draft=drafts.get(draftKey)??{base:savedNote}
     draft.text=note.value
     drafts.set(draftKey,draft)
@@ -295,13 +361,25 @@ export function lightbox({write,step,image,report,closed,files=false}) {
       step(key==='arrowright'?1:-1)
     }
   })
-  async function load(id) {
+  async function fetchPreview(id,panel){
+    try{
+      const img=new Image()
+      img.src=await preview(panel)
+      await img.decode()
+      if(id===revision&&dialog.open&&!motion.closing()&&!$('#photo').firstChild&&canvas.preview(img))
+        loading.hidden=true
+    }catch{} // The vector request owns error reporting.
+  }
+  async function load(id,settled) {
     try{
       const raw=await image(name)
-      if(id===revision&&dialog.open)canvas.show(raw,name,id.pin)
+      await settled
+      if(id===revision&&dialog.open&&!motion.closing()&&raw!=null)canvas.show(raw,name,id.pin)
     }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
+    finally{if(id===revision)loading.hidden=true}
   }
   function show(state,panel,slides,destination) {
+    if(motion.closing())return
     const key=JSON.stringify([state.project_file,panel,state.generation])
     if(key!==draftKey){note.blur();pins.dismiss()}
     name=panel
@@ -332,8 +410,15 @@ export function lightbox({write,step,image,report,closed,files=false}) {
       canvas.clear()
       clearTimeout(feedback)
       $('#annotation > svg').outerHTML=icon('note')
-      if(opening&&destination?.thumbnail?.naturalWidth)canvas.preview(destination.thumbnail)
-      load(revision)
+      // The gallery can still represent the previous generation during a refresh.
+      const panelKey=CSS.escape(name)
+      const thumb=destination?.thumbnail||document.querySelector(
+        '.tile[data-panel="'+panelKey+'"] img,.composer .board img[data-art="'+panelKey+'"]')
+      const current=thumb?.closest('[data-generation]')?.dataset.generation===String(generation)
+      const bitmap=current&&canvas.preview(thumb)
+      loading.hidden=!!bitmap
+      if(!bitmap)fetchPreview(revision,name)
+      load(revision,opening?motion.enter(bitmap):null)
     }
     savedNote=state.context.panel_notes[name]??''
     const value=drafts.get(draftKey)?.text??savedNote
@@ -341,10 +426,9 @@ export function lightbox({write,step,image,report,closed,files=false}) {
     clear.hidden=!value
     compareNote()
     pins.sync(name,state.context.panel_pins[name]??[])
-    if(opening)motion.enter()
     if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})
   }
-  return {show,
+  return {show,beforeRedraw:motion.beforeRedraw,
     pending(state){
       return state.grid.flatMap(g=>g.panels).filter(p=>drafts.has(JSON.stringify([state.project_file,p.name,state.generation]))).map(p=>p.name)
     },

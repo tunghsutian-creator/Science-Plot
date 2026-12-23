@@ -14,6 +14,7 @@
   --island: 24px;
   --control: 18px;
   --panel: 18px;
+  --figure-radius: 16px;
   --menu: 22px;
   --shade: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
   --choice: #fff;
@@ -237,7 +238,7 @@ header:has(.search:not([hidden])) .identity { display:none }
   min-height:calc(var(--thumb) * .8 + 2 * var(--inset));overflow-wrap:anywhere}
 .note-row + .note-row::before {content:"";position:absolute;inset:0 var(--inset) auto var(--copy);height:1px;background:var(--line)}
 .note-row .tile {border-radius:8px;min-height:38px}
-.note-row .tile:active:enabled {transform:none}
+.tile:active:enabled {transform:none}
 .note-row .tile img {position:absolute;left:var(--inset);top:var(--inset);width:var(--thumb);
   outline:1px solid var(--line);outline-offset:-1px;box-shadow:0 2px 6px #00000008}
 .note-row .tile:focus-visible img {outline:2px solid var(--accent);outline-offset:2px}
@@ -270,7 +271,9 @@ header:has(.search:not([hidden])) .identity { display:none }
 }
 
 /* Lightbox */
-html:has(dialog[open]) {overflow:hidden}
+/* Root overflow clips fixed modal layers during a deep-scrolled single-image
+   transition. The modal's contained scrollport locks the gesture meanwhile. */
+html:has(dialog[open]):not([data-flight]) {overflow:hidden}
 dialog {position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;
   color:inherit;background:transparent;border:0;overflow:hidden;padding:18px;overscroll-behavior:contain}
 dialog::backdrop {background:rgba(245,245,247,.84);-webkit-backdrop-filter:blur(40px) saturate(150%);backdrop-filter:blur(40px) saturate(150%)}
@@ -291,11 +294,12 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
   user-select:none;-webkit-user-select:none;z-index:2}
 #viewport:not(.tracking) {transition:translate .26s var(--ease)}
 #viewport.magnified {overflow:clip;border-radius:16px}
-#photo {position:absolute;overflow:hidden;border-radius:16px;background:white;color:#000;
+#photo {position:absolute;overflow:hidden;border-radius:var(--figure-radius);background:white;color:#000;
   box-shadow:0 1px 2px #0000000a,0 8px 24px #0000000d;touch-action:none}
 [data-theme=dark] #photo {box-shadow:0 2px 4px #0003,0 10px 32px #0005}
 #photo:empty,#photo:empty+#markers {visibility:hidden}
-#photo > img {height:100%;object-fit:contain;pointer-events:none}
+#image-loading {position:absolute;inset:0;display:grid;place-items:center;color:var(--quiet);pointer-events:none}
+#photo > canvas {display:block;width:100%;height:100%;pointer-events:none}
 #photo > svg {display:block;width:100%;height:100%;font-variant-numeric:normal}
 #viewport.pointing #photo g:is([id^="series-"],#legend,#axes,#inset):hover {
   filter:drop-shadow(0 0 .85px #0071e3a8)}
@@ -363,22 +367,26 @@ dialog[open]:has(#note-conflict:not([hidden])) {grid-template-rows:auto minmax(0
   .viewer-bar button,.viewer-bar a,.pager button {min-width:30px}
 }
 
-/* Only the figure travels. Leave text and controls live and paint a single
-   image throughout, even when the preview and the SVG have different ratios. */
+/* Blink rasterizes the old snapshot at the starting size. Use the full-size
+   destination on enlargement. WebKit uses the frozen bitmap in both directions
+   so the live destination cannot appear behind the moving image. */
 :root[data-flight] {view-transition-name:none}
 :root[data-flight]::view-transition {pointer-events:none}
 :root[data-flight]::view-transition-group(sciplot-figure) {
-  animation-duration:260ms;animation-timing-function:var(--ease);overflow:hidden;
-  border-radius:14px;background:#fff;box-shadow:var(--shade)
+  animation-duration:260ms;animation-timing-function:var(--ease);
+  border-radius:var(--figure-radius);overflow:hidden
 }
 :root[data-flight]::view-transition-old(sciplot-figure),
-:root[data-flight]::view-transition-new(sciplot-figure) {
-  animation:none;mix-blend-mode:normal;object-fit:contain;width:100%;height:100%
-}
-:root[data-flight=in]::view-transition-old(sciplot-figure),
-:root[data-flight=out]::view-transition-new(sciplot-figure) {display:none}
-#viewer.capturing,#viewer.capturing::backdrop {opacity:0}
-:root[data-flight] #markers {visibility:hidden}
+:root[data-flight]::view-transition-new(sciplot-figure) {animation:none;mix-blend-mode:normal}
+:root[data-live-figure]::view-transition-old(sciplot-figure),
+:root[data-flight]:not([data-live-figure])::view-transition-new(sciplot-figure) {display:none}
+.travelling {position:fixed;top:0;left:0;transform-origin:center;pointer-events:none;
+  border-radius:var(--figure-radius);background:white}
+#viewer.capturing::backdrop,#viewer.capturing > :not(.travelling) {opacity:0}
+:root[data-flight] :is(#photo,#markers) {visibility:hidden}
+/* Keep the white letterbox, outline and hit area in place during return. */
+.tile img.returning {object-position:100vw 0}
+:root[data-flight=out] .panel-card:has(.returning) {translate:none;transition:none}
 #viewer.leaving::backdrop {opacity:0;transition:opacity 180ms ease-out}
 #viewer.leaving > * {pointer-events:none}
 

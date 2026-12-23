@@ -172,6 +172,7 @@ const english={
   "恢复 100%": "Reset to 100%",
   "整图批注": "Panel note",
   "清除整图批注": "Clear panel note",
+  "正在加载图像…": "Loading figure…",
   "无法加载矢量图": "Unable to load SVG",
   "解除定稿": "Unlock panel",
   "对方已修改批注": "The note changed elsewhere",

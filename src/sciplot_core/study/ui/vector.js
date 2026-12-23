@@ -21,7 +21,7 @@ function drawing(raw) {
 // visible drag so loading the next SVG cannot re-arm a decaying swipe.
 function paging(frame,step) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let travel=0, coast=0, last=0, magnitude=0, paused=false, release, entering=0, motion
+  let travel=0, coast=0, last=0, magnitude=0, paused=false, release, motion
   function settle() {
     clearTimeout(release)
     motion?.cancel()
@@ -55,23 +55,22 @@ function paging(frame,step) {
       release=setTimeout(settle,110)
       return
     }
-    entering=coast=sign
+    coast=sign
     step(sign)
+    // Animate this swipe's preview immediately. A later keyboard step cancels
+    // it via settle(), even if the network responses arrive in reverse order.
+    if(!reduced.matches){
+      const offset=sign*Math.min(52,frame.clientWidth*.1)
+      motion=frame.animate([{translate:offset+'px',opacity:.65},{translate:'0px',opacity:1}],
+        {duration:280,easing:getComputedStyle(frame).getPropertyValue('--ease')})
+    }
   }
   return {
     move,settle,
     reset(){
       settle()
-      entering=coast=magnitude=last=0
+      coast=magnitude=last=0
       paused=false
-    },
-    arrive(){
-      if(entering&&!reduced.matches){
-        const offset=entering*Math.min(52,frame.clientWidth*.1)
-        motion=frame.animate([{translate:offset+'px',opacity:.65},{translate:'0px',opacity:1}],
-          {duration:280,easing:getComputedStyle(frame).getPropertyValue('--ease')})
-      }
-      entering=0
     }
   }
 }
@@ -84,7 +83,7 @@ export function canvasView(step,pins,onZoom) {
   const clamp=(n,b)=>Math.max(-b,Math.min(n,b))
   function paint(rect) {
     const child=photo.firstElementChild
-    const box=child?.viewBox?.baseVal || (child && {width:child.naturalWidth,height:child.naturalHeight})
+    const box=child?.viewBox?.baseVal || (child instanceof HTMLCanvasElement && child)
     if(!box?.width||!box.height)return
     const frameBox=rect||frame.getBoundingClientRect()
     const {width,height,left,top}=scale===1?pins.area(frameBox.width,frameBox.height,box.width/box.height):
@@ -173,18 +172,24 @@ export function canvasView(step,pins,onZoom) {
       else swipe.settle()
       drag=gesture=null
       photo.replaceChildren()
+      photo.removeAttribute('style')
+      markers.removeAttribute('style')
       pins.dismiss()
       zoom(1)
     },
-    // Reuse the decoded preview so motion never waits for vector transport.
+    // Copy the current decoded pixels once. A second Image with the same URL
+    // can still be empty on the first frame (no-store / cold cache).
     preview(thumbnail){
-      const img=new Image()
-      img.alt=''
-      img.draggable=false
-      img.onload=()=>{if(img.parentNode===photo)paint()}
-      img.src=thumbnail.currentSrc||thumbnail.src
-      photo.replaceChildren(img)
+      if(!thumbnail?.complete||!thumbnail.naturalWidth||!thumbnail.naturalHeight)return
+      const bitmap=document.createElement('canvas')
+      bitmap.width=thumbnail.naturalWidth
+      bitmap.height=thumbnail.naturalHeight
+      const context=bitmap.getContext('2d')
+      if(!context)return
+      context.drawImage(thumbnail,0,0)
+      photo.replaceChildren(bitmap)
       paint()
+      return bitmap
     },
     show(raw,label,pin){
       const svg=drawing(raw)
@@ -193,7 +198,6 @@ export function canvasView(step,pins,onZoom) {
       photo.replaceChildren(svg)
       if(pin)pins.reveal(pin)
       paint()
-      swipe.arrive()
     }
   }
 }

@@ -256,6 +256,220 @@ async function checkMotion(p){
   await p.emulateMedia({reducedMotion:'no-preference'})
 }
 
+// Compare pixels as well as transition metadata. A valid named layer can be
+// entirely white when the page is scrolled beyond the first viewport.
+async function drawingAxes(p,clip){
+  const png=await p.screenshot({clip})
+  return p.evaluate(async data=>{
+    const im=new Image()
+    im.src='data:image/png;base64,'+data
+    await im.decode()
+    const canvas=document.createElement('canvas')
+    const w=canvas.width=im.width,h=canvas.height=im.height
+    const ctx=canvas.getContext('2d')
+    ctx.drawImage(im,0,0)
+    const pixels=ctx.getImageData(0,0,w,h).data
+    const rows=Array(h).fill(0),cols=Array(w).fill(0)
+    for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+      const ink=1-pixels[4*(y*w+x)]/255
+      if(ink>.15){rows[y]+=ink;cols[x]+=ink}
+    }
+    const col=Math.max(...cols),row=Math.max(...rows)
+    return {x:cols.indexOf(col),y:rows.indexOf(row),col,row}
+  },png.toString('base64'))
+}
+
+async function transitionEdges(){
+  const root=path.join(tmp,'Motion')
+  setup(root,'Motion','Y','X,Y,Z\n1,13,3\n2,25,9\n3,40,5\n')
+  const names=Array.from('abcdefghijklmno',suffix=>'Fig1'+suffix)
+  const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
+  accept({kind:'create',figures:names.slice(1).map((name,i)=>({
+    name,panel_size:['120x55','180x55','60x55'][i%3],
+    rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]
+  }))})
+  accept({kind:'grid',grid:[{id:'Fig1',title:'Body',panels:names}]})
+  accept({kind:'compose',group:'Fig1',cells:[
+    {row:0,col:0,kind:'panel',panel:'Fig1a'},{row:0,col:2,kind:'panel',panel:'Fig1d'}
+  ]})
+  await start(root)
+  const p=await page()
+  await p.setViewportSize({width:760,height:560})
+  await p.goto(url)
+  await p.locator('.tile img').first().waitFor()
+  await p.evaluate(()=>{
+    const start=document.startViewTransition.bind(document)
+    window.started=0
+    document.startViewTransition=callback=>{
+      const vt=start(callback)
+      const number=++window.started
+      vt.ready.then(()=>{
+        const a=document.getAnimations().find(a=>a.effect?.pseudoElement==='::view-transition-group(sciplot-figure)')
+        if(a&&window.at!=null){a.pause();a.currentTime=window.at}
+        window.group=a
+        window.ready=number
+      },()=>{})
+      return vt
+    }
+  })
+  const to=async(name,y)=>{
+    const el=p.locator('[data-panel='+name+'] img')
+    await p.mouse.move(3,5)
+    await el.evaluate(async (im,y)=>{await im.decode();scrollBy(0,im.getBoundingClientRect().top-y)},y)
+    await delay(205)
+    const b=await el.boundingBox()
+    const x=b.x+b.width/2
+    return {x,y:Math.max(79,b.y+b.height/2),clip:{x:Math.round(b.x),y:Math.round(b.y),width:Math.round(b.width),height:Math.round(b.height)}}
+  }
+  const arm=ms=>p.evaluate(ms=>{window.at=ms;window.ready=0},ms)
+  const pose=async()=>{
+    await p.waitForFunction(()=>window.ready===window.started&&window.group)
+    return p.evaluate(()=>{
+      const css=getComputedStyle(document.documentElement,'::view-transition-group(sciplot-figure)')
+      const m=new DOMMatrix(css.transform)
+      const radius=getComputedStyle(document.querySelector('.travelling')).borderRadius
+      if(!(parseFloat(radius)>0)||css.borderRadius!==radius||css.overflow!=='hidden')
+        throw Error('Unclipped figure during transition')
+      return [m.e,m.f,parseFloat(css.width)*m.a,parseFloat(css.height)*m.d]
+    })
+  }
+  const clean=()=>p.waitForFunction(()=>!document.documentElement.dataset.flight&&
+    !document.querySelector('.travelling,.returning,[style*="view-transition-name"],#viewer.capturing,#viewer.leaving'))
+  const end=async()=>{await p.evaluate(()=>window.group.finish());await clean()}
+  const exit=async()=>{const b=await p.locator('#exit-view').boundingBox();await p.mouse.click(b.x+b.width/2,b.y+b.height/2)}
+  const click=({x,y})=>p.mouse.click(x,y)
+  const same=(a,b)=>assert(a.every((v,i)=>Math.abs(v-b[i])<1.2),JSON.stringify({a,b}))
+
+  const origin=await to('Fig1j',140)
+  const scroll=await p.evaluate(()=>scrollY)
+  assert(scroll>560)
+  const before=await drawingAxes(p,origin.clip)
+  await arm(52)
+  await click(origin)
+  const [x,y,w,h]=await pose()
+  const box=await p.locator('.travelling').evaluate(el=>[parseFloat(el.style.width),parseFloat(el.style.height)])
+  const moving=await drawingAxes(p,{x:Math.round(x+(box[0]-w)/2),y:Math.round(y+(box[1]-h)/2),width:Math.round(w),height:Math.round(h)})
+  assert(moving.col>35&&moving.row>35,JSON.stringify(moving))
+  await end()
+  await p.waitForSelector('#photo svg')
+  await arm(259.8)
+  await exit()
+  await pose()
+  const last=await drawingAxes(p,origin.clip)
+  await end()
+  const after=await drawingAxes(p,origin.clip)
+  for(const a of [before,last,after])assert(a.col>15&&a.row>15,JSON.stringify(a))
+  for(const a of [before,last])same([a.x,a.y],[after.x,after.y])
+  assert.equal(await p.evaluate(()=>scrollY),scroll)
+
+  // Real down/up and Escape hit capture listeners which .click() skips.
+  for(const [i,ms] of [50,100,200].entries()){
+    const target=await to(['Fig1d','Fig1e','Fig1f'][i],160)
+    await arm(ms)
+    await click(target)
+    const from=await pose()
+    await arm(0)
+    if(i===1)await p.keyboard.press('Escape')
+    else await exit()
+    same(from,await pose())
+    if(i===0){
+      await p.evaluate(()=>{window.group.currentTime=60})
+      const back=await pose()
+      await arm(0)
+      await click(target)
+      same(back,await pose())
+      await end()
+      await arm(240)
+      await exit()
+      await pose()
+    }
+    await end()
+  }
+  const covered=await to('Fig1d',12)
+  const count=await p.evaluate(()=>window.started)
+  await arm(null)
+  await click(covered)
+  await p.waitForSelector('#viewer[open]')
+  await p.keyboard.press('Escape')
+  await p.waitForFunction(()=>!document.querySelector('#viewer').open)
+  assert.equal(await p.evaluate(()=>window.started),count)
+  await clean()
+
+  await click(await to('Fig1d',155))
+  await p.waitForSelector('#photo svg')
+  let release
+  const hold=new Promise(resolve=>release=resolve)
+  await p.route('**/api/svg/**',async r=>{await hold;await r.continue()})
+  try{
+    await p.mouse.move(320,270)
+    await p.mouse.wheel(120,0)
+    await p.waitForFunction(()=>document.querySelector('#panel-title').textContent==='Fig1e')
+    assert(await p.locator('#photo canvas').isVisible())
+    await p.keyboard.press('ArrowLeft')
+    assert(await p.locator('#photo canvas').isVisible())
+  }finally{release()}
+  await p.waitForSelector('#photo svg[aria-label=Fig1d]')
+  assert(!await p.locator('#viewport').evaluate(el=>el.getAnimations().some(a=>a.effect.getKeyframes()[0].translate==='52px')))
+  const writes=[]
+  p.on('request',r=>{if(r.url().endsWith('/context'))writes.push(r.postDataJSON())})
+  await exit()
+  assert(await p.locator('#viewer.leaving').count())
+  await p.evaluate(()=>{
+    document.querySelector('#following').click()
+    document.querySelector('#finalize').click()
+  })
+  await p.keyboard.press('ArrowRight')
+  await p.keyboard.press('l')
+  await p.waitForFunction(()=>!document.querySelector('#viewer').open)
+  await clean()
+  assert.equal(await p.locator('#panel-title').textContent(),'Fig1d')
+  assert(!writes.some(data=>data.selected_panel==='Fig1e'||data.lock||data.unlock))
+
+  // Hold *both* transports. Only a preview from this generation may
+  // render, and a late response must not replace a later keyboard selection.
+  const pause=async pattern=>{
+    let resume
+    const gate=new Promise(resolve=>{resume=resolve})
+    await p.route(pattern,async r=>{await gate;await r.continue()})
+    return resume
+  }
+  const png=await pause('**/api/preview/Fig1e.png*')
+  const svg=await pause('**/api/svg/Fig1e.svg*')
+  try{
+    await p.reload({waitUntil:'domcontentloaded'})
+    await click(await to('Fig1d',155))
+    await p.waitForSelector('#photo svg[aria-label=Fig1d]')
+    await p.keyboard.press('ArrowRight')
+    await p.waitForSelector('#image-loading')
+    assert.equal(await p.locator('#photo>*').count(),0)
+    png()
+    await p.waitForSelector('#photo canvas')
+    assert(!await p.locator('#image-loading').isVisible())
+    await p.keyboard.press('ArrowLeft')
+    const late=p.waitForResponse(r=>r.url().includes('/api/svg/Fig1e.svg'))
+    svg()
+    await late
+    await p.waitForSelector('#photo svg[aria-label=Fig1d]')
+    await exit()
+    await p.waitForFunction(()=>!document.querySelector('#viewer').open)
+  }finally{png();svg()}
+  await p.click('[data-tab=compose]')
+  await p.locator('.board img[data-art=Fig1d]').evaluate(im=>im.decode())
+  await p.click('.board img[data-art=Fig1a]')
+  const pendingImage=await pause('**/api/preview/Fig1d.png*')
+  const pendingVector=await pause('**/api/svg/Fig1d.svg*')
+  try{
+    await p.click('[data-op=inspect]')
+    await p.waitForSelector('#photo svg[aria-label=Fig1a]')
+    await p.keyboard.press('ArrowRight')
+    await p.waitForSelector('#photo canvas')
+    assert(!await p.locator('#image-loading').isVisible())
+  }finally{pendingImage();pendingVector()}
+  await p.waitForSelector('#photo svg[aria-label=Fig1d]')
+  await p.close()
+  await stop()
+}
+
 async function filteredGallery(){
   const root=filteredPaper
   setup(root,'Filtered','Y')
@@ -802,6 +1016,7 @@ async function check(){
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await filteredGallery()
+  await transitionEdges()
   await operationOrder()
   await concurrentEditors()
   await physicalScale()
@@ -817,7 +1032,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: sliding choices, single-image transitions, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

@@ -16,7 +16,7 @@ function panelCard(p,state,anchor,src,list,expanded) {
   const status={stale:t('待刷新'),statistics_pending:t('待复核')}[p.status]
   const label=[name,locked&&t('已锁定'),annotated&&t('有批注'),status].filter(Boolean).join(' · ')
   const tile=`<button class="tile" data-panel="${html(name)}" ${anchor} title="${html(name)}" aria-label="${html(label)}">
-    <img loading="lazy" alt="" draggable="false" ${src?`src="${html(src)}"`:''}>
+    <img loading="lazy" data-generation="${html(state.generation)}" alt="" draggable="false" ${src?`src="${html(src)}"`:''}>
     <span class="caption row"><b>${html(name)}</b>${locked?icon('lock'):''}
       ${status?`<span class="danger">${status}</span>`:''}</span></button>`
   if(!list){

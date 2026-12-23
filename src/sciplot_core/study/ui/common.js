@@ -63,11 +63,12 @@ function rimMap(width,height,radius) {
   return canvas.toDataURL()
 }
 
+export const blink=navigator.userAgentData?.brands.some(b=>b.brand==='Chromium') ||
+  /(?:Chrome|Chromium)\//.test(navigator.userAgent)
+
 // WebKit accepts the syntax without painting the SVG backdrop. Keep the
 // ordinary CSS material until a Chromium lens has actually loaded.
 export function installGlass() {
-  const blink=navigator.userAgentData?.brands.some(b=>b.brand==='Chromium') ||
-    /(?:Chrome|Chromium)\//.test(navigator.userAgent)
   if(!blink || !window.SVGFEDisplacementMapElement ||
      !CSS.supports('backdrop-filter','url(#lens) blur(4px)'))return
   const reduced=matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more)')
