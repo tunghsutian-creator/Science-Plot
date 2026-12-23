@@ -41,7 +41,8 @@ def report(path, doc, generation, figures, *, full=False):
         "project_file": str(project.project_path(path)),
         "project_id": doc["project_id"],
         "generation": generation,
-        **({"paper": doc["paper"], "preflight": preflight(doc)} if "paper" in doc else {}),
+        **({"paper": doc["paper"]} if "paper" in doc else {}),
+        "preflight": preflight(doc),
         "statistics_pending": external_stats.pending(doc),
         "preferences": doc.get("preferences", []),
         "figure_count": len(doc["figures"]),
@@ -246,6 +247,10 @@ def edit_target(fig, change):
     if target == view["id"]:
         if prop in ("panel.size", "panel_size", "size"):
             return set_size(fig, value)
+        if prop in {"container", "axis_layout"}:
+            from .panel import set_presentation
+
+            return set_presentation(view, {prop: value})
         if prop == "reference_lines":
             return set_references(fig, value)
     if prop in {"label", "axis.label", "legend.label", "text", "title", "axis.title"}:
@@ -254,6 +259,7 @@ def edit_target(fig, change):
         for axis in view["axes"]:
             if axis["id"] == target:
                 axis.pop("label_runs", None)
+                axis.pop("label_lines", None)
                 scale = next(s for s in spec["scales"] if s["id"] == axis["scale_id"])
                 axis["label"], runs = axis_title(scale, value)
                 if runs:

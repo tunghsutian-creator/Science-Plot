@@ -87,7 +87,9 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             name=name,
             rule_id=f["rule_id"],
             panel_size=size,
-            span=int(size.split("x")[0]) // 60,
+            span=f["spec"]["layout"]["width_mm"] / 60,
+            width_mm=f["spec"]["layout"]["width_mm"],
+            height_mm=f["spec"]["layout"]["height_mm"],
             status=health.get(name, "locked" if name in locked else "ok"),
             samples=links["panels"][name]["samples"],
         )

@@ -1,12 +1,10 @@
 """Page regions in millimetres, independent of measured values and legend lengths."""
 
-from sciplot_core.rendering_contract.registry import capabilities, contract_value
+from sciplot_core.rendering_contract.registry import contract_value
 
 
 def template(binding):
-    if capabilities(binding).physical_layout:
-        return contract_value("layout.frame", binding)
-    return None
+    return contract_value("layout.frame", binding)
 
 
 def regions(frame, canvas, margins, first, with_key, column, plan=None):
@@ -82,6 +80,10 @@ def projection(spec, properties):
     margins, _ = regions(
         frame, layout, margins, first, key, value("canvas.width_mm"), spec.get("composite")
     )
+    from .decorations import extra_title_mm
+
+    for axis in view["axes"]:
+        margins[axis["side"]] += extra_title_mm(axis, value("font.size_pt"))
     w = layout["width_mm"] - margins["left"] - margins["right"]
     h = layout["height_mm"] - margins["top"] - margins["bottom"]
     x, y = (next(s["quantity"] for s in spec["scales"] if s["dimension"] == d) for d in "xy")

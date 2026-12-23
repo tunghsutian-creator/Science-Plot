@@ -331,7 +331,7 @@ def numeric_axis(
     return domain, ticks
 
 
-def _log_ticks(domain, anchors, dimension, *, keep_last=True):
+def _log_ticks(domain, anchors, dimension):
     from sciplot_core.policy.axis_defaults import anchored_log_decade_ticks
 
     decades = anchored_log_decade_ticks(anchors)
@@ -342,15 +342,5 @@ def _log_ticks(domain, anchors, dimension, *, keep_last=True):
         return list(domain)
     if len(ticks) > LOG_LABEL_CAPACITY[dimension]:
         stride = math.ceil((len(ticks) - 1) / (LOG_LABEL_CAPACITY[dimension] - 1))
-        return [*ticks[:-1:stride], ticks[-1]] if keep_last else ticks[::stride]
+        return [*ticks[:-1:stride], ticks[-1]]
     return ticks
-
-
-def previous_auto_ticks(domain, values, scale):
-    """Exact replay for verifying a previously sealed figure. Never used to author ticks."""
-    if scale["transform"] == "log":
-        return _log_ticks(domain, values, scale["dimension"], keep_last=False)
-    low, high = domain
-    step = _linear_step(low, high)
-    first = math.ceil(low / step) * step
-    return [first + i * step for i in range(12) if first + i * step <= high]

@@ -4,7 +4,7 @@ from math import hypot
 from typing import Any
 
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.rendering_contract.registry import HOUSE_ID, render_value
+from sciplot_core.rendering_contract.registry import render_value
 from sciplot_core.plot_grammar.peak_annotations import MARKER_DIAMETER_MM
 from sciplot_core.plot_backends.native_primitives import native_name, number_unit
 from sciplot_core.plot_backends.house_guides import axis_node, axis_label_nodes, legend_nodes
@@ -305,7 +305,9 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         if guide["visible"] and guide.get("text_layout") != "legend-metric-flow":
             page_foreground.extend(_guide_nodes(guide, ir))
     graph_nodes: list[dict[str, Any]] = []
-    for view in sorted(ir["views"], key=lambda v: v["id"] != "view:inset"):
+    # Veusz paints sibling graphs back to front.
+    nested = {p["view_id"] for p in layout["panels"] if "parent_view" in p}
+    for view in sorted(ir["views"], key=lambda v: v["id"] not in nested):
         panel = next(p for p in layout["panels"] if p["view_id"] == view["id"])
         x, y, w, h = panel["plot_mm"]
         # Give boundary glyphs a native clip outside the fixed coordinate frame.
@@ -329,12 +331,8 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 "path": graph_path(view["id"]),
                 "settings": {
                     "Border/hide": True,
-                    "Background/hide": "rendering_contract" not in ir,
-                    **(
-                        {"Background/color": figure["background_color"]}
-                        if "rendering_contract" in ir
-                        else {}
-                    ),
+                    "Background/hide": view["container"]["background"] == "transparent",
+                    "Background/color": figure["background_color"],
                     "leftMargin": number_unit(x - bleed, "mm"),
                     "topMargin": number_unit(y - bleed, "mm"),
                     "rightMargin": number_unit(width - x - w - bleed, "mm"),
@@ -342,10 +340,6 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 },
             }
         )
-        if "parent_view" in panel:
-            graph_nodes[-1]["settings"].update(
-                {"Border/hide": False, "Border/width": "0.55pt", "Border/color": "#333333"}
-            )
         used = sorted(
             {layer[dimension + "_scale"] for layer in view["layers"] for dimension in ("x", "y")}
         )
@@ -374,33 +368,44 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             facet_guides(ir, view, panel, graph_nodes, page_foreground)
         for axis in () if view["layers"][0].get("facet") else view["axes"]:
             for node in _axis_nodes(axis, scales[axis["scale_id"]], view, layout, panel):
-                if (
-                    node["type"] == "axis"
-                    and ir.get("rendering_contract", {}).get("contract_id", HOUSE_ID) != HOUSE_ID
-                    and "parent_view" not in panel
-                ):
-                    contract = ir["rendering_contract"]
-                    sides = render_value("axis.frame_sides", contract)
-                    opposite = "top" if axis["side"] == "bottom" else "right"
+                if node["type"] == "axis":
+                    sides = view["container"]["frame_sides"]
                     settings = node["settings"]
-                    settings["Line/hide"] = not sides[axis["side"]]
-                    settings["autoMirror"] = sides[opposite] and render_value(
-                        "axis.auto_mirror", contract
+                    side = axis["side"]
+                    opposite = {"bottom": "top", "top": "bottom", "left": "right", "right": "left"}[
+                        side
+                    ]
+                    settings["Line/hide"] = not sides[side]
+                    missing = not any(a["side"] == opposite for a in view["axes"])
+                    settings["autoMirror"] = bool(
+                        missing
+                        and sides[side]
+                        and sides[opposite]
+                        and render_value("axis.auto_mirror", ir.get("rendering_contract"))
+                        and axis["visible"]
                     )
-                    if sides[opposite] and not settings["autoMirror"]:
-                        spare = dict(
-                            settings,
-                            otherPosition=1.0,
-                            **{
-                                "Line/hide": False,
-                                "Label/hide": True,
-                                "TickLabels/hide": True,
-                                "MajorTicks/hide": True,
-                                "MinorTicks/hide": True,
-                            },
-                        )
+                    for edge in (side, opposite):
+                        if (
+                            not sides[edge]
+                            or (edge == side and axis["visible"])
+                            or (edge == opposite and (not missing or settings["autoMirror"]))
+                        ):
+                            continue
+                        spare = {
+                            **settings,
+                            "hide": False,
+                            "autoMirror": False,
+                            "otherPosition": float(edge in {"top", "right"}),
+                            "Line/hide": False,
+                            "Label/hide": True,
+                            "TickLabels/hide": True,
+                            "MajorTicks/hide": True,
+                            "MinorTicks/hide": True,
+                            "GridLines/hide": True,
+                            "MinorGridLines/hide": True,
+                        }
                         graph_nodes.append(
-                            dict(type="axis", path=node["path"] + "_edge", settings=spare)
+                            dict(type="axis", path=node["path"] + "_edge_" + edge, settings=spare)
                         )
                 (graph_nodes if node["type"] == "axis" else page_foreground).append(node)
             graph_nodes.extend(axis_label_nodes(axis, scales[axis["scale_id"]], view, scales))

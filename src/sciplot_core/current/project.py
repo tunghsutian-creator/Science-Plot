@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from sciplot_core.foundation.strict_json import decode_json
 
-MAGIC = b"SciPlot\x00v1\n"
+MAGIC = b"SciPlot\x00v2\n"
 MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -109,6 +109,8 @@ def referenced_scripts(figures):
 
 def unpack(blob):
     if not blob.startswith(MAGIC):
+        if blob.startswith(b"SciPlot\x00"):
+            raise ValueError("版本不兼容，请用当前版本重绘。")
         raise ValueError("Unsupported project. Create a current .sciplot from prepared data.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
@@ -145,6 +147,7 @@ def unpack(blob):
         "sources",
         "spec",
         "min_width",
+        "height_mm",
         "name",
     }
     scripts = project["scripts"]
@@ -156,14 +159,11 @@ def unpack(blob):
             - {
                 "style_origin",
                 "recipe_origin",
-                "height_mm",
                 "fixed_width_mm",
                 "reference_lines",
                 "composition",
             }
             != required
-            or fig.get("height_mm", 55.0) not in (55, 110)
-            or ("fixed_width_mm" in fig and fig["fixed_width_mm"] not in (60, 120, 180))
             or not isinstance(fig["plot_id"], str)
             or not fig["plot_id"].startswith("plot:")
             or type(fig["revision"]) is not int
@@ -171,6 +171,9 @@ def unpack(blob):
             or not isinstance(fig["datasets"], dict)
             or not fig["datasets"]
             or not isinstance(fig["spec"], dict)
+            or not isinstance(fig["spec"].get("layout"), dict)
+            or not {"width_mm", "height_mm"} <= fig["spec"]["layout"].keys()
+            or not isinstance(fig["spec"].get("rendering_contract"), dict)
             or not isinstance(fig["sources"], list)
         ):
             raise ValueError("Invalid figure snapshot.")
@@ -195,6 +198,29 @@ def unpack(blob):
             binding = fig["spec"]["rendering_contract"]
             if binding["contract_id"] == CUSTOM_ID:
                 binding["snapshot"] = styles[binding["content_hash"]]
+    from .panel import canvas_dimensions
+
+    for fig in project["figures"]:
+        spec = fig["spec"]
+        layout = spec["layout"]
+        width, height = canvas_dimensions(
+            {k: layout[k] for k in ("width_mm", "height_mm")}, spec["rendering_contract"]
+        )
+        if (
+            type(fig["height_mm"]) not in (int, float)
+            or fig["height_mm"] != height
+            or type(fig["min_width"]) not in (int, float)
+            or not 0 <= fig["min_width"] <= width
+            or (
+                "fixed_width_mm" in fig
+                and (
+                    type(fig["fixed_width_mm"]) not in (int, float)
+                    or fig["fixed_width_mm"] != width
+                    or fig["min_width"] != width
+                )
+            )
+        ):
+            raise ValueError("Inconsistent panel.size in project.")
     return project, checksum.hex()
 
 

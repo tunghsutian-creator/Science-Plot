@@ -1,6 +1,5 @@
 """One physical clearance calculation for Veusz keys, color strips and captions."""
 
-from math import ceil
 from itertools import pairwise
 
 from sciplot_core.plot_layout.clearance import Clearance
@@ -11,7 +10,7 @@ from sciplot_core.plot_grammar.mark_geometry import (
     visible_mark,
 )
 from sciplot_core.plot_layout.decorations import PT_MM, text_width_mm
-from sciplot_core.rendering_contract.registry import capabilities, render_value
+from sciplot_core.rendering_contract.registry import render_value
 from sciplot_core.plot_layout.physical import template
 from .figure_marks import coordinates
 
@@ -35,7 +34,6 @@ class Ink(Clearance):
             physical_marker_occurrence,
         )
 
-        detect_rules = capabilities(ir.get("rendering_contract")).ink_aware
         physical = template(ir.get("rendering_contract"))
         segments = []
         x, y, w, h = frame
@@ -52,7 +50,7 @@ class Ink(Clearance):
             data = coordinates(ir, layer)
             for mark in layer["marks"]:
                 kind, style = mark["type"], mark["style"]
-                if kind == "rule" and detect_rules:
+                if kind == "rule":
                     if visible_mark(kind, style):
                         for line in mark_data_geometry(data, mark):
                             a, b = line.points[0]
@@ -96,23 +94,7 @@ class Ink(Clearance):
                         obstacles.append((min(a), min(b), max(a), max(b), radius))
                         continue
                     for (a, b), (u, v) in pairwise(points):
-                        if physical:
-                            segments.append((a, b, u, v, radius))
-                            continue
-                        # Bound a diagonal by short rectangles. No curve may slip
-                        # through a key just because its vertices are far apart.
-                        n = min(256, max(1, ceil(min(abs(a - u), abs(b - v)) / 0.25)))
-                        for i in range(n):
-                            dx, dy = (u - a) / n, (v - b) / n
-                            obstacles.append(
-                                (
-                                    a + i * dx + min(0, dx),
-                                    b + i * dy + min(0, dy),
-                                    a + i * dx + max(0, dx),
-                                    b + i * dy + max(0, dy),
-                                    radius,
-                                )
-                            )
+                        segments.append((a, b, u, v, radius))
         super().__init__(frame, physical, axis, edge, gap, segments, obstacles)
 
 

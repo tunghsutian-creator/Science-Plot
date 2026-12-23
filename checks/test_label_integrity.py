@@ -134,12 +134,14 @@ def test_default_bar_pdf(tmp_path):
         shapes = [
             s for s in doc[0].get_drawings() if s["rect"].height > 10 and 4 < s["rect"].width < 30
         ]
-        assert len(shapes) == 4
+        edges = [s for s in shapes if s["type"] == "s"]
+        fills = [s for s in shapes if s["type"] == "f"]
+        assert len(edges) == len(fills) == 4
         assert all(
-            s["type"] == "fs"
+            not s["closePath"]
             and s["width"] == pytest.approx(0.7)
             and (s["rect"].width + s["width"]) * 25.4 / 72 == pytest.approx(2.70, abs=0.02)
-            for s in shapes
+            for s in edges
         )
 
 

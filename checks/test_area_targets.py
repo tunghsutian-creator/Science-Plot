@@ -47,11 +47,12 @@ def test_targets_match_real_exported_bar_and_both_caps(tmp_path):
         rects = []
         for d in pdf[0].get_drawings():
             # Include the inset pen in the bar silhouette. Cap targets use centre lines.
-            half = (d["width"] or 0) / 2 if d["type"] == "fs" else 0
+            open_edge = d["type"] == "s" and len(d["items"]) >= 10
+            half = (d["width"] or 0) / 2 if open_edge or d["type"] == "fs" else 0
             rects.append(
                 [
                     (v + sign * half) * 25.4 / 72
-                    for v, sign in zip(d["rect"], (-1, -1, 1, 1), strict=True)
+                    for v, sign in zip(d["rect"], (-1, -1, 1, 0 if open_edge else 1), strict=True)
                 ]
             )
     x, y, w, h = _target(scene, 1, 0)["box_mm"]
@@ -123,7 +124,7 @@ def test_gaps_and_coincident_rows_preserve_separate_native_widgets():
     layer["marks"][0]["style"].update(baseline_border_visible=False, border_width_pt=1)
     columns["y"]["values"][0] = None
     bar, nodes = _parts(scene, 0)
-    assert area_target(*scene, bar, 2, nodes)["paths"] == [n["path"] for n in nodes[4:8]]
+    assert area_target(*scene, bar, 2, nodes)["paths"] == [n["path"] for n in nodes[2:4]]
     assert area_target(*scene, bar, -1, nodes) == {"status": "unknown"}
 
 

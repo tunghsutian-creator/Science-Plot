@@ -82,9 +82,7 @@ def inside_best_geometry(
                 if previous is not None:
                     samples.extend(_segment_samples(previous, point))
                 previous = point
-    width_mm, height_mm = (
-        max(1, int(float(size))) for size in options["size"].split("x", maxsplit=1)
-    )
+    width_mm, height_mm = (float(size) for size in options["size"].split("x", maxsplit=1))
     graph_width = max(float(width_mm) - margins_mm["left"] - margins_mm["right"], 1.0)
     graph_height = max(float(height_mm) - margins_mm["top"] - margins_mm["bottom"], 1.0)
     count = len(curves)

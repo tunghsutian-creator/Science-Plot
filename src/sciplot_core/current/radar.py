@@ -98,30 +98,14 @@ def check(fig, src, layer, style, write):
 
 def extent(axes, panel_size, contract):
     """Budget the vertical label stack, units and outer tick before the grid."""
-    from textwrap import wrap
-    from math import ceil
+    from .panel import canvas_dimensions
     from sciplot_core.rendering_contract import contract_value
-    from sciplot_core.plot_layout.decorations import PT_MM
 
-    em = contract_value("legend.font_size_pt", contract) * PT_MM
-    half = 25 if panel_size == "120x55" else 17
-    from sciplot_core.plot_layout.physical import template
-
-    frame = template(contract)
-    if frame and "radar_single_mm" in frame and panel_size == "60x55":
-        return half / frame["radar_single_mm"][2]
-    if frame and panel_size == "120x55":
-        return half / frame["radar_mm"][2]
-
-    def reserve(i):
-        return (len(wrap(axes[i]["name"], 18)) + 2) * 1.2 * em + 1.1
-
-    bottom = ceil(len(axes) / 2)
-    radius = min(
-        half - 1,
-        27.5 - reserve(0),
-        (27.5 - reserve(bottom)) / abs(cos(tau * bottom / len(axes))),
-    )
-    if radius <= 0:
-        raise ValueError("Shorten the radar axis labels.")
+    width, height = canvas_dimensions(panel_size, contract)
+    frame = contract_value("layout.frame", contract)
+    wide = width >= 2 * contract_value("canvas.width_mm", contract)
+    cx, cy, radius = frame["radar_mm" if wide else "radar_single_mm"]
+    half = 25 if wide else 17
+    if min(cx, width - cx, cy, height - cy) < half:
+        raise ValueError("Insufficient panel.size for the radar labels and frame.")
     return half / radius

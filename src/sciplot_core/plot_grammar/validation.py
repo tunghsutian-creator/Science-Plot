@@ -257,6 +257,16 @@ def _legend_resolution(spec: dict[str, Any], layers: dict[str, tuple[str, dict[s
 
 
 def validate_axis_presentation(axis: dict[str, Any], scale: dict[str, Any], *, bound: bool) -> None:
+    if "label_lines" in axis:
+        lines = axis["label_lines"]
+        _check(
+            bound
+            and all(line and line.strip() == line and len(line.splitlines()) == 1 for line in lines)
+            and " ".join(lines) == axis["label"],
+            "figure_label_lines",
+            "Title lines must reconstruct the exact quantity and unit separated by spaces.",
+            "/views/axes/label_lines",
+        )
     if "tick_labels" in axis:
         _check(
             bound

@@ -1,6 +1,6 @@
 """Lower compact series keys, point captions and polar grids to measured native nodes."""
 
-from sciplot_core.rendering_contract.registry import capabilities, render_value
+from sciplot_core.rendering_contract.registry import render_value
 from .key_layout import Ink, advance
 from sciplot_core.plot_layout.physical import template
 from math import sin, cos, tau, ceil
@@ -99,7 +99,6 @@ class _PanelKeys:
         self.size = self.legend["font_size_pt"]
         visible = guide and guide["visible"]
         self.frame = template(self.ir.get("rendering_contract"))
-        self.preflight = capabilities(self.ir.get("rendering_contract")).ink_aware
         self.row = self.size * 25.4 / 72 * 1.32
         self.scales = {s["id"]: s for s in self.ir["scales"]}
 
@@ -342,9 +341,7 @@ class _PanelKeys:
                 )
         start = y - dy / 2
         for name, items in self.groups.items():
-            if self.preflight and (
-                x < plot_right or x + advance(name, self.legend) > self.width - 0.5
-            ):
+            if x < plot_right or x + advance(name, self.legend) > self.width - 0.5:
                 raise ValueError("Shorten the legend or select a wider panel.")
             self.text(name, x, y, bold=not self.frame)
             y += dy
@@ -380,18 +377,15 @@ class _PanelKeys:
             align = "left" if x > 0.2 else "right" if x < -0.2 else "center"
             tick = f"{axis['outer']:g}"
             tx = a + x * 1.85
-            if self.preflight:
-                extent = advance(tick, self.legend)
-                left = tx - extent * {"left": 0, "center": 0.5, "right": 1}[align]
-                limit = self.width - (
-                    self.group_width + 1.5 if self.groups and not self.wide else 0
+            extent = advance(tick, self.legend)
+            left = tx - extent * {"left": 0, "center": 0.5, "right": 1}[align]
+            limit = self.width - (self.group_width + 1.5 if self.groups and not self.wide else 0)
+            if left < 0.1 or left + extent > limit - 0.1:
+                raise ValueError(
+                    "Radar outer values exceed their slot. Shorten units or use 120x55."
                 )
-                if left < 0.1 or left + extent > limit - 0.1:
-                    raise ValueError(
-                        "Radar outer values exceed their slot. Shorten units or use 120x55."
-                    )
-                if self.polar and len(spokes) == 5 and not x and len(lines) > 2:
-                    raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
+            if self.polar and len(spokes) == 5 and not x and len(lines) > 2:
+                raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
             self.text(tick, tx, b - y * 2.15, align, role="tick_label")
             lw = max(advance(line, self.legend) for line in lines)
             u = max(

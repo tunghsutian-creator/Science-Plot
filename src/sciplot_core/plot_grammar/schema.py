@@ -142,6 +142,15 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     return {"oneOf": branches}
 
 
+def container_schema(*, resolved=False):
+    sides = {side: BOOL for side in ("bottom", "top", "left", "right")}
+    fields = {
+        "background": {"enum": ["transparent", "canvas"]},
+        "frame_sides": closed(sides, list(sides) if resolved else []),
+    }
+    return closed(fields, list(fields) if resolved else [])
+
+
 def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
     fields: dict[str, Any] = {
         "id": IDENTIFIER,
@@ -150,6 +159,9 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
         "label": TEXT,
         "visible": BOOL,
         "label_visible": BOOL,
+        "ticks_visible": BOOL,
+        "tick_labels_visible": BOOL,
+        "label_lines": {"type": "array", "minItems": 1, "items": TEXT},
         "ticks": {"type": "array", "items": NUMBER, "uniqueItems": True},
         "style": style_schema("axis", resolved=resolved),
         "tick_labels": {"type": "array", "minItems": 1, "items": TEXT},
@@ -192,6 +204,9 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
             if key
             not in {
                 "ticks_mode",
+                "ticks_visible",
+                "tick_labels_visible",
+                "label_lines",
                 "text_layout",
                 "minor_ticks",
                 "tick_notation",
@@ -424,6 +439,7 @@ def figure_spec_schema() -> dict[str, Any]:
             "id": IDENTIFIER,
             "panel_label": {"type": ["string", "null"], "maxLength": 16},
             "style": scope_schema(),
+            "container": container_schema(),
             "axes": {"type": "array", "items": axis_schema()},
             "layers": {"type": "array", "minItems": 1, "items": layer_schema()},
             "display_stack": {"const": "spectral_stack_v1"},
@@ -446,7 +462,7 @@ def figure_spec_schema() -> dict[str, Any]:
         "guides": {"type": "array", "items": guide_schema()},
         "annotations": {"type": "array", "items": annotation_schema()},
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
-        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
+        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
     }
     fields["composite"] = {"type": "object"}
     fields["publication_spacing"] = BOOL

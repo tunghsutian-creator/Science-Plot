@@ -59,6 +59,8 @@ def _flatten(element, attrs):
         for child in element:
             yield from _flatten(child, merged)
     elif element.tag != "path" or element.get("d", "").strip():
+        if "font-size" in merged:
+            merged["font-size"] = format(float(merged["font-size"]), ".14g")
         element.attrib = merged
         element.tail = None
         yield element
@@ -70,8 +72,8 @@ def _document(raw, layers, mm, *, ordered=False):
         "svg",
         {
             "xmlns": "http://www.w3.org/2000/svg",
-            "width": f"{mm[0]:g}mm",
-            "height": f"{mm[1]:g}mm",
+            "width": f"{mm[0]:.14g}mm",
+            "height": f"{mm[1]:.14g}mm",
             "viewBox": "0 0 " + " ".join(f"{n * 72 / 25.4:.6f}" for n in mm),
             "stroke-linecap": "square",
             "stroke-linejoin": "bevel",

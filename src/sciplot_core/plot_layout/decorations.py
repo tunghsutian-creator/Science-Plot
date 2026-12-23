@@ -62,6 +62,13 @@ def suppression(layout: dict[str, Any], axes: list[dict[str, Any]]) -> set[str]:
     return hidden
 
 
+def extra_title_mm(axis, default_size):
+    if not axis["visible"] or not axis["label_visible"]:
+        return 0
+    lines = axis.get("label_lines", [axis["label"]])
+    return (len(lines) - 1) * axis["style"].get("font_size_pt", default_size) * PT_MM * 1.35
+
+
 def decoration_budget(
     axes: list[dict[str, Any]], hidden: set[str], *, panel_label_height_mm: float, has_label: bool
 ) -> dict[str, float]:
@@ -75,15 +82,22 @@ def decoration_budget(
         font = float(axis["style"]["font_size_pt"])
         tick_length = float(axis["style"]["tick_length_pt"]) * PT_MM
         ticks = axis.get("tick_labels", ["−0.00000", "0.00000"])
+        if not axis.get("tick_labels_visible", True):
+            ticks = []
+        if not axis.get("ticks_visible", True):
+            tick_length = 0
         widest = max((text_width_mm(str(label), font) for label in ticks), default=0.0)
         label = str(axis["label"]) if axis["label_visible"] else ""
         horizontal = axis["side"] in {"bottom", "top"}
         thickness = font * PT_MM * 1.7 if horizontal else widest
         thickness += tick_length + 2.0
         if label:
-            thickness += font * PT_MM * 1.8 + 1.5
+            thickness += font * PT_MM * 1.8 + 1.5 + extra_title_mm(axis, font)
             key = "min_width" if horizontal else "min_height"
-            budget[key] = max(budget[key], text_width_mm(label, font) + 3.0)
+            budget[key] = max(
+                budget[key],
+                max(text_width_mm(line, font) for line in axis.get("label_lines", [label])) + 3.0,
+            )
         budget[axis["side"]] += thickness
         if horizontal:
             # End ticks extend half their measured width past the plot spine.

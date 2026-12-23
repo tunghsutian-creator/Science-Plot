@@ -14,6 +14,7 @@ class Ink:
 
     def __init__(self, helper, nodes, dpi):
         self._px = dpi / 25.4
+        self._sampling = max(1, ceil(600 / dpi))
         self._page = helper.pagesize
         self._paths = defaultdict(set)
         self._records = []
@@ -57,18 +58,20 @@ class Ink:
     def _compare(self, selected, limits):
         from PyQt6.QtGui import QImage, QPainter
 
-        # 4x sampling (600 dpi at the standard QA resolution). QPainter's
+        # At least 600 dpi, without oversampling a high-resolution QA page.
+        # QPainter's
         # integer window includes a fringe: compare only pixel centers in the
         # actual box. A world translation would be overwritten during replay.
         left, top, right, bottom = limits
         x, y = floor(left), floor(top)
         w, h = ceil(right) - x, ceil(bottom) - y
-        a, b, c, d = (ceil(v * 4 - 0.5) for v in limits)
-        if c <= a or d <= b or 16 * w * h > 512 * 512:
+        scale = self._sampling
+        a, b, c, d = (ceil(v * scale - 0.5) for v in limits)
+        if c <= a or d <= b or scale * scale * w * h > 512 * 512:
             return "unknown"
 
         def replay(only=None):
-            tile = QImage(w * 4, h * 4, QImage.Format.Format_ARGB32_Premultiplied)
+            tile = QImage(w * scale, h * scale, QImage.Format.Format_ARGB32_Premultiplied)
             tile.fill(0 if only else 0xFFFFFFFF)
             painter = QPainter(tile)
             if not painter.isActive():
@@ -85,7 +88,7 @@ class Ink:
                         painter.restore()
             finally:
                 painter.end()
-            return tile.copy(a - x * 4, b - y * 4, c - a, d - b)
+            return tile.copy(a - x * scale, b - y * scale, c - a, d - b)
 
         if replay() != replay(only=False):
             return "visible"

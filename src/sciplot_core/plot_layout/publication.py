@@ -11,6 +11,22 @@ if TYPE_CHECKING:
 Rect = list[float]
 
 
+def text_bounds_mm(observations):
+    """Union measured glyph boxes by view and semantic object, in page coordinates."""
+    result = {}
+    for item in observations:
+        view = result.setdefault(item.get("view_id"), {})
+        key = item["semantic_id"]
+        x, y, w, h = item["bounds_mm"]
+        if key in view:
+            a, b, u, v = view[key]
+            right, bottom = max(x + w, a + u), max(y + h, b + v)
+            x, y = min(x, a), min(y, b)
+            w, h = right - x, bottom - y
+        view[key] = [x, y, w, h]
+    return result
+
+
 def _contains(outer: Rect, inner: Rect, tolerance: float = 0.0) -> bool:
     return (
         inner[0] >= outer[0] - tolerance

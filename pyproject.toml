@@ -60,4 +60,11 @@ where = ["src"]
 include = ["sciplot_core*"]
 
 [tool.setuptools.package-data]
-sciplot_core = ["study/ui/*","rendering_contract/rules.json", "rendering_contract/styles/*.json"]
+sciplot_core = [
+  "study/ui/*",
+  "rendering_contract/rules.json",
+  "rendering_contract/styles/sciplot-house-style-v3.json",
+  "rendering_contract/styles/sciplot-enclosed-v2.json",
+  "rendering_contract/styles/sciplot-minimal-v2.json",
+  "rendering_contract/styles/sciplot-figure-composition-v2.json",
+]

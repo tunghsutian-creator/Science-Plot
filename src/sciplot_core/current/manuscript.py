@@ -229,7 +229,6 @@ def verify_data(root, state, panels, reports, tiff, publication):
             panel._replace(generation=item["render_generation"]),
             item["evidence"],
             panel_files(code, tiff, manuscript=True, svg=state.get("svg", False)),
-            recorded=state["files"],
         )
         for name, digest in expected.items():
             if state["files"].get(name) != digest:

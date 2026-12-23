@@ -4,37 +4,95 @@ from math import isfinite
 
 from . import project
 
-WIDTHS = (60.0, 120.0, 180.0)
-PANEL_SIZES = {f"{w:g}x{h:g}": (w, h) for h in (55.0, 110.0) for w in WIDTHS}
+
+def canvas_dimensions(size, binding):
+    """Accept exact physical dimensions. Grid quantisation belongs to automatic fit."""
+    import re
+    from sciplot_core.rendering_contract import contract_value
+
+    if isinstance(size, str) and (
+        match := re.fullmatch(r"(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)", size.strip())
+    ):
+        dimensions = tuple(map(float, match.groups()))
+    elif isinstance(size, dict) and size.keys() == {"width_mm", "height_mm"}:
+        dimensions = (size["width_mm"], size["height_mm"])
+    else:
+        raise ValueError("Specify panel.size as WIDTHxHEIGHT in mm or {width_mm, height_mm}.")
+    limits = contract_value("canvas.bounds_mm", binding)
+    if any(
+        type(d) not in (int, float) or not 0 < d <= limit
+        for d, limit in zip(dimensions, limits, strict=True)
+    ):
+        raise ValueError(f"panel.size needs positive finite dimensions up to {limits} mm.")
+    return tuple(map(float, dimensions))
+
+
+def candidate_widths(binding, minimum, fixed=None):
+    from sciplot_core.rendering_contract import contract_value
+
+    if fixed is not None:
+        return [fixed]
+    first, step, last = contract_value("canvas.auto_width_mm", binding)
+    return [float(w) for w in range(first, last + 1, step) if w >= minimum]
 
 
 def set_size(fig, size):
-    if not isinstance(size, str) or size not in PANEL_SIZES:
-        raise ValueError(f"Choose panel.size from {list(PANEL_SIZES)}.")
-    if fig["rule_id"] == "performance_radar" and size not in ("60x55", "120x55"):
-        raise ValueError("Radar supports 60x55 and 120x55.")
+    contract = fig["spec"]["rendering_contract"]
+    width, height = canvas_dimensions(size, contract)
     if fig["rule_id"] == "performance_radar":
         from .radar import extent
-        from sciplot_core.rendering_contract.registry import capabilities
 
-        contract = fig["spec"]["rendering_contract"]
-        if capabilities(contract).radar_label_budget:
-            bound = extent(fig["sources"][0]["link"]["axes"], size, contract)
-            for scale in fig["spec"]["scales"]:
-                scale.update(
-                    domain=[-bound, bound],
-                    domain_rule={
-                        k: dict(mode="fixed", value=v)
-                        for k, v in zip(("minimum", "maximum"), (-bound, bound), strict=True)
-                    },
-                )
-    width, height = PANEL_SIZES[size]
+        bound = extent(fig["sources"][0]["link"]["axes"], size, contract)
+        for scale in fig["spec"]["scales"]:
+            scale.update(
+                domain=[-bound, bound],
+                domain_rule={
+                    k: dict(mode="fixed", value=v)
+                    for k, v in zip(("minimum", "maximum"), (-bound, bound), strict=True)
+                },
+            )
     fig.update(min_width=width, fixed_width_mm=width, height_mm=height)
 
 
 def panel_size(fig):
     layout = fig["spec"]["layout"]
-    return f"{layout['width_mm']:g}x{layout.get('height_mm', 55):g}"
+    return "x".join(str(float(layout[k])).removesuffix(".0") for k in ("width_mm", "height_mm"))
+
+
+def set_presentation(view, options):
+    from copy import deepcopy
+
+    if "container" in options:
+        view["container"] = deepcopy(options["container"])
+    by_axis = options.get("axis_layout", {})
+    if not isinstance(by_axis, dict) or by_axis.keys() - {
+        "x",
+        "y",
+        "top",
+        "right",
+        "bottom",
+        "left",
+    }:
+        raise ValueError("Use x, y or a side in axis_layout.")
+    for key, overrides in by_axis.items():
+        if not isinstance(overrides, dict) or overrides.keys() - {
+            "visible",
+            "ticks_visible",
+            "tick_labels_visible",
+            "label_visible",
+            "label_lines",
+            "minor_ticks_visible",
+        }:
+            raise ValueError("Unknown axis_layout setting.")
+        side = {"x": "bottom", "y": "left"}.get(key, key)
+        axis = next((a for a in view["axes"] if a["side"] == side), None)
+        if axis is None:
+            raise ValueError(f"Missing {side} axis.")
+        for name, value in overrides.items():
+            if name == "minor_ticks_visible":
+                axis["style"][name] = value
+            else:
+                axis[name] = deepcopy(value)
 
 
 def data_layers(view):

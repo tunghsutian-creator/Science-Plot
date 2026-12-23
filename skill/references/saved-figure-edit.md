@@ -38,7 +38,7 @@ sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir 
 
 | 目标 | 可选属性 |
 | --- | --- |
-| view:main | panel.size 可设 60x55、120x55、180x55、60x110、120x110、180x110。reference_lines 传整组，空数组清除 |
+| view:main | panel.size 可设毫米宽高（如 90x55、89.375x54.75）。container 和 axis_layout 控制边框、背景和轴。reference_lines 传整组，空数组清除 |
 | axis:x、axis:y | label、ticks、minimum、maximum。刻度可给递增数组，自动设为 auto |
 | guide:legend | visible、location、columns |
 | layer:response:0 等 | legend.label、style.line.width_pt、style.line.color、style.line.style、style.point.color、style.point.fill_color、style.band.color、style.band.opacity、style.point.marker、style.point.size_pt、style.point.every、style.bar.color |
@@ -51,4 +51,4 @@ sciplot plot export Study.sciplot --plot-id PLOT_ID --revision REV --output-dir 
 
 轴名必须保留工程绑定的物理量和单位。若要把 MPa 换成 GPa，用外部脚本将数值及误差上下界同时除以 1000，提供标明 GPa 的处理表另建图。修改标题不会换算数据。Pa·s 和 Pa s 按同一单位处理，默认印成 Pa s。
 
-图例可改显示名，保留原始样品身份。同组曲线用可区分的名称，例如 E0 G′ 和 E0 G″。不要借用另一系列的原始样品名。若旧工程因标签冲突无法导出，先用 open 核对 sources、列和轴，再一次提交所有冲突标签的修正。
+图例可改显示名，保留原始样品身份。同组曲线用可区分的名称，例如 E0 G′ 和 E0 G″。不要借用另一系列的原始样品名。若当前工程因标签冲突无法导出，先用 open 核对 sources、列和轴，再一次提交所有冲突标签的修正。

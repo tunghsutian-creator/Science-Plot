@@ -44,6 +44,31 @@ def native_axis_style(style):
     }
 
 
+def title_text(axis):
+    lines = axis.get("label_lines", [axis["label"]])
+    runs = axis.get("label_runs")
+
+    def piece(start, end):
+        if not runs:
+            return None
+        parts = []
+        offset = 0
+        for run in runs:
+            text = run["text"]
+            a, b = max(start - offset, 0), min(end - offset, len(text))
+            if b > a:
+                parts.append(dict(run, text=text[a:b]))
+            offset += len(text)
+        return parts
+
+    result = []
+    offset = 0
+    for line in lines:
+        result.append(native_label(line, piece(offset, offset + len(line))))
+        offset += len(line) + 1
+    return r"\\".join(result)
+
+
 def axis_node(
     axis: dict[str, Any],
     scale: dict[str, Any],
@@ -67,15 +92,17 @@ def axis_node(
         "autoMirror": False,
         "reflect": False,
         "otherPosition": 1.0 if axis["side"] in {"top", "right"} else 0.0,
-        "label": native_label(axis["label"], axis.get("label_runs")),
+        "label": title_text(axis),
         "mode": "labels" if axis["tick_notation"] == "labels" else "numeric",
         "MajorTicks/manualTicks": axis["ticks"],
-        "MajorTicks/hide": not bool(axis["ticks"]),
+        "MajorTicks/hide": not (axis["ticks"] and axis.get("ticks_visible", True)),
         "MinorTicks/manualTicks": axis["minor_ticks"],
         "MinorTicks/number": style["minor_tick_count"],
         "Label/hide": not (decorations and axis["label_visible"]),
         **native_axis_style(style),
-        "TickLabels/hide": not (decorations and bool(axis["ticks"])),
+        "TickLabels/hide": not (
+            decorations and bool(axis["ticks"]) and axis.get("tick_labels_visible", True)
+        ),
         "TickLabels/format": {"general": "Auto", "power10": "%Ve", "labels": "Auto"}[
             axis["tick_notation"]
         ],
@@ -87,7 +114,11 @@ def axis_node(
         "path": f"{graph_path(view['id'])}/{native_name('axis', axis['id'])}",
         "settings": settings,
     }
-    if decorations and (axis["ticks"] or (axis["label_visible"] and axis["label"])):
+    if not axis.get("ticks_visible", True):
+        settings["MinorTicks/hide"] = True
+    if decorations and (
+        not settings["TickLabels/hide"] or (axis["label_visible"] and axis["label"])
+    ):
         result.update(
             semantic_id=axis["id"],
             role="axis_label",
@@ -104,7 +135,7 @@ def axis_label_nodes(
     scales: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Explicit label providers use axis metrics; no synthetic scientific dataset."""
-    if axis.get("tick_notation") != "labels":
+    if axis.get("tick_notation") != "labels" or not axis.get("tick_labels_visible", True):
         return []
     horizontal = scale["dimension"] == "x"
     other_id = view["layers"][0]["y_scale" if horizontal else "x_scale"]

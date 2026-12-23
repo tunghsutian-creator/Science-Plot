@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sciplot_core.plot_backends.managed import NativeCategoryOmission, RenderError
-from sciplot_core.rendering_contract import contract_value
+from .panel import candidate_widths
 from . import publication
 from .figure import token
 
@@ -20,15 +20,8 @@ def _next_width(spec, axis_id):
         return None
     contract = spec["rendering_contract"]
     layout = spec["layout"]
-    height = layout.get("height_mm", contract_value("canvas.height_mm", contract))
-    presets = contract_value("canvas.size_presets", contract)
-    return min(
-        (
-            p["width_mm"]
-            for p in presets.values()
-            if p["height_mm"] == height and p["width_mm"] > layout["width_mm"]
-        ),
-        default=None,
+    return next(
+        (w for w in candidate_widths(contract, layout["width_mm"]) if w > layout["width_mm"]), None
     )
 
 

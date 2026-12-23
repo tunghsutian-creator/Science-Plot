@@ -236,7 +236,6 @@ def verify(path, delivery, manifest_sha256=None):
             Panel.capture(doc, receipt["generation"], fig),
             panel["evidence"],
             layout,
-            recorded=panel["files"],
         ).items():
             if value != panel["files"][name]:
                 flag(

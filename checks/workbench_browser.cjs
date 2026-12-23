@@ -765,6 +765,23 @@ async function physicalScale(){
   const p=await page()
   await p.goto(url)
   await p.click('[data-tab=reviews]')
+  const plate=await p.evaluate(async()=>{
+    const {board,samePlateSize}=await import('/composer.js')
+    const spec={family:'Arial',size:8,left:3.2,baseline:8,gap_mm:2.5}
+    const cells=[{id:'r0c1',kind:'panel',panel:'Test',row:0,col:1,row_span:1,col_span:1}]
+    const tracks={columns_mm:[33.125,89.375,48.75],rows_mm:[54.75]}
+    const equal=after_tracks=>samePlateSize({before:cells,after:cells,before_tracks:tracks,after_tracks},spec)
+    const holder=document.createElement('div')
+    holder.style.cssText='position:fixed;width:685px;visibility:hidden'
+    holder.innerHTML=board(cells,{...spec,...tracks},'r0c1')
+    document.body.append(holder)
+    const panel=holder.querySelector('.slot').getBoundingClientRect()
+    const x=panel.x-holder.getBoundingClientRect().x
+    holder.remove()
+    return [x,panel.width,panel.height,equal(tracks),equal({...tracks,rows_mm:[55]}),
+      equal({...tracks,columns_mm:[33.125,90,48.75]})]
+  })
+  assert.deepEqual(plate,[132.5,357.5,219,true,false,false])
   for(const [size,id] of changes){
     await p.selectOption('#choose',id)
     const pair=p.locator('.proof .both img')

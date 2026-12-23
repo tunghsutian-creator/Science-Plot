@@ -57,7 +57,7 @@ TOOLS = [
         "study_propose",
         "Submit for review. Create with paper_config and figures, adjust with edits by panel, "
         "revise with refresh or profiles, or supply the complete grid of {id,title,panels}. "
-        "For compose supply group ID and cells. Zero-based row,col on a 6-column 30×55 mm grid. "
+        "For compose supply group ID and cells. Zero-based row,col. Default 6 columns of 30×55 mm. Optional tracks with columns_mm and rows_mm arrays of positive lengths. Slots must fit exactly. "
         "Use kind panel with panel name (auto size) or placeholder with col_span,row_span,note. Omit blanks.",
         dict(
             kind=dict(type="string", enum=["create", "adjust", "revise", "grid", "compose"]),
@@ -73,6 +73,7 @@ TOOLS = [
             base_grid_hash=STRING,
             group=STRING,
             cells=ROWS,
+            tracks=OBJECT,
             grid=ROWS,
             refresh=ROWS,
             steps=ROWS,
@@ -144,6 +145,7 @@ TOOLS.extend(
                 unlock=STRING,
                 group=STRING,
                 cells=ROWS,
+                tracks=OBJECT,
                 edit=OBJECT,
                 base_generation=dict(type=["string", "null"]),
                 base_grid_hash=STRING,

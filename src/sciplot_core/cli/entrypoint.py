@@ -59,10 +59,9 @@ def commands(*, machine=False):
     create = sub("create")
     create.add_argument("source", nargs="?")
     create.add_argument("--rule", "--rule-id", dest="rule_id")
-    from sciplot_core.current.panel import PANEL_SIZES
 
     create.add_argument("--sample-id")
-    create.add_argument("--panel-size", choices=tuple(PANEL_SIZES))
+    create.add_argument("--panel-size", metavar="WIDTHxHEIGHT")
     create.add_argument("--interval-style", choices=("auto", "errorbar", "band"))
     create.add_argument("--series-role", choices=("data", "fit"))
     create.add_argument("--reference-lines", type=decode_json)

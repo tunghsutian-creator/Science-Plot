@@ -44,6 +44,8 @@ FIGURE = COLUMNS | {
     "marker_size_pt",
     "min_width_mm",
     "panel_size",
+    "container",
+    "axis_layout",
     "reference_lines",
     "interval_style",
     "x_padding",

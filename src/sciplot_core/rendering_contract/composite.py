@@ -14,7 +14,7 @@ COMPOSITE = {
             {"type": "scatter", "y": "B", "label": "B"},
         ],
     },
-    "layers": "Ordered bottom to top. Data layers inherit source, x, y, x_unit, y_unit. Optional sample_id, unique label. Use x_label and y_label including units. Linear or log via x_scale, y_scale. panel_size e.g. 120x55. legend boolean.",
+    "layers": "Ordered bottom to top. Data layers inherit source, x, y, x_unit, y_unit. Optional sample_id, unique label. Use x_label and y_label including units. Linear or log via x_scale, y_scale. panel_size in mm, e.g. 89.375x55. Optional container {background, frame_sides}, axis_layout {x,y} with label_lines, visible, ticks_visible, tick_labels_visible, label_visible. legend boolean.",
     "coordinate": "cartesian (default); ternary: a,b,c columns, nonnegative, labels[3]?, label_orientation:parallel|horizontal; polar: theta,r and polar:{unit:deg|rad,clockwise?,origin_deg?,radius?}. Both single view: scatter, line (closed?), polygon. Ternary also contour with explicit triangles.",
     "derived": "For computed layers give derived:{inputs:[1-based data layer indices],method,params}. Never submit jittered or offset observations.",
     "types": {

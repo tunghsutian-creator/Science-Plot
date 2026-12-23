@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from sciplot_core.rendering_contract.registry import capabilities, contract_value, render_value
+from sciplot_core.rendering_contract.registry import contract_value, render_value
 from sciplot_core.rendering_contract.projection import specimen_style, tint
 from .panel import data_layers, render_data
 
@@ -40,9 +40,9 @@ def slots(records, links, columns, cats, kind):
     return samples
 
 
-def style_parts(link, color, contract, publication_marks):
+def style_parts(link, color, contract):
     if link.get("stacked") or "component" in link:
-        strength = contract_value("bar.stack_tint", contract) if publication_marks else 0.5
+        strength = contract_value("bar.stack_tint", contract)
         return tint(color, strength * link.get("part", 0) / max(1, link.get("parts", 1) - 1))
     return color
 
@@ -104,7 +104,7 @@ def drawing(fig, *, fitting=False):
             base = heights.get(x[0], 0.0)
             if not fitting and mark["baseline"] != base:
                 raise ValueError("Inconsistent stack baseline.")
-            if capabilities(spec.get("rendering_contract")).ink_aware and y[0] > 0:
+            if y[0] > 0:
                 if x[0] in stack_tops:
                     stack_tops[x[0]]["stack_inner"] = True
                 layer["stack_inner"] = False
@@ -129,7 +129,7 @@ def drawing(fig, *, fitting=False):
             contract = spec.get("rendering_contract")
             style = specimen_style(contract)
             color = point.get("marker_color", "#555555")
-            if capabilities(contract).specimen_shapes and link.get("connect"):
+            if link.get("connect"):
                 style.update(
                     marker=point["marker"],
                     marker_opacity=1.0,

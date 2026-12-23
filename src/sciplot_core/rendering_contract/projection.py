@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .registry import capabilities, load_contract, require_binding
+from .registry import load_contract, require_binding
 
 STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "line": {
@@ -81,12 +81,10 @@ def style_provenance(
         **(_FONT if kind in {"axis", "legend", "text", "annotation"} else {}),
         **STYLE_PROPERTIES[kind],
     }
-    if kind == "point" and "marker.diameter_pt" in properties:
+    if kind == "point":
         keys["marker_size_pt"] = "marker.diameter_pt"
-    if kind == "boxplot" and "box.cap_fraction" in properties:
+    if kind == "boxplot":
         keys.update(line_width_pt="errorbar.line_width_pt", cap_fraction="box.cap_fraction")
-    if kind == "errorbar" and "errorbar.line_width_pt" not in properties:
-        keys["line_width_pt"] = "line.width_pt"
     result = {
         key: {
             **properties[path],
@@ -119,9 +117,8 @@ def style_provenance(
     if kind in {"line", "rule"}:
         select("line_style", "line.style_sequence", index=series_index)
     if kind == "point":
-        if "marker.diameter_pt" in properties:
-            radius = result["marker_size_pt"]
-            radius["value"] = (radius["value"] - result["marker_line_width_pt"]["value"]) / 2
+        radius = result["marker_size_pt"]
+        radius["value"] = (radius["value"] - result["marker_line_width_pt"]["value"]) / 2
         select("marker_color", "palette.colors", index=series_index)
         select("marker", "marker.sequence", index=series_index)
     if kind == "bar":
@@ -154,7 +151,7 @@ def specimen_style(binding):
     from .registry import render_value
 
     stroke = render_value("specimen.stroke_pt", binding)
-    key = "marker.diameter_pt" if capabilities(binding).physical_layout else "specimen.diameter_pt"
+    key = "marker.diameter_pt"
     return dict(
         marker="circle",
         marker_line_width_pt=stroke,
@@ -164,20 +161,3 @@ def specimen_style(binding):
 
 def tint(color, amount):
     return "#" + "".join(f"{round(v + (255 - v) * amount):02x}" for v in bytes.fromhex(color[1:]))
-
-
-def scatter_style(count, binding):
-    """Dense, unconnected measurements retain all rows and proportional strokes."""
-    from .registry import contract_value
-
-    if capabilities(binding).physical_layout:
-        return {}
-    radius = contract_value("marker.size_pt", binding)
-    budget = contract_value("scatter.span_pt", binding) / count
-    if budget >= radius:
-        return {}
-    size = max(contract_value("scatter.minimum_pt", binding), budget)
-    return dict(
-        marker_size_pt=size,
-        marker_line_width_pt=contract_value("marker.line_width_pt", binding) * size / radius,
-    )

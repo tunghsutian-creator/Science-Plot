@@ -193,7 +193,7 @@ def test_in_place_exact_panel_size_and_guarded_edit(tmp_path):
         )
     with pytest.raises(project.Conflict):
         handle(path, edit)
-    for size in ("45x55", "90x55", "120x90", "60x111", 120):
+    for size in ("0x55", "90x-55", "NaNx55", "60x1001", 120, {"width_mm": True, "height_mm": 55}):
         with pytest.raises(ValueError):
             service.edit_target(fig, dict(target_id="view:main", property="panel.size", value=size))
 
@@ -485,7 +485,8 @@ def test_legacy_binding_and_reduced_frequency_runs(tmp_path):
         "contract_id": "sciplot-house-style-v2",
         "content_hash": "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9",
     }
-    assert require_binding(old)["properties"]["band.fill_opacity"]["value"] == 1.0
+    with pytest.raises(ValueError, match="版本不兼容"):
+        require_binding(old)
     src = table(tmp_path, "tts", "Sample,reduced_frequency (rad/s),G′ (Pa)\nA,1,2\nA,10,3\n")
     path = tmp_path / "tts.sciplot"
     service.create(
@@ -637,13 +638,11 @@ def test_previous_ticks_require_an_exact_sealed_projection(tmp_path):
         "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9"
     )
     old = deepcopy(fig)
-    compile_plot(fig)
-    assert old == fig
-    axis["ticks"][2] = 0.11
-    with pytest.raises(ValueError, match="automatic ticks"):
+    with pytest.raises(ValueError, match="版本不兼容"):
         compile_plot(fig)
-    fit(old)
-    assert old["spec"]["views"][0]["axes"][0]["ticks"][-1] == 0.3
+    assert old == fig
+    with pytest.raises(ValueError, match="版本不兼容"):
+        fit(old)
 
 
 def test_distinct_projects_preserve_same_named_outputs(tmp_path):

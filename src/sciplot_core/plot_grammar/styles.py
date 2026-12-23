@@ -97,8 +97,6 @@ MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scala
 
 
 def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
-    # Historical IR keeps its exact schema interpretation; contract additions
-    # are optional here and populated completely by the bound compiler.
     additions: dict[str, dict[str, Any]] = {
         "boxplot": {"cap_fraction": {**POSITIVE, "maximum": 1}},
         "bar": {"baseline_border_visible": {"type": "boolean"}},

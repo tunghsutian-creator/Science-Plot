@@ -187,7 +187,19 @@ class Review:
     def record(self, figure, item, doc):
         original = self.definitions[self.panel["panel"] - 1]
         self.observations.append(feedback.request(Panel(figure), original))
-        fact = dict(name=figure["name"], **brief(figure, item, doc))
+        from .color_review import review
+
+        layout = figure["spec"]["layout"]
+        fact = dict(
+            name=figure["name"],
+            width_mm=layout["width_mm"],
+            height_mm=layout["height_mm"],
+            **brief(figure, item, doc),
+        )
+        report = review(figure, doc)
+        fact["colors"] = report["colors"]
+        if report["warnings"]:
+            fact.setdefault("warnings", []).extend(report["warnings"])
         if "rule_id" not in original:
             fact["rule_from"] = "headers"
         missing = [w for w in fact.get("warnings", []) if w["code"] == "quantity_assumed"]
@@ -256,6 +268,7 @@ def _draw(req, review, doc, guards, baseline, renderer):
             row = dict(
                 name=fig["name"],
                 pdf=pdf,
+                colors=fact["colors"],
                 axes=[fact[r]["label"] for r in ("x", "y", "z") if r in fact],
                 width_mm=fig["spec"]["layout"]["width_mm"],
                 height_mm=fig["height_mm"],

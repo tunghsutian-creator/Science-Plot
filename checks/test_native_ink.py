@@ -71,7 +71,9 @@ def test_separate_bar_paths(tmp_path, native):
     ir = figure(tmp_path, "tensile_strength", "Sample,Value (MPa)\nA,4\nB,4\nC,6\n")
     helper, nodes = scene(native, ir)
     mark = ir["views"][0]["layers"][0]["marks"][0]["id"]
-    first, second, _ = [n["path"] for n in nodes if n.get("semantic_id") == mark]
+    parts = [n for n in nodes if n.get("semantic_id") == mark]
+    assert [n["type"] for n in parts] == ["xy", "polygon"] * 3
+    first, second, _ = [n["path"] for n in parts if n["type"] == "polygon"]
     x, y, w, h = ir["layout"]["panels"][0]["plot_mm"]
     box = [x + w / 6 - 0.5, y + h * 0.8, 1, 1]
     ink = Ink(helper, nodes, DPI)

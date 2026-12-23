@@ -10,7 +10,6 @@ from sciplot_core.current import project, service, preferences, figure
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.policy.visual_identity import FIELD_PALETTES
-from sciplot_core.rendering_contract import registry
 from test_scientific_modules import make, STYLES, series_styles
 from test_style_unification import paint, MM
 from test_visual_fixes import stats
@@ -37,8 +36,8 @@ def bars(root, **opts):
     return file, fig, styles, panel
 
 
-@pytest.mark.parametrize("kind", ["group", "single", "stack", "legacy"])
-def test_repeated_bar_preference(tmp_path, renderer, kind, monkeypatch):
+@pytest.mark.parametrize("kind", ["group", "single", "stack"])
+def test_repeated_bar_preference(tmp_path, renderer, kind):
     if kind in {"single", "stack"}:
         panel = dict(
             name="Bars",
@@ -53,21 +52,18 @@ def test_repeated_bar_preference(tmp_path, renderer, kind, monkeypatch):
         styles = STYLES
         file, (fig,) = make(tmp_path, {"p": rows}, [panel], styles)
     else:
-        with monkeypatch.context() as patch:
-            if kind == "legacy":
-                patch.setitem(registry._WRITERS, registry.HOUSE_ID, registry._V340)
-            file, fig, styles, panel = bars(tmp_path, bar_panel_fraction=0.055)
+        file, fig, styles, panel = bars(tmp_path, bar_panel_fraction=0.055)
     del panel["bar_panel_fraction"]
     for i in range(3):
         drawings = paint(renderer, tmp_path, fig).get_drawings()
         widths = [
             (d["rect"].width + d["width"]) * MM
             for d in drawings
-            if d["type"] == "fs" and d["rect"].height > 15
+            if d["type"] == ("fs" if kind == "stack" else "s")
+            and len(d["items"]) >= 12
+            and d["rect"].height > 15
         ]
-        assert widths == pytest.approx(
-            [0.055 * 41.5] * (4 if kind in {"group", "legacy"} else 2), abs=0.0001
-        )
+        assert widths == pytest.approx([0.055 * 41.5] * (4 if kind == "group" else 2), abs=0.0001)
         plan = preferences.remember(
             file,
             dict(
@@ -103,7 +99,7 @@ def test_dark_cap_native_geometry_and_user_override(tmp_path, renderer):
     (bar,) = [
         d["rect"]
         for d in drawings
-        if d["type"] == "fs"
+        if d["type"] == "f"
         and d["fill"] == pytest.approx(dark, abs=0.001)
         and d["rect"].height > 15
     ]
@@ -191,7 +187,7 @@ def test_borderless_and_empty_stack_keep_free_end(tmp_path, renderer):
         ],
     )
     page = paint(renderer, tmp_path, stack)
-    assert sum(d["type"] == "fs" and len(d["items"]) == 14 for d in page.get_drawings()) == 2
+    assert sum(d["type"] in ("fs", "f") and len(d["items"]) == 14 for d in page.get_drawings()) == 2
     (tmp_path / "borderless").mkdir()
     file, fig, _, _ = bars(tmp_path / "borderless")
     plan = service.intent(
@@ -283,12 +279,10 @@ def test_visible_rule_and_bounded_key_retry(tmp_path, renderer, cycles):
         assert figure.compile_plot(fixed)["scales"][1]["domain"] == [-12.5, 12.5]
 
 
-@pytest.mark.parametrize("binding", [registry._V331, registry._V340, registry._V341])
-def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch, binding):
+def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch):
     rows = "Sample,Thickness position (mm),S (decades/mm)\n" + "".join(
         f"{s},{x},{x + 2}\n" for s in STYLES for x in [-2, -0.3, 0]
     )
-    monkeypatch.setitem(registry._WRITERS, registry.HOUSE_ID, binding)
     _, (fig,) = make(
         tmp_path,
         {"p": rows},
@@ -303,8 +297,7 @@ def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch, bin
         ],
     )
     mark = fig["spec"]["views"][0]["layers"][0]["marks"][0]
-    if binding == registry._V341:
-        assert mark["field_palette"]["colors"][0] == "#440154"
+    assert mark["field_palette"]["colors"][0] == "#440154"
     expected = figure.compile_plot(fig)["scalar_grids"]
     monkeypatch.setitem(FIELD_PALETTES, "viridis", tuple(reversed(FIELD_PALETTES["viridis"])))
     assert figure.compile_plot(fig)["scalar_grids"] == expected

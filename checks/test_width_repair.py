@@ -19,7 +19,7 @@ def bars(root, labels):
 
 
 def test_native_omission_and_exact_pdf_recovery(tmp_path):
-    labels = [f"MWW{i + 1}" for i in range(5)]
+    labels = [f"WWW{i + 1}" for i in range(5)]
     fig = bars(tmp_path, labels)
     before = deepcopy(fig)
     assert fig["spec"]["layout"]["width_mm"] == 60
@@ -28,13 +28,13 @@ def test_native_omission_and_exact_pdf_recovery(tmp_path):
     with Renderer() as renderer:
         with pytest.raises(NativeCategoryOmission) as error:
             publication.render(fig, original, False, renderer)
-        assert error.value.axis == "axis:x" and error.value.missing == ["MWW2", "MWW4"]
+        assert error.value.axis == "axis:x" and error.value.missing == ["WWW2", "WWW4"]
         assert error.value.ir_hash == compile_plot(fig)["ir_hash"]
         assert fig == before and not (original / "figure.pdf").exists()
         result = width_repair.render(fig, tmp_path, renderer)
-    assert result["repair"] == dict(reason="native_category_labels_omitted", from_mm=60, to_mm=120)
+    assert result["repair"] == dict(reason="native_category_labels_omitted", from_mm=60, to_mm=90)
     assert result["scientific_hash"] == token(before)["scientific_hash"] and not result["warnings"]
-    before["spec"]["layout"]["width_mm"] = before["min_width"] = 120
+    before["spec"]["layout"]["width_mm"] = before["min_width"] = 90
     assert fig == before
     fit(fig)
     assert fig == before and compile_plot(fig)["ir_hash"] == result["ir_hash"]
@@ -86,5 +86,5 @@ def test_retry_guards(tmp_path, monkeypatch, case):
     monkeypatch.setattr(publication, "render", render)
     with pytest.raises(RenderError):
         width_repair.render(fig, tmp_path, None)
-    assert calls == ([60] if case in {"untyped", "vertical"} else [60, 120])
+    assert calls == ([60] if case in {"untyped", "vertical"} else [60, 90])
     assert fig == before and not (tmp_path / "figure.pdf").exists()

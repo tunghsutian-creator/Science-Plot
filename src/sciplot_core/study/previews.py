@@ -63,8 +63,8 @@ def png(root, slug, fig):
     from sciplot_core.current.proof import panel_image
 
     _app = QApplication.instance() or QApplication([])
-    width, height = map(int, panel_size(fig).split("x"))
-    image = panel_image(root, slug, width * 10, height * 10, exact=True)
+    width, height = map(float, panel_size(fig).split("x"))
+    image = panel_image(root, slug, round(width * 10), round(height * 10), exact=True)
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG"):

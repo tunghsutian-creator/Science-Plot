@@ -1,17 +1,16 @@
 """Current-view endpoint rules own bounds; numeric domains/ticks are projections.
 
 This boundary reads only already resolved datasets. It never loads sources,
-executes transforms, persists a document, or changes historical unmarked specs.
+executes transforms or persists a document.
 """
 
 from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
-from sciplot_core.rendering_contract.registry import capabilities
 
 from .display import resolve_display_curves
-from .domain_values import nonnegative_minimum, numeric_axis, previous_auto_ticks
+from .domain_values import nonnegative_minimum, numeric_axis
 from .mark_geometry import Geometry, extent_values, layer_geometry, window_intersects
 from .validation import validate_bound_data, validate_figure_spec
 
@@ -53,18 +52,11 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return _apply_domains(spec, _geometries(spec, datasets, display))
 
 
-def _apply_domains(
-    spec: dict[str, Any], geometries: dict[str, list[Geometry]], *, replay_ticks: bool = False
-) -> dict[str, Any]:
-    caps = capabilities(spec.get("rendering_contract"))
+def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
     from sciplot_core.plot_layout.physical import projection, key_correction, curve_key_correction
     from sciplot_core.rendering_contract import require_binding
 
-    size = (
-        projection(spec, require_binding(spec["rendering_contract"])["properties"])
-        if caps.physical_layout
-        else None
-    )
+    size = projection(spec, require_binding(spec["rendering_contract"])["properties"])
     ticks_by_scale = {}
     for scale in spec["scales"]:
         dimension = scale["dimension"]
@@ -147,10 +139,8 @@ def _apply_domains(
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
-                unified=caps.publication_bounds,
                 physical=size.get(dimension) if size else None,
                 phase_anchor_fraction=size["phase_anchor_fraction"] if size else 0,
-                ink_aware=caps.ink_aware,
                 quantity=scale["quantity"],
                 profile=profile if spec.get("publication_spacing") else None,
                 rows=rows,
@@ -172,7 +162,7 @@ def _apply_domains(
                     adjusted = key_correction(
                         size, spec, dict(scale, domain=domain), geometries, values
                     )
-                elif caps.ink_aware and endpoints["minimum"] is None:
+                elif endpoints["minimum"] is None:
                     adjusted = curve_key_correction(
                         size, spec, dict(scale, domain=domain), geometries
                     )
@@ -198,15 +188,12 @@ def _apply_domains(
             dimension == "x"
             and len(ticks) >= 5
             and scale["transform"] == "linear"
-            and caps.compact_facet_ticks
             and any(layer.get("facet") == "horizontal" for layer in layers)
         ):
             # Keep the zero anchor on narrow facets. A fixed tick list still wins.
             ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0) :: 2]
         scale["domain"] = domain
-        ticks_by_scale[scale["id"]] = (
-            previous_auto_ticks(domain, values, scale) if replay_ticks else ticks
-        )
+        ticks_by_scale[scale["id"]] = ticks
     for view in spec["views"]:
         for axis in view["axes"]:
             if axis["ticks_mode"] == "automatic":
@@ -231,7 +218,7 @@ def _apply_domains(
 
 
 def crossing_warnings(ir: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Additional observations on a sealed render. Do not change legacy IR digests."""
+    """Additional observations on a sealed render."""
     from .mark_geometry import data_coordinates, mark_data_geometry
 
     scales = {s["id"]: s for s in ir["scales"]}

@@ -32,7 +32,7 @@ class NativeCategoryOmission(RenderError):
     def __init__(self, axis, missing, ir_hash):
         self.axis, self.missing, self.ir_hash = axis, missing, ir_hash
         super().__init__(
-            f"{axis}: native output omitted category labels {missing}. Set panel.size to '120x55' or '180x55' (keep x110 for tall panels), or shorten labels."
+            f"{axis}: native output omitted category labels {missing}. Increase panel.size in mm or shorten labels."
         )
 
 

@@ -5,7 +5,8 @@ import re
 from typing import Any
 
 
-NATIVE_MEASUREMENT_DPI = 150
+# Ten device units per point avoids quantizing 7 pt and half-point titles.
+NATIVE_MEASUREMENT_DPI = 720
 
 
 def native_name(prefix: str, identity: str) -> str:

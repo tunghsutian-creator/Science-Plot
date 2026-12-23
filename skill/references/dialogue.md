@@ -40,7 +40,7 @@
 
 已确认的显示调整合并用一条 adjust。先 open 获取 ref，或直接用 draw 返回的 ref。可用 get 查值。省略 out 时 adjust 和 commit 都在校验后原子替换 .sciplot 草稿和同级 figures 下对应图名的 PDF。返回 project、pdf 路径和新 ref。核对 warnings 和 PDF。显式传新 out 时保存完整副本，返回的文件名相对 out。已交付的目录请用新 out 保留原件。发生版本冲突先重开，不盲目重试。
 
-`panel.size` 选择 60x55、120x55、180x55、60x110、120x110 或 180x110。用 `panel.reference_lines` 整组替换辅助线，`[]` 清除。s1.fill_color 控制点填充，s1.band 和 s1.band_opacity 控制已有阴影带的颜色与不透明度。
+`panel.size` 指定毫米宽高，如 90x55、89.375x54.75。`panel.container` 和 `panel.axis_layout` 支持容器与轴设置。用 `panel.reference_lines` 整组替换辅助线，`[]` 清除。s1.fill_color 控制点填充，s1.band 和 s1.band_opacity 控制已有阴影带的颜色与不透明度。
 
 ```json
 {"op":"adjust","ref":"R","edits":{"panel.size":"60x110","panel.reference_lines":[{"axis":"y","value":1}],"s1.fill_color":"#ffffff"}}

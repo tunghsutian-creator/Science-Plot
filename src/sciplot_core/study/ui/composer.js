@@ -2,8 +2,19 @@ import { t } from './i18n.js'
 import { html, icon, sizes } from './common.js'
 
 export const plateHeight = cells => Math.max(...cells.map(c=>c.row+c.row_span))
-const paperHeight=(rows,spec)=>55*rows+(rows-1)*spec.gap_mm
-const measure=(c,spec)=>`${c.col_span*30} × ${c.kind==='panel'?55*c.row_span:paperHeight(c.row_span,spec)} mm`
+const sum=(xs,start=0,n=xs.length)=>xs.slice(start,start+n).reduce((a,b)=>a+b,0)
+const columns=spec=>spec.columns_mm??Array(6).fill(30)
+const heights=(spec,n)=>spec.rows_mm??Array(n).fill(55)
+const paperHeight=(rows,spec)=>sum(heights(spec,rows),0,rows)+(rows-1)*spec.gap_mm
+export function samePlateSize(plate,spec) {
+  const size=key=>{
+    const tracks={...spec,...plate[key+'_tracks']}
+    return [sum(columns(tracks)),paperHeight(plateHeight(plate[key]),tracks)]
+  }
+  const after=size('after')
+  return size('before').every((mm,i)=>Math.abs(mm-after[i])<=1e-8)
+}
+const measure=(c,spec)=>`${sum(columns(spec),c.col,c.col_span)} × ${sum(heights(spec,c.row+c.row_span),c.row,c.row_span)+(c.kind==='panel'?0:(c.row_span-1)*spec.gap_mm)} mm`
 function plateLetter(i) {
   return i>26 ? plateLetter(Math.floor((i-1)/26))+plateLetter((i-1)%26+1) : String.fromCharCode(96+i)
 }
@@ -11,17 +22,19 @@ function plateTags(cells,spec,height) {
   const pt=72/25.4
   const active=Math.max(0,...cells.filter(c=>c.kind!=='empty').map(c=>c.row+c.row_span))
   const tags=cells.filter(c=>c.row<active).map((c,i)=>{
-    const x=c.col*30*pt+spec.left
-    const y=c.row*(55+spec.gap_mm)*pt+(c.row?spec.gutter_baseline:spec.baseline)
+    const x=sum(columns(spec),0,c.col)*pt+spec.left
+    const y=(sum(heights(spec,c.row),0,c.row)+c.row*spec.gap_mm)*pt+(c.row?spec.gutter_baseline:spec.baseline)
     return `<text x="${x}" y="${y}">${plateLetter(i+1)}</text>`
   })
-  return `<svg class="plate-tags" viewBox="0 0 ${180*pt} ${height*pt}" font-family="${html(spec.family)}"
+  return `<svg class="plate-tags" viewBox="0 0 ${sum(columns(spec))*pt} ${height*pt}" font-family="${html(spec.family)}"
     font-size="${spec.size}" font-weight="bold">${tags.join('')}</svg>`
 }
 export function board(cells,spec,chosen,rows=plateHeight(cells)) {
   const edit=chosen!==undefined, tag=edit?'button':'div'
   const height=paperHeight(rows,spec)
-  return `<div class="board ${edit?'editing':''}" style="--rows:${rows};--height:${height};--gutter:${spec.gap_mm/height*100}%">${cells.map(c=>{
+  const tracks=xs=>xs.map(v=>'minmax(0,'+v+'fr)').join(' ')
+  const grid='aspect-ratio:'+sum(columns(spec))+'/'+height+';grid-template-columns:'+tracks(columns(spec))+';grid-template-rows:'+tracks(heights(spec,rows))
+  return `<div class="board ${edit?'editing':''}" style="${grid};--rows:${rows};--height:${height};--gutter:${spec.gap_mm/height*100}%">${cells.map(c=>{
     const title=html(c.panel || c.note || (c.kind==='placeholder'?t('外部占位'):t('空白')))
     const attrs=edit?`data-slot="${c.id}" aria-pressed="${chosen===c.id}" title="${title} · ${measure(c,spec)}"`:''
     return `<${tag} class="slot ${c.kind==='empty'?'vacant':c.kind}" ${attrs} style="grid-column:${c.col+1}/span ${c.col_span};grid-row:${c.row+1}/span ${c.row_span}">
@@ -84,7 +97,6 @@ export function composer() {
     const {save,image,report,inspect,exportPage}=actions
     root.dataset.grid=state.grid_hash
     root.dataset.generation=state.generation
-    const spec=state.plate_label
     const key=state.project_file+':'+state.generation
     if(session?.key!==key){
       images.clear()
@@ -94,6 +106,7 @@ export function composer() {
     }
     const owner=session
     const group=state.grid.find(g=>g.id===groupID)||state.grid[0]
+    const spec={...state.plate_label,...group.tracks}
     groupID=group.id
     const cells=group.plate||state.initial_plate
     let c=cells.find(t=>t.id===selected)||cells[0]
@@ -129,8 +142,8 @@ export function composer() {
       <div class="desk">
         <div class="row between desk-top">
           ${dropdown('figure-group',t('拼版图组'),state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
-          <small>180 × ${paperHeight(plateHeight(cells),spec)} mm</small>
-          <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${plateHeight(cells)>3?action('trim',t('减行')):''}${action('append',t('加行'),'add')}
+          <small>${sum(columns(spec))} × ${paperHeight(plateHeight(cells),spec)} mm</small>
+          <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${!spec.rows_mm&&plateHeight(cells)>3?action('trim',t('减行')):''}${spec.rows_mm?'':action('append',t('加行'),'add')}
             ${canExport?action('export',t('导出本页')):''}</div>
         </div>
         <div class="board-space">${board(cells,spec,c.id)}</div>

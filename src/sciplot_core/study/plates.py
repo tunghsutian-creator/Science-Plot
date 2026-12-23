@@ -14,7 +14,7 @@ from pypdf.generic import (
     RectangleObject,
 )
 
-from .composer import ROW_GAP_MM, bounds, height_mm, labeled
+from .composer import bounds, height_mm, items as group_items, box, DEFAULT_COLUMNS
 from . import plate_labels
 from .plate_labels import PT
 
@@ -29,7 +29,7 @@ def figure_id(group, index):
 def planned(grid):
     result = {}
     for index, g in enumerate(grid, 1):
-        items = labeled(g.get("plate", []))
+        items = group_items(g)
         if items:
             code = figure_id(g, index)
             if code in result:
@@ -38,19 +38,19 @@ def planned(grid):
     return result
 
 
+def width(items):
+    return items[0][1]["page_mm"][0] if "page_mm" in items[0][1] else sum(DEFAULT_COLUMNS)
+
+
 def height(items):
+    if "page_mm" in items[0][1]:
+        return items[0][1]["page_mm"][1]
     return height_mm(max(bounds(c)[0] for _, c in items if c["kind"] != "empty"))
 
 
 def rectangle(cell):
-    rows = cell["row_span"]
-    h = 55 * rows if cell["kind"] == "panel" else height_mm(rows)
-    return (
-        cell["col"] * 30 * PT,
-        cell["row"] * (55 + ROW_GAP_MM) * PT,
-        cell["col_span"] * 30 * PT,
-        h * PT,
-    )
+    rect = cell["box_mm"] if "box_mm" in cell else box(cell, {})
+    return tuple(v * PT for v in rect)
 
 
 def svg(items, panels, spec):
@@ -58,9 +58,9 @@ def svg(items, panels, spec):
     page = ET.Element(
         "svg",
         xmlns=NS,
-        width="180mm",
-        height=f"{mm:g}mm",
-        viewBox=f"0 0 {180 * PT:.6f} {mm * PT:.6f}",
+        width=f"{width(items):.14g}mm",
+        height=f"{mm:.14g}mm",
+        viewBox=f"0 0 {width(items) * PT:.6f} {mm * PT:.6f}",
     )
     ET.SubElement(page, "rect", id="paper", width="100%", height="100%", fill="#ffffff")
     frames = ET.Element("g", id="placeholders")
@@ -119,7 +119,7 @@ def pdf(items, panels, spec):
     writer = PdfWriter()
     writer.pdf_header = "%PDF-1.7"
     top = height(items) * PT
-    page = writer.add_blank_page(width=180 * PT, height=top)
+    page = writer.add_blank_page(width=width(items) * PT, height=top)
     objects, props = dictionary(), dictionary()
     page[NameObject("/Resources")] = dictionary(XObject=objects, Properties=props)
     commands, frames, labels = [], [], []
@@ -167,7 +167,7 @@ def pdf(items, panels, spec):
         labels.append((label, *plate_labels.position(spec, x, y)))
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
-    overlay = form_object("Labels", plate_labels.layer(spec, labels, 180 * PT, top))
+    overlay = form_object("Labels", plate_labels.layer(spec, labels, width(items) * PT, top))
     layer("labels", [f"1 0 0 1 0 {top - float(overlay.top):.6f} cm /Labels Do"])
     groups = ArrayObject(props.values())
     writer.root_object[NameObject("/OCProperties")] = dictionary(

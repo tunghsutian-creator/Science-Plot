@@ -157,7 +157,7 @@ async function renderApp(ticket) {
     else content.innerHTML=`<h2 id="task">${html(reviewTitle(r))}</h2>`
     const proposal_id=r.proposal_id
     const canSlide=Object.values(r.panels).every(aligned)&&
-      r.plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
+      r.plates.every(plate=>samePlateSize(plate,study.plate_label))
     const layout=canSlide?compareMode:'both'
     let body=reviewMessages(r)
     body+=groupChange(r)

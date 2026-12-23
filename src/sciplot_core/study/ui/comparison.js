@@ -1,5 +1,5 @@
 import { t, reviewTitle } from './i18n.js'
-import {board,plateHeight} from './composer.js'
+import {board,samePlateSize} from './composer.js'
 import { html, icon, sizes, url } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
@@ -121,7 +121,7 @@ export function review(p,reviews,mode,feedback,spec) {
   const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = Object.entries(p.panels)
   const plates=p.plates||[]
-  const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>plateHeight(plate.before)===plateHeight(plate.after))
+  const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
   if(!canSlide)mode='both'
   return `<section class="review">
     <div class="row between review-top">
@@ -144,7 +144,7 @@ export function review(p,reviews,mode,feedback,spec) {
 }
 
 export function plateReview(plate,p,spec,mode) {
-  const side=(key,title)=>`<figure data-side="${key}"><figcaption>${title}</figcaption>${board(plate[key],spec)}</figure>`
+  const side=(key,title)=>`<figure data-side="${key}"><figcaption>${title}</figcaption>${board(plate[key],{...spec,...plate[key+'_tracks']})}</figure>`
   const views=side('before',baseLabel(p))+side('after',t('新方案'))
   return `<div class="plate-proof"><h3>${html(plate.title)}</h3>
     ${pair(mode,p.proposal_id+plate.group,plate.title,views)}</div>`

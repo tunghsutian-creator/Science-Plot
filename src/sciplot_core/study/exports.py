@@ -131,7 +131,7 @@ def page_export(study, req, renderer):
         raise project.Conflict("论文或拼版已更新，请刷新后重试。")
     group = composer.find_group(grid, req["group"])
     code = plates.figure_id(group, grid.index(group) + 1)
-    items = composer.labeled(group.get("plate", []))
+    items = composer.items(group)
     if not items:
         raise ValueError("请先放入分图或外部占位。")
     if any(
@@ -388,7 +388,7 @@ class Publication:
                     self.outputs[stem + ".pdf"] = page
                 if stem + ".tiff" in self.missing:
                     buf = BytesIO()
-                    raster(page, buf, plates.height(items))
+                    raster(page, buf, plates.height(items), plates.width(items))
                     self.outputs[stem + ".tiff"] = buf.getvalue()
         if BOOK in self.missing:
             buf = BytesIO()

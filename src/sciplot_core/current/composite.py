@@ -38,6 +38,8 @@ def build_composite(req, doc, cache, contract, rule):
             "legend",
             "legend_columns",
             "panel_size",
+            "container",
+            "axis_layout",
             "x_scale",
             "y_scale",
             "x_label",

@@ -20,6 +20,12 @@ def sweep(tmp_path):
     return dict(rule_id=RULE, source=str(source), x=0, y=3)
 
 
+def test_plan_reports_exact_panel_dimensions(sweep):
+    request = dict(sweep, panel_size="89.375x54.75")
+    (panel,) = handle("-", dict(op="plan", figures=[request]))["figures"]
+    assert (panel["width_mm"], panel["height_mm"]) == (89.375, 54.75)
+
+
 def test_guide_from_headers_can_drive_authoring(sweep):
     answer = handle("-", dict(op="guide", x="Frequency / Hz", y="G″ / kPa"))
     assert answer["rule_id"] == RULE

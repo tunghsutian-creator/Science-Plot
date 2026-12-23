@@ -39,26 +39,23 @@ def observed_layout(ir, qa):
     """Resolve named regions from measured text bounds and the final panel."""
     layout = ir["layout"]
     (panel,) = layout["panels"]
-    bounds = {}
-    for item in qa["observations"]:
-        bounds.setdefault(item["semantic_id"], []).append(item["bounds_mm"])
-    labels = {}
-    for key, rects in bounds.items():
-        left = min(r[0] for r in rects)
-        top = min(r[1] for r in rects)
-        labels[key] = [
-            round(v, 4)
-            for v in (
-                left,
-                top,
-                max(x + w for x, y, w, h in rects) - left,
-                max(y + h for x, y, w, h in rects) - top,
-            )
-        ]
+    from sciplot_core.plot_layout.publication import text_bounds_mm
+
+    measured = text_bounds_mm(qa["observations"])
+    labels = {
+        key: [round(v, 4) for v in box]
+        for scope in (None, panel["view_id"])
+        for key, box in measured.get(scope, {}).items()
+    }
     return dict(
         page_mm=[layout["width_mm"], layout["height_mm"]],
         plot_mm=panel["plot_mm"],
         text_mm=labels,
+        **(
+            {"text_by_view_mm": {k: v for k, v in measured.items() if k is not None}}
+            if any(k not in (None, panel["view_id"]) for k in measured)
+            else {}
+        ),
         legend_clearance=qa.get("legend_clearance", {}),
         locations={
             g["id"]: g["location"]
@@ -134,7 +131,7 @@ class Panel:
         for key in fields:
             name, sep, field = key.partition(".")
             if name == "panel":
-                if field not in ("size", "reference_lines"):
+                if field not in ("size", "reference_lines", "container", "axis_layout"):
                     raise ValueError(f"Unknown property {key!r}.")
                 yield key, name, self.targets[name], field
                 continue
@@ -186,9 +183,29 @@ class Panel:
         for _, alias, target, field in self.resolve(fields):
             prop = SHORT.get(field, field)
             if alias == "panel":
-                value = (
-                    panel_size(self.fig) if field == "size" else self.fig.get("reference_lines", [])
-                )
+                if field == "container":
+                    value = target["container"]
+                elif field == "axis_layout":
+                    value = {
+                        a["side"]: {
+                            k: a[k]
+                            for k in (
+                                "visible",
+                                "label_visible",
+                                "label_lines",
+                                "tick_labels_visible",
+                                "ticks_visible",
+                            )
+                            if k in a
+                        }
+                        for a in target["axes"]
+                    }
+                else:
+                    value = (
+                        panel_size(self.fig)
+                        if field == "size"
+                        else self.fig.get("reference_lines", [])
+                    )
             elif prop in STYLES:
                 if not styled:
                     styled = {v["id"]: v for v in compile_plot(self.fig)["views"][0]["layers"]}

@@ -80,6 +80,20 @@ def test_only_tracked_files_enter_the_snapshot(package):
         mac.source_snapshot(stage, inventory=set(sources))
 
 
+def test_archive_and_wheel_require_the_same_rendering_snapshots(package):
+    mac, stage, sources, _ = package
+    folder = Path("src") / mac.STYLE_DIR
+    (stage / folder).mkdir(parents=True)
+    current = {folder / name for name in mac.STYLE_FILES}
+    old = folder / "retired.json"
+    for resource in current | {old}:
+        (stage / resource).write_text("{}")
+    inventory = set(sources) | current
+    with pytest.raises(ValueError, match="Untracked package source"):
+        mac.source_snapshot(stage, inventory=inventory)
+    assert set(mac.source_snapshot(stage, inventory=inventory | {old})) == inventory
+
+
 def test_compiler_is_independent_of_host_caches(package, tmp_path, monkeypatch):
     import py_compile
     import sys

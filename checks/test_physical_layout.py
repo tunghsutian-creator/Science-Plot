@@ -23,19 +23,11 @@ def renderer():
         yield worker
 
 
-def test_freeze_prior_print_geometry(monkeypatch, tmp_path, renderer):
+def test_current_print_geometry():
     binding = registry.writer_binding()
-    monkeypatch.setitem(registry._WRITERS, registry.HOUSE_ID, registry._V331)
-    _, (fig,) = make(
-        tmp_path,
-        {"a": phase()},
-        [dict(name="Old", rule_id="van_gurp_palmen", table="a")],
-    )
-    monkeypatch.setitem(registry._WRITERS, registry.HOUSE_ID, binding["content_hash"])
-    assert template(fig["spec"]["rendering_contract"]) is None
-    old = paint(renderer, tmp_path, fig)
-    assert sum(abs(d["rect"].width - 4.8) < 0.01 for d in old.get_drawings()) >= 5
     assert template(binding)["radar_mm"] == [28.8, 26.3, 17.25]
+    with pytest.raises(ValueError, match="版本不兼容"):
+        template(dict(binding, content_hash="0" * 64))
 
 
 def test_physical_axis_mapping():

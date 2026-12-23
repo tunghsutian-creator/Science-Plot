@@ -67,12 +67,23 @@ def error_caps(
     return tuple(((x - half_cap, y), (x + half_cap, y)) for x, y in points)
 
 
+def baseline_visible(mark, scale, container, height_mm):
+    """A horizontal stroke only collides at the same physical ordinate."""
+    if "baseline_border_visible" in mark["style"]:
+        return mark["style"]["baseline_border_visible"]
+    at = fraction(mark["baseline"], scale)
+    return not any(
+        container["frame_sides"][side] and abs(at - edge) * height_mm <= 1e-7
+        for side, edge in (("bottom", 0), ("top", 1))
+    )
+
+
 def polygon_borders(
     points: tuple[Point, ...], mark: dict[str, Any]
 ) -> tuple[tuple[Point, ...], ...]:
     if mark["type"] == "bar" and mark["style"].get("baseline_border_visible") is False:
-        # Keep the lowered native draw order, excluding the baseline edge.
-        return tuple((points[left], points[right]) for left, right in ((0, 3), (1, 2), (3, 2)))
+        # A single open contour includes every segment of both outer arcs.
+        return ((*points[1:], points[0]),)
     return ((*points, points[0]),)
 
 

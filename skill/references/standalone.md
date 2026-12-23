@@ -1,8 +1,8 @@
 独立绘图时，新图优先用 [AI 绘图协议](dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
 
-新图先选画幅。物理版面固定轴框、右栏和分面，横轴与纵轴分别根据可见墨迹映射范围。出现碰撞时保留原始观测，检查回执里的间距和缺口。色卡通过 `sciplot rules --json` 查询 `field_palettes`。自定义色卡、雷达缺测与闭合策略见[出版排版](study.md#出版排版)。旧图保留创建时的样式契约。
+新图先选画幅。物理版面固定轴框、右栏和分面，横轴与纵轴分别根据可见墨迹映射范围。出现碰撞时保留原始观测，检查回执里的间距和缺口。色卡通过 `sciplot rules --json` 查询 `field_palettes`。自定义色卡、雷达缺测与闭合策略见[出版排版](study.md#出版排版)。本版只重放当前工程及其绑定样式。遇到旧版本工程，请用当前版本重绘。
 
-每张图展示一个响应量。用 panel_size 锁定 60x55、120x55、180x55、60x110、120x110 或 180x110，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](ordinary-create.md)。
+每张图展示一个响应量。用 panel_size 锁定宽×高，如 90x55 或 89.375x54.75，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](ordinary-create.md)。
 
 返修前先读 [绘图反馈](saved-figure-edit.md#绘图反馈)。确认 intent 预演的 warnings 或批量预演的 plots[].warnings 符合用户的取景要求，再提交。核对导出或交付回执中的提示，并查看实际 PDF。局部放大可以有意保留越界，禁止据此删改输入测量。
 

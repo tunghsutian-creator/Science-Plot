@@ -37,7 +37,7 @@ sciplot serve . --no-open
 
 在「拼版」双击已放入的图或点「放大批注」。翻页只遍历本页分图，关闭后回到原格。按 ⌘Z 或 Ctrl+Z 逐步撤销。点「导出本页」获得 SVG 和 PDF。单页文件是当次快照，后续修改后可再次导出。
 
-更多 → 语言可选跟随系统、中文或 English。新工程投稿文件保存在 `exports/submission/`，单页优先复用当前投稿成品，缺失时输出到 `exports/plates/`，工程包为 `exports/Project.zip`。旧工程沿用 `投稿文件/`、`拼版导出/` 和 `完整工程.zip`。点「在访达中显示」直达成品。正式交付 `delivery/` 独立复验。
+更多 → 语言可选跟随系统、中文或 English。新工程投稿文件保存在 `exports/submission/`，单页优先复用当前投稿成品，缺失时输出到 `exports/plates/`，工程包为 `exports/Project.zip`。点「在访达中显示」直达成品。正式交付 `delivery/` 独立复验。
 
 
 ## 标准表增量更新
@@ -102,7 +102,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 {"op":"propose","kind":"grid","title":"调整图组","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a"]},{"id":"Fig2","title":"Figure 2","panels":[]},{"id":"SI","title":"Supporting Information","panels":[]}]}
 ```
 
-独立分图换数据用 revise 的 `panel` 加 `prepared` 对象。关联表整表刷新，统计表仅在实际复核后才可加 `"review":true`。多项返修可使用[批量步骤](transaction.md)。图组列表须完整，每张图出现一次。180 mm 版心按 60、120、180 mm 分别占一、二、三栏，高度限 55 或 110 mm。拼版按分图的原尺寸自动占格。
+独立分图换数据用 revise 的 `panel` 加 `prepared` 对象。关联表整表刷新，统计表仅在实际复核后才可加 `"review":true`。多项返修可使用[批量步骤](transaction.md)。图组列表须完整，每张图出现一次。拼版按原尺寸占格，默认 90、150 mm 各占 3、5 格。期刊栏宽和行高可用毫米小数。
 
 ## 拼版
 
@@ -110,7 +110,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 行距 2.5 mm，三行整页 180 × 170 mm。跨行图顶对齐，保留 110 mm 原高。导出裁掉末尾全空行，其余每格依阅读顺序编号，包括空白与占位。默认网格仅放右下角时编号为 i。
 
-AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实际图号替换。行列从零开始，每列 30 mm，每行 55 mm。缺省位置补空，每张图只能用一次。分图省略跨度，外部占位用 `col_span` 和 `row_span`。
+AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实际图号替换。行列从零开始，默认每列 30 mm，每行 55 mm。可在 compose 中与 cells 同级指定 `"tracks":{"columns_mm":[33.125,89.375,48.75],"rows_mm":[54.75]}`，按连续列宽与行高之和精确放入分图，槽位不合则拒绝。省略 tracks 沿用本组设置，空对象恢复默认网格。缺省位置补空，每张图只能用一次。分图省略跨度，外部占位用 `col_span` 和 `row_span`。
 
 ```json
 {"op":"propose","kind":"compose","group":"Fig1","cells":[
@@ -184,7 +184,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 ## 出版排版
 
-新图先定区域。60 × 55 mm 单栏轴框从左 14、上 5.5 mm 起，宽 41.5、高 38.5 mm。120 × 55 mm 曲线框宽 101.5 mm，右栏对比图保留单栏框。雷达图优先选 120 × 55 mm，左右各 60 mm，右侧两列需使用短标签。四联剖面图选 180 × 55 mm。已有图按所存契约和摘要回放，修改程序版本不会升级其样式。
+新图先定区域。60 × 55 mm 单栏轴框从左 14、上 5.5 mm 起，宽 41.5、高 38.5 mm。120 × 55 mm 曲线框宽 101.5 mm，右栏对比图保留单栏框。雷达图优先选 120 × 55 mm，左右各 60 mm，右侧两列需使用短标签。四联剖面图选 180 × 55 mm。当前工程按所存契约和摘要回放，旧版本工程需重绘。
 
 深色柱面的默认误差棒仅在柱内对比不足时反白，手动指定颜色会保留。出现 low_errorbar_contrast 时核对实际 PDF。sub_stroke_bar 表示柱段比描边更小，按数据原高显示。不要为了分辨测量值而移动、放大或删除它们。自动线图图例会避开参考线，边缘候选都放不下时最多再调整一次自动量程。仍有 legend_clearance 提示时先缩短图例或改用更宽面板。固定刻度使用非空递增列表，恢复默认请传 auto。
 

@@ -1,0 +1,121 @@
+"""Trace per-mark color choices without creating geometry or opening source tables."""
+
+from sciplot_core.plot_grammar.house import StyleResolver
+from sciplot_core.style_values import error_contrast
+from sciplot_core.rendering_contract import contract_value
+
+
+def _source(mark, field, trace, src, profile, shared):
+    if trace["source"] != "object override":
+        return trace.get("contract_property", trace["source"])
+    if mark.get("auto_contrast") and field == "line_color":
+        return "bar.error_color"
+    link = src.get("link")
+    if not link:
+        return "mark override"
+    kind = mark["type"]
+    if kind == "errorbar" and link.get("form") != "point":
+        return "mark override"
+    appearance = {
+        ("bar", "fill_color"): "bar_fill",
+        ("boxplot", "fill_color"): "box_fill",
+        ("boxplot", "border_color"): "box_border",
+        ("point", "marker_color"): "box_point",
+    }.get((kind, field))
+    if kind == "bar" and field == "fill_color":
+        if "component" in link:
+            return "paper.samples + bar.stack_tint"
+        if not shared:
+            appearance = None
+    if appearance and appearance in profile.get("appearance", {}):
+        return "paper.samples.appearance." + appearance
+    if kind == "bar" and field == "fill_color" and shared:
+        return "paper.samples + bar.single_tint"
+    if src.get("series_role") in {"masked", "flagged", "baseline"}:
+        return "series_role"
+    if kind == "point" and "axes" in link and "radar_color" in profile.get("appearance", {}):
+        return "paper.samples.appearance.radar_color"
+    if link.get("legend_mode") == "overview":
+        return "paper.group_styles" if link.get("group_styles") else "paper.samples.group"
+    if link.get("connect") or (kind == "point" and "bounds" in link and "component" in link):
+        return "condition_colors"
+    if link.get("condition") is not None and field != "border_color":
+        return "paper.samples.conditions"
+    return "paper.samples"
+
+
+def review(fig, doc):
+    spec = fig["spec"]
+    resolver = StyleResolver(spec)
+    origins = {s["dataset_id"]: s for s in fig["sources"]}
+    from .paper_style import shared_condition
+    from .themes import profiles
+
+    samples = profiles(doc.get("paper", {}).get("samples", {}), resolver.binding)
+    shared = shared_condition([s.get("link", {}) for s in fig["sources"]])
+    minimum = contract_value("bar.minimum_contrast", resolver.binding)
+    bg = spec["theme"].get("background_color", "#ffffff")
+    colors = []
+    warnings = []
+    for view in spec["views"]:
+        for idx, layer in enumerate(view["layers"]):
+            if not layer.get("visible", True):
+                continue
+            src = origins.get(layer["dataset_id"], {})
+            sample = src.get("sample_id")
+            marks = {}
+            for mark in layer["marks"]:
+                kind = mark["type"]
+                style = resolver.resolve(
+                    mark["id"],
+                    kind,
+                    [
+                        spec["theme"]["project"],
+                        spec["theme"]["figure"],
+                        view["style"],
+                        layer["style"],
+                    ],
+                    mark["style"],
+                    index=idx,
+                )
+                marks[kind] = (mark, style)
+                channels = {
+                    field: dict(
+                        color=value,
+                        source=_source(
+                            mark,
+                            field,
+                            resolver.trace[mark["id"]][field],
+                            src,
+                            samples.get(sample, {}),
+                            shared,
+                        ),
+                    )
+                    for field, value in style.items()
+                    if field.endswith("color")
+                }
+                if channels:
+                    colors.append(
+                        dict(
+                            view_id=view["id"],
+                            mark_id=mark["id"],
+                            sample_id=sample,
+                            channels=channels,
+                        )
+                    )
+            if {"bar", "errorbar"} <= marks.keys():
+                error, ink = marks["errorbar"]
+                contrast = error_contrast(bg, marks["bar"][1], ink["line_color"], minimum)
+                if min(contrast["face_ratio"], contrast["paper_ratio"]) < minimum:
+                    warnings.append(
+                        dict(code="low_errorbar_contrast", mark_id=error["id"], **contrast)
+                    )
+                if error.get("auto_contrast") and contrast["reverse"]:
+                    warnings.append(
+                        dict(code="local_errorbar_reversal", mark_id=error["id"], color="#ffffff")
+                    )
+    return dict(colors=colors, warnings=warnings)
+
+
+def preflight_colors(doc):
+    return {f["name"]: review(f, doc) for f in doc["figures"]}

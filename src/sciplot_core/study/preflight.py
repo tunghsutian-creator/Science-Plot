@@ -87,6 +87,8 @@ def contract_errors(doc, gen, drift):
 
 
 def inspect(doc, result, errors):
+    from sciplot_core.current.color_review import preflight_colors
+
     ctx = result["context"]
     names = result["lineage"]["panels"]
     notes = sum(bool(ctx["panel_notes"].get(n)) for n in names)
@@ -94,6 +96,7 @@ def inspect(doc, result, errors):
     return dict(
         upstream=dict(drift=len(result["drift"]), untracked=len(result["untracked_files"])),
         contract=errors,
+        color_review=preflight_colors(doc) if not errors else {},
         styles=conflicts(doc, result["samples"]),
         annotations=dict(notes=notes, pins=pins),
         review=dict(pending=len(result["reviews"]), current=bool(result["delivery"])),

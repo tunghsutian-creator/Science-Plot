@@ -11,7 +11,7 @@ import os
 import shutil
 import sys
 
-from build_candidate import ROOT, build, ignore_generated
+from build_candidate import ROOT, STYLE_DIR, STYLE_FILES, build, ignore_generated
 from mac_runtime import bundle, check_build
 
 SOURCE_DIRS = (Path("src/sciplot_core"), Path("skill"))
@@ -41,7 +41,14 @@ def source_snapshot(root, *, inventory=None):
     missing = inventory - files.keys()
     if missing:
         raise ValueError(f"Missing tracked source: {min(missing)}")
-    return files
+    # Check the whole checkout first. Only active rendering resources ship in the wheel.
+    return {
+        name: digest
+        for name, digest in files.items()
+        if name.parent != Path("src") / STYLE_DIR
+        or name.suffix != ".json"
+        or name.name in STYLE_FILES
+    }
 
 
 # Keep source for building the extensions in the development checkout.

@@ -12,6 +12,15 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED = (".DS_Store", ".git", "__pycache__", "*.egg-info", "*.pyc", "*.pyo")
 ignore_generated = shutil.ignore_patterns(*GENERATED)
+STYLE_DIR = Path("sciplot_core/rendering_contract/styles")
+STYLE_FILES = frozenset(
+    {
+        "sciplot-house-style-v3.json",
+        "sciplot-enclosed-v2.json",
+        "sciplot-minimal-v2.json",
+        "sciplot-figure-composition-v2.json",
+    }
+)
 
 
 def build():
@@ -43,14 +52,13 @@ def build():
             members = set(bundle.namelist())
             required = {
                 "sciplot_core/rendering_contract/rules.json",
-                "sciplot_core/rendering_contract/styles/sciplot-house-style-v2.json",
+                "sciplot_core/rendering_contract/styles/sciplot-house-style-v3.json",
                 "sciplot_core/cli/__main__.py",
             }
-            # Older documents resolve their own snapshots inside the installed wheel.
-            required.update(
-                path.relative_to(scratch / "src").as_posix()
-                for path in (scratch / "src/sciplot_core/rendering_contract/styles").glob("*.json")
-            )
+            styles = STYLE_DIR.as_posix() + "/"
+            expected = {styles + name for name in STYLE_FILES}
+            if {name for name in members if name.startswith(styles)} != expected:
+                raise RuntimeError("Wheel must contain exactly the current rendering snapshots.")
             if not required <= members or any(
                 set(name.split("/"))
                 & {

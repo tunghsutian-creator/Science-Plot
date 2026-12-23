@@ -59,7 +59,6 @@ def rendering_contract_schema() -> dict[str, Any]:
             **binding_schema(embedded=False)["properties"],
             "authority": {
                 "enum": [
-                    "legacy_source_extraction",
                     "new_composition_policy",
                     "current_rendering_policy",
                 ]

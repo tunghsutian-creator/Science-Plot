@@ -1051,3 +1051,36 @@ def test_upstream_review_binding_before_decision(paper, change):
         op(paper, "accept", proposal_id=proposal["proposal_id"])
     ctx = op(paper, "brief")["context"]
     assert ctx["panel_notes"]["Fig1c"] == "keep" and ctx["panel_pins"]["Fig1c"]
+
+
+def test_exact_journal_tracks_reopen_and_export(paper):
+    from xml.etree import ElementTree as ET
+    from PIL import Image
+    import pymupdf
+
+    change = op(
+        paper,
+        "propose",
+        kind="adjust",
+        edits={
+            "Fig1a": {
+                "panel.size": "89.375x54.75",
+                "panel.container": {"background": "transparent"},
+                "panel.axis_layout": {"x": {"ticks_visible": False}},
+            }
+        },
+    )
+    op(paper, "accept", proposal_id=change["proposal_id"])
+    tracks = dict(columns_mm=[33.125, 89.375, 48.75], rows_mm=[54.75])
+    cells = [dict(row=0, col=1, kind="panel", panel="Fig1a")]
+    change = op(paper, "propose", kind="compose", group="Fig1", tracks=tracks, cells=cells)
+    assert change["plates"][0]["after_tracks"] == tracks
+    op(paper, "accept", proposal_id=change["proposal_id"])
+    grid = Study(paper).snapshot()[0]["grid"]
+    assert grid[0]["tracks"] == tracks
+    out = Path(op(paper, "export", formats=["svg", "pdf", "tiff"])["path"]) / "plates"
+    with pymupdf.open(out / "Figure1.pdf") as pdf:
+        assert pdf[0].rect.width * 25.4 / 72 == pytest.approx(171.25, abs=0.0001)
+    assert ET.parse(out / "Figure1.svg").getroot().get("width") == "171.25mm"
+    with Image.open(out / "Figure1.tiff") as im:
+        assert im.size == tuple(round(v * 300 / 25.4) for v in (171.25, 54.75))

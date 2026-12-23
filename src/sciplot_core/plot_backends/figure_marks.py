@@ -2,7 +2,6 @@
 
 from math import cos, pi, sin
 from typing import Any
-from sciplot_core.rendering_contract.registry import capabilities
 from sciplot_core.rendering_contract.registry import render_value
 
 from sciplot_core.plot_backends.native_primitives import (
@@ -190,50 +189,42 @@ def mark_geometry(
         ]
     result: list[dict[str, Any]] = []
     binding = ir.get("rendering_contract")
-    guarded = capabilities(binding).ink_aware
     bar = next((m for m in layer["marks"] if m["type"] == "bar"), None)
     if bar:
         frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-        if guarded:
-            from .bar_ink import contrasting_ink, clipped_strokes, thin_face
+        from .bar_ink import contrasting_ink, clipped_strokes, thin_face
 
-            if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
-                return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
+        if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
+            return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
     for item in mark_data_geometry(data, mark):
         if kind in {"bar", "band"}:
             points = item.points
             face = {}
-            if kind == "bar" and guarded:
-                mark_for_path, face = thin_face(points, mark, x_scale, y_scale, frame)
-            else:
-                mark_for_path = mark
-            if kind == "bar" and (guarded or mark["style"]["border_width_pt"] > 0):
-                if capabilities(binding).physical_layout and mark["style"].get(
-                    "baseline_border_visible", True
-                ):
-                    points = _bar_path(
-                        points,
-                        mark_for_path,
-                        (x_scale, y_scale),
-                        frame,
-                        render_value("bar.radius_mm", binding),
-                        layer,
-                    )
-                    if layer.get("stack_inner") and mark_for_path["style"]["border_width_pt"] > 0:
-                        for i, j in ((0, 1), (0, 3), (1, 2)):
-                            (x1, y1), (x2, y2) = points[i], points[j]
-                            result.append(dict(xPos=[x1], yPos=[y1], xPos2=[x2], yPos2=[y2]))
-                else:
-                    points = _inset_bar(points, mark, (x_scale, y_scale), frame)
-            if (
-                kind == "bar"
-                and mark["style"].get("baseline_border_visible") is False
-                and mark["style"]["border_width_pt"] > 0
-            ):
-                # Separate three-sided outlines preserve the absence of a baseline
-                # stroke. Put them before the fill for native reverse paint order.
-                for (x1, y1), (x2, y2) in polygon_borders(points, mark):
-                    result.append({"xPos": [x1], "yPos": [y1], "xPos2": [x2], "yPos2": [y2]})
+            if kind == "bar":
+                effective, face = thin_face(points, mark, x_scale, y_scale, frame)
+                points = _bar_path(
+                    points,
+                    effective,
+                    (x_scale, y_scale),
+                    frame,
+                    render_value("bar.radius_mm", binding),
+                    layer,
+                )
+                if effective["style"]["border_width_pt"] > 0:
+                    base = effective["style"]["baseline_border_visible"]
+                    if layer.get("stack_inner"):
+                        # The following segment owns the one shared horizontal seam.
+                        contours = [(points[0], points[3]), (points[1], points[2])]
+                        if base:
+                            contours.append((points[0], points[1]))
+                    elif not base:
+                        contours = polygon_borders(points, effective)
+                    else:
+                        contours = []
+                    for contour in contours:
+                        result.append(
+                            dict(xData=[p[0] for p in contour], yData=[p[1] for p in contour])
+                        )
             result.append({"xPos": [x for x, _ in points], "yPos": [y for _, y in points], **face})
         elif kind == "errorbar":
             (x, low), (_, high) = item.points
@@ -459,24 +450,21 @@ def mark_nodes(
         if kind == "bar" and (
             layer.get("stack_inner") or style.get("baseline_border_visible") is False
         ):
-            if "xPos2" in geometry:
-                node_type = "line"
+            if "xData" in geometry:
+                node_type = "xy"
                 settings = {
-                    "hide": False,
-                    "positioning": "axes",
                     "xAxis": base["xAxis"],
                     "yAxis": base["yAxis"],
-                    "mode": "point-to-point",
-                    "clip": True,
-                    "arrowleft": "none",
-                    "arrowright": "none",
-                    "Fill/hide": True,
-                    **line_settings(
-                        {
-                            "line_color": style["border_color"],
-                            "line_width_pt": style["border_width_pt"],
-                        }
-                    ),
+                    "marker": "none",
+                    "key": "",
+                    "PlotLine/hide": False,
+                    "PlotLine/width": base["Line/width"],
+                    "PlotLine/color": base["Line/color"],
+                    "MarkerLine/hide": True,
+                    "MarkerFill/hide": True,
+                    "ErrorBarLine/hide": True,
+                    "FillAbove/hide": True,
+                    "FillBelow/hide": True,
                     **geometry,
                 }
             else:

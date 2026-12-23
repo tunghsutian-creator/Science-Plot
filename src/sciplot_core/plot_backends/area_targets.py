@@ -15,7 +15,7 @@ from .scalar_grid import grid_dataset_name
 
 
 def _row_nodes(ir, view, layer, mark, data, index, valid, nodes):
-    # Native lowering emits a polygon optionally preceded by its three edges,
+    # Native lowering emits a polygon optionally preceded by open contours,
     # or a stem followed by two physical caps. Gaps emit no widgets.
     # Lower just this row again to check every path and its settings without
     # building another full set of widgets or inferring identity by distance.
@@ -23,7 +23,11 @@ def _row_nodes(ir, view, layer, mark, data, index, valid, nodes):
     row = dict(ir, datasets={layer["dataset_id"]: {"columns": columns}})
     expected = mark_nodes(row, view, layer, mark)
     count = len(expected)
-    variable = mark["type"] == "errorbar" and any(n["type"] == "polygon" for n in nodes)
+    variable = (
+        mark["type"] == "bar"
+        or mark["type"] == "errorbar"
+        and any(n["type"] == "polygon" for n in nodes)
+    )
     if not variable and len(nodes) == count * sum(valid):
         start = count * sum(valid[:index])
     else:

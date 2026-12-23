@@ -81,7 +81,7 @@ def resolve_house_legends(
                     "/guides/location",
                     "placement_scale_pair",
                 )
-            options: dict[str, Any] = {"size": f"{layout['width_mm']:g}x{layout['height_mm']:g}"}
+            options: dict[str, Any] = {"size": f"{layout['width_mm']}x{layout['height_mm']}"}
             for dimension in ("x", "y"):
                 scale = scales[selected[0][dimension + "_scale"]]
                 options.update(

@@ -12,6 +12,7 @@ from .decorations import (
     DECORATED_AXIS_POLICIES,
     compact_right_power10_budget,
     decoration_budget,
+    extra_title_mm,
     guide_size,
     suppression,
 )
@@ -146,6 +147,12 @@ def solve_layout(
                         if compact is not None:
                             required = compact
                     resolved[side] = max(resolved[side], panel_margins_mm[opposite], required)
+            for axis in axes:
+                if axis["view_id"] == view_id and axis["id"] not in hidden:
+                    side = axis["side"]
+                    resolved[side] = max(
+                        resolved[side], panel_margins_mm[side] + extra_title_mm(axis, 0)
+                    )
             budgets[view_id] = resolved
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [

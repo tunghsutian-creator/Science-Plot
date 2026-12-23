@@ -264,14 +264,12 @@ def validate_labels(fig):
 
     if fig["rule_id"] == "performance_radar":
         from .radar import extent
-        from sciplot_core.rendering_contract.registry import capabilities
 
-        contract = spec["rendering_contract"]
-        bound = 1
-        if capabilities(contract).radar_label_budget:
-            bound = extent(
-                fig["sources"][0]["link"]["axes"], f"{fig['fixed_width_mm']:g}x55", contract
-            )
+        bound = extent(
+            fig["sources"][0]["link"]["axes"],
+            dict(width_mm=fig["fixed_width_mm"], height_mm=fig["height_mm"]),
+            spec["rendering_contract"],
+        )
     if fig["rule_id"] == "performance_radar" and (
         fig.get("reference_lines")
         or any(

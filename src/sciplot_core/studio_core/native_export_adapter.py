@@ -7,7 +7,10 @@ import re
 from typing import Any
 
 
-EXPORT_DPI = 300
+from sciplot_core.plot_backends.native_primitives import NATIVE_MEASUREMENT_DPI
+
+EXPORT_DPI = NATIVE_MEASUREMENT_DPI
+TIFF_DPI = 300
 
 
 @contextmanager
@@ -45,6 +48,50 @@ def colorbar_resolution(ir):
         utils.makeColorbarImage = original
 
 
+def _stable_page(raw):
+    """Serialize the single Qt page in resource traversal order, retaining native streams."""
+    from io import BytesIO
+    from hashlib import sha256
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject
+
+    source = PdfReader(BytesIO(raw), strict=True)
+    (page,) = source.pages
+    writer = PdfWriter()
+    writer.pdf_header = source.pdf_header
+    result = writer.add_page(page)
+    # Qt includes nondeterministic object numbers in subset tags. Name each
+    # embedded subset from its actual glyph program, including its descendants.
+    fonts = result["/Resources"].get("/Font", {})
+    for key in sorted(fonts):
+        font = fonts[key]
+        for descendant in font.get("/DescendantFonts", []):
+            child = descendant.get_object()
+            descriptor = child["/FontDescriptor"]
+            old = descriptor["/FontName"]
+            if re.match(r"^/[A-Z]{6}\+", old):
+                program = next(
+                    (
+                        descriptor[k].get_data()
+                        for k in ("/FontFile", "/FontFile2", "/FontFile3")
+                        if k in descriptor
+                    ),
+                    str(key).encode(),
+                )
+                prefix = "".join(chr(65 + b % 26) for b in sha256(program).digest()[:6])
+                name = NameObject("/" + prefix + "+" + old.split("+", 1)[1])
+                descriptor[NameObject("/FontName")] = name
+                for obj in (font, child):
+                    obj[NameObject("/BaseFont")] = name
+    # Qt's XMP UUID and wall clock describe a run, not the managed drawing.
+    writer.add_metadata(
+        {"/Producer": source.metadata.producer, "/Creator": source.metadata.creator}
+    )
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
 def _physical_page(path, document):
     """Qt rounds MediaBox to whole points. Keep the painter's top-left origin."""
     width, height = document.pageSize(0, dpi=(72, 72), integer=False)
@@ -60,7 +107,7 @@ def _physical_page(path, document):
     exact = f"/MediaBox [0 {top - height:.5f} {width:.5f} {top}]".encode("ascii")
     if len(exact) > len(box[0]):
         raise RuntimeError("Unable to retain PDF offsets.")
-    path.write_bytes(raw[: box.start()] + exact.ljust(len(box[0])) + raw[box.end() :])
+    path.write_bytes(_stable_page(raw[: box.start()] + exact.ljust(len(box[0])) + raw[box.end() :]))
 
 
 def paint_native_format(interface: Any, fmt: str, destination: Path) -> None:
@@ -71,7 +118,7 @@ def paint_native_format(interface: Any, fmt: str, destination: Path) -> None:
         class PhysicalPDF(AsyncExport):
             def getDPI(self, ext):
                 # Qt on macOS advertises only 72 dpi even though the PDF
-                # printer accepts 300. PaintHelper must use the writer's DPI.
+                # printer accepts the chosen DPI. PaintHelper must use the writer's DPI.
                 return self.pdfdpi, self.pdfdpi
 
         export = PhysicalPDF(interface.document, pdfdpi=EXPORT_DPI)
@@ -79,7 +126,7 @@ def paint_native_format(interface: Any, fmt: str, destination: Path) -> None:
         export.finish()
         _physical_page(destination, interface.document)
     elif fmt == "tiff_300":
-        interface.Export(str(destination), page=[0], dpi=EXPORT_DPI)
+        interface.Export(str(destination), page=[0], dpi=TIFF_DPI)
     else:
         raise ValueError("Only PDF and 300 dpi TIFF are supported.")
     if not destination.is_file() or destination.stat().st_size <= 0:

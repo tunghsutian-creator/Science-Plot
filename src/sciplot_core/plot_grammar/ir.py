@@ -19,6 +19,7 @@ from .schema import (
     rendering_binding_schema,
     annotation_schema,
     axis_schema,
+    container_schema,
     guide_schema,
     layer_schema,
     scale_schema,
@@ -43,11 +44,12 @@ def ir_schema_v2() -> dict[str, Any]:
             "id": IDENTIFIER,
             "panel_label": {"type": ["string", "null"], "maxLength": 16},
             "panel_label_style": style_schema("annotation", resolved=True),
+            "container": container_schema(resolved=True),
             "axes": {"type": "array", "items": axis_schema(resolved=True)},
             "layers": {"type": "array", "minItems": 1, "items": layer_schema(resolved=True)},
             "display_stack": {"const": "spectral_stack_v1"},
         },
-        ["id", "panel_label", "panel_label_style", "axes", "layers"],
+        ["id", "panel_label", "panel_label_style", "axes", "layers", "container"],
     )
     qa = closed(
         {
@@ -80,7 +82,7 @@ def ir_schema_v2() -> dict[str, Any]:
         "layout_qa": qa,
         "ir_hash": DIGEST,
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
-        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v1"),
+        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
         "style_provenance": {"type": "object"},
         "composite": {"type": "object"},
     }

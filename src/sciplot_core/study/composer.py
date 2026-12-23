@@ -1,10 +1,12 @@
-"""Physical plate geometry. Cell coordinates are zero-based, in 30 × 55 mm units."""
+"""Physical plate geometry. Zero-based tracks default to 30 × 55 mm."""
+
+from math import fsum, isclose
 
 from sciplot_core.current import project
-from sciplot_core.current.panel import panel_size
 from .state import install, read
 
-COLS = 6
+DEFAULT_COLUMNS = (30.0,) * 6
+DEFAULT_ROWS = (55.0,) * 100
 ROW_GAP_MM = 2.5
 
 
@@ -38,11 +40,55 @@ def coordinates(c):
 
 
 def sizes(doc):
-    result = {}
-    for f in doc["figures"]:
-        width, height = map(int, panel_size(f).split("x"))
-        result[f["name"]] = (width // 30, height // 55)
-    return result
+    return {
+        f["name"]: tuple(f["spec"]["layout"][key] for key in ("width_mm", "height_mm"))
+        for f in doc["figures"]
+    }
+
+
+def axes(tracks):
+    if not isinstance(tracks, dict) or tracks.keys() - {"columns_mm", "rows_mm"}:
+        raise ValueError("Supply columns_mm and/or rows_mm.")
+    for key, maximum in (("columns_mm", 1000), ("rows_mm", 5500)):
+        if key in tracks:
+            values = tracks[key]
+            if (
+                not isinstance(values, list)
+                or not 1 <= len(values) <= 100
+                or any(type(d) not in (float, int) or not 0 < d <= 1000 for d in values)
+                or fsum(values) > maximum
+            ):
+                raise ValueError(f"Invalid {key}. Use positive millimetres within {maximum} mm.")
+    return tracks.get("columns_mm", DEFAULT_COLUMNS), tracks.get("rows_mm", DEFAULT_ROWS)
+
+
+def span(values, start, length):
+    for count in range(1, len(values) - start + 1):
+        extent = fsum(values[start : start + count])
+        if isclose(extent, length, rel_tol=0, abs_tol=1e-8):
+            return count
+        if extent > length:
+            break
+    raise ValueError(f"No exact slot for {length} mm. Adjust columns_mm or rows_mm.")
+
+
+def slot(dimensions, name, x, y, tracks):
+    columns, rows = axes(tracks)
+    width, height = dimensions[name]
+    return span(columns, x, width), span(rows, y, height)
+
+
+def box(c, tracks):
+    columns, rows = axes(tracks)
+    x, y = c["col"], c["row"]
+    bottom, right = bounds(c)
+    gap = 0 if c["kind"] == "panel" else (c["row_span"] - 1) * ROW_GAP_MM
+    return (
+        fsum(columns[:x]),
+        fsum(rows[:y]) + y * ROW_GAP_MM,
+        fsum(columns[x:right]),
+        fsum(rows[y:bottom]) + gap,
+    )
 
 
 def ordered(cells):
@@ -57,18 +103,39 @@ def lettering(index):
     return result
 
 
-def labeled(plate):
+def labeled(plate, tracks=None):
     last = max((bounds(c)[0] for c in plate if c["kind"] != "empty"), default=0)
-    return [(lettering(i), c) for i, c in enumerate(ordered(plate), 1) if c["row"] < last]
+    items = [(lettering(i), c) for i, c in enumerate(ordered(plate), 1) if c["row"] < last]
+    if not tracks:
+        return items
+    columns, rows = axes(tracks)
+    page = [fsum(columns), fsum(rows[:last]) + max(0, last - 1) * ROW_GAP_MM]
+    return [(label, dict(c, box_mm=box(c, tracks), page_mm=page)) for label, c in items]
 
 
-def layout(cells, dimensions):
+def items(group):
+    return labeled(group.get("plate", []), group.get("tracks"))
+
+
+def layout(cells, dimensions, tracks=None):
     """Fill gaps in sparse AI declarations. Only the drawing chooses its own span."""
     result = []
     taken = set()
     used = set()
-    height = 3
+    tracks = {} if tracks is None else tracks
+    columns, rows = axes(tracks)
+    height = len(rows) if "rows_mm" in tracks else 3
     for src in cells:
+        y, x = src["row"], src["col"]
+        if (
+            type(x) is not int
+            or type(y) is not int
+            or x < 0
+            or y < 0
+            or x >= len(columns)
+            or y >= len(rows)
+        ):
+            raise ValueError("Invalid plate coordinates.")
         kind = src["kind"]
         allowed = {"id", "row", "col", "col_span", "row_span", "kind"}
         fields = {}
@@ -79,9 +146,11 @@ def layout(cells, dimensions):
             used.add(name)
             allowed.add("panel")
             fields["panel"] = name
-            w, h = dimensions[name]
+            w, h = slot(dimensions, name, x, y, tracks)
             if src.get("col_span", w) != w or src.get("row_span", h) != h:
-                raise ValueError(f"{name} 需要 {w * 30} × {h * 55} mm 的空位。")
+                raise ValueError(
+                    f"{name} 需要 {dimensions[name][0]} × {dimensions[name][1]} mm 的空位。"
+                )
         else:
             if kind == "placeholder":
                 allowed.add("note")
@@ -92,11 +161,10 @@ def layout(cells, dimensions):
             elif kind != "empty":
                 raise ValueError("Unknown plate cell kind.")
             w, h = src.get("col_span", 2), src.get("row_span", 1)
-        y, x = src["row"], src["col"]
         if src.keys() - allowed or any(type(n) is not int for n in (x, y, w, h)):
             raise ValueError("Use integer plate coordinates and spans.")
-        if min(x, y) < 0 or w < 1 or h < 1 or x + w > COLS or y + h > 100:
-            raise ValueError("超出画板边界。每行宽 180 mm，最多 100 行。")
+        if min(x, y) < 0 or w < 1 or h < 1 or x + w > len(columns) or y + h > len(rows):
+            raise ValueError("超出画板边界。")
         item = cell(y, x, w, h, kind, **fields)
         slots = coordinates(item)
         if taken & slots:
@@ -105,9 +173,15 @@ def layout(cells, dimensions):
         height = max(height, y + h)
         result.append(item)
     for y in range(height):
-        for x in range(COLS):
+        for x in range(len(columns)):
             if (y, x) not in taken:
-                c = cell(y, x, 2 if x % 2 == 0 and (y, x + 1) not in taken else 1)
+                c = cell(
+                    y,
+                    x,
+                    2
+                    if "columns_mm" not in tracks and x % 2 == 0 and (y, x + 1) not in taken
+                    else 1,
+                )
                 result.append(c)
                 taken.update(coordinates(c))
     return ordered(result)
@@ -116,7 +190,12 @@ def layout(cells, dimensions):
 def validate(grid, doc):
     dimensions = sizes(doc)
     for group in grid:
-        if "plate" in group and layout(group["plate"], dimensions) != group["plate"]:
+        if "tracks" in group and ("plate" not in group or not group["tracks"]):
+            raise ValueError("Tracks require a plate.")
+        if (
+            "plate" in group
+            and layout(group["plate"], dimensions, group.get("tracks")) != group["plate"]
+        ):
             raise ValueError("Incomplete plate geometry.")
     check_unique(grid)
 
@@ -138,19 +217,34 @@ def find_group(grid, group):
     return target
 
 
-def compose(grid, group, cells, doc):
+def compose(grid, group, cells, doc, *, tracks=None):
     target = find_group(grid, group)
     if cells == []:
         target.pop("plate", None)
+        target.pop("tracks", None)
         return []
-    target["plate"] = layout(cells, sizes(doc))
+    if tracks is None:
+        tracks = target.get("tracks", {})
+    target["plate"] = layout(cells, sizes(doc), tracks)
+    if tracks:
+        target["tracks"] = tracks
+    else:
+        target.pop("tracks", None)
     check_unique(grid)
     return target["plate"]
 
 
 def positions(groups):
     placed = {
-        c["panel"]: (index, g["id"], letter, c["row"], c["col"], bounds(c))
+        c["panel"]: (
+            index,
+            g["id"],
+            letter,
+            c["row"],
+            c["col"],
+            bounds(c),
+            box(c, g.get("tracks", {})),
+        )
         for index, g in enumerate(groups)
         for letter, c in labeled(g.get("plate", []))
         if c["kind"] == "panel"
@@ -188,7 +282,7 @@ def save(study, data):
         if "edit" in data:
             group = find_group(grid, data["group"])
             plate = group.get("plate") or initial()
-            cells = edit(plate, sizes(doc), **data["edit"])
+            cells = edit(plate, sizes(doc), tracks=group.get("tracks"), **data["edit"])
             if cells == plate:
                 return dict(grid_hash=base, cells=group.get("plate", []))
             group["plate"] = cells
@@ -203,11 +297,16 @@ def save(study, data):
         return dict(grid_hash=current, cells=cells)
 
 
-def edit(plate, dimensions, action, ids, *, panel=None, note=""):
+def edit(plate, dimensions, action, ids, *, panel=None, note="", tracks=None):
     """Apply one operation to a complete, validated plate."""
+    tracks = {} if tracks is None else tracks
+    if "rows_mm" in tracks and action in {"trim", "append"}:
+        raise ValueError("Change rows_mm to resize a fixed grid.")
     height = max(bounds(c)[0] for c in plate)
     if action == "append":
-        return layout(plate + [cell(height, 0)], dimensions)
+        return layout(
+            plate + [cell(height, 0, 1 if "columns_mm" in tracks else 2)], dimensions, tracks
+        )
     if action == "trim":
         if height <= 3 or any(
             bounds(c)[0] == height and (c["kind"] != "empty" or c["row_span"] != 1) for c in plate
@@ -225,12 +324,12 @@ def edit(plate, dimensions, action, ids, *, panel=None, note=""):
     if any(c["kind"] == "panel" for c in picked):
         raise ValueError("请先移出分图。")
     if action == "placeholder":
-        return layout(rest + [cell(y, x, w, h, "placeholder", note=note)], dimensions)
+        return layout(rest + [cell(y, x, w, h, "placeholder", note=note)], dimensions, tracks)
     if action == "reset":
-        return layout(rest, dimensions)
+        return layout(rest, dimensions, tracks)
     if action == "split":
         if w % 2:
-            raise ValueError("按 30 mm 网格对半分割，所选宽度需为 60 mm 的倍数。")
+            raise ValueError("对半分割需要偶数列。")
         return ordered(rest + [cell(y, i, w // 2, h) for i in (x, x + w // 2)])
     if action == "unstack" and h % 2 == 0:
         return ordered(rest + [cell(i, x, w, h // 2) for i in (y, y + h // 2)])
@@ -246,7 +345,7 @@ def edit(plate, dimensions, action, ids, *, panel=None, note=""):
             raise ValueError("请选择横向相邻的两至三格或纵向相邻的两格。")
         return ordered(rest + [joined])
     if action == "place":
-        w, h = dimensions[panel]
+        w, h = slot(dimensions, panel, x, y, tracks)
         dest = cell(y, x, w, h, "panel", panel=panel)
         region = coordinates(dest)
         if y + h > height:
@@ -257,7 +356,7 @@ def edit(plate, dimensions, action, ids, *, panel=None, note=""):
                 keep.append(c)
             elif c["kind"] != "empty":
                 raise ValueError("所需位置已有内容，请先清空。")
-        return layout(keep + [dest], dimensions)
+        return layout(keep + [dest], dimensions, tracks)
     raise ValueError("Unknown plate operation.")
 
 
@@ -268,6 +367,16 @@ def difference(before, after):
     for key, group in (old | new).items():
         left = old.get(key, {}).get("plate") or initial()
         right = new.get(key, {}).get("plate") or initial()
-        if left != right:
-            changes.append(dict(group=key, title=group["title"], before=left, after=right))
+        a, b = old.get(key, {}).get("tracks", {}), new.get(key, {}).get("tracks", {})
+        if left != right or a != b:
+            changes.append(
+                dict(
+                    group=key,
+                    title=group["title"],
+                    before=left,
+                    after=right,
+                    before_tracks=a,
+                    after_tracks=b,
+                )
+            )
     return changes

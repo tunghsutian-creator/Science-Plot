@@ -6,9 +6,9 @@ from sciplot_core.plot_grammar.mark_geometry import (
     coordinates,
     mark_data_geometry,
 )
-from sciplot_core.style_values import luminance
+from sciplot_core.style_values import error_contrast
 from sciplot_core.plot_layout.decorations import PT_MM
-from sciplot_core.rendering_contract.registry import capabilities, render_value
+from sciplot_core.rendering_contract.registry import render_value
 
 
 def _base(value, scale):
@@ -33,27 +33,15 @@ def thin_face(points, mark, sx, sy, frame):
 
 def contrasting_ink(ir, bar, error):
     """Detect dark-on-dark after compositing the actual bar fill on the page."""
-    style = bar["style"]
-    opacity = style["fill_opacity"]
-
-    def rgb(color):
-        return bytes.fromhex(color[1:])[:3]
-
-    background = rgb(ir["figure"]["background_color"])
-    face = 0.05 + luminance(
-        [
-            a * opacity + b * (1 - opacity)
-            for a, b in zip(rgb(style["fill_color"]), background, strict=True)
-        ]
-    )
-    ink = 0.05 + luminance(rgb(error["style"]["line_color"]))
-    ratio = render_value("bar.minimum_contrast", ir["rendering_contract"])
-    return opacity and max(face, ink) < ratio * min(face, ink) and 1.05 > ratio * face
+    return error_contrast(
+        ir["figure"]["background_color"],
+        bar["style"],
+        error["style"]["line_color"],
+        render_value("bar.minimum_contrast", ir["rendering_contract"]),
+    )["reverse"]
 
 
 def audit_bars(ir, report):
-    if not capabilities(ir.get("rendering_contract")).ink_aware:
-        return
     scales = {s["id"]: s for s in ir["scales"]}
     frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
     for view in ir["views"]:

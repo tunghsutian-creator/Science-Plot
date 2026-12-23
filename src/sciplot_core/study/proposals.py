@@ -160,10 +160,10 @@ def draw(study, doc, gen, req, grid, paths, state):
                 paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
         changes.prepare("revise", dict(steps=steps), doc, gen)
     elif kind == "compose":
-        return composer.compose(grid, body["group"], body["cells"], doc)
+        return composer.compose(grid, body["group"], body["cells"], doc, tracks=body.get("tracks"))
     elif kind == "grid":
         groups = body["grid"]
-        if any("plate" in g for g in groups):
+        if any("plate" in g or "tracks" in g for g in groups):
             raise ValueError("Use compose to edit plates.")
         previous = {g["id"] for g in grid}
         for old in grid:
@@ -181,6 +181,8 @@ def draw(study, doc, gen, req, grid, paths, state):
             if len(matches) != 1:
                 raise ValueError("Clear the plate with compose before removing this group.")
             matches[0]["plate"] = old["plate"]
+            if "tracks" in old:
+                matches[0]["tracks"] = old["tracks"]
         grid[:] = groups
     else:
         raise ValueError("Choose create, adjust, revise, compose or grid.")
@@ -189,7 +191,7 @@ def draw(study, doc, gen, req, grid, paths, state):
 
 def validate_grid(grid, doc):
     if not grid or any(
-        set(g) - {"plate"} != {"id", "title", "panels"}
+        set(g) - {"plate", "tracks"} != {"id", "title", "panels"}
         or not isinstance(g["panels"], list)
         or not all(isinstance(g[k], str) and g[k].strip() for k in ("id", "title"))
         for g in grid

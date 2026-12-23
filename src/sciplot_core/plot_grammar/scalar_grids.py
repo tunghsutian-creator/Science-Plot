@@ -7,7 +7,6 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.rendering_contract.quantities import normalize_label
 from sciplot_core.policy.visual_identity import published_palette
-from sciplot_core.rendering_contract.registry import capabilities
 
 
 COLORBAR_RIGHT_MARGIN_MM = 15.0
@@ -129,16 +128,13 @@ def resolve_scalar_grids(
                         "bound_scalar_grid",
                     )
                 z = columns[layer["mappings"]["z"]]
-                caps = capabilities(binding)
-                palette = caps.field_palette
+                palette = "viridis"
                 if custom := mark.get("field_palette"):
                     from sciplot_core.foundation.json_hashing import canonical_json_sha256
                     from sciplot_core.scalar_visual import normalize_opaque_colormap_colors
 
                     colors = normalize_opaque_colormap_colors(custom["colors"])
-                    if not caps.physical_layout or custom["sha256"] != canonical_json_sha256(
-                        colors
-                    ):
+                    if custom["sha256"] != canonical_json_sha256(colors):
                         raise ValueError("Field palette binding mismatch.")
                     palette = custom["id"]
                 else:

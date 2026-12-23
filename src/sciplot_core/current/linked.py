@@ -486,8 +486,10 @@ def check_units(fig, units):
 
 
 def preflight(doc):
+    from .color_review import preflight_colors
+
     if "paper" not in doc:
-        return {}
+        return {"color_review": preflight_colors(doc)}
     from .contracts import validate_labels
 
     policy = doc["paper"]
@@ -502,7 +504,12 @@ def preflight(doc):
         style_panel(fig, policy["samples"])
         check_units(fig, units)
         checked.append(fig["plot_id"])
-    return {"linked_plots": checked, "independent_plots": independent, "units": units}
+    return {
+        "linked_plots": checked,
+        "independent_plots": independent,
+        "units": units,
+        "color_review": preflight_colors(doc),
+    }
 
 
 def panel_code(code):

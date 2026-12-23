@@ -12,16 +12,16 @@ from sciplot_core.plot_grammar.authoring import (
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
-from sciplot_core.rendering_contract.registry import capabilities
 
 from . import project, preferences
 from .panel import (
-    WIDTHS,
+    candidate_widths,
     data_layers,
     panel_size,
     render_data,
     set_references,
     set_size,
+    set_presentation,
 )
 from sciplot_core.rendering_contract.quantities import catalog
 from .contracts import rule_for, validate_labels, axis_policy
@@ -123,13 +123,12 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         from sciplot_core.policy.visual_identity import field_palette, published_palette
 
         palette = {}
-        caps = capabilities(contract)
         if "field_palette" in options:
             palette["field_palette"] = field_palette(options["field_palette"])
-        elif caps.ink_aware:
+        else:
             digest = contract_value("field.default_colors_sha256", contract)
-            colors = published_palette(caps.field_palette, digest)
-            palette["field_palette"] = dict(id=caps.field_palette, colors=colors, sha256=digest)
+            colors = published_palette("viridis", digest)
+            palette["field_palette"] = dict(id="viridis", colors=colors, sha256=digest)
         zs = columns["z"]["values"]
         return [
             {
@@ -177,7 +176,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
                 "type": "bar",
                 "style": {"border_width_pt": contract_value("bar.border_width_pt", contract)},
                 "baseline": 0.0,
-                **({"panel_fraction": fraction} if capabilities(contract).ink_aware else {}),
+                "panel_fraction": fraction,
                 "width_data": min(
                     bar["max_slot_fraction"],
                     slots * fraction,
@@ -195,12 +194,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
             # Unlike paired marks, point-only measurements cannot be thinned.
-            # Use a smaller footprint on dense traces and retain every observation.
             items = items[1:]
-            if "marker_size_pt" not in options:
-                from sciplot_core.rendering_contract.projection import scatter_style
-
-                items[0]["style"].update(scatter_style(len(columns["x"]["values"]), contract))
     if "y_low" in columns:
         interval = options.get("interval_style", "auto")
         if kind in ("line", "point_line") and (
@@ -213,7 +207,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             return items
         style = {"line_color": catalog()["bar_style"]["error_color"]} if kind == "bar" else {}
         error = {"id": identifier + ":error", "type": "errorbar", "style": style}
-        if kind == "bar" and capabilities(contract).ink_aware:
+        if kind == "bar":
             error["auto_contrast"] = True
             style["line_color"] = contract_value("bar.error_color", contract)
         items.append(error)
@@ -227,7 +221,6 @@ def fit(fig, *, auto_columns=False):
     validate_labels(fig)
     spec = fig["spec"]
     contract = spec["rendering_contract"]
-    presets = contract_value("canvas.size_presets", contract)
     height = float(fig.get("height_mm", 55.0))
     fixed = fig.get("fixed_width_mm")
     spec["layout"]["height_mm"] = height
@@ -239,19 +232,7 @@ def fit(fig, *, auto_columns=False):
             if color is None:
                 color = resolved_style_defaults("line", i, binding=contract)["line_color"]
             layer["style"]["band"] = {"fill_color": color}
-    widths = sorted(
-        {
-            float(item["width_mm"])
-            for item in presets.values()
-            if float(item["height_mm"]) == height
-            and item["width_mm"] in WIDTHS
-            and (
-                item["width_mm"] == fixed
-                if fixed is not None
-                else item["width_mm"] >= fig["min_width"]
-            )
-        }
-    )
+    widths = candidate_widths(contract, fig["min_width"], fixed)
     prepared, data = drawing(fig, fitting=True)
     fitted, attempts, warnings = fit_figure_width(prepared, data, widths, auto_columns=auto_columns)
     if fitted is None:
@@ -296,7 +277,7 @@ def token(figure):
     }
 
 
-def summary(fig, *, full=False, physical_width=True):
+def summary(fig, *, full=False):
     spec = fig["spec"]
     view = spec["views"][0]
     identity = token(fig)
@@ -305,9 +286,7 @@ def summary(fig, *, full=False, physical_width=True):
     ]
     layers = []
     widths = {}
-    if physical_width and any(
-        m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]
-    ):
+    if any(m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]):
         ir = compile_plot(fig)
         frame = ir["layout"]["panels"][0]["plot_mm"]
         lo, hi = next(s["domain"] for s in ir["scales"] if s["dimension"] == "x")
@@ -384,8 +363,8 @@ def _drawing_request(req, name, rule, link):
         if key in req and type(req[key]) is not bool:
             raise ValueError(f"{key} must be a boolean.")
     if name == "performance_radar":
-        if not link or req.get("panel_size", "120x55") not in ("60x55", "120x55"):
-            raise ValueError("Use linked performance axes and a 60x55 or 120x55 panel.")
+        if not link:
+            raise ValueError("Use linked performance axes.")
         req = {"panel_size": "120x55", **req}
     if rule.get("z") and not link:
         raise ValueError(
@@ -415,8 +394,6 @@ def _panel_width(req, rule):
     if "panel_size" in req and "min_width_mm" in req:
         raise ValueError("Choose panel_size or min_width_mm.")
     floor = max(rule.get("min_width", 0), minimum)
-    if floor > max(WIDTHS):
-        raise ValueError("No declared size fits this minimum width.")
     return floor
 
 
@@ -542,7 +519,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
 def _linked_mark_geometry(layer, obj, kind, cats, contract):
     if "model_span" in obj:
         layer["model_span"] = obj["model_span"]
-    if obj.get("stacked") and capabilities(contract).physical_layout:
+    if obj.get("stacked"):
         layer["stack_inner"] = obj["part"] < obj["parts"] - 1
     if kind == "bar" and "parts" in obj and not obj["stacked"]:
         mark = layer["marks"][0]
@@ -571,18 +548,6 @@ def _linked_guides(req, layers, link, guides, kind, cats, contract):
                 layer["condition_key"] = obj.get("condition_labels", {}).get(key, key)
             if obj.get("connect"):
                 layer["connected"] = True
-        if (
-            obj.get("show_values")
-            and obj.get("connect")
-            and "marker_size_pt" not in req
-            and not capabilities(contract).physical_layout
-        ):
-            point = layer["marks"][0]["style"]
-            stroke = contract_value("specimen.stroke_pt", contract)
-            point.update(
-                marker_size_pt=(contract_value("mean.diameter_pt", contract) - stroke) / 2,
-                marker_line_width_pt=stroke,
-            )
         if obj.get("mean_marker") is False:
             layer["marks"][0]["style"]["marker_opacity"] = 0
     for option in ("condition_title", "facet"):
@@ -675,13 +640,14 @@ def build(req, doc, cache, *, link=None):
         "sources": records,
         "datasets": data,
         "script": archive_script(doc, req.get("script"), cache),
-        "min_width": next(w for w in WIDTHS if w >= floor),
+        "min_width": floor,
         "height_mm": 55.0,
     }
     return _finish_figure(fig, req, doc, link, origin)
 
 
 def _finish_figure(fig, req, doc, link, origin):
+    set_presentation(fig["spec"]["views"][0], req)
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
     if origin:

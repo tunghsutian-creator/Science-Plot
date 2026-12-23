@@ -83,10 +83,14 @@ def frames(ir):
     if "inset" in plan:
         inset = plan["inset"]
         if (
-            set(inset) - {"x", "y", "position", "box", "highlight"}
+            set(inset) - {"x", "y", "position", "box", "highlight", "container"}
             or {"position", "box"} <= inset.keys()
         ):
             raise ValueError("Choose inset position or a normalized box.")
+        from .schema import container_schema
+        from sciplot_core.plot_document.validation import validate_wire
+
+        validate_wire(inset.get("container", {}), container_schema(), code="figure_inset_container")
         position = inset.get("position", "top-right")
         if position not in {"top-right", "bottom-right", "top-left", "bottom-left"}:
             raise ValueError("Choose an inset corner.")
@@ -262,6 +266,14 @@ def materialize(ir):
         part = dict(panel, view_id=vid, plot_mm=box, cell_mm=cell)
         if nested:
             part.update(parent_view=old["id"], cell_mm=panel["plot_mm"])
+            options = ir["composite"]["inset"].get("container", {})
+            view["container"] = dict(
+                background=options.get("background", "canvas"),
+                frame_sides={
+                    **dict.fromkeys(("bottom", "left", "right", "top"), True),
+                    **options.get("frame_sides", {}),
+                },
+            )
         if k is not None:
             part[("column", "row")[k]] = n
             end = cell[k] + cell[k + 2] if n == len(units) - 1 else box[k] + box[k + 2]

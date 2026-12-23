@@ -3,7 +3,7 @@
 import re
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
-from sciplot_core.rendering_contract.registry import capabilities, contract_value
+from sciplot_core.rendering_contract.registry import contract_value
 from sciplot_core.rendering_contract.projection import tint, specimen_style
 from .contracts import quantity
 from .panel import data_layers
@@ -51,26 +51,21 @@ def _group(style):
     return style.get("group", "References" if style.get("role") == "reference" else "This work")
 
 
+def shared_condition(links):
+    return len({link.get("condition") for link in links}) == 1
+
+
 class _PaperStyle:
     def __init__(self, fig, styles, links, restyle):
         self.fig = fig
         self.styles = styles
         self.contract = fig["spec"].get("rendering_contract")
-        self.caps = capabilities(self.contract)
         self.publication = fig["spec"].get("publication_spacing")
         self.restyle = restyle
         self.write = links is not None or restyle
         self.used = {}
         self.channels = {}
-        self.shared = (
-            len(
-                {
-                    it.get("condition")
-                    for it in (links or [src.get("link", {}) for src in fig["sources"]])
-                }
-            )
-            == 1
-        )
+        self.shared = shared_condition(links or [src.get("link", {}) for src in fig["sources"]])
 
     def _colors(self, src, layer, style):
         sid = src["sample_id"]
@@ -79,7 +74,7 @@ class _PaperStyle:
         binding = src["link"]
         role = src.get("series_role", "data")
         base_color = color
-        color = style_parts(binding, color, self.contract, self.caps.publication_marks)
+        color = style_parts(binding, color, self.contract)
         if role in ("masked", "flagged", "baseline"):
             color = "#888888" if role == "baseline" else "#949494"
         if "axes" in binding:
@@ -106,7 +101,7 @@ class _PaperStyle:
                 color = palette[(index + 1) % len(palette)]
             else:
                 color = palette[index]
-            if not (self.caps.specimen_shapes and binding.get("show_values")):
+            if not binding.get("show_values"):
                 marker = POINT_MARKERS[index]
         if mode == "layered" and self.write and "condition_key" in layer:
             layer["sample_key"] = style.get("label", sid)
@@ -123,19 +118,14 @@ class _PaperStyle:
             if mode == "overview":
                 owner = group
                 palette_entry = binding.get("group_styles", {}).get(group, {})
-                if self.caps.publication_marks:
-                    peers = (
-                        s["sample_id"]
-                        for s in self.fig["sources"]
-                        if _group(self.styles[s["sample_id"]]) == group
-                    )
-                    exemplar = self.styles[min(peers)]
-                    color, marker = (
-                        palette_entry.get("color", exemplar["color"]),
-                        palette_entry.get("marker", exemplar["marker"]),
-                    )
-                else:
-                    color, marker = self.channels.setdefault(group, (style["color"], marker))
+                peers = (
+                    s["sample_id"]
+                    for s in self.fig["sources"]
+                    if _group(self.styles[s["sample_id"]]) == group
+                )
+                exemplar = self.styles[min(peers)]
+                color = palette_entry.get("color", exemplar["color"])
+                marker = palette_entry.get("marker", exemplar["marker"])
             elif mode == "detail" and style.get("role") != "reference":
                 owner, color = sid, style["color"]
                 if self.write:
@@ -195,9 +185,9 @@ class _PaperStyle:
     def _point(self, style, binding, layer, color, marker, palette_entry):
         point = dict(marker_color=color, marker=marker)
         if self.publication and style.get("role") == "reference" and "material" in binding:
-            if self.caps.physical_layout and "axes" in binding:
+            if "axes" in binding:
                 point.update(marker_fill_color="#ffffff")
-            elif self.caps.publication_marks:
+            else:
                 point.update(
                     marker_fill_color=color
                     if palette_entry
@@ -206,19 +196,8 @@ class _PaperStyle:
                         "edge", contract_value("reference.edge", self.contract)
                     ),
                 )
-            else:
-                point.update(marker_fill_color="#ffffff", marker_line_width_pt=0.8)
         if self.publication and binding.get("form") == "box":
-            if self.caps.publication_marks:
-                point.update(specimen_style(self.contract))
-            elif not self.write:
-                point.update(
-                    {
-                        k: v
-                        for k, v in layer["marks"][0]["style"].items()
-                        if k in ("marker_size_pt", "marker_line_width_pt")
-                    }
-                )
+            point.update(specimen_style(self.contract))
         if palette_entry.get("edge"):
             point.update(marker_color=palette_entry["edge"], marker_fill_color=color)
         return point
@@ -227,19 +206,14 @@ class _PaperStyle:
         appearance = style.get("appearance", {})
         bar = dict(fill_color=color)
         box = dict(fill_color=color)
-        if (
-            self.caps.sample_fills
-            and binding.get("form") == "bar"
-            and self.shared
-            and "component" not in binding
-        ):
+        if binding.get("form") == "bar" and self.shared and "component" not in binding:
             bar["fill_color"] = appearance.get(
                 "bar_fill",
                 tint(color, contract_value("bar.single_tint", self.contract)),
             )
-        if self.caps.physical_layout and binding.get("form") == "bar":
+        if binding.get("form") == "bar":
             bar.update(border_color=style["color"])
-        if self.caps.sample_fills and binding.get("form") == "box":
+        if binding.get("form") == "box":
             box.update(
                 fill_color=appearance.get(
                     "box_fill",
@@ -255,16 +229,10 @@ class _PaperStyle:
                 marker_color=appearance.get("box_point", color),
                 marker_opacity=contract_value("box.point_opacity", self.contract),
             )
-        if (
-            self.caps.publication_marks
-            and binding.get("stacked")
-            and binding["part"] == binding["parts"] - 1
-            and binding["part"]
-        ):
+        if binding.get("stacked") and binding["part"] == binding["parts"] - 1 and binding["part"]:
             bar.update(
                 border_color=base_color,
                 border_width_pt=contract_value("bar.stack_outline_pt", self.contract),
-                baseline_border_visible=self.caps.physical_layout,
             )
         return bar, box
 

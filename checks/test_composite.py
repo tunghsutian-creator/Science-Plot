@@ -209,8 +209,7 @@ def test_semantic_svg_and_pdf(paper):
             assert tuple(page.rect) == pytest.approx(xy, abs=0.001)
             title = next(t for t in svg.findall(".//{*}text") if t.text == "Dose")
             assert float(title.get("font-size")) == 7
-            # Qt embeds integer device pixel fonts at the PDF printer's 300 dpi.
-            assert round(7 * 300 / 72) * 72 / 300 == pytest.approx(
+            assert 7 == pytest.approx(
                 next(
                     span["size"]
                     for block in page.get_text("dict")["blocks"]

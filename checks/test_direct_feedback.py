@@ -174,7 +174,7 @@ def test_plan_stamp_also_pins_the_selected_ink(tmp_path):
 
 def test_automatic_width_change_uses_only_final_mark_locations(tmp_path):
     table = tmp_path / "bar.csv"
-    table.write_text("Sample,Value (MPa)\n" + "".join(f"MWW{i},{i + 2}\n" for i in range(1, 6)))
+    table.write_text("Sample,Value (MPa)\n" + "".join(f"WWW{i},{i + 2}\n" for i in range(1, 6)))
     fig = dict(
         source=str(table),
         x=0,
@@ -185,7 +185,7 @@ def test_automatic_width_change_uses_only_final_mark_locations(tmp_path):
     )
     dest = tmp_path / "fixed"
     (row,) = handle("-", dict(op="draw", figures=[fig], out=str(dest)))["figures"]
-    assert row["repair"]["to_mm"] == 120 and row["marks"] == "bar"
+    assert row["repair"]["to_mm"] == 90 and row["marks"] == "bar"
     assert row["observed"]["marks"]["s1.bar"] == ["visible", "visible"]
     assert (dest / row["preview"]).is_file()
     assert row["observed"]["samples"]["s1"] == [[1, 2, 4], [3, 4, 6]]

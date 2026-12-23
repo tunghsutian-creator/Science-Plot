@@ -35,7 +35,7 @@ sciplot task create --request suite.json --json
 
 ## 画幅、区间和参考线
 
-`panel_size` 或 `--panel-size` 固定宽高，单位 mm。只接受 `60x55`、`120x55`、`180x55`、`60x110`、`120x110`、`180x110`。省略时默认高 55，按图种及 min_width_mm 选择足够宽的档位。两项不要同时给。固定画幅不会自动升宽。图例或类别名放不下时可用 panel.size 升宽。
+`panel_size` 或 `--panel-size` 固定宽高，单位 mm。允许正数和小数，每边最多 1000 mm，最终须通过物理布局和原生审查。可用 `90x55`、`150x55` 或 JSON 对象 `{"width_mm":89.375,"height_mm":54.75}`。省略时默认高 55，按图种及 min_width_mm 从 60 到 180 每 30 mm 选择足够宽的档位。两项不要同时给。固定画幅不会自动升宽。图例或类别名放不下时可用 panel.size 升宽。
 
 ```json
 {"project_file":"Thermal.sciplot","rule_id":"dsc_curve","source":"dsc.csv","x":"Temperature","y":"Heat flow","low":"Lower","high":"Upper","panel_size":"120x55","interval_style":"band","reference_lines":[{"axis":"x","value":124.6}]}
@@ -57,8 +57,8 @@ sciplot task create --request suite.json --json
 
 执行 `sciplot plot remember Study.sciplot --request plan.json --json`。核对 previous、saved、scope，确认与用户授权一致后，把返回的 apply_request 原样保存为 apply.json，再执行 `sciplot plot remember Study.sciplot --request apply.json --json`。不要自行扩大字段或替用户确认。撤销时在 plan 里加 `"reset":true`，同样先核对再提交。
 
-- 作用范围由具体图种、横轴物理量、纵轴物理量集合和绘制方式共同确定。曲线可记 line_width_pt，点线图还可记 marker_size_pt。多系列取值不一致时不能推广。柱图可记 bar_panel_fraction，按绘图区宽度占比和类别间距上限重新计算。新图保存请求比例 panel_fraction。检查时看 rendered_width_mm 和限宽原因 width_limit，勿把声明值 width_data 当作毫米数。旧图没有原始比例时按样品槽恢复，已截宽且无法反推时会提示。
-- 在同一工程追加图会自动沿用。单张图可以显式指定 line_width_pt、marker_size_pt 或 bar_panel_fraction 覆盖对应字段。min_width_mm 只给本图设置最小画幅，程序从已有尺寸里选择。普通手调端点、步长、颜色和标签不随偏好迁移。箱线、热图和普通 XY 不支持保存偏好。
+- 作用范围由具体图种、横轴物理量、纵轴物理量集合和绘制方式共同确定。曲线可记 line_width_pt，点线图还可记 marker_size_pt。多系列取值不一致时不能推广。柱图可记 bar_panel_fraction，按绘图区宽度占比和类别间距上限重新计算。分图保存请求比例 panel_fraction。检查时看 rendered_width_mm 和限宽原因 width_limit，勿把声明值 width_data 当作毫米数。保存偏好时只读取声明的比例，避免从已限宽的图元反推。
+- 在同一工程追加图会自动沿用。单张图可以显式指定 line_width_pt、marker_size_pt 或 bar_panel_fraction 覆盖对应字段。min_width_mm 只给本图设置最小画幅，程序按自动宽度步长选择。普通手调端点、步长、颜色和标签不随偏好迁移。箱线、热图和普通 XY 不支持保存偏好。
 - 新建工程时可给 create 加 `--style-from Study.sciplot` 或在请求顶层指定 style_from。只复制已保存的偏好，不复制原数据、图或脚本。两个工程随后独立。用 2.0 修改的工程继续在 2.0 中操作。
 - open 的 preferences 是今后生效的默认值。style_origin 记录建图时实际沿用的字段、源工程、源图和修订号。之后的单图编辑以当前 series 的样式为准。重开和导出已有图不会重新套用偏好。
 
@@ -69,3 +69,13 @@ sciplot task create --request suite.json --json
 改已有图时用 plot intent，target_id 为 axis:x 或 axis:y，property 为 padding，value 给两个比例或 auto。用 plot remember 的 fields 指明 x_padding 或 y_padding 才能推广到同种变换的同类轴。单图在建图请求中显式给 auto，可跳过对应已保存的留白。
 
 仅度数相位角的线性纵轴可以显式指定 phase_range_deg，值为用户给出的递增区间。也可用同名 intent 属性以及 remember 字段。数据或误差界越界会拒绝，不得静默裁切。用 auto 解除。此区间与 y_padding 二选一。所有数字仅用于说明输入方式。
+
+### 容器和轴
+
+`container.background` 可选 `canvas` 或 `transparent`。`frame_sides` 用 bottom、left、top、right 的布尔值指定画哪条边，其余沿用样式。普通图和组合图都可指定 `axis_layout`，单独控制 visible、ticks_visible、minor_ticks_visible、tick_labels_visible、label_visible。标题按空格分行，拼回时须与带单位的轴名完全一致。例如
+
+```json
+{"container":{"background":"transparent","frame_sides":{"right":true}},"axis_layout":{"y":{"label_lines":["Tensile strength","(MPa)"]},"x":{"ticks_visible":false,"tick_labels_visible":false}}}
+```
+
+查看 `preflight.color_review` 中的颜色来源、`low_errorbar_contrast` 与 `local_errorbar_reversal`。显式指定误差棒颜色后保留原色并报告低对比度。

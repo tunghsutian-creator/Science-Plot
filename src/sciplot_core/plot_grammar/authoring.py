@@ -52,6 +52,7 @@ def single_view_figure(
         "id": view_id,
         "panel_label": None,
         "style": {},
+        "container": {},
         "axes": list(axes),
         "layers": layers,
     }

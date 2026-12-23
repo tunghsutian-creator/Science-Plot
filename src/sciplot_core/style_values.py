@@ -67,3 +67,25 @@ def physical_size_points(value: str) -> float:
         float(match[1])
         * {"pt": 1, "mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72, "inch": 72}[match[2]]
     )
+
+
+def error_contrast(background, bar, ink, minimum):
+    """Contrast after native fill opacity quantization, against both face and paper."""
+
+    def rgb(color):
+        return bytes.fromhex(color[1:])[:3]
+
+    page = rgb(background)
+    opacity = 1 - round(100 * (1 - bar["fill_opacity"])) / 100
+    face = 0.05 + luminance(
+        [a * opacity + b * (1 - opacity) for a, b in zip(rgb(bar["fill_color"]), page, strict=True)]
+    )
+    pen = 0.05 + luminance(rgb(ink))
+    paper = 0.05 + luminance(page)
+    ratio = max(face, pen) / min(face, pen)
+    return dict(
+        face_ratio=ratio,
+        paper_ratio=max(paper, pen) / min(paper, pen),
+        minimum=minimum,
+        reverse=bool(opacity and ratio < minimum and 1.05 / face >= minimum),
+    )

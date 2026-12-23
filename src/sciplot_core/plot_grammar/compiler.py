@@ -7,7 +7,7 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.style_values import luminance
 from sciplot_core.rendering_contract import contract_value, require_binding
-from sciplot_core.rendering_contract.registry import capabilities, render_value
+from sciplot_core.rendering_contract.registry import render_value
 from sciplot_core.plot_layout import (
     resolve_axis_text,
     resolve_guides,
@@ -167,12 +167,7 @@ def compile_figure(
     spec = validate_figure_spec(spec)
     validate_bound_data(spec, datasets)
     display, geometry = _project(spec, datasets)
-    # Older snapshots can contain different automatic ticks. Require a
-    # complete, exact projection under one algorithm, including the domains.
-    if _apply_domains(deepcopy(spec), geometry) != spec and not (
-        capabilities(spec.get("rendering_contract")).replay_ticks
-        and _apply_domains(deepcopy(spec), geometry, replay_ticks=True) == spec
-    ):
+    if _apply_domains(deepcopy(spec), geometry) != spec:
         fail(
             "figure_stale_domain_projection",
             "Resolve the current endpoint rules and automatic ticks before sealing or compiling this document.",
@@ -225,10 +220,9 @@ def fit_figure_width(
         packing = list(range(1, min(4, len(spec["views"][0]["layers"])) + 1))
     for width in widths:
         spec["layout"]["width_mm"] = width
-        if capabilities(spec.get("rendering_contract")).physical_layout:
-            spec = _apply_domains(spec, geometry)
-            guides = spec["guides"]
-            warnings = _viewport_warnings(spec, geometry)
+        spec = _apply_domains(spec, geometry)
+        guides = spec["guides"]
+        warnings = _viewport_warnings(spec, geometry)
         for columns in packing:
             if columns is not None:
                 guides[0]["columns"] = columns
@@ -298,6 +292,16 @@ def _panel_label_style(view, resolver, result):
         trace[key]["source"] = "composition policy"
 
 
+def resolve_container(view, binding):
+    options = view.get("container", {})
+    sides = render_value("axis.frame_sides", binding)
+    for axis in view["axes"]:
+        if not axis["visible"]:
+            sides[axis["side"]] = False
+    sides.update(options.get("frame_sides", {}))
+    return {"background": options.get("background", "canvas"), "frame_sides": sides}
+
+
 def _project_views(spec, scales, scopes, resolver):
     views = []
     flat_axes = []
@@ -306,6 +310,7 @@ def _project_views(spec, scales, scopes, resolver):
         result: dict[str, Any] = {
             "id": view["id"],
             "panel_label": view["panel_label"],
+            "container": resolve_container(view, resolver.binding),
             "panel_label_style": resolver.resolve(
                 view["id"] + ":panel-label",
                 "annotation",
@@ -432,6 +437,18 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
     for view, panel in zip(views, layout["panels"], strict=True):
         for layer in view["layers"]:
             for mark in layer["marks"]:
+                if mark["type"] == "bar":
+                    from .mark_geometry import baseline_visible
+
+                    visible = baseline_visible(
+                        mark, scales[layer["y_scale"]], view["container"], panel["plot_mm"][3]
+                    )
+                    mark["style"]["baseline_border_visible"] = visible
+                    if resolver.binding is not None:
+                        resolver.trace[mark["id"]].setdefault(
+                            "baseline_border_visible",
+                            dict(value=visible, source="physical axis coincidence"),
+                        )
                 if frame and mark["type"] == "bar":
                     lo, hi = scales[layer["x_scale"]]["domain"]
                     cap = (

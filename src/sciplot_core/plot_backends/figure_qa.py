@@ -63,6 +63,7 @@ def native_publication_qa(
         for a in view["axes"]
         if not view["layers"][0].get("facet")
         and a["decorations_visible"]
+        and a.get("tick_labels_visible", True)
         and a.get("tick_notation") == "labels"
     }
     utils: Any = import_module("veusz.utils")
@@ -212,13 +213,7 @@ def native_publication_qa(
     panels = {panel["view_id"]: panel for panel in ir["layout"].get("panels", ())}
     drawn_marks: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     bound = ir.get("rendering_contract") is not None
-    from sciplot_core.rendering_contract.registry import capabilities
-
-    native_marks = (
-        _NATIVE_MARKS | {"rule"}
-        if capabilities(ir.get("rendering_contract")).ink_aware
-        else _NATIVE_MARKS
-    )
+    native_marks = _NATIVE_MARKS | {"rule"}
     has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
     for view in ir["views"] if has_targets else ():
         panel = panels[view["id"]]
@@ -346,7 +341,14 @@ def _native_mark_geometry(
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
 
         stroke_radius = 0.0
-        if node["type"] == "xy":
+        if node["type"] == "xy" and mark["type"] == "bar":
+            stroke_radius = physical_size_points(settings["PlotLine/width"]) * PT_MM / 2
+            parts = [
+                Geometry(
+                    "path", tuple(zip(settings["xData"], settings["yData"], strict=True)), identity
+                )
+            ]
+        elif node["type"] == "xy":
             if settings.get("PlotLine/style", "solid") != "solid":
                 patterned = True
                 continue  # Native dash phase is not predicted by centerline QA.

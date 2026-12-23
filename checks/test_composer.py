@@ -39,7 +39,7 @@ def test_grid():
 @pytest.mark.parametrize("w", [2, 4, 6])
 @pytest.mark.parametrize("h", [1, 2])
 def test_native_slots(w, h):
-    size = {"A": (w, h)}
+    size = {"A": (30 * w, 55 * h)}
     cells = cm.edit(cm.initial(), size, "place", ["r0c0"], panel="A")
     assert cm.labeled(cells)[0] == ("a", cm.cell(0, 0, w, h, "panel", panel="A"))
     assert [c for _, c in cm.labeled(cells)] == [c for c in cells if c["row"] < h]
@@ -142,13 +142,13 @@ def test_grid_order_native_height_and_gutter():
     spec = plate_labels.style(dict(figures=[]))
     pt = plate_labels.PT
     assert not cm.labeled(cm.initial())
-    sparse = cm.layout([cm.cell(2, 4, kind="panel", panel="A")], {"A": (2, 1)})
+    sparse = cm.layout([cm.cell(2, 4, kind="panel", panel="A")], {"A": (60, 55)})
     items = cm.labeled(sparse)
     assert [name for name, _ in items] == list("abcdefghi")
     assert items[-1][1]["panel"] == "A"
     assert plates.height(items) == 170
     assert plates.rectangle(items[-1][1]) == pytest.approx((120 * pt, 115 * pt, 60 * pt, 55 * pt))
-    tall = cm.edit(cm.initial(), {"B": (2, 2)}, "place", ["r0c0"], panel="B")
+    tall = cm.edit(cm.initial(), {"B": (60, 110)}, "place", ["r0c0"], panel="B")
     assert plates.height(cm.labeled(tall)) == 112.5
     assert plates.rectangle(tall[0]) == pytest.approx((0, 0, 60 * pt, 110 * pt))
     tall[0] = cm.cell(0, 0, 2, 2, "placeholder")
