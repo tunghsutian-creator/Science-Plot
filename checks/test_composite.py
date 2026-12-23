@@ -6,7 +6,6 @@ from openpyxl import load_workbook
 
 from sciplot_core.current import figure
 from sciplot_core.study import Study, handle
-from sciplot_core.plot_grammar.composite import materialize
 from sciplot_core.study.mcp import rules
 
 BASE = dict(
@@ -65,7 +64,8 @@ def test_views_and_history(paper):
         ],
     )
     for n, f in enumerate(figures):
-        ir = materialize(figure.compile_plot(f))
+        ir = figure.compile_plot(f)
+        assert ir["schema_version"] == 3 and ir["ir_hash"]
         a, b = ir["layout"]["panels"]
         assert a["view_id"] != b["view_id"]
         if n == 0:
@@ -195,8 +195,13 @@ def test_semantic_svg_and_pdf(paper):
         )
         svg = ET.parse(path)
         ids = {g.get("id") for g in svg.findall("{*}g")}
-        assert {"series-ref", "axes"} <= ids
-        assert ({"inset", "guides"} if path.stem == "Fig1a" else {"legend", "series-test"}) <= ids
+        prefix = "view-main--" if path.stem == "Fig1a" else ""
+        assert {prefix + "series-ref", prefix + "axes"} <= ids
+        if path.stem == "Fig1a":
+            assert any(i.startswith("view-main-zoom--series-") for i in ids)
+            assert any(i.startswith("view-main--") and i.endswith("guides") for i in ids)
+        else:
+            assert {"legend", "series-test"} <= ids
         assert all(len(g) for g in svg.findall(".//{*}g"))
         assert all(p.get("d") for p in svg.findall(".//{*}path"))
         assert not svg.findall(".//{*}use")
@@ -219,7 +224,9 @@ def test_semantic_svg_and_pdf(paper):
                 ),
                 abs=0.01,
             )
-            line = svg.find("./{*}g[@id='series-ref']/{*}polyline")
+            group = "view-main--series-ref" if path.stem == "Fig1a" else "series-ref"
+            line = svg.find(f"./{{*}}g[@id='{group}']/{{*}}polyline")
+            assert line is not None
             vertices = [tuple(map(float, p.split(","))) for p in line.get("points").split()]
             # Qt's translucent curve is a filled outline. The first outer edge
             # runs half a stroke away from each knot of this collinear fixture.

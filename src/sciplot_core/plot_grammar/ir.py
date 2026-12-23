@@ -1,4 +1,4 @@
-"""PlotIR v2: closed, resolved physical drawing state with a deterministic seal."""
+"""PlotIR v3: closed, resolved physical drawing state with a deterministic seal."""
 
 from copy import deepcopy
 from typing import Any
@@ -38,7 +38,7 @@ from .display import resolve_display_curves, validate_stack_view
 from .peak_annotations import peak_positions, peak_text_alignment
 
 
-def ir_schema_v2() -> dict[str, Any]:
+def ir_schema() -> dict[str, Any]:
     view = closed(
         {
             "id": IDENTIFIER,
@@ -65,7 +65,7 @@ def ir_schema_v2() -> dict[str, Any]:
     )
     fields = {
         "kind": {"const": "sciplot_plot_ir"},
-        "schema_version": {"const": 2},
+        "schema_version": {"const": 3},
         "scientific_hash": DIGEST,
         "presentation_hash": DIGEST,
         "figure": closed({"id": IDENTIFIER, "background_color": COLOR}),
@@ -85,6 +85,11 @@ def ir_schema_v2() -> dict[str, Any]:
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
         "style_provenance": {"type": "object"},
         "composite": {"type": "object"},
+    }
+    fields["color_key"] = {"type": "object"}
+    fields["vector_paths"] = {
+        "type": "object",
+        "additionalProperties": {"type": "array", "items": {"type": "object"}},
     }
     fields["display_curves"] = {
         "type": "object",
@@ -131,6 +136,8 @@ def ir_schema_v2() -> dict[str, Any]:
                 "style_provenance",
                 "composite",
                 "display_curves",
+                "vector_paths",
+                "color_key",
                 "scalar_grids",
             }
         ],
@@ -389,7 +396,7 @@ def _validate(
     compiled_display: dict[str, Any] | None = None,
     compiled_scalar_grids: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    validate_wire(value, ir_schema_v2(), code="figure_ir_invalid")
+    validate_wire(value, ir_schema(), code="figure_ir_invalid")
     assert isinstance(value, dict)
     result = deepcopy(value)
     _binding_styles(result)
@@ -407,7 +414,7 @@ def _validate(
     expected = canonical_json_sha256(
         {key: item for key, item in result.items() if key != "ir_hash"}, allow_nan=False
     )
-    if verify and result.get("ir_hash", expected) != expected:
+    if verify and result.get("ir_hash") != expected:
         fail(
             "plot_ir_hash_mismatch",
             "Resolved IR bytes do not match their seal.",
@@ -418,7 +425,7 @@ def _validate(
     return result
 
 
-def validate_ir_v2(value: Any) -> dict[str, Any]:
+def validate_ir(value: Any) -> dict[str, Any]:
     return _validate(value, verify=True)
 
 

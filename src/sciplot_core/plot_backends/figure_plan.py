@@ -306,8 +306,9 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             page_foreground.extend(_guide_nodes(guide, ir))
     graph_nodes: list[dict[str, Any]] = []
     # Veusz paints sibling graphs back to front.
-    nested = {p["view_id"] for p in layout["panels"] if "parent_view" in p}
-    for view in sorted(ir["views"], key=lambda v: v["id"] not in nested):
+    from sciplot_core.plot_layout.placements import paint_order
+
+    for view in paint_order(ir):
         panel = next(p for p in layout["panels"] if p["view_id"] == view["id"])
         x, y, w, h = panel["plot_mm"]
         # Give boundary glyphs a native clip outside the fixed coordinate frame.
@@ -411,7 +412,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             graph_nodes.extend(axis_label_nodes(axis, scales[axis["scale_id"]], view, scales))
         for guide in ir["guides"]:
             if (
-                guide.get("view_id") == view["id"]
+                guide.get("anchor_view", guide.get("view_id")) == view["id"]
                 and guide.get("text_layout") == "legend-metric-flow"
             ):
                 if any(
@@ -437,7 +438,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             # Box observations sit over the fill, unlike background replicates.
             for mark in marks if any(m["type"] == "boxplot" for m in marks) else reversed(marks):
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
-        if "composite" in ir:
+        if "composite" in ir or "break_axis" in panel:
             from .composite import ornaments
 
             ornaments(ir, view, panel, graph_nodes, page_foreground)

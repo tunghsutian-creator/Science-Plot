@@ -27,13 +27,10 @@ def groups(ir, names):
                 ids[raw] = name
             for m in layer["marks"]:
                 marks[m["id"]] = ids[raw]
+    owners = {graph_path(p["view_id"]): p["view_id"] for p in ir["layout"]["panels"]}
     for node in drawing_plan(ir):
         path = node["path"]
-        if path.startswith(graph_path("view:inset")):
-            group = "inset"
-        elif (
-            node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis"
-        ):
+        if node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis":
             group = "axes"
         elif node["type"] == "image":
             group = "series-field"
@@ -47,6 +44,17 @@ def groups(ir, names):
             group = "paper"
         else:
             group = marks.get(node.get("semantic_id"), "guides")
+        if len(owners) > 1:
+            owner = node.get("view_id") or next(
+                (
+                    key
+                    for prefix, key in owners.items()
+                    if path == prefix or path.startswith(prefix + "/")
+                ),
+                None,
+            )
+            if owner:
+                group = owner.replace(":", "-") + "--" + group
         mapping[path] = group
     return mapping
 
@@ -183,4 +191,6 @@ def export(document, ir, names, path):
         paint(helper.rootstate)
     finally:
         painter.end()
-    path.write_bytes(_document(output.getvalue(), layers, mm, ordered="composite" in ir))
+    path.write_bytes(
+        _document(output.getvalue(), layers, mm, ordered=len(ir["views"]) > 1 or "composite" in ir)
+    )

@@ -29,8 +29,11 @@ def review(scene, edits):
     if not isinstance(edits, dict) or len(edits) > 48:
         return []
     fig = dict(scene.fig, spec=deepcopy(scene.fig["spec"]))
-    (view,) = fig["spec"]["views"]
-    targets = {t["id"]: t for t in (view, *view["axes"], *view["layers"], *fig["spec"]["guides"])}
+    targets = {
+        t["id"]: t
+        for view in fig["spec"]["views"]
+        for t in (view, *view["axes"], *view["layers"], *fig["spec"]["guides"])
+    }
     issues = []
     accepted, offset = {}, 0
     for key, value in edits.items():

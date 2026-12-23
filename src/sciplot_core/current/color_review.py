@@ -10,6 +10,11 @@ def _source(mark, field, trace, src, profile, shared):
         return trace.get("contract_property", trace["source"])
     if mark.get("auto_contrast") and field == "line_color":
         return "bar.error_color"
+    if "origin" in profile and mark["type"] != "errorbar":
+        origin = profile["origin"]
+        if field == "fill_color":
+            return origin + (".bar_fill" if "bar_fill" in profile else " + bar.single_tint")
+        return origin
     link = src.get("link")
     if not link:
         return "mark override"
@@ -87,7 +92,7 @@ def review(fig, doc):
                             field,
                             resolver.trace[mark["id"]][field],
                             src,
-                            samples.get(sample, {}),
+                            fig.get("sample_contract", samples).get(sample, {}),
                             shared,
                         ),
                     )

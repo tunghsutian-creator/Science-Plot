@@ -18,14 +18,12 @@ from sciplot_core.plot_backends.managed_plan import apply_plan, validate_capabil
 
 
 def _read_ir(path: Path) -> tuple[dict[str, Any], str]:
-    from sciplot_core.plot_grammar.ir import validate_ir_v2 as validate_ir
+    from sciplot_core.plot_grammar.ir import validate_ir
 
     payload = path.read_bytes()
     validated = validate_ir(json.loads(payload.decode("utf-8")))
     validate_capabilities(validated)
-    from sciplot_core.plot_grammar.composite import materialize
-
-    return materialize(validated), sha256(payload).hexdigest()
+    return validated, sha256(payload).hexdigest()
 
 
 @contextmanager
@@ -97,7 +95,7 @@ def render_panel_pdf(
     ):
         raise ValueError("A generated TIFF requires a new exact companion path.")
     ir, ir_sha256 = _read_ir(ir_path)
-    if ir["schema_version"] != 2:
+    if ir["schema_version"] != 3:
         raise ValueError("Generated native formats require a Managed Figure with native layout QA.")
     with TemporaryDirectory(prefix=".sciplot-panel-", dir=destination.parent) as staging:
         candidate = Path(staging) / "document.vsz"

@@ -1,6 +1,7 @@
 """Materialise declared quantities and the house style into a self-contained figure."""
 
 from __future__ import annotations
+from sciplot_core.plot_grammar.views import layers as all_layers, sole_view
 
 from uuid import uuid4
 
@@ -16,7 +17,6 @@ from sciplot_core.rendering_contract import contract_value, resolved_style_defau
 from . import project, preferences
 from .panel import (
     candidate_widths,
-    data_layers,
     panel_size,
     render_data,
     set_references,
@@ -224,7 +224,7 @@ def fit(fig, *, auto_columns=False):
     height = float(fig.get("height_mm", 55.0))
     fixed = fig.get("fixed_width_mm")
     spec["layout"]["height_mm"] = height
-    for i, layer in enumerate(data_layers(spec["views"][0])):
+    for i, layer in enumerate(all_layers(spec)):
         marks_by_type = {mark["type"]: mark["style"] for mark in layer["marks"]}
         if "band" in marks_by_type and "line" in marks_by_type:
             # Keep automatic colour at layer scope. Explicit mark overrides win.
@@ -239,9 +239,8 @@ def fit(fig, *, auto_columns=False):
         raise ValueError(
             f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
         )
-    fitted["views"][0]["layers"] = [
-        item for item in fitted["views"][0]["layers"] if not item["id"].startswith("aux:")
-    ]
+    for view in fitted["views"]:
+        view["layers"] = [item for item in view["layers"] if not item["id"].startswith("aux:")]
     fitted.pop("composite", None)
     fig["spec"] = fitted
     return warnings
@@ -254,6 +253,14 @@ def token(figure):
         "authority": "managed",
         "scientific_hash": project.digest(
             [
+                figure["datasets"],
+                figure["sources"],
+                figure["statistics"],
+                figure["bindings"],
+                figure["script"],
+            ]
+            if "bindings" in figure
+            else [
                 figure["rule_id"],
                 figure["datasets"],
                 figure["sources"],
@@ -265,7 +272,9 @@ def token(figure):
             ]
         ),
         "presentation_hash": project.digest(
-            [
+            [figure["spec"], figure["sample_contract"], figure.get("fixed_width_mm")]
+            if "bindings" in figure
+            else [
                 figure["spec"],
                 figure.get("reference_lines", []),
                 figure.get("fixed_width_mm"),
@@ -279,36 +288,37 @@ def token(figure):
 
 def summary(fig, *, full=False):
     spec = fig["spec"]
-    view = spec["views"][0]
+    scales = {s["id"]: s for s in spec["scales"]}
     identity = token(fig)
     axes = [
-        {**axis, "scale": scale} for axis, scale in zip(view["axes"], spec["scales"], strict=True)
+        {**axis, "scale": scales[axis["scale_id"]]} for v in spec["views"] for axis in v["axes"]
     ]
     layers = []
     widths = {}
-    if any(m["type"] == "bar" for layer in view["layers"] for m in layer["marks"]):
+    if any(m["type"] == "bar" for layer in all_layers(spec) for m in layer["marks"]):
         ir = compile_plot(fig)
-        frame = ir["layout"]["panels"][0]["plot_mm"]
-        lo, hi = next(s["domain"] for s in ir["scales"] if s["dimension"] == "x")
-        widths = {
-            m["id"]: m["width_data"]
-            for layer in ir["views"][0]["layers"]
-            for m in layer["marks"]
-            if m["type"] == "bar"
-        }
+        frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+        domains = {s["id"]: s["domain"] for s in ir["scales"]}
+        for v in ir["views"]:
+            for layer in v["layers"]:
+                lo, hi = domains[layer["x_scale"]]
+                for m in layer["marks"]:
+                    if m["type"] == "bar":
+                        widths[m["id"]] = (m["width_data"], frames[v["id"]][2] / (hi - lo))
 
     def bar_summary(mark):
-        width = widths[mark["id"]]
-        result = dict(mark, rendered_width_mm=width * frame[2] / (hi - lo))
+        width, factor = widths[mark["id"]]
+        result = dict(mark, rendered_width_mm=width * factor)
         if width < mark["width_data"]:
             result["width_limit"] = "bar.max_width_mm"
         return result
 
-    for layer in data_layers(view):
+    for layer in all_layers(spec):
         cols = fig["datasets"][layer["dataset_id"]]["columns"]
         layers.append(
             {
                 "target_id": layer["id"],
+                "binding_id": layer["binding_id"],
                 "label": layer["label"],
                 "marks": [
                     {
@@ -341,6 +351,11 @@ def summary(fig, *, full=False):
         "height_mm": spec["layout"].get("height_mm", 55.0),
         "panel_size": panel_size(fig),
         **({"reference_lines": fig["reference_lines"]} if "reference_lines" in fig else {}),
+        **(
+            {k: fig[k] for k in ("bindings", "sample_contract", "statistics") if k in fig}
+            if full
+            else {}
+        ),
         **({"figure_spec": spec, "datasets": render_data(fig)} if full else {}),
     }
 
@@ -474,6 +489,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
             {
                 "id": ident,
                 "dataset_id": record["dataset_id"],
+                "binding_id": record["binding_id"],
                 "mappings": {col: col for col in cols},
                 "mapping_semantics": {
                     "x": coords["x"]["quantity"],
@@ -580,7 +596,9 @@ def _match_fits(spec, layers, records):
         for i, r in enumerate(records)
         if "sample_id" in r and r.get("series_role") != "fit"
     }
-    for layer, src in zip(layers, records, strict=True):
+    inputs = {record["binding_id"]: record for record in records}
+    for layer in layers:
+        src = inputs[layer["binding_id"]]
         if src.get("series_role") == "fit" and src.get("sample_id") in measured:
             style = resolved_style_defaults(
                 "line",
@@ -590,9 +608,13 @@ def _match_fits(spec, layers, records):
             layer["marks"][0]["style"]["line_color"] = style["line_color"]
 
 
-def build(req, doc, cache, *, link=None):
+def build(req, doc, cache, *, link=None, component=False):
     from .themes import active
 
+    if "views" in req:
+        from .view_graph import assemble_views
+
+        return assemble_views(req, doc, cache)
     contract = active(doc, cache)
     name, rule = rule_for(req.get("rule_id"))
     if name == "composite_plot":
@@ -630,7 +652,7 @@ def build(req, doc, cache, *, link=None):
     if link is None:
         _match_fits(spec, layers, records)
     if stacked:
-        spec["views"][0]["display_stack"] = "spectral_stack_v1"
+        sole_view(spec)["display_stack"] = "spectral_stack_v1"
     fig = {
         "plot_id": "plot:" + uuid4().hex[:24],
         "revision": 0,
@@ -643,11 +665,14 @@ def build(req, doc, cache, *, link=None):
         "min_width": floor,
         "height_mm": 55.0,
     }
+    if component:
+        set_presentation(sole_view(spec), req)
+        return fig
     return _finish_figure(fig, req, doc, link, origin)
 
 
 def _finish_figure(fig, req, doc, link, origin):
-    set_presentation(fig["spec"]["views"][0], req)
+    set_presentation(sole_view(fig["spec"]), req)
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
     if origin:

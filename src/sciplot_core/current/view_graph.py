@@ -1,0 +1,631 @@
+"""Normalize public view declarations into one bound FigureSpec, before layout."""
+
+from copy import deepcopy
+from itertools import combinations
+from math import dist
+import re
+from uuid import uuid4
+
+from sciplot_core.plot_grammar.authoring import view_legend
+from sciplot_core.plot_grammar.views import bound_layers, sole_view
+from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.projection import tint
+from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
+from . import themes
+from .panel import set_size, set_presentation
+from .prepare import only_keys, archive_script, COLUMNS
+from .statistical_binding import statistical_view, check_stats
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
+
+
+def _id(value):
+    if not isinstance(value, str) or not NAME.fullmatch(value):
+        raise ValueError("Give every view and input a distinct short identifier.")
+    return value
+
+
+def _contract(req, doc, binding):
+    profiles = themes.profiles(doc.get("paper", {}).get("samples", {}), binding)
+    provided = req.get("samples", {})
+    result = {}
+    for key in dict.fromkeys([*profiles, *provided]):
+        profile = profiles.get(key, {})
+        item = provided.get(key, {})
+        only_keys(item, {"legend_label", "category_label", "color", "bar_fill"})
+        color = item.get("color", profile.get("color"))
+        if not color or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+            raise ValueError(f"Declare a color for sample {key}.")
+        label = profile.get("label", key)
+        fill = item.get("bar_fill", profile.get("appearance", {}).get("bar_fill"))
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or key.strip() != key
+            or any(
+                not isinstance(item.get(k, label), str) or not item.get(k, label).strip()
+                for k in ("legend_label", "category_label")
+            )
+        ):
+            raise ValueError("Use nonempty sample IDs and display labels.")
+        if fill and not re.fullmatch(r"#[0-9A-Fa-f]{6}", fill):
+            raise ValueError("Expected a hexadecimal bar fill.")
+        result[key] = dict(
+            color=color.lower(),
+            legend_label=item.get("legend_label", label),
+            category_label=item.get("category_label", label),
+            origin="figure.samples" if "color" in item else "paper.samples",
+            **({"bar_fill": fill.lower()} if fill else {}),
+        )
+    return result
+
+
+def _style(kind, profile, contract):
+    base = profile["color"]
+    if kind == "line":
+        return {"line_color": base}
+    if kind == "point":
+        return {"marker_color": base}
+    if kind in ("bar", "boxplot"):
+        fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
+        return dict(border_color=base, fill_color=fill.lower())
+    return {}
+
+
+def _source_options(raw, profiles):
+    only_keys(raw, COLUMNS | {"specimen_id"})
+    result = {k: v for k, v in raw.items() if k in COLUMNS}
+    if raw.get("sample_id") in profiles:
+        result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
+    return result
+
+
+def _window(scales, windows):
+    for dim, limits in windows.items():
+        if (
+            dim not in ("x", "y")
+            or not isinstance(limits, list)
+            or len(limits) != 2
+            or not limits[0] < limits[1]
+        ):
+            raise ValueError("Specify increasing x or y limits.")
+        scale = next(s for s in scales if s["dimension"] == dim)
+        scale["domain_rule"] = {
+            k: dict(mode="fixed", value=v)
+            for k, v in zip(("minimum", "maximum"), limits, strict=True)
+        }
+        scale["domain"] = limits
+
+
+def _component(options, bindings, profiles, doc, cache, contract):
+    from .figure import build
+
+    keys = options["bindings"]
+    if (
+        not isinstance(keys, list)
+        or not keys
+        or len(set(keys)) != len(keys)
+        or any(k not in bindings for k in keys)
+    ):
+        raise ValueError("A view needs distinct, existing binding IDs.")
+    if any("summary" in bindings[k] for k in keys):
+        if len(keys) != 1 or options.get("rule_id") != "categorical":
+            raise ValueError("Declare a categorical view for each statistical binding.")
+        (key,) = keys
+        return statistical_view(key, bindings[key], options, contract, cache, profiles)
+    if "projection" in options:
+        raise ValueError("Statistical projection needs a summary and replicates.")
+    opts = {
+        k: v
+        for k, v in options.items()
+        if k not in {"id", "placement", "bindings", "axis_break", "limits", "ticks", "panel_label"}
+    }
+    if opts.get("rule_id") in ("performance_radar", "composite_plot"):
+        raise ValueError(
+            "Use Cartesian rule IDs per view. Polar, ternary and radar require a dedicated frame."
+        )
+    opts["series"] = [dict(_source_options(bindings[k], profiles), binding_id=k) for k in keys]
+    opts.setdefault("legend", False)
+    part = build(opts, doc, cache, component=True)
+    for src in part["sources"]:
+        raw = bindings[src["binding_id"]]
+        if "sample_id" in raw:
+            src["sample"] = raw["sample_id"]
+        if "specimen_id" in raw:
+            if not isinstance(raw["specimen_id"], str) or not raw["specimen_id"].strip():
+                raise ValueError("Invalid specimen ID.")
+            src["specimen_id"] = raw["specimen_id"]
+    return part
+
+
+def _qualify(view, scales, name, source_map, profiles, contract):
+    view["id"] = "view:" + name
+    for scale in scales:
+        old = scale["id"]
+        scale["id"] = "scale:" + name + ":" + scale["dimension"]
+        for a in view["axes"]:
+            if a["scale_id"] == old:
+                a.update(id="axis:" + name + ":" + scale["dimension"], scale_id=scale["id"])
+        for layer in view["layers"]:
+            layer[scale["dimension"] + "_scale"] = scale["id"]
+    for layer in view["layers"]:
+        source = source_map[layer["dataset_id"]]
+        layer["id"] = "layer:" + name + ":" + layer["binding_id"]
+        for field in ("sample_id", "specimen_id"):
+            if field in source:
+                layer[field] = source[field]
+        if "statistic_id" not in source and source.get("sample_id") in profiles:
+            layer["label"] = layer["legend"]["label"] = profiles[source["sample_id"]][
+                "legend_label"
+            ]
+        for idx, mark in enumerate(layer["marks"]):
+            mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
+            sample = source.get("sample_id")
+            if sample in profiles:
+                mark["style"].update(_style(mark["type"], profiles[sample], contract))
+
+
+def _share(scales, views, groups):
+    lookup = {s["id"]: s for s in scales}
+    for group in groups:
+        only_keys(group, {"axis", "views"})
+        dim = group["axis"]
+        names = group["views"]
+        if dim not in ("x", "y") or len(set(names)) != len(names) or len(names) < 2:
+            raise ValueError("Share x or y across at least two different views.")
+        owners = [views[k] for k in names]
+        axes = [
+            next(a for a in v["axes"] if lookup[a["scale_id"]]["dimension"] == dim) for v in owners
+        ]
+        primary = lookup[axes[0]["scale_id"]]
+        for axis in axes[1:]:
+            other = lookup[axis["scale_id"]]
+            if any(
+                primary.get(k) != other.get(k)
+                for k in (
+                    "unit",
+                    "quantity",
+                    "transform",
+                    "direction",
+                    "quantity_members",
+                    "domain_rule",
+                )
+            ) or axes[0].get("tick_labels") != axis.get("tick_labels"):
+                raise ValueError(
+                    "Shared scales require identical units, quantities, orientation and limits."
+                )
+            for v in views.values():
+                for item in v["axes"]:
+                    if item["scale_id"] == other["id"]:
+                        item["scale_id"] = primary["id"]
+                for layer in v["layers"]:
+                    if layer[dim + "_scale"] == other["id"]:
+                        layer[dim + "_scale"] = primary["id"]
+    used = {a["scale_id"] for v in views.values() for a in v["axes"]}
+    return [s for s in scales if s["id"] in used]
+
+
+def _guide(views, profiles, policy):
+    only_keys(policy, {"anchor_view", "location", "columns", "order"})
+    anchor = views[policy["anchor_view"]]
+    if policy.get("location", "top-right") not in (
+        "top-right",
+        "bottom-right",
+        "top-left",
+        "bottom-left",
+        "top-center",
+    ):
+        raise ValueError("Choose a fixed inside corner or top-center for the shared legend.")
+    members = {}
+    reps = {}
+    for view in views.values():
+        for layer in view["layers"]:
+            layer["legend"]["visible"] = False
+            sid = layer.get("sample_id")
+            if not layer.get("visible", True):
+                continue
+            if sid not in profiles:
+                raise ValueError(
+                    "Shared legends require a sample profile on every participating series."
+                )
+            members.setdefault(sid, []).append(layer["id"])
+            kinds = {m["type"] for m in layer["marks"]}
+            if kinds & {"line", "point", "bar", "boxplot"} and (sid not in reps or view is anchor):
+                reps[sid] = layer
+    order = policy.get("order", list(members))
+    if set(order) != members.keys() or len(set(order)) != len(order):
+        raise ValueError("Shared legend must cover each sample once.")
+    if set(reps) != members.keys():
+        raise ValueError(
+            "An anchored shared legend needs a visible line, point, bar or box representative for each sample."
+        )
+    for layer in reps.values():
+        layer["legend"]["visible"] = True
+    guide = view_legend(
+        location=policy.get("location", "top-right"), columns=policy.get("columns", 1)
+    )
+    guide.pop("view_id")
+    ids = [reps[k]["id"] for k in order]
+    guide.update(
+        scope="figure",
+        anchor_view=anchor["id"],
+        members=members,
+        layer_ids=ids,
+        order=ids,
+        labels={reps[k]["id"]: profiles[k]["legend_label"] for k in order},
+    )
+    return guide
+
+
+def _portable(options):
+    if isinstance(options, dict):
+        return {k: _portable(v) for k, v in options.items() if k not in {"source", "sha256"}}
+    return options
+
+
+def assemble_views(req, doc, cache):
+    from .figure import fit
+
+    only_keys(
+        req,
+        {
+            "name",
+            "rule_id",
+            "panel_size",
+            "min_width_mm",
+            "views",
+            "bindings",
+            "samples",
+            "shared_legend",
+            "share_scales",
+            "grid",
+            "script",
+            "stack",
+        },
+    )
+    if req.get("rule_id", "multi_view") != "multi_view":
+        raise ValueError("Use a rule_id on each view.")
+    if "panel_size" in req and "min_width_mm" in req:
+        raise ValueError("Choose panel_size or min_width_mm.")
+    if not isinstance(req.get("views"), list) or not isinstance(req.get("bindings"), dict):
+        raise ValueError("Declare a view list and named bindings.")
+    contract = themes.active(doc, cache)
+    bindings = req.get("bindings", {})
+    for key in bindings:
+        _id(key)
+    profiles = _contract(req, doc, contract)
+    sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
+    cells, scales, guides = [], [], []
+    queue = []
+    for raw in req["views"]:
+        item = dict(raw)
+        if "layers" in item:
+            entries = item.pop("layers")
+            if "bindings" in item or not isinstance(entries, list):
+                raise ValueError("Declare either layers or a list of binding IDs.")
+            for entry in entries:
+                only_keys(entry, {"binding_id"})
+            item["bindings"] = [entry["binding_id"] for entry in entries]
+        placement = dict(item.get("placement", {}))
+        if "kind" in placement:
+            hint = placement.pop("kind")
+            if hint != ("inset" if "parent_view" in placement else "cell"):
+                raise ValueError("Only insets have parent_view.")
+            item["placement"] = placement
+        queue.append(item)
+    if not queue:
+        raise ValueError("Supply one or more views.")
+    while queue:
+        count = len(queue)
+        for item in list(queue):
+            name = _id(item["id"])
+            if name in views:
+                raise ValueError("Duplicate view ID.")
+            placement = dict(item.get("placement", {}))
+            parent = placement.get("parent_view")
+            if parent is not None and parent not in views:
+                continue
+            if "zoom" in item:
+                only_keys(item, {"id", "zoom", "placement", "axis_layout", "container", "ticks"})
+                zoom = item["zoom"]
+                only_keys(zoom, {"view", "x", "y"})
+                if not parent or zoom["view"] != parent:
+                    raise ValueError("Zoom must reuse the declared parent.")
+                part = deepcopy(parts[parent])
+                view = sole_view(part["spec"])
+                view.pop("axis_break", None)
+                view["zoom_of"] = views[parent]["id"]
+                for a in view["axes"]:
+                    a.update(label_visible=False, ticks_mode="automatic")
+                    a.pop("tick_labels", None)
+                for layer in view["layers"]:
+                    layer["legend"]["visible"] = False
+                set_presentation(view, item)
+                _window(part["spec"]["scales"], {d: zoom[d] for d in "xy"})
+            else:
+                if "bindings" not in item:
+                    raise ValueError("Declare view bindings explicitly.")
+                part = _component(item, bindings, profiles, doc, cache, contract)
+                for k in item["bindings"]:
+                    meta = dict(rule_id=part["rule_id"], input=_portable(bindings[k]))
+                    if metadata.setdefault(k, meta) != meta:
+                        raise ValueError("One binding cannot change measurement rules.")
+                view = sole_view(part["spec"])
+                _window(part["spec"]["scales"], item.get("limits", {}))
+            for k, dataset in part["datasets"].items():
+                if datasets.setdefault(k, dataset) != dataset:
+                    raise ValueError("Conflicting projections of one data binding.")
+            for source in part["sources"]:
+                if sources.setdefault(source["dataset_id"], source) != source:
+                    raise ValueError("Inconsistent sample identity for one binding.")
+            statistics.update(part.get("statistics", {}))
+            local = part["spec"]["scales"]
+            _qualify(view, local, name, sources, profiles, contract)
+            view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
+            for axis in view["axes"]:
+                dim = axis["id"].split(":")[-1]
+                if dim in item.get("ticks", {}):
+                    axis.update(ticks=item["ticks"][dim], ticks_mode="fixed")
+            if set(item.get("ticks", {})) - {"x", "y"}:
+                raise ValueError("Specify tick lists by axis x or y.")
+            if "axis_break" in item:
+                view["axis_break"] = item["axis_break"]
+            if parent is not None:
+                placement["parent_view"] = views[parent]["id"]
+                view["placement"] = placement
+            else:
+                only_keys(placement, {"row", "column", "row_span", "column_span"})
+                cells.append(
+                    dict(
+                        {"row": len(cells), "column": 0, "row_span": 1, "column_span": 1},
+                        **placement,
+                        view_id=view["id"],
+                    )
+                )
+            if item.get("legend"):
+                if req.get("shared_legend"):
+                    raise ValueError("Avoid duplicate local and shared legends.")
+                guide = view_legend(view_id=view["id"], columns=item.get("legend_columns", 1))
+                guide["id"] += ":" + name
+                guides.append(guide)
+            views[name] = view
+            parts[name] = part
+            scales.extend(local)
+            queue.remove(item)
+        if len(queue) == count:
+            raise ValueError("Cyclic or unknown parent view.")
+    if metadata.keys() != bindings.keys():
+        raise ValueError("Reference every declared binding.")
+    grid = dict(req.get("grid", {}))
+    groups = list(req.get("share_scales", []))
+    if "stack" in req:
+        stack = req["stack"]
+        only_keys(stack, {"share", "weights"})
+        dim = stack.get("share", "x")
+        if dim not in ("x", "y"):
+            raise ValueError("Stack along a shared x or y scale.")
+        names = [c["view_id"].removeprefix("view:") for c in cells]
+        groups.append(dict(axis=dim, views=names))
+        if dim == "y":
+            for i, c in enumerate(cells):
+                c.update(row=0, column=i)
+        if "weights" in stack:
+            grid["row_weights" if dim == "x" else "column_weights"] = stack["weights"]
+    scales = _share(scales, views, groups)
+    if "shared_legend" in req:
+        guides.append(_guide(views, profiles, req["shared_legend"]))
+    only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
+    rows = max(c["row"] + c["row_span"] for c in cells)
+    cols = max(c["column"] + c["column_span"] for c in cells)
+    resolve = []
+    for i, (a, b) in enumerate(combinations(views.values(), 2)):
+        policy = {}
+        for dim in "xy":
+            key = dim + "_scale"
+            policy[dim] = (
+                "shared"
+                if {layer[key] for layer in a["layers"]} == {layer[key] for layer in b["layers"]}
+                else "independent"
+            )
+        resolve.append(
+            dict(
+                id=f"resolve:{i}",
+                views=[a["id"], b["id"]],
+                legend="shared" if "shared_legend" in req else "independent",
+                **policy,
+            )
+        )
+    spec = dict(next(iter(parts.values()))["spec"])
+    composition = dict(
+        kind="grid",
+        cells=cells,
+        rows=rows,
+        columns=cols,
+        capabilities=["sparse", "spans"],
+        row_weights=grid.get("row_weights", [1] * rows),
+        column_weights=grid.get("column_weights", [1] * cols),
+        resolve=resolve,
+    )
+    spec.update(
+        views=list(views.values()),
+        scales=scales,
+        guides=guides,
+        composition=composition,
+        composition_policy=contract_binding(COMPOSITION_CONTRACT_ID),
+        layout={k: v for k, v in grid.items() if k.endswith("_mm")},
+        publication_spacing=True,
+        axis_layout_policy="decorated_secondary_sides_v1",
+    )
+    fig = dict(
+        name=req.get("name", "Figure"),
+        rule_id="multi_view",
+        revision=0,
+        plot_id="plot:" + uuid4().hex[:24],
+        script=archive_script(doc, req.get("script"), cache),
+        height_mm=55.0,
+        min_width=req.get("min_width_mm", 0),
+        bindings=metadata,
+        sample_contract=profiles,
+        statistics=statistics,
+        spec=spec,
+        datasets=datasets,
+        sources=list(sources.values()),
+    )
+    if "panel_size" in req:
+        set_size(fig, req["panel_size"])
+    fit(fig)
+    return fig
+
+
+def validate_graph(fig):
+    spec = fig["spec"]
+    profiles = fig["sample_contract"]
+    members = {}
+    layers = {}
+    sources = {}
+    records = fig["statistics"]
+    for group, r in records.items():
+        check_stats(r)
+        for role in ("summary", "replicates"):
+            columns = fig["datasets"][group + ":" + role]["columns"]
+            expected = (
+                {"y": [r["mean"]], "y_low": [r["low"]], "y_high": [r["high"]]}
+                if role == "summary"
+                else {"y": r["values"]}
+            )
+            if any(
+                columns[k]["values"] != v or columns[k]["unit"] != r["unit"]
+                for k, v in expected.items()
+            ):
+                raise ValueError("Statistical projection differs from the jointly bound evidence.")
+    for layer, source in bound_layers(fig):
+        key = source["binding_id"]
+        sources[key] = source
+        layers[layer["id"]] = layer
+        sid = source.get("sample_id")
+        if (
+            source["dataset_id"] != key
+            or key.partition(":")[0] not in fig["bindings"]
+            or any(source.get(k) != layer.get(k) for k in ("sample_id", "specimen_id"))
+        ):
+            raise ValueError("Detached sample or specimen binding.")
+        if "statistic_id" in source and records[source["statistic_id"]]["sample_id"] != sid:
+            raise ValueError("Mismatched statistical group identity.")
+        if not layer.get("visible", True):
+            continue
+        members.setdefault(sid, []).append(layer["id"])
+        if sid in profiles:
+            for mark in layer["marks"]:
+                style = _style(mark["type"], profiles[sid], spec["rendering_contract"])
+                if any(mark["style"].get(k) != v for k, v in style.items()):
+                    raise ValueError(f"Sample {sid} color differs from its figure contract.")
+    if {key.partition(":")[0] for key in sources} != fig["bindings"].keys():
+        raise ValueError("Each declared binding must have an input source.")
+    if sources.keys() != fig["datasets"].keys():
+        raise ValueError("Every data binding must have an owner.")
+    order = []
+    for guide in spec["guides"]:
+        if guide["scope"] != "figure" or not guide["visible"]:
+            continue
+        order = [layers[key]["sample_id"] for key in guide["order"]]
+        if (
+            guide["members"] != members
+            or set(order) != members.keys()
+            or len(set(order)) != len(order)
+        ):
+            raise ValueError("Shared legend coverage differs from the figure sample set.")
+        labels = [profiles[k]["legend_label"] for k in order]
+        if len(set(labels)) != len(labels) or any(
+            guide["labels"][k] != label for k, label in zip(guide["order"], labels, strict=True)
+        ):
+            raise ValueError("Use distinct legend labels matching the sample contract.")
+        rgb = [bytes.fromhex(profiles[k]["color"][1:]) for k in order]
+        if any(dist(a, b) < 30 for a, b in combinations(rgb, 2)):
+            raise ValueError("Shared sample colors are insufficiently distinguishable.")
+    for view in spec["views"]:
+        for axis in view["axes"]:
+            if (
+                "tick_labels" not in axis
+                or axis.get("tick_labels_visible", True)
+                and axis["visible"]
+            ):
+                continue
+            groups = list(
+                dict.fromkeys(
+                    sources[layer["binding_id"]].get("statistic_id", layer["binding_id"])
+                    for layer in view["layers"]
+                )
+            )
+            ids = [
+                records[g]["sample_id"] if g in records else sources[g].get("sample_id")
+                for g in groups
+            ]
+            centers = [
+                fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"]
+                for layer in view["layers"]
+            ]
+            expected = {sid: i for i, sid in enumerate(order, 1)}
+            positioned = all(
+                all(x == expected.get(layer.get("sample_id")) for x in xs)
+                for layer, xs in zip(view["layers"], centers, strict=True)
+            )
+            if not order or ids != order or len(axis["tick_labels"]) != len(ids) or not positioned:
+                raise ValueError(
+                    "Hidden categories must match the complete shared legend in order."
+                )
+
+
+def rebind(fig, doc, options, cache):
+    """Re-read each changed binding once and keep its references in every view."""
+    only_keys(options, {"bindings", "script"})
+    changes = options["bindings"]
+    if not changes or set(changes) - fig["bindings"].keys():
+        raise ValueError("Identify existing bindings for replacement.")
+    candidate = deepcopy(fig)
+    sources = {s["binding_id"]: s for s in candidate["sources"]}
+    for key, patch in changes.items():
+        meta = candidate["bindings"][key]
+        raw = deepcopy(meta["input"])
+        if "summary" in raw:
+            only_keys(patch, {"summary", "replicates"})
+            for role in ("summary", "replicates"):
+                raw[role].update(patch[role])
+        else:
+            raw.update(patch)
+        part = _component(
+            dict(rule_id=meta["rule_id"], bindings=[key]),
+            {key: raw},
+            fig["sample_contract"],
+            doc,
+            cache,
+            fig["spec"]["rendering_contract"],
+        )
+        if {s for s in sources if s.split(":")[0] == key} != part["datasets"].keys():
+            raise ValueError("Changing group coverage requires a new declaration.")
+        for src in part["sources"]:
+            k = src["binding_id"]
+            if any(
+                src.get(f) != sources[k].get(f)
+                for f in ("sample_id", "specimen_id", "y_quantity", "categories", "series_role")
+            ):
+                raise ValueError(
+                    "A replacement must preserve group order, identities and quantities."
+                )
+            old = candidate["datasets"][k]["columns"]
+            new = part["datasets"][k]["columns"]
+            if new.keys() != old.keys() or any(new[c]["unit"] != old[c]["unit"] for c in new):
+                raise ValueError("Preserve bound columns and units.")
+            sources[k].update(src)
+        candidate["datasets"].update(part["datasets"])
+        for group, record in part.get("statistics", {}).items():
+            if any(
+                record.get(k) != candidate["statistics"][group].get(k)
+                for k in ("condition", "component", "quantity")
+            ):
+                raise ValueError("Changing group keys requires a new declaration.")
+            candidate["statistics"][group] = record
+        meta["input"] = _portable(raw)
+    if "script" in options:
+        candidate["script"] = archive_script(doc, options["script"], cache)
+    validate_graph(candidate)
+    fig.update(candidate)

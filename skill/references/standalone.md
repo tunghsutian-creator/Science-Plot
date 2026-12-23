@@ -25,3 +25,23 @@
 表头可写 Stress (kPa)、Stress/kPa 或 G″ / kPa。核对物理量和单位，遇到冲突先查处理表，不得靠改标签换算数值。轴与色条的量名、单位分开提供。复黏度按图种选 eta，默认显示 |η*| (Pa s)，星号自动上标。斜率可用表头 S (decades/mm)，程序排成斜体 S 和正体单位，负指数自动上标。结晶质量分数用 Crystal mass fraction (%)，基准说明放图注。不要给图例样品名加排版指令。
 
 每条命令以 `--json` 获取结果。先检查退出码和 ok。建图和返修数据路径从当前调用目录解析。manuscript 清单引用的文件从清单目录解析。旧式工程不可导入，保留原件并从处理好的数据新建。
+
+
+## Multi-view figures
+
+在 figures 中放一份声明。下面两条曲线复用同一张列名为 Time (s), Signal (V) 的表，放大窗按父绘图区右下角定位。独立内嵌只需把 zoom 换为子图自己的 rule_id 和 bindings。普通单图仍可只给 rule_id 和列。
+
+    {
+      "name":"Fig1a", "panel_size":"120x75",
+      "bindings":{"trace":{"source":"signal.csv","x":0,"y":1,"sample_id":"A","specimen_id":"A3"}},
+      "views":[
+        {"id":"main","rule_id":"ordinary_xy","marks":"line","layers":[{"binding_id":"trace"}]},
+        {"id":"detail","zoom":{"view":"main","x":[1,2],"y":[3,5]},
+         "placement":{"parent_view":"main","size_mm":[36,24],"anchor":"bottom-right","padding_mm":2,"margins_mm":[8,2,3,6]}}
+      ]
+    }
+
+- 每个视图指定唯一 id。根视图用 placement.row 和 column 指定零基网格坐标。grid 声明 row_weights、column_weights、gap_x_mm、gap_y_mm。stack 可声明 share 为 x 或 y 和 weights。share_scales 显式列出 axis 和 views。axis_break 放在要分段的视图内，提供 axis、range 和可选 weights。多种操作并用时要注明所属视图。
+- 子图 placement 用 parent_view 及 box_mm、归一化 box 或 size_mm 三选一。左上角为原点。margins_mm 分别为左上右下，包含标题和刻度预留，z_order 越大越靠前。container.background 可选 canvas 或 transparent，frame_sides 独立控制四边。axis_layout 的 x、y 分别配置 visible、ticks_visible、minor_ticks_visible、tick_labels_visible、label_visible 和 label_lines。
+- samples 按 sample_id 指定 color、legend_label 和 category_label。shared_legend 声明 anchor_view、location 和 order。隐藏分类名时各柱必须按图例顺序覆盖所有样本。共用数据、标度和图例可分别声明。
+- 统计图使用 categorical。一个统计绑定指定 quantity、unit、order 及 summary 和 replicates 两张表。各自声明 source、sheet 和 sample_id 列。有 condition、component 或 quantity 键时两表一致。summary 映射 mean、sd 和 n 列，或在整个绑定给出固定 n。replicates 映射 specimen_id 和 value 列。可给成对 low 和 high 原始端点。projection 中独立选择 bar、errorbar、points、box 和 error_color。箱线须另外给出每组外部 boxes。更换统计绑定同时提供两张表。隐藏试样点不移除原值。

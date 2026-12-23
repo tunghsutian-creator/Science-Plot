@@ -1,5 +1,6 @@
 """The submitted workbook contains only named main figures, their PDFs and plotted values."""
 
+from sciplot_core.plot_grammar.views import sole_view
 from collections import defaultdict
 from hashlib import sha256
 from io import BytesIO
@@ -104,7 +105,9 @@ def schema(figures):
 
 def _block(fig, *, include_means=True):
     """Project actual mark channels, including the measurements underlying statistical summaries."""
-    view = fig["spec"]["views"][0]
+    if "bindings" in fig:
+        return 1, fig["name"], list(submission.block(fig))
+    view = sole_view(fig["spec"])
     sources = measured_sources(fig)
     by_id = {layer["dataset_id"]: layer for layer in data_layers(view)}
     layers = [by_id[s["dataset_id"]] for s in sources]

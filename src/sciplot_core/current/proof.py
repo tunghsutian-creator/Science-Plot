@@ -64,7 +64,9 @@ def differences(base, stage, code, writer=None, *, routes=None):
     def endpoints(scale):
         return " to ".join(format(v, ".5g") for v in scale["domain"])
 
-    for old, new in zip(a["axes"], b["axes"], strict=True):
+    axes = {axis["id"]: axis for axis in a["axes"]}
+    for new in b["axes"]:
+        old = axes[new["id"]]
         left, right = old["scale"], new["scale"]
         if left["domain_rule"] != right["domain_rule"]:
             note(old["id"], "bounds policy", rule(left), rule(right))
@@ -85,16 +87,22 @@ def differences(base, stage, code, writer=None, *, routes=None):
             if old.get(prop) != new.get(prop):
                 note(old["id"], prop, old.get(prop), new.get(prop))
 
-    for i, src in enumerate(b["sources"]):
+    def by_binding(sheet):
+        return {item["binding_id"]: item for item in sheet["series"]}
+
+    previous, current = by_binding(a), by_binding(b)
+    origins = {item["binding_id"]: item for item in a["sources"]}
+    for src in b["sources"]:
+        binding = src["binding_id"]
         change = partial(note, source=src)
-        before, after = a["series"][i], b["series"][i]
+        before, after = previous[binding], current[binding]
         if before["n"] != after["n"]:
             change(after["label"], "observations", before["n"], after["n"])
         key = src["dataset_id"]
-        sample = b["series"][i]["label"]
+        sample = after["label"]
         left = a["datasets"][key]["columns"]
         right = b["datasets"][key]["columns"]
-        prior = a["sources"][i]
+        prior = origins[binding]
         matrix = src.get("link", {}).get("row_samples")
         if matrix:
             for slot, label in enumerate(matrix, 1):

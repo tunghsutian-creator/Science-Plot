@@ -204,8 +204,8 @@ def fit_figure_width(
     spec = validate_figure_spec(spec, pending_domains=True)
     validate_bound_data(spec, datasets)
     display, geometry = _project(spec, datasets)
-    spec = _apply_domains(spec, geometry)
-    warnings = _viewport_warnings(spec, geometry)
+    from sciplot_core.plot_layout.placements import InsetSizeError
+
     attempts = []
     fallback = None
     fallback_warnings = []
@@ -217,10 +217,18 @@ def fit_figure_width(
         and guides[0]["visible"]
         and guides[0]["location"] == "inside-best"
     ):
-        packing = list(range(1, min(4, len(spec["views"][0]["layers"])) + 1))
+        packing = list(range(1, min(4, sum(len(v["layers"]) for v in spec["views"])) + 1))
     for width in widths:
         spec["layout"]["width_mm"] = width
-        spec = _apply_domains(spec, geometry)
+        try:
+            spec = _apply_domains(spec, geometry)
+        except InsetSizeError as exc:
+            attempts.append(
+                dict(
+                    width_mm=width, status="no_space", reason_code=exc.reason_code, message=str(exc)
+                )
+            )
+            continue
         guides = spec["guides"]
         warnings = _viewport_warnings(spec, geometry)
         for columns in packing:
@@ -259,7 +267,11 @@ def fit_figure_width(
                     from sciplot_core.plot_layout.decorations import guide_metrics
 
                     key = result["guides"][0]
-                    height = result["layout"]["panels"][0]["plot_mm"][3]
+                    height = next(
+                        p["plot_mm"][3]
+                        for p in result["layout"]["panels"]
+                        if p["view_id"] == key.get("anchor_view", key.get("view_id"))
+                    )
                     wrap = guide_metrics(key)[1] > 0.30 * height
                 if columns is not None and (wrap or placement.get("overlap_samples")):
                     if fallback is None:
@@ -384,7 +396,15 @@ def _partition_guides(spec, views, scopes, resolver):
 
 def _frame(spec, views, datasets, scopes, resolver, composite):
     layout_input, panel_margins = resolved_layout_input(spec)
-    first = views[0]["layers"][0]
+    first = next(
+        (
+            layer
+            for v in views
+            for layer in v["layers"]
+            if "spokes" in layer or "key_group" in layer or layer.get("facet")
+        ),
+        {},
+    )
     from sciplot_core.plot_layout.physical import regions, template
 
     frame = template(resolver.binding)
@@ -434,7 +454,9 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
 
 
 def _limit_mark_widths(views, layout, scales, frame, resolver):
-    for view, panel in zip(views, layout["panels"], strict=True):
+    frames = {p["view_id"]: p for p in layout["panels"]}
+    for view in views:
+        panel = frames[view["id"]]
         for layer in view["layers"]:
             for mark in layer["marks"]:
                 if mark["type"] == "bar":
@@ -482,17 +504,21 @@ def _strip_layout_anchors(views, guides):
                 axis.pop("tick_labels")
     for guide in guides:
         if guide.get("text_layout") == "legend-metric-flow":
-            guide.pop("rect_mm")
+            guide.pop("rect_mm", None)
             for entry in guide["entries"]:
-                entry.pop("symbol_mm")
-                entry.pop("label_mm")
+                entry.pop("symbol_mm", None)
+                entry.pop("label_mm", None)
 
 
 def _final_guides(spec, views, layout, flat_axes, guides, composite, resolver):
     axes = {axis["id"]: axis for axis in resolve_axis_text(layout, flat_axes, spec["scales"])}
     for view in views:
         view["axes"] = [axes[axis["id"]] for axis in view["axes"]]
-    guides = resolve_guides(layout, guides)
+    anchored = [g for g in guides if "anchor_view" in g]
+    guides = resolve_guides(layout, [g for g in guides if "anchor_view" not in g])
+    for guide in anchored:
+        guide["text_layout"] = "legend-metric-flow"
+        guides.append(guide)
     if resolver.binding is not None:
         _strip_layout_anchors(views, guides)
     for guide in composite:
@@ -609,14 +635,19 @@ def _compile_projected(
     layout_input, panel_margins, side_key, frame, scalar_grids = _frame(
         spec, views, datasets, scopes, resolver, composite
     )
+    from sciplot_core.plot_layout.placements import insert_children
+
+    roots = [v for v in spec["views"] if "placement" not in v]
+    grid_ids = {v["id"] for v in roots}
     layout = solve_layout(
         {**spec["composition"], **layout_input},
-        spec["views"],
-        flat_axes,
-        guides,
+        roots,
+        [a for a in flat_axes if a["view_id"] in grid_ids],
+        [g for g in guides if "anchor_view" not in g],
         panel_margins_mm=panel_margins,
         secondary_axis_policy=spec.get("axis_layout_policy"),
     )
+    insert_children(layout, spec["views"])
     if side_key:
         layout["figure_guide_bounds_mm"] = side_key
     _limit_mark_widths(views, layout, scales, frame, resolver)
@@ -638,48 +669,43 @@ def _compile_projected(
         )
     background = _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_grids)
     # The seal owns the detached IR snapshot, including its scientific arrays.
-    ir = _seal_compiled_figure(
-        {
-            "kind": "sciplot_plot_ir",
-            "schema_version": 2,
-            "scientific_hash": scientific_hash,
-            "presentation_hash": presentation_hash,
-            "figure": {
-                "id": spec["id"],
-                "background_color": spec["theme"].get("background_color", background).lower(),
-            },
-            "datasets": datasets,
-            **({"composite": spec["composite"]} if "composite" in spec else {}),
-            "scales": [
-                {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
-                for scale in spec["scales"]
-            ],
-            "views": views,
-            "layout": layout,
-            "guides": guides,
-            "annotations": annotations,
-            "layout_qa": qa,
-            **({"display_curves": display} if display else {}),
-            **({"scalar_grids": scalar_grids} if scalar_grids else {}),
-            **(
-                {
-                    "rendering_contract": resolver.binding,
-                    "style_provenance": resolver.trace,
-                    **(
-                        {"composition_policy": spec["composition_policy"]}
-                        if "composition_policy" in spec
-                        else {}
-                    ),
-                }
-                if resolver.binding is not None
-                else {}
-            ),
+    ir = {
+        "kind": "sciplot_plot_ir",
+        "schema_version": 3,
+        "scientific_hash": scientific_hash,
+        "presentation_hash": presentation_hash,
+        "figure": {
+            "id": spec["id"],
+            "background_color": spec["theme"].get("background_color", background).lower(),
         },
-        display,
-        scalar_grids,
-    )
-    if "composite" in ir:
-        from .composite import frames
+        "datasets": datasets,
+        **({"composite": spec["composite"]} if "composite" in spec else {}),
+        "scales": [
+            {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
+            for scale in spec["scales"]
+        ],
+        "views": views,
+        "layout": layout,
+        "guides": guides,
+        "annotations": annotations,
+        "layout_qa": qa,
+        **({"display_curves": display} if display else {}),
+        **({"scalar_grids": scalar_grids} if scalar_grids else {}),
+        **(
+            {
+                "rendering_contract": resolver.binding,
+                "style_provenance": resolver.trace,
+                **(
+                    {"composition_policy": spec["composition_policy"]}
+                    if "composition_policy" in spec
+                    else {}
+                ),
+            }
+            if resolver.binding is not None
+            else {}
+        ),
+    }
+    from .composite import expand_instances
 
-        frames(ir)
-    return ir
+    ir = expand_instances(ir, spec)
+    return _seal_compiled_figure(ir, display, scalar_grids)

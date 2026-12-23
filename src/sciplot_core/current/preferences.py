@@ -1,5 +1,6 @@
 """Only explicitly selected presentation fields become project defaults."""
 
+from sciplot_core.plot_grammar.views import sole_view
 from sciplot_core.rendering_contract.quantities import catalog
 from .panel import data_layers
 from . import project
@@ -81,7 +82,7 @@ def record(edit, request):
     fig = project.select(doc, request["plot_id"])
     if fig["rule_id"] == "ordinary_xy":
         raise ValueError("Choose a specific scientific rule for a reusable style.")
-    layers = data_layers(compile_plot(fig)["views"][0])
+    layers = data_layers(sole_view(compile_plot(fig)))
     kinds = {m["type"] for m in layers[0]["marks"]}
     kind = (
         "point_line"
@@ -135,7 +136,7 @@ def record(edit, request):
                     value = [bounds[k]["value"] for k in ("minimum", "maximum")]
             elif field == "bar_panel_fraction":
                 # Save the requested fraction before the final frame caps its physical width.
-                declared = data_layers(fig["spec"]["views"][0])
+                declared = data_layers(sole_view(fig["spec"]))
                 bar = next(m for m in declared[0]["marks"] if m["type"] == "bar")
                 if "panel_fraction" not in bar:
                     raise ValueError("Missing declared bar width. 版本不兼容，请用当前版本重绘。")

@@ -2,8 +2,10 @@ import { t } from './i18n.js'
 import { $ } from './common.js'
 
 export function pinLabel(target) {
+  const view=target?.match(/^view-(.+)--(series-.+|legend|axes|guides)$/)
+  if(view)return view[1]+' · '+pinLabel(view[2])
   if(target?.startsWith('series-'))return target.slice(7)
-  return {legend:t('图例'),axes:t('坐标轴'),inset:t('放大窗')}[target]||''
+  return {legend:t('图例'),axes:t('坐标轴'),guides:t('辅助线'),inset:t('放大窗')}[target]||''
 }
 
 // Markers move with the artwork. The editor stays at screen size, inside the viewport.
@@ -197,7 +199,7 @@ export function annotations(write) {
   function anchor(e) {
     if(!frame.classList.contains('pointing'))return close()
     const r=photo.getBoundingClientRect()
-    const group=e.target.closest('g:is([id^="series-"],#axes,#legend,#inset,[data-target])')
+    const group=e.target.closest('g:is([id^="view-"][id*="--series-"],[id^="view-"][id$="--axes"],[id^="view-"][id$="--guides"],[id^="view-"][id$="--legend"],[id^="series-"],#axes,#legend,#inset,[data-target])')
     const target=group?.dataset.target||group?.id
     open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,target,text:''},true)
   }

@@ -1,5 +1,6 @@
 """Shared operations for the CLI, stdio tools and loopback sidecar."""
 
+from sciplot_core.plot_grammar.views import layers as all_layers
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,9 +16,15 @@ def palette(doc, links):
     profiles = {sid: dict(v) for sid, v in doc.get("paper", {}).get("samples", {}).items()}
     for f in doc["figures"]:
         ids = links["panels"][f["name"]]["samples"]
+        for sid in ids:
+            if sid in f.get("sample_contract", {}):
+                profile = f["sample_contract"][sid]
+                profiles.setdefault(
+                    sid, dict(color=profile["color"], label=profile["legend_label"])
+                )
         if set(ids) <= profiles.keys():
             continue
-        layers = {v["dataset_id"]: v for v in figure.compile_plot(f)["views"][0]["layers"]}
+        layers = {v["dataset_id"]: v for v in all_layers(figure.compile_plot(f))}
         for item in samples.panel_entries(f):
             style = {}
             for mark in layers[item["dataset_id"]]["marks"]:

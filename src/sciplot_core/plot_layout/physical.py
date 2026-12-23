@@ -56,11 +56,10 @@ def regions(frame, canvas, margins, first, with_key, column, plan=None):
     return margins, side
 
 
-def projection(spec, properties):
+def projection(spec, properties, *, view, plot_size=None):
     """Return (axis lengths, low/high insets). Keep explicit per-axis policies intact."""
-    if not spec.get("publication_spacing") or spec["composition"]["kind"] != "single":
+    if not spec.get("publication_spacing"):
         return None
-    view = spec["views"][0]
     layers = [layer for layer in view["layers"] if layer.get("visible", True)]
     if not layers or view.get("display_stack") or "spokes" in layers[0]:
         return None
@@ -86,7 +85,11 @@ def projection(spec, properties):
         margins[axis["side"]] += extra_title_mm(axis, value("font.size_pt"))
     w = layout["width_mm"] - margins["left"] - margins["right"]
     h = layout["height_mm"] - margins["top"] - margins["bottom"]
-    x, y = (next(s["quantity"] for s in spec["scales"] if s["dimension"] == d) for d in "xy")
+    if plot_size:
+        w, h = plot_size
+    x, y = (
+        next(s["quantity"] for s in spec["scales"] if s["id"] == first[d + "_scale"]) for d in "xy"
+    )
     rows = (
         len({s["condition_key"] for s in layers if "condition_key" in s and "sample_key" not in s})
         if key
@@ -192,7 +195,7 @@ def key_correction(size, spec, scale, geometry, values):
     length, low, high = size["y"]
     threshold, below, above = size["top_key"]
     peak = max(values)
-    layers = spec["views"][0]["layers"]
+    layers = [s for v in spec["views"] for s in v["layers"] if s["y_scale"] == scale["id"]]
     if "overview_key" in layers[0]:
         sx = next(s for s in spec["scales"] if s["id"] == layers[0]["x_scale"])
         font = contract_value("legend.font_size_pt", spec["rendering_contract"])
@@ -225,9 +228,13 @@ def curve_key_correction(size, spec, scale, geometry):
     from .decorations import PT_MM
     from sciplot_core.rendering_contract.native_key_budget import native_key_budget
 
-    view = spec["views"][0]
+    layers = [
+        s
+        for v in spec["views"]
+        for s in v["layers"]
+        if s["y_scale"] == scale["id"] and s.get("visible", True)
+    ]
     keys = [g for g in spec["guides"] if g["visible"] and g["location"] == "inside-best"]
-    layers = [s for s in view["layers"] if s.get("visible", True)]
     if (
         len(keys) != 1
         or scale["direction"] == "descending"
@@ -297,3 +304,37 @@ def curve_key_correction(size, spec, scale, geometry):
     top = min(high + frame["legend_retry_mm"], desired)
     if high < top < h - low:
         return h, low, top
+
+
+def scale_budgets(spec, properties):
+    """A shared domain must leave enough physical room in every participating frame."""
+    sizes = {}
+    if len(spec["views"]) > 1:
+        from sciplot_core.plot_grammar.house import resolved_layout_input
+        from .solver import solve_layout
+        from .placements import insert_children
+
+        layout, margins = resolved_layout_input(spec)
+        frames = solve_layout(
+            {**spec["composition"], **layout},
+            [v for v in spec["views"] if "placement" not in v],
+            [],
+            [],
+            panel_margins_mm=margins,
+        )
+        insert_children(frames, spec["views"])
+        sizes = {p["view_id"]: p["plot_mm"][2:] for p in frames["panels"]}
+    budgets = {}
+    for view in spec["views"]:
+        size = projection(spec, properties, view=view, plot_size=sizes.get(view["id"]))
+        if not size:
+            continue
+        for axis in view["axes"]:
+            key = axis["scale_id"]
+            dim = "x" if axis["side"] in {"bottom", "top"} else "y"
+            if key not in budgets:
+                budgets[key] = dict(size)
+            else:
+                a, b = budgets[key][dim], size[dim]
+                budgets[key][dim] = (min(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]))
+    return budgets

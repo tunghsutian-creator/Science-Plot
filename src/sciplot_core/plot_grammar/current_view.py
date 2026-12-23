@@ -53,12 +53,17 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 
 
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
-    from sciplot_core.plot_layout.physical import projection, key_correction, curve_key_correction
+    from sciplot_core.plot_layout.physical import (
+        scale_budgets,
+        key_correction,
+        curve_key_correction,
+    )
     from sciplot_core.rendering_contract import require_binding
 
-    size = projection(spec, require_binding(spec["rendering_contract"])["properties"])
+    budgets = scale_budgets(spec, require_binding(spec["rendering_contract"])["properties"])
     ticks_by_scale = {}
     for scale in spec["scales"]:
+        size = budgets.get(scale["id"])
         dimension = scale["dimension"]
         values = [
             value
@@ -107,7 +112,10 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         ]
         marks = {m["type"] for s in layers for m in s["marks"]}
         profile, rows = "curve", 0
-        if any(v.get("display_stack") for v in spec["views"]):
+        if any(
+            v.get("display_stack") and any(layer in layers for layer in v["layers"])
+            for v in spec["views"]
+        ):
             profile = None
         if dimension == "y":
             rows = len(
@@ -144,7 +152,12 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
                 quantity=scale["quantity"],
                 profile=profile if spec.get("publication_spacing") else None,
                 rows=rows,
-                height=max(1, spec["layout"]["height_mm"] - 16.5),
+                height=max(
+                    1,
+                    size["y"][0]
+                    if size and len(spec["views"]) > 1
+                    else spec["layout"]["height_mm"] - 16.5,
+                ),
                 transform=scale["transform"],
                 dimension=dimension,
                 padding=rule.get("padding"),
@@ -214,6 +227,16 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
                         axis_id=axis["id"],
                         ticks=outside,
                     )
+    domains = {s["id"]: s["domain"] for s in spec["scales"]}
+    windows = {
+        v["id"]: {a["side"]: domains[a["scale_id"]] for a in v["axes"]} for v in spec["views"]
+    }
+    for view in spec["views"]:
+        if "zoom_of" in view:
+            outer = windows[view["zoom_of"]]
+            for side, (a, b) in windows[view["id"]].items():
+                if not outer[side][0] <= a < b <= outer[side][1]:
+                    raise ValueError("Zoom limits must lie inside the parent scale.")
     return validate_figure_spec(spec)
 
 

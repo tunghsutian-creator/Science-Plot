@@ -1,12 +1,12 @@
 """Project shared paper profiles and check them on subsequent edits."""
 
 import re
+from sciplot_core.plot_grammar.views import ownership, bound_layers
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
 from sciplot_core.rendering_contract.registry import contract_value
 from sciplot_core.rendering_contract.projection import tint, specimen_style
 from .contracts import quantity
-from .panel import data_layers
 from .series import style_parts
 
 
@@ -142,7 +142,7 @@ class _PaperStyle:
         sid = src["sample_id"]
         role = src.get("series_role", "data")
         binding = src["link"]
-        view = self.fig["spec"]["views"][0]
+        view = ownership(self.fig["spec"], layer["id"])
         if binding.get("point_labels"):
             if self.write:
                 layer["point_label"] = style.get("label", sid)
@@ -263,7 +263,9 @@ class _PaperStyle:
 
 
 def _validate_axes(fig, view, publication):
-    for scale, axis in zip(fig["spec"]["scales"], view["axes"], strict=True):
+    scales = {s["id"]: s for s in fig["spec"]["scales"]}
+    for axis in view["axes"]:
+        scale = scales[axis["scale_id"]]
         key = scale["quantity"]
         if catalog()["rules"][fig["rule_id"]][scale["dimension"]] == "custom":
             continue
@@ -286,14 +288,16 @@ def _validate_axes(fig, view, publication):
 
 def style_panel(fig, styles, link=None, *, restyle=False):
     """Project a shared style before fitting, then enforce it on later edits."""
-    view = fig["spec"]["views"][0]
     from .themes import profiles
 
     styles = profiles(styles, fig["spec"].get("rendering_contract"))
     paper = _PaperStyle(fig, styles, link, restyle)
-    for i, (src, layer) in enumerate(zip(fig["sources"], data_layers(view), strict=True)):
+    if link is not None:
+        by_binding = {s["binding_id"]: obj for s, obj in zip(fig["sources"], link, strict=True)}
+    for i, (layer, src) in enumerate(bound_layers(fig)):
+        view = ownership(fig["spec"], layer["id"])
         if link is not None:
-            src["link"] = link[i]
+            src["link"] = by_binding[layer["binding_id"]]
         if "link" not in src:
             continue
         if any(src["link"][k] != layer["mapping_semantics"][k] for k in ("x", "y")):
@@ -303,4 +307,5 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         else:
             paper.apply(src, layer, i)
     if paper.used or any("z" in src.get("link", {}) for src in fig["sources"]):
-        _validate_axes(fig, view, paper.publication)
+        for view in fig["spec"]["views"]:
+            _validate_axes(fig, view, paper.publication)

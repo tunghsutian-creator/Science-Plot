@@ -301,7 +301,7 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 #image-loading {position:absolute;inset:0;display:grid;place-items:center;color:var(--quiet);pointer-events:none}
 #photo > canvas {display:block;width:100%;height:100%;pointer-events:none}
 #photo > svg {display:block;width:100%;height:100%;font-variant-numeric:normal}
-#viewport.pointing #photo g:is([id^="series-"],#legend,#axes,#inset):hover {
+#viewport.pointing #photo g:is([id^="series-"],[id^="view-"]:not([id$="--paper"]),#legend,#axes,#inset):hover {
   filter:drop-shadow(0 0 .85px #0071e3a8)}
 #viewport.pointing #legend {pointer-events:bounding-box}
 #viewport.magnified #photo {cursor:grab;border-radius:0}

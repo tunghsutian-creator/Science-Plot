@@ -35,7 +35,9 @@ def test_focus_and_exact_contract(tmp_path):
 
     assert parsed(read("study_brief"))["generation"] is None
     assert parsed(read("rules_catalog", rule_id="composite_plot"))["rules"][0]["contract"]
-    assert len(parsed(read("rules_catalog"))["rules"]) == 48
+    rules = parsed(read("rules_catalog"))["rules"]
+    assert len(rules) == 49
+    assert "multi_view" in rules and "composite_plot" in rules
     assert parsed(read("study_register")) == {"raw_files": {}, "scripts": {}}
 
 

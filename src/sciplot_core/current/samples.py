@@ -1,8 +1,8 @@
 """A project-local sample index derived from saved bindings, never from presentation."""
 
+from sciplot_core.plot_grammar.views import unique_bindings, ownership
 from collections import Counter
 from sciplot_core.rendering_contract.quantities import header
-from .panel import data_layers
 from . import project
 from .figure import token, change_kinds
 from .prepare import only_keys
@@ -23,8 +23,8 @@ def identities(src):
 
 def panel_entries(fig):
     """One projection for impact, revision targets and the submission trace sheet."""
-    view = fig["spec"]["views"][0]
-    for layer, src in zip(data_layers(view), fig["sources"], strict=True):
+    for layer, src in unique_bindings(fig):
+        view = ownership(fig["spec"], layer["id"])
         sid = src["dataset_id"]
         data = fig["datasets"][sid]
         cols = data["columns"]
@@ -33,6 +33,8 @@ def panel_entries(fig):
         link = src.get("link", {})
         for index, (category, key, via) in enumerate(identities(src), 1):
             record = src.get("statistics", {}).get(category, src.get("mean_evidence", {}))
+            if "statistic_id" in src:
+                record = fig["statistics"][src["statistic_id"]]
             count = len(cols["x"]["values"])
             if "row_samples" in link:
                 count = cols["y"]["values"].count(index)
@@ -61,7 +63,12 @@ def panel_entries(fig):
                 sheet=origin["table_selection"]["sheet"],
                 points=count,
                 condition=link.get("condition", record.get("condition")),
-                can_revise=not scalar and not link,
+                can_revise=not scalar and not link and "statistic_id" not in src,
+                **(
+                    {k: src[k] for k in ("binding_id", "specimen_id", "statistic_role") if k in src}
+                    if "bindings" in fig
+                    else {}
+                ),
             )
             if link:
                 binding["link"] = link

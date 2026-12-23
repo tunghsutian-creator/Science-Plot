@@ -65,6 +65,13 @@ def resolved_layout_schema(*, allow_empty: bool = False) -> dict[str, Any]:
             "suppressed_axis_ids": {"type": "array", "items": IDENTIFIER, "uniqueItems": True},
         }
     )
+    panel["properties"].update(
+        parent_view=IDENTIFIER,
+        bleed_mm=NONNEGATIVE,
+        z_order={"type": "integer"},
+        break_axis={"enum": ["x", "y"]},
+        base_frame=RECT,
+    )
     return closed(
         {
             "width_mm": POSITIVE,

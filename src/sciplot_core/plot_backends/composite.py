@@ -8,8 +8,8 @@ from .native_primitives import native_name
 def ornaments(ir, view, panel, graphs, foreground):
     from .figure_plan import page_label
 
-    plan = ir["composite"]
-    if "parent_view" in panel:
+    plan = ir.get("composite", {"decorations": []})
+    if "parent_view" in panel and "break_axis" not in panel:
         return
     frame = panel["plot_mm"]
     x, y, w, h = frame
@@ -68,17 +68,17 @@ def ornaments(ir, view, panel, graphs, foreground):
         x1, x2 = [fraction(t, scales[0]) for t in inset["x"]]
         y1, y2 = [fraction(t, scales[1]) for t in inset["y"]]
         rect("zoom", x1, 1 - y2, x2, 1 - y1, True)
-    if "axis_break" in plan and view["id"] == "view:main":
-        i = "xy".index(plan["axis_break"]["axis"])
+    if "break_axis" in panel:
+        i = "xy".index(panel["break_axis"])
         ax = view["axes"][i]
-        px, py, pw, ph = ir["base_frame"]
+        px, py, pw, ph = panel["base_frame"]
         for j, offset in enumerate([0.42, 1.98]):
             cx, cy = (px, py + h + offset) if i else (px + w + offset, py + ph)
             stroke(f"slash{j}", (cx - 0.62, cy + 1), (cx + 0.62, cy - 1))
-        pos = [3.2, py + ph / 2] if i else [px + pw / 2, height - 2.9]
+        pos = [px - 11, py + ph / 2] if i else [px + pw / 2, py + ph + 8]
         foreground.append(
             page_label(
-                "break-label",
+                "break-label" + view["id"],
                 ax["label"],
                 pos,
                 dict(ax["style"], align_h="center", align_v="center"),

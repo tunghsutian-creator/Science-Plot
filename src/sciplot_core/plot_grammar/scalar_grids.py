@@ -166,7 +166,12 @@ def require_visible_scalar_cells(
             index for index, (a, b) in enumerate(pairwise(edges)) if a < domain[1] and b > domain[0]
         ]
 
-    layer = views[0]["layers"][0]  # The scalar authority admits exactly one layer.
+    (layer,) = (
+        layer
+        for view in views
+        for layer in view["layers"]
+        if any(m["id"] in grids for m in layer["marks"])
+    )
     grid = grids[layer["marks"][0]["id"]]
     xs, ys = (
         visible_cells(grid[axis + "_values"], scales[layer[axis + "_scale"]]["domain"])

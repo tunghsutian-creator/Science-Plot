@@ -1,0 +1,330 @@
+"""Joint evidence from measured replicates and a separately prepared summary."""
+
+from math import isclose
+from statistics import mean, stdev
+
+from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
+from .tables import ScopedSource, snapshot, index_for, number
+from .prepare import only_keys
+
+KEYS = ("sample_id", "condition", "component", "quantity")
+
+
+def _rows(options, fields, unit, cache):
+    only_keys(options, {"source", "sheet", "unit", "sha256", *KEYS, *fields})
+    table = snapshot(options["source"], options.get("sheet"), cache)
+    if "sha256" in options and table.sha256 != options["sha256"]:
+        raise ValueError("Statistics source digest differs.")
+    cols = {k: index_for(table.headers, options[k]) for k in (*KEYS, *fields) if k in options}
+    if len(set(cols.values())) != len(cols):
+        raise ValueError("Map each statistical role to a distinct column.")
+    if "unit" in options and canonical_unit(options["unit"]) != unit:
+        raise ValueError("Statistical table units differ.")
+    for role, idx in cols.items():
+        if role not in (*KEYS, "specimen_id", "n"):
+            observed = header(table.headers[idx])[1]
+            if observed is not None and canonical_unit(observed) != unit:
+                raise ValueError(f"Conflicting units for {role}.")
+    for n, row in enumerate(table.rows[1:], 1):
+        values = {}
+        for field, j in cols.items():
+            if field in (*KEYS, "specimen_id"):
+                if row[j] is None or not str(row[j]).strip():
+                    raise ValueError(f"Missing {field} in row {n + 1}.")
+                values[field] = str(row[j]).strip()
+            else:
+                values[field] = number(row[j], n, j)
+        yield table, cols, n, values
+
+
+def check_stats(record):
+    values = record["values"]
+    n = record["n"]
+    if record["sd"] < 0:
+        raise ValueError("Sample SD cannot be negative.")
+    if (
+        type(n) is not int
+        or n < 2
+        or n != len(values)
+        or len(set(record["specimens"])) != n
+        or len(record["specimens"]) != n
+    ):
+        raise ValueError("Require n distinct specimen IDs and at least two observations per group.")
+    for role, actual in (("mean", mean(values)), ("sd", stdev(values))):
+        if not isclose(record[role], actual, rel_tol=1e-12, abs_tol=1e-14):
+            raise ValueError(
+                f"{record['sample_id']} {role} does not match the full precision replicates."
+            )
+    for end, sign in (("low", -1), ("high", 1)):
+        if record[end] != record["mean"] + sign * record["sd"]:
+            raise ValueError(f"Expected full precision mean ± SD endpoint {end}.")
+
+
+def join(binding, cache):
+    only_keys(binding, {"summary", "replicates", "quantity", "unit", "n", "order", "boxes"})
+    unit = canonical_unit(binding["unit"])
+    summary, replicates = binding["summary"], binding["replicates"]
+    if (
+        not {"sample_id", "mean", "sd"} <= summary.keys()
+        or not {"sample_id", "specimen_id", "value"} <= replicates.keys()
+    ):
+        raise ValueError("Bind sample_id, mean, sd, specimen_id and value explicitly.")
+    if set(summary) & set(KEYS) != set(replicates) & set(KEYS) or ("low" in summary) != (
+        "high" in summary
+    ):
+        raise ValueError("Map identical group keys and paired endpoints.")
+
+    def key(row):
+        if row.get("quantity", binding["quantity"]) != binding["quantity"]:
+            raise ValueError("Mismatched response quantity.")
+        return tuple(row.get(k) for k in KEYS)
+
+    groups = {}
+    for table, cols, n, row in _rows(summary, ("mean", "sd", "n", "low", "high"), unit, cache):
+        k = key(row)
+        if k in groups:
+            raise ValueError("Duplicate summary group.")
+        count = row.get("n", binding.get("n"))
+        if (
+            type(count) not in (int, float)
+            or count != int(count)
+            or binding.get("n", count) != count
+        ):
+            raise ValueError("Declare an integer sample size n or a summary n column.")
+        row.update(
+            quantity=binding["quantity"],
+            n=int(count),
+            unit=unit,
+            values=[],
+            specimens=[],
+            rows=[],
+            summary_row=n,
+        )
+        row.setdefault("low", row["mean"] - row["sd"])
+        row.setdefault("high", row["mean"] + row["sd"])
+        groups[k] = row
+        wide = table, cols
+    for table, cols, n, row in _rows(replicates, ("specimen_id", "value"), unit, cache):
+        k = key(row)
+        if k not in groups:
+            raise ValueError("Replicate group has no matching summary.")
+        group = groups[k]
+        group["values"].append(row["value"])
+        group["specimens"].append(row["specimen_id"])
+        group["rows"].append(n)
+        repeats = table, cols
+    if not groups:
+        raise ValueError("Empty statistics binding.")
+    for group in groups.values():
+        check_stats(group)
+    if "order" in binding and binding["order"] != [r["sample_id"] for r in groups.values()]:
+        raise ValueError("Summary group order differs from the sample contract.")
+    return list(groups.values()), wide, repeats
+
+
+def source(table, indices, rows, key, columns, record, quantity, options, group, role):
+    ref = dict(
+        source_id=key,
+        sha256=table.sha256,
+        rows=rows,
+        column_indices=indices,
+        table_selection=dict(
+            sheet=table.sheet,
+            header_rows=[0],
+            data_start_row=min(rows),
+            data_end_row=max(rows) + 1,
+            unit_row=None,
+            sample_row=None,
+        ),
+    )
+    ds = dict(id=key, columns=columns, provenance=dict(sources=[ref], transforms=[]))
+    src = dict(
+        dataset_id=key,
+        binding_id=key,
+        sample_id=record["sample_id"],
+        file=table.name,
+        y_quantity=quantity,
+        sample=record["sample_id"],
+        statistic_id=group,
+        statistic_role=role,
+    )
+    if isinstance(options["source"], ScopedSource):
+        path = options["source"]
+        src["relative_path"] = path.path.relative_to(path.root).as_posix()
+    return ds, src
+
+
+def statistical_view(binding_id, binding, options, contract, cache, samples):
+    from .figure import axis_pair, marks
+    from sciplot_core.plot_grammar.authoring import single_view_figure
+    from sciplot_core.rendering_contract.projection import specimen_style
+    from .panel import set_presentation
+
+    only_keys(
+        options,
+        {
+            "id",
+            "bindings",
+            "rule_id",
+            "limits",
+            "ticks",
+            "placement",
+            "projection",
+            "container",
+            "axis_layout",
+            "panel_label",
+            "axis_break",
+            "y_label",
+            "bar_panel_fraction",
+        },
+    )
+    groups, wide, repeats = join(binding, cache)
+    quantity = binding["quantity"]
+    unit = canonical_unit(binding["unit"])
+    projection = {
+        "bar": True,
+        "errorbar": True,
+        "points": False,
+        "box": False,
+        **options.get("projection", {}),
+    }
+    only_keys(projection, {"bar", "errorbar", "points", "box", "error_color"})
+    if any(type(v) is not bool for k, v in projection.items() if k != "error_color") or not any(
+        projection[k] for k in ("bar", "errorbar", "points", "box")
+    ):
+        raise ValueError("Select one or more statistical marks.")
+    data, sources, layers, records = {}, [], [], {}
+    categories = []
+    for index, r in enumerate(groups, 1):
+        sample = r["sample_id"]
+        profile = samples.get(sample, {})
+        label = profile.get("legend_label", sample)
+        category = profile.get("category_label", sample)
+        if r.get("condition") or r.get("component"):
+            suffix = " ".join(str(r[k]) for k in ("condition", "component") if k in r)
+            category += " " + suffix
+            label += " " + suffix
+        categories.append(category)
+        group = f"{binding_id}:g{index}"
+        records[group] = r
+        for kind, (table, cols), rows, values in [
+            ("summary", wide, [r["summary_row"]], [r["mean"]]),
+            ("replicates", repeats, r["rows"], r["values"]),
+        ]:
+            key = group + ":" + kind
+            columns = dict(
+                x=dict(label="Sample", unit="", values=[index] * len(rows)),
+                y=dict(label=quantity + unit_suffix(unit), unit=unit, values=values),
+            )
+            if kind == "summary":
+                for edge in ("low", "high"):
+                    columns["y_" + edge] = dict(
+                        label=edge + unit_suffix(unit), unit=unit, values=[r[edge]]
+                    )
+            ds, src = source(
+                table, cols, rows, key, columns, r, quantity, binding[kind], group, kind
+            )
+            data[key] = ds
+            sources.append(src)
+            ident = "layer:" + key
+            if kind == "summary":
+                symbols = marks(
+                    ident, options, "bar", columns, {}, contract=contract, slots=len(groups)
+                )
+                enabled = [m for m in symbols if projection[m["type"]]]
+                if not enabled:
+                    enabled = [symbols[0]]
+                show = projection["bar"] or projection["errorbar"]
+                if "error_color" in projection:
+                    for mark in enabled:
+                        if mark["type"] == "errorbar":
+                            mark.pop("auto_contrast", None)
+                            mark["style"]["line_color"] = projection["error_color"]
+            else:
+                enabled = []
+                if projection["box"]:
+                    summary = binding.get("boxes", {}).get(sample)
+                    if not summary:
+                        raise ValueError(
+                            "Boxes require external quartiles and whiskers for each sample."
+                        )
+                    if not isclose(
+                        summary["mean"], r["mean"], rel_tol=1e-12, abs_tol=1e-14
+                    ) or not min(values) <= summary["whisker_low"] <= summary[
+                        "whisker_high"
+                    ] <= max(values):
+                        raise ValueError("External box differs from the bound specimens.")
+                    enabled = marks(
+                        ident,
+                        dict(boxes={sample: summary}),
+                        "box",
+                        columns,
+                        {},
+                        contract=contract,
+                        position=index,
+                    )[1:]
+                if projection["points"] or not enabled:
+                    enabled.append(
+                        dict(id=ident + ":points", type="point", style=specimen_style(contract))
+                    )
+                show = projection["points"] or projection["box"]
+            mapping = dict(x="x", y="y")
+            if any(m["type"] == "errorbar" for m in enabled):
+                mapping.update(y_low="y_low", y_high="y_high")
+            layers.append(
+                dict(
+                    id=ident,
+                    binding_id=key,
+                    dataset_id=key,
+                    sample_id=sample,
+                    x_scale="scale:x",
+                    y_scale="scale:y",
+                    mapping_semantics=dict(x="category", y=quantity),
+                    mappings=mapping,
+                    marks=enabled,
+                    style={},
+                    z_order=len(layers),
+                    visible=show,
+                    **(
+                        {"specimens": True}
+                        if kind == "replicates" and projection["points"] and not projection["box"]
+                        else {}
+                    ),
+                    role="measurement",
+                    label=label,
+                    legend=dict(visible=False, label=label),
+                )
+            )
+    coords = dict(
+        x=dict(quantity="category", unit="", label="Sample", direction="ascending", scale="linear"),
+        y=dict(
+            quantity=quantity,
+            unit=unit,
+            label=options.get("y_label", quantity + unit_suffix(unit)),
+            direction="ascending",
+            scale="linear",
+        ),
+    )
+    pairs = [
+        axis_pair(
+            role,
+            coord,
+            [d["columns"] for d in data.values()],
+            dict(zero_y=projection["bar"]),
+            categories,
+            {},
+        )
+        for role, coord in coords.items()
+    ]
+    spec = single_view_figure(
+        scales=[s for s, _ in pairs],
+        axes=[a for _, a in pairs],
+        layers=layers,
+        guides=[],
+        binding=contract,
+    )
+    (view,) = spec["views"]
+    set_presentation(view, options)
+    return dict(
+        spec=spec, sources=sources, datasets=data, rule_id="categorical", statistics=records
+    )

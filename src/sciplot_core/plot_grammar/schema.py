@@ -1,4 +1,4 @@
-"""Closed FigureSpec v2 grammar. No backend object, artifact or coordinate paths."""
+"""Closed FigureSpec v3 grammar. No backend object, artifact or coordinate paths."""
 
 from typing import Any
 
@@ -80,6 +80,8 @@ def scale_schema(*, resolved: bool = False) -> dict[str, Any]:
     }
     if not resolved:
         fields["domain_rule"] = domain_rule_schema()
+    else:
+        fields["native_domain"] = PAIR
     return closed(
         fields, ["id", "dimension", "transform", "domain", "unit", "quantity", "direction"]
     )
@@ -225,6 +227,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     fields = {
         "id": IDENTIFIER,
         "dataset_id": IDENTIFIER,
+        "binding_id": IDENTIFIER,
         "mappings": closed(
             {name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]
         ),
@@ -242,6 +245,8 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
     fields.update(
+        sample_id=TEXT,
+        specimen_id=TEXT,
         specimens=BOOL,
         stack_inner=BOOL,
         key_rank={"type": "integer"},
@@ -296,6 +301,11 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
         "style": style_schema("legend", resolved=resolved),
     }
     required = [key for key in fields if key != "view_id"]
+    fields["anchor_view"] = IDENTIFIER
+    fields["members"] = {
+        "type": "object",
+        "additionalProperties": {"type": "array", "items": IDENTIFIER, "uniqueItems": True},
+    }
     if not resolved:
         fields.update(
             layer_ids={"type": "array", "uniqueItems": True, "items": IDENTIFIER},
@@ -433,6 +443,27 @@ def figure_layout_schema() -> dict[str, Any]:
     )
 
 
+def break_schema():
+    return closed({"axis": {"enum": ["x", "y"]}, "range": PAIR, "weights": PAIR}, ["axis", "range"])
+
+
+def placement_schema():
+    rect = {"type": "array", "items": NUMBER, "minItems": 4, "maxItems": 4}
+    return closed(
+        {
+            "parent_view": IDENTIFIER,
+            "box_mm": rect,
+            "box": rect,
+            "size_mm": PAIR,
+            "padding_mm": NUMBER,
+            "margins_mm": rect,
+            "z_order": {"type": "integer"},
+            "anchor": {"enum": ["top-right", "bottom-right", "top-left", "bottom-left", "auto"]},
+        },
+        ["parent_view"],
+    )
+
+
 def figure_spec_schema() -> dict[str, Any]:
     view = closed(
         {
@@ -446,13 +477,19 @@ def figure_spec_schema() -> dict[str, Any]:
         },
         ["id", "panel_label", "style", "axes", "layers"],
     )
+    view["properties"].update(
+        placement=placement_schema(),
+        rule_id=IDENTIFIER,
+        axis_break=break_schema(),
+        zoom_of=IDENTIFIER,
+    )
     theme = closed(
         {"project": scope_schema(), "figure": scope_schema(), "background_color": COLOR},
         ["project", "figure"],
     )
     fields = {
         "kind": {"const": "sciplot_figure_spec"},
-        "schema_version": {"const": 2},
+        "schema_version": {"const": 3},
         "id": IDENTIFIER,
         "scales": {"type": "array", "minItems": 2, "items": scale_schema()},
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},

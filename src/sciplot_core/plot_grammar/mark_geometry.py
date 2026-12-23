@@ -107,7 +107,9 @@ def data_coordinates(
 ) -> dict[str, list[Any]]:
     columns = datasets[layer["dataset_id"]]["columns"]
     data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
-    if width := next((m["width_data"] for m in layer["marks"] if m["type"] == "boxplot"), None):
+    if any(m["type"] == "point" for m in layer["marks"]) and (
+        width := next((m["width_data"] for m in layer["marks"] if m["type"] == "boxplot"), None)
+    ):
         from .boxplots import jitter
 
         values = [
@@ -124,7 +126,7 @@ def data_coordinates(
 
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
     data = data_coordinates(ir["datasets"], layer)
-    if layer.get("specimens") or any(m["type"] == "boxplot" for m in layer["marks"]):
+    if layer.get("specimens") or {"point", "boxplot"} <= {m["type"] for m in layer["marks"]}:
         from sciplot_core.plot_grammar.boxplots import specimen_positions
 
         data["x"] = specimen_positions(ir, layer, data["y"])

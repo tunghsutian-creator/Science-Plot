@@ -1,10 +1,10 @@
 """Bind arbitrary ordered mark families to the standard source and figure model."""
 
+from sciplot_core.plot_grammar.views import layers as all_layers
 from copy import deepcopy
 from uuid import uuid4
 from sciplot_core.plot_grammar.authoring import single_view_figure, view_legend
 from .prepare import COLUMNS, only_keys, measurements, archive_script
-from .panel import data_layers
 from .figure import _figure_axes, _series_layers, _finish_figure, marks
 
 BINDINGS = COLUMNS - {"series_role", "z", "z_unit"}
@@ -48,7 +48,9 @@ def build_composite(req, doc, cache, contract, rule):
         | layouts,
     )
     if len(layouts) > 1:
-        raise ValueError("Choose a single layout.")
+        raise ValueError(
+            "Give each layout an explicit owner in views. Use stack on the figure, axis_break on a view, and placement.parent_view on each inset."
+        )
     plan = {k: deepcopy(req[k]) for k in layouts}
     if "axis_break" in plan and plan["axis_break"]["axis"] not in {"x", "y"}:
         raise ValueError("Choose x or y.")
@@ -67,7 +69,7 @@ def build_composite(req, doc, cache, contract, rule):
             plan["polar"] = options
     plan["decorations"] = []
     inputs = []
-    bindings = []
+    bindings = {}
     definitions = []
     for layer in req["layers"]:
         kind = layer["type"]
@@ -91,7 +93,9 @@ def build_composite(req, doc, cache, contract, rule):
         if kind == "line" and dims:
             extras["line"] = {"closed"}
         only_keys(layer, BINDINGS | {"type", "derived", *dims} | extras.get(kind, set()))
-        sid = f"source:{len(inputs)}"
+        sid = layer.get("binding_id", f"source:{len(inputs)}")
+        if not isinstance(sid, str) or not sid or sid in bindings:
+            raise ValueError("Use a distinct binding_id on each input layer.")
         channels = {k: layer[k] for k in ("z", "group") if k in layer}
         if mode == "ternary":
             if kind == "contour" and not layer.get("triangles"):
@@ -137,11 +141,12 @@ def build_composite(req, doc, cache, contract, rule):
         if "upper" in channels:
             row["y"] = row.pop("low")
             row.pop("high")
-        bindings.append((kind, channels))
+        row["binding_id"] = sid
+        bindings[sid] = (kind, channels)
         if kind == "fit":
             row["series_role"] = "fit"
         inputs.append(row)
-        definitions.append(layer)
+        definitions.append(dict(layer, binding_id=sid))
     if not inputs:
         raise ValueError("A composite needs data layers.")
     query = {
@@ -162,12 +167,12 @@ def build_composite(req, doc, cache, contract, rule):
         from sciplot_core.rendering_contract.quantities import unit_suffix
 
         facets = stack["facets"]
-        if not 2 <= len(facets) <= 4 or sorted(j for f in facets for j in f["layers"]) != list(
-            range(1, len(data) + 1)
-        ):
-            raise ValueError("Partition all data layers into 2–4 facets.")
         for facet in facets:
-            cols = [data[f"source:{j - 1}"]["columns"][independent] for j in facet["layers"]]
+            facet["layers"] = _binding_ids(facet["layers"], definitions)
+        if len(facets) < 2 or sorted(j for f in facets for j in f["layers"]) != sorted(bindings):
+            raise ValueError("Partition all data bindings into disjoint facets.")
+        for facet in facets:
+            cols = [data[j]["columns"][independent] for j in facet["layers"]]
             if len({col["unit"] for col in cols}) != 1:
                 raise ValueError("A facet requires consistent units.")
             unit = cols[0]["unit"]
@@ -201,7 +206,11 @@ def build_composite(req, doc, cache, contract, rule):
     if dims:
         if mode == "ternary":
             names = req.get(
-                "labels", [data["source:0"]["columns"][k]["label"] for k in ("x", "y", "c")]
+                "labels",
+                [
+                    data[definitions[0]["binding_id"]]["columns"][k]["label"]
+                    for k in ("x", "y", "c")
+                ],
             )
             if len(names) != 3 or not all(isinstance(n, str) and n.strip() for n in names):
                 raise ValueError("Supply three component headings.")
@@ -234,7 +243,10 @@ def build_composite(req, doc, cache, contract, rule):
     if any(d["type"] == "bracket" for d in plan["decorations"]) and layouts:
         raise ValueError("A bracket needs a single continuous Cartesian frame.")
     layers = _series_layers(query, records, columns, coords, [], {}, "line", None, contract)
-    for layer, col, d in zip(layers, columns, definitions, strict=True):
+    by_binding = {item["binding_id"]: item for item in definitions}
+    for layer in layers:
+        d = by_binding[layer["binding_id"]]
+        col = data[layer["dataset_id"]]["columns"]
         kind = d["type"]
         if kind == "polygon" and "y_low" in col:
             plan["paths"][layer["dataset_id"]]["envelope"] = True
@@ -316,6 +328,12 @@ def project_positions(data, dim):
     }
 
 
+def _binding_ids(refs, layers):
+    """Normalize numbered shorthand at the request boundary only."""
+    order = {i: item["binding_id"] for i, item in enumerate(layers, 1)}
+    return [order.get(k, k) if type(k) is int else k for k in refs]
+
+
 def dependencies(plan, layers, datasets):
     from .project import digest
 
@@ -333,16 +351,16 @@ def dependencies(plan, layers, datasets):
                 ],
             }
         only_keys(info, {"method", "inputs", "params"})
-        refs = [f"source:{j - 1}" for j in info["inputs"]]
+        refs = _binding_ids(info["inputs"], layers)
         if (
             not info["method"]
             or not set(refs) <= datasets.keys()
             or (not refs and "derived" in item)
         ):
-            raise ValueError("Give the method and 1-based input layer indices.")
+            raise ValueError("Give the method and existing input binding IDs.")
         if not refs:
             continue
-        key = f"source:{i}" if i < len(layers) else f"decoration:{i - len(layers)}"
+        key = item["binding_id"] if i < len(layers) else f"decoration:{i - len(layers)}"
         plan.setdefault("dependencies", {})[key] = dict(
             method=info["method"],
             params=info.get("params", {}),
@@ -378,7 +396,7 @@ def projection(spec, data, composition):
                 )
     if "waterfall" in plan:
         wf = plan["waterfall"]
-        ids = [layer["dataset_id"] for layer in data_layers(spec["views"][0])]
+        ids = [layer["dataset_id"] for layer in all_layers(spec)]
         if wf.get("reverse"):
             ids.reverse()
         cols = [data[key]["columns"]["y"]["values"] for key in ids]

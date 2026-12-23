@@ -1,5 +1,6 @@
 """Refresh a frozen set of prepared measurements through normal proposal review."""
 
+from sciplot_core.plot_grammar.views import layers as all_layers
 from copy import deepcopy
 from sciplot_core.current import changes, external_stats, figure, project, revision
 from sciplot_core.current.tables import dataset, snapshot, ScopedSource
@@ -77,7 +78,9 @@ def rebind(edit, study, f, src, change):
     if "z" in values and "composition" not in f:
         from sciplot_core.current.figure import grid_values
 
-        mark = f["spec"]["views"][0]["layers"][0]["marks"][0]
+        mark = next(
+            layer for layer in all_layers(f["spec"]) if layer["dataset_id"] == src["dataset_id"]
+        )["marks"][0]
         if grid_values(values) != mark["grid"]:
             raise ValueError("Changing the scalar mesh requires an explicit revision.")
         if mark.get("automatic_color_range"):
@@ -102,6 +105,39 @@ def prepare(study, base, generation, changeset):
             if named[key]["sha256"] != changeset[key]["actual"]:
                 raise project.Conflict(f"{key}: table changed during rebuild.")
     for f in doc["figures"]:
+        if "bindings" in f:
+            from sciplot_core.current.view_graph import rebind as replace_bindings
+
+            dirty = {
+                src["binding_id"].split(":")[0]
+                for src in f["sources"]
+                if lineage.table_key(src) in changeset
+            }
+            if dirty:
+                patches = {}
+                for src in f["sources"]:
+                    key = src["binding_id"].split(":")[0]
+                    if key not in dirty:
+                        continue
+                    loc = src["relative_path"]
+                    change = changeset.get(lineage.table_key(src))
+                    raw = dict(source=ScopedSource(study.root, study.path(loc, "prepared")))
+                    if change:
+                        raw.update(sha256=change["actual"])
+                    else:
+                        raw.update(
+                            sha256=f["datasets"][src["dataset_id"]]["provenance"]["sources"][0][
+                                "sha256"
+                            ]
+                        )
+                    if "statistic_role" in src:
+                        patches.setdefault(key, {})[src["statistic_role"]] = raw
+                    else:
+                        patches[key] = raw
+                replace_bindings(f, doc, dict(bindings=patches), edit.cache)
+                revision.check_fits(f, dirty, set())
+                edit.touch(f, figure.fit(f))
+            continue
         modified = set()
         for src in f["sources"]:
             key = lineage.table_key(src)

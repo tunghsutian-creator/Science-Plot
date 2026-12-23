@@ -1,6 +1,7 @@
 """Local operations on the current single-file project."""
 
 from __future__ import annotations
+from sciplot_core.plot_grammar.views import ownership, unique_bindings
 
 from copy import deepcopy
 from .delivery_index import Panel
@@ -72,7 +73,7 @@ def inspect(path, plot_id=None, *, full=False, index=False):
             {
                 **{k: f[k] for k in ("plot_id", "revision", "name", "rule_id")},
                 "series_count": len(f["sources"]),
-                "axes": [axis["label"] for axis in f["spec"]["views"][0]["axes"]],
+                "axes": [axis["label"] for v in f["spec"]["views"] for axis in v["axes"]],
                 "tables": sorted({s["link"]["table"] for s in f["sources"] if "link" in s}),
             }
             for f in figs
@@ -243,7 +244,10 @@ def edit_target(fig, change):
     only_keys(change, {"target_id", "property", "value"})
     target, prop, value = (change[k] for k in ("target_id", "property", "value"))
     spec = fig["spec"]
-    view = spec["views"][0]
+    special = {o["id"] for o in (*spec["scales"], *spec["guides"])}
+    view = (
+        ownership(spec, target) if target not in special else {"id": None, "axes": [], "layers": []}
+    )
     if target == view["id"]:
         if prop in ("panel.size", "panel_size", "size"):
             return set_size(fig, value)
@@ -286,7 +290,9 @@ def edit_target(fig, change):
                 raise ValueError("Use a nonempty list of increasing numeric ticks or auto.")
             return
     for scale in spec["scales"]:
-        if target not in {scale["id"], "axis:" + scale["dimension"]}:
+        if target != scale["id"] and not any(
+            a["id"] == target and a["scale_id"] == scale["id"] for a in view["axes"]
+        ):
             continue
         if prop in {"padding", "phase_range_deg"}:
             axis_policy(scale, prop, value)
@@ -331,19 +337,24 @@ def edit_target(fig, change):
 
 def replace_measurements(fig, doc, options, cache):
     """An explicit, reviewed data change keeps the artist and every display override."""
+    if "bindings" in fig:
+        from .view_graph import rebind
+
+        return rebind(fig, doc, options, cache)
     only_keys(options, COLUMNS | {"series", "script", "boxes"})
     name, rule = rule_for(fig["rule_id"])
     data, records, axes, cats = measurements(options, name, rule, cache)
     if len(records) != len(fig["sources"]):
         raise ValueError("Use the same series order and count for a replacement.")
-    view = fig["spec"]["views"][0]
     for scale in fig["spec"]["scales"]:
         coord = axes[scale["dimension"]]
         if any(
             scale.get(key) != coord.get(key) for key in ("quantity", "unit", "quantity_members")
         ):
             raise ValueError("A replacement must preserve axis quantities and units.")
-    for layer, old, new in zip(data_layers(view), fig["sources"], records, strict=True):
+    replacements = {s["binding_id"]: s for s in records}
+    for layer, old in unique_bindings(fig):
+        new = replacements[old["binding_id"]]
         if any(old.get(k) != new.get(k) for k in ("sample", "categories", "y_quantity")):
             raise ValueError(
                 "Keep the same sample IDs, order and quantities. Use label to identify each input."

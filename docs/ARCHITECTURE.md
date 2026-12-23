@@ -94,3 +94,10 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 `study/rebuild.py` 比较已绑定的标准表与来源摘要。共享锁、外部统计、未核实上游或合并冲突会阻止半更新。重建提案采纳时沿用原批注，并将更新过的分图、受影响拼版和数据表纳入同一次投稿提交。已归档的独立交付保持不变。
 
 `plot_backends/managed.py` 在父进程按密封 IR、导出选项与样品名称合并正在执行的请求。虚拟画布和可变 Qt 文档仅存在于独立工作进程，核验完成后按声明次序汇总。磁盘已有的 PDF 和预览通过摘要验证后直接复用。
+
+
+## 多视图与证据
+
+Paper.sciplot、FigureSpec 和 PlotIR 只接受第 3 版。旧封装须重绘。普通图仍可直接给图种与表列，单图和显式视图图层都持有 binding_id。current/view_graph.py 将声明转为命名视图、数据引用、共享标度和图例成员。current/statistical_binding.py 校验分组和未舍入统计端点，汇总和重复值各自带来源行号。图例名、刻度名、样本身份和试样身份各自保存。隐藏的观测不参与绘图，仍进入数据审计和 Source Data。
+
+plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框。plot_grammar/composite.py 在 IR 封存之前展开分段与放大实例。原生进程读取已封存的视图、标度、绘制顺序及布局，不再改写 IR。按 binding_id 换表后共用来源的视图同步投影。原生 SVG 用视图和样本共同标识图层，工作台按相同标识存储批注。组合图使用现有审阅、锁定、版本及拼版事务。

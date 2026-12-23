@@ -1,13 +1,13 @@
 """The previous accepted manifest is the checkpoint, including earlier partial rounds."""
 
 import csv
+from sciplot_core.plot_grammar.views import unique_bindings
 from typing import NamedTuple
 import io
 from pathlib import Path
 import re
 
 from .contracts import validate_saved_units
-from .panel import data_layers
 from .snapshot import read_manifest
 from .figure import token, change_kinds
 from .samples import panel_entries
@@ -132,7 +132,7 @@ def table(fig):
     groups = {}
     for entry in panel_entries(fig):
         groups.setdefault(entry["dataset_id"], []).append(entry)
-    for layer in data_layers(fig["spec"]["views"][0]):
+    for layer, _ in unique_bindings(fig):
         key = layer["dataset_id"]
         cols = fig["datasets"][key]["columns"]
         ids = groups[key]

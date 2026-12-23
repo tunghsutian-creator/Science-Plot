@@ -177,7 +177,10 @@ def rules(args):
 
     catalog_data = catalog()
     rows = []
-    for name, contract in catalog_data["rules"].items():
+    for name, contract in {
+        **catalog_data["rules"],
+        "multi_view": catalog_data["multi_view"],
+    }.items():
         category = contract.get("marks", "line")
         summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
         key = (name + " " + summary).lower()

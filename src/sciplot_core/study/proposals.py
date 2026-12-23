@@ -209,14 +209,15 @@ def check_locks(state, names, grid):
 
 def properties(fig):
     """Small semantic diff. Do not copy measured arrays into UI messages."""
-    view = fig["spec"]["views"][0]
+    panel = Panel(fig)
     result = {
         "panel.size": panel_size(fig),
         "panel.theme": style_name(fig["spec"]["rendering_contract"]),
         "panel.reference_lines": fig.get("reference_lines", []),
     }
-    for axis, scale in zip(view["axes"], fig["spec"]["scales"], strict=True):
-        prefix = scale["dimension"] + "."
+    for name, axis in panel.axes.items():
+        scale = panel.scales[name]
+        prefix = name + "."
         result[prefix + "label"] = axis["label"]
         result[prefix + "range"] = scale["domain"]
         result[prefix + "ticks"] = axis["ticks"]

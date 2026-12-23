@@ -1,10 +1,11 @@
 """Sample slots, stacked endpoints and derived marks. Keep tables in measurement space."""
 
+from sciplot_core.plot_grammar.views import bound_layers
 from copy import deepcopy
 
 from sciplot_core.rendering_contract.registry import contract_value, render_value
 from sciplot_core.rendering_contract.projection import specimen_style, tint
-from .panel import data_layers, render_data
+from .panel import render_data
 
 
 def slots(records, links, columns, cats, kind):
@@ -64,7 +65,9 @@ def drawing(fig, *, fitting=False):
     ):
         return spec, data
     spec, data = deepcopy(spec), dict(data)
-    layers = spec["views"][0]["layers"]
+    from sciplot_core.plot_grammar.views import ownership
+
+    layers = []
     heights, paths, stack_tops = {}, {}, {}
 
     def auxiliary(layer, kind, x, y, **style):
@@ -84,6 +87,7 @@ def drawing(fig, *, fitting=False):
                 base,
                 id=key,
                 dataset_id=key,
+                binding_id=layer["binding_id"],
                 mappings=dict(x="x", y="y"),
                 role="guide",
                 z_order=-len(layers) if kind == "point" else -1,
@@ -92,8 +96,9 @@ def drawing(fig, *, fitting=False):
             )
         )
 
-    for src, layer in zip(sources, data_layers(spec["views"][0]), strict=True):
-        link = src["link"]
+    for layer, src in list(bound_layers(dict(fig, spec=spec))):
+        layers = ownership(spec, layer["id"])["layers"]
+        link = src.get("link", {})
         key = src["dataset_id"]
         col = data[key]["columns"]
         x, y = (col[k]["values"] for k in "xy")

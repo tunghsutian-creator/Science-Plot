@@ -12,6 +12,16 @@ def catalog():
 
     data = json.loads(Path(__file__).with_name("rules.json").read_bytes())
     data["rules"]["composite_plot"] = COMPOSITE
+    data["multi_view"] = dict(
+        marks="views",
+        description="One managed FigureSpec v3. Give a measurement rule_id per view.",
+        bindings="Map IDs to prepared source/sheet/columns with sample_id and specimen_id or a summary + replicates binding.",
+        views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
+        placement="cell row/column or inset parent_view with size_mm and anchor, box_mm or box. Margins are left, top, right, bottom.",
+        statistics="summary: sample_id, mean, sd, n. replicates: sample_id, specimen_id, value. Declare quantity and unit. Projection toggles bar, errorbar, points, box.",
+        sharing=["share_scales", "shared_legend", "samples"],
+        composition=["grid", "stack", "axis_break"],
+    )
     return data
 
 

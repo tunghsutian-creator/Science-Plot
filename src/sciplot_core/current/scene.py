@@ -1,12 +1,13 @@
 """A local address space over the canonical figure. No second figure model."""
 
+from sciplot_core.plot_grammar.views import layers as all_layers
 from collections import Counter
 
 from . import project
 from .linked import preflight
 from .snapshot import open_source, source_guards
 from .service import STYLES
-from .panel import data_layers, panel_size
+from .panel import panel_size
 
 SHORT = {
     "min": "minimum",
@@ -38,7 +39,7 @@ def index(figures):
 def observed_layout(ir, qa):
     """Resolve named regions from measured text bounds and the final panel."""
     layout = ir["layout"]
-    (panel,) = layout["panels"]
+    panel = next(p for p in layout["panels"] if "parent_view" not in p)
     from sciplot_core.plot_layout.publication import text_bounds_mm
 
     measured = text_bounds_mm(qa["observations"])
@@ -50,6 +51,11 @@ def observed_layout(ir, qa):
     return dict(
         page_mm=[layout["width_mm"], layout["height_mm"]],
         plot_mm=panel["plot_mm"],
+        **(
+            {"plots_mm": {p["view_id"]: p["plot_mm"] for p in layout["panels"]}}
+            if len(layout["panels"]) > 1
+            else {}
+        ),
         text_mm=labels,
         **(
             {"text_by_view_mm": {k: v for k, v in measured.items() if k is not None}}
@@ -62,7 +68,10 @@ def observed_layout(ir, qa):
             for g in ir["guides"]
             if g.get("visible", True) and "location" in g
         },
-        domains={s["dimension"]: s["domain"] for s in ir["scales"]},
+        domains={
+            s["id"] if len(layout["panels"]) > 1 else s["dimension"]: s["domain"]
+            for s in ir["scales"]
+        },
     )
 
 
@@ -82,12 +91,16 @@ class Panel:
     def __init__(self, fig, ref=None):
         self.fig, self.ref = fig, ref
         spec = self.fig["spec"]
-        (view,) = spec["views"]
-        self.layers = {f"s{i}": v for i, v in enumerate(data_layers(view), 1)}
-        self.axes = {a["id"].removeprefix("axis:"): a for a in view["axes"]}
-        self.scales = {s["dimension"]: s for s in spec["scales"]}
-        self.guides = {g["type"]: g for g in spec["guides"]}
-        self.targets = {"panel": view, **self.axes, **self.guides, **self.layers}
+        self.layers = {f"s{i}": v for i, v in enumerate(all_layers(spec), 1)}
+        self.axes = {
+            a["id"].removeprefix("axis:"): a for view in spec["views"] for a in view["axes"]
+        }
+        by_id = {s["id"]: s for s in spec["scales"]}
+        self.scales = {k: by_id[a["scale_id"]] for k, a in self.axes.items()}
+        self.guides = {g["id"].removeprefix("guide:"): g for g in spec["guides"]}
+        self.views = {v["id"]: v for v in spec["views"]}
+        root = min((v for v in self.views.values() if "placement" not in v), key=lambda v: v["id"])
+        self.targets = {"panel": root, **self.views, **self.axes, **self.guides, **self.layers}
         self.alias = {v["id"]: k for k, v in self.targets.items()}
 
     def columns(self, layer):
@@ -208,7 +221,7 @@ class Panel:
                     )
             elif prop in STYLES:
                 if not styled:
-                    styled = {v["id"]: v for v in compile_plot(self.fig)["views"][0]["layers"]}
+                    styled = {v["id"]: v for v in all_layers(compile_plot(self.fig))}
                 kind, attr = STYLES[prop]
                 mark = next(
                     (m for m in styled.get(target["id"], {}).get("marks", []) if m["type"] == kind),

@@ -562,7 +562,7 @@ def repeat(request):
     for code, pid in panels.items():
         fig = project.select(source, pid)
         if fig["rule_id"] in {"dsc_curve", "dsc_offset_curve"} and any(
-            "Endo " in a["label"] for a in fig["spec"]["views"][0]["axes"]
+            "Endo " in a["label"] for v in fig["spec"]["views"] for a in v["axes"]
         ):
             raise ValueError(f"{code}: confirm the endotherm direction on the new data explicitly.")
         groups = []

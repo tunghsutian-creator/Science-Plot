@@ -67,7 +67,7 @@ def edit_pins(ctx, req):
         if action == "add_pin" and isinstance(data, dict) and "target" in data:
             target = data["target"]
             if not isinstance(target, str) or not re.fullmatch(
-                r"series-[\w.-]+|legend|axes|inset", target
+                r"(?:view-[\w.-]+--)?(?:series-[\w.-]+|legend|axes|guides|inset)", target
             ):
                 raise ValueError("Unknown SVG pin target.")
             fields.add("target")

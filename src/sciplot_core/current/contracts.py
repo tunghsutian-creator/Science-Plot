@@ -1,6 +1,7 @@
 """Bind prepared quantities and guard their display independently of project I/O."""
 
 from __future__ import annotations
+from sciplot_core.plot_grammar.views import bound_layers
 
 from functools import lru_cache
 import re
@@ -13,7 +14,6 @@ from sciplot_core.rendering_contract.quantities import (
     header,
     unit_suffix,
 )
-from .panel import data_layers
 from .tables import normal
 
 
@@ -129,10 +129,11 @@ def _check_saved_heading(rule, label, unit):
 
 def validate_saved_units(fig):
     """An older receipt proves which file was painted, not the inferred slash unit."""
-    for dataset in fig["datasets"].values():
+    for key, dataset in fig["datasets"].items():
+        rule = fig.get("bindings", {}).get(key.split(":")[0], {}).get("rule_id", fig["rule_id"])
         for column in dataset["columns"].values():
             if column["unit"] and "/" in column["label"]:
-                _check_saved_heading(fig["rule_id"], column["label"], column["unit"])
+                _check_saved_heading(rule, column["label"], column["unit"])
 
 
 def resolve_axis(name, rule, role, column, declared, observed, options):
@@ -257,10 +258,14 @@ def validate_labels(fig):
     """Validate the complete proposed view and recheck saved figures before rendering."""
     validate_saved_units(fig)
     spec = fig["spec"]
-    view = spec["views"][0]
     scales = {s["id"]: s for s in spec["scales"]}
-    for axis in view["axes"]:
-        _check_axis(fig["rule_id"], scales[axis["scale_id"]], axis)
+    for view in spec["views"]:
+        for axis in view["axes"]:
+            _check_axis(view.get("rule_id", fig["rule_id"]), scales[axis["scale_id"]], axis)
+    if "bindings" in fig:
+        from .view_graph import validate_graph
+
+        validate_graph(fig)
 
     if fig["rule_id"] == "performance_radar":
         from .radar import extent
@@ -291,10 +296,10 @@ def validate_labels(fig):
         role = facet_axis(fig)
         for facet in fig["composition"]["stack"]["facets"]:
             for n in facet["layers"]:
-                units[(f"source:{n - 1}", role)] = facet["unit"]
+                units[(n, role)] = facet["unit"]
     owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
     seen = set()
-    for layer, source in zip(data_layers(view), fig["sources"], strict=True):
+    for layer, source in bound_layers(fig):
         key = layer["dataset_id"]
         cols = fig["datasets"][key]["columns"]
         if source["dataset_id"] != key:
@@ -308,7 +313,7 @@ def validate_labels(fig):
                 raise ValueError("Series quantity or unit differs from the axis.")
         if source["y_quantity"] != layer["mapping_semantics"]["y"]:
             raise ValueError("Response differs from its prepared source.")
-        if "z" in cols:
+        if "z" in cols or "bindings" in fig:
             continue
         label = _identity(layer["label"])
         if (

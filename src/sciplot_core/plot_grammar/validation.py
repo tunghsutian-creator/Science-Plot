@@ -99,8 +99,22 @@ def _composition(spec: dict[str, Any]) -> None:
     views = {view["id"]: view for view in spec["views"]}
     composition = spec["composition"]
     cells = composition["cells"]
+    roots = set(views)
+    for name, view in views.items():
+        if "placement" not in view:
+            continue
+        roots.remove(name)
+        ancestor = name
+        visited = set()
+        while "placement" in views[ancestor]:
+            visited.add(ancestor)
+            ancestor = views[ancestor]["placement"]["parent_view"]
+            if ancestor not in views or ancestor in visited:
+                raise ValueError("Unknown parent or cyclic inset placement.")
+        if "zoom_of" in view and view["zoom_of"] not in views:
+            raise ValueError("Unbound zoom source.")
     _check(
-        {cell["view_id"] for cell in cells} == set(views) and len(cells) == len(views),
+        {cell["view_id"] for cell in cells} == roots and len(cells) == len(roots),
         "figure_cell_membership",
         "Each view must occupy exactly one declared grid cell.",
         "/composition/cells",
@@ -127,7 +141,7 @@ def _composition(spec: dict[str, Any]) -> None:
         "Each declared row and column requires one positive weight.",
         "/composition",
     )
-    validate_grid_cells(composition, list(views))
+    validate_grid_cells(composition, list(roots))
     kind = composition["kind"]
     _check(
         kind != "single" or len(views) == composition["rows"] == composition["columns"] == 1,
@@ -471,7 +485,7 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                 "bottom-left",
                 *({"inside-best"} if "rendering_contract" in spec else set()),
             }
-            if local
+            if local or "anchor_view" in guide
             else {"top", "bottom", "left", "right"}
         )
         _check(

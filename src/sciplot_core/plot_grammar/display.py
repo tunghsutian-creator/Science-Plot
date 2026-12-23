@@ -10,13 +10,10 @@ from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
 def peak_layers(views: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """A plotted measurement must keep its stored coordinates unobscured by display transforms."""
-    if len(views) != 1:
-        return {}
-    (view,) = views
-    if "display_stack" in view:
-        return {}
     return {
         layer["id"]: layer
+        for view in views
+        if "display_stack" not in view
         for layer in view["layers"]
         if layer.get("visible", True)
         and layer["role"] == "measurement"

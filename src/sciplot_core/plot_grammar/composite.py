@@ -45,10 +45,11 @@ def split(frame, i, weights, gap):
 
 def frames(ir):
     plan = ir["composite"]
-    panel = ir["layout"]["panels"][0]
+    (panel,) = ir["layout"]["panels"]
+    (logical,) = ir["views"]
     box = panel["plot_mm"]
     x, y, w, h = box
-    ids = list(range(1, len(ir["views"][0]["layers"]) + 1))
+    ids = [layer["binding_id"] for layer in logical["layers"]]
     domains = [list(s["domain"]) for s in ir["scales"]]
     for d in plan["decorations"]:
         if d["type"] == "bracket":
@@ -154,18 +155,18 @@ def frames(ir):
         facets = stack["facets"]
         if (
             set(stack) != {"share", "facets"}
-            or not 2 <= len(facets) <= 4
-            or sorted(k for f in facets for k in f["layers"]) != ids
+            or len(facets) < 2
+            or sorted(k for f in facets for k in f["layers"]) != sorted(ids)
         ):
-            raise ValueError("Partition all data layers into 2–4 facets, indexed from 1.")
+            raise ValueError("Partition all bindings into distinct facets.")
         weights = [f.get("weight", 1) for f in facets]
-        layers = ir["views"][0]["layers"]
+        layers = {layer["binding_id"]: layer for layer in logical["layers"]}
         for f, frame in zip(facets, split(box, i, weights, 0), strict=True):
             if not f["layers"] or set(f) - {"layers", "weight", "label", "unit"}:
                 raise ValueError("Give each facet layers, optional weight and label.")
             ranges = list(domains)
             dim = "xy"[i]
-            cols = [ir["datasets"][layers[j - 1]["dataset_id"]]["columns"] for j in f["layers"]]
+            cols = [ir["datasets"][layers[j]["dataset_id"]]["columns"] for j in f["layers"]]
             values = [
                 v
                 for row in cols
@@ -175,7 +176,7 @@ def frames(ir):
                 if v is not None
             ]
             bars = dim == "y" and any(
-                mark["type"] == "bar" for j in f["layers"] for mark in layers[j - 1]["marks"]
+                mark["type"] == "bar" for j in f["layers"] for mark in layers[j]["marks"]
             )
             if bars:
                 values.append(0)
@@ -241,8 +242,8 @@ def bleed_mm(view):
     )
 
 
-def materialize(ir):
-    """Project the sealed composition to Veusz views shared by audit and export."""
+def expand_units(ir):
+    """Resolve one logical frame into audited instances before the only IR seal."""
     if "composite" not in ir:
         return ir
     from .isolines import paths
@@ -251,21 +252,41 @@ def materialize(ir):
         ir = dict(ir)
         ir["vector_paths"] = paths(ir)
     units = frames(ir)
-    old = ir["views"][0]
+    (old,) = ir["views"]
     layout = ir["layout"]
-    panel = layout["panels"][0]
+    (panel,) = layout["panels"]
     views, panels, scales, guides = [], [], [], []
     for n, unit in enumerate(units):
         nested = unit.get("nested", False)
         box = unit["box"]
         k = unit.get("split")
-        vid = "view:inset" if nested else f"view:facet:{n}" if n else old["id"]
+        suffix = ":zoom" if nested else f":segment:{n}" if n else ""
+        vid = old["id"] + suffix
         view = deepcopy(old)
-        view.update(id=vid, layers=[view["layers"][j - 1] for j in unit["ids"]])
+        by_binding = {item["binding_id"]: item for item in view["layers"]}
+        view.update(id=vid, layers=[by_binding[j] for j in unit["ids"]])
+        if n and (nested or "axis_break" in ir["composite"]):
+            for layer in view["layers"]:
+                layer["id"] += suffix
+                for mark in layer["marks"]:
+                    mark["id"] += suffix
+                layer["legend"]["visible"] = False
         cell = list(panel["cell_mm"])
         part = dict(panel, view_id=vid, plot_mm=box, cell_mm=cell)
         if nested:
-            part.update(parent_view=old["id"], cell_mm=panel["plot_mm"])
+            px, py, pw, ph = panel["plot_mm"]
+            bx, by, bw, bh = box
+            left = max(px, bx - 9)
+            top = max(py, by - 2)
+            part.update(
+                parent_view=old["id"],
+                cell_mm=[
+                    left,
+                    top,
+                    min(px + pw, bx + bw + 3) - left,
+                    min(py + ph, by + bh + 5) - top,
+                ],
+            )
             options = ir["composite"]["inset"].get("container", {})
             view["container"] = dict(
                 background=options.get("background", "canvas"),
@@ -275,6 +296,8 @@ def materialize(ir):
                 },
             )
         if k is not None:
+            if "axis_break" in ir["composite"] and not n:
+                part.update(break_axis="xy"[k], base_frame=panel["plot_mm"])
             part[("column", "row")[k]] = n
             end = cell[k] + cell[k + 2] if n == len(units) - 1 else box[k] + box[k + 2]
             if n:
@@ -283,19 +306,21 @@ def materialize(ir):
         if "coordinate" in ir["composite"]:
             part["bleed_mm"] = bleed_mm(view)
         for j, (a, original) in enumerate(zip(view["axes"], ir["scales"], strict=True)):
+            a["view_id"] = vid
             scale = dict(original, domain=unit["domains"][j])
             if "bleed_mm" in part:
                 lo, hi = scale["domain"]
                 pad = (hi - lo) * part["bleed_mm"] / box[2 + j]
                 scale["native_domain"] = [lo - pad, hi + pad]
             if n:
-                scale["id"] += f":{n}"
-                a["id"] += f":{n}"
+                scale["id"] += suffix
+                a["id"] += suffix
                 a["scale_id"] = scale["id"]
                 for layer in view["layers"]:
                     layer["xy"[j] + "_scale"] = scale["id"]
             scales.append(scale)
             if nested or k == j:
+                a.pop("tick_labels", None)
                 a.update(
                     ticks=ticks(scale, box[2 + j], nested), minor_ticks=[], tick_notation="general"
                 )
@@ -311,7 +336,7 @@ def materialize(ir):
                     ]
             if nested:
                 a["label_visible"] = False
-                a["style"].update(font_size_pt=6, tick_length_pt=2, minor_ticks_visible=False)
+                a["style"].update(minor_ticks_visible=False)
             if k is not None and j != k and n != (len(units) - 1 if k else 0):
                 a.update(label_visible=False, ticks=[], minor_ticks=[], decorations_visible=False)
                 a["style"]["minor_ticks_visible"] = False
@@ -321,6 +346,10 @@ def materialize(ir):
                 a["label_visible"] = False
             if k == j and unit.get("label"):
                 scale["unit"] = unit["unit"]
+                for layer in view["layers"]:
+                    for name, col in ir["datasets"][layer["dataset_id"]]["columns"].items():
+                        if name.startswith("xy"[j]):
+                            col["unit"] = unit["unit"]
                 a["label"] = unit["label"]
                 a.pop("label_runs", None)
         if not nested and ("axis_break" not in ir["composite"] or n == 0):
@@ -341,5 +370,89 @@ def materialize(ir):
         views=views,
         scales=scales,
         guides=guides,
-        base_frame=panel["plot_mm"],
     )
+
+
+def expand_instances(ir, spec):
+    """Use the same segment geometry for standalone and embedded breaks."""
+    if "composite" in ir:
+        ir = expand_units(ir)
+    logical = {v["id"]: v for v in spec["views"]}
+    scales = {s["id"]: s for s in ir["scales"]}
+    panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
+    instances, boxes = [], []
+    sections = {}
+    for view in ir["views"]:
+        key = view["id"]
+        panel = panels[key]
+        br = logical.get(key, {}).get("axis_break")
+        if not br:
+            instances.append(view)
+            boxes.append(panel)
+            continue
+        if len(view["axes"]) != 2:
+            raise ValueError("A break requires one horizontal and one vertical scale.")
+        local = [deepcopy(scales[a["scale_id"]]) for a in view["axes"]]
+        for scale in local:
+            scale["id"] += ":" + key
+        branch = deepcopy(view)
+        for axis, scale in zip(branch["axes"], local, strict=True):
+            axis["scale_id"] = scale["id"]
+            for layer in branch["layers"]:
+                layer[scale["dimension"] + "_scale"] = scale["id"]
+        part = expand_units(
+            dict(
+                ir,
+                views=[branch],
+                guides=[],
+                scales=local,
+                composite=dict(axis_break=br, decorations=[], auto_bounds=[]),
+                layout=dict(ir["layout"], panels=[panel]),
+            )
+        )
+        # Only the broken dimension gets new scale identities. The orthogonal
+        # domain still belongs to every explicitly linked cell.
+        kept = next(
+            a["scale_id"] for a in view["axes"] if scales[a["scale_id"]]["dimension"] != br["axis"]
+        )
+        dim = scales[kept]["dimension"]
+        local_scales = {s["id"]: s for s in part["scales"]}
+        for segment in part["views"]:
+            for a in segment["axes"]:
+                if local_scales[a["scale_id"]]["dimension"] == dim:
+                    a["scale_id"] = kept
+            for layer in segment["layers"]:
+                layer[dim + "_scale"] = kept
+        sections[key] = part["layout"]["panels"]
+        scales.update(local_scales)
+        instances.extend(part["views"])
+        boxes.extend(part["layout"]["panels"])
+    for child in boxes:
+        candidates = sections.get(child.get("parent_view"))
+        if candidates:
+            x, y, w, h = child["cell_mm"]
+            for panel in candidates:
+                a, b, u, v = panel["plot_mm"]
+                if x >= a and y >= b and x + w <= a + u and y + h <= b + v:
+                    child["parent_view"] = panel["view_id"]
+                    break
+            else:
+                raise ValueError(
+                    f"{child['view_id']} crosses a break. Place the full inset inside one segment."
+                )
+    for guide in ir["guides"]:
+        owner = guide.get("anchor_view")
+        if owner in sections:
+            segment = (
+                max(sections[owner], key=lambda p: p["plot_mm"][0])
+                if guide["location"].endswith("right")
+                else sections[owner][0]
+            )
+            guide["anchor_view"] = segment["view_id"]
+    used = {a["scale_id"] for v in instances for a in v["axes"]}
+    ir.update(
+        views=instances,
+        layout=dict(ir["layout"], panels=boxes),
+        scales=[s for k, s in scales.items() if k in used],
+    )
+    return ir

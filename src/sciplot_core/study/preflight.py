@@ -1,10 +1,10 @@
 """Read-only checks for the submission inspector and its verified proof."""
 
+from sciplot_core.plot_grammar.views import unique_bindings
 from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.current import manuscript
-from sciplot_core.current.panel import data_layers
 from .state import read
 
 
@@ -15,9 +15,9 @@ def conflicts(doc, palette):
     # Only compare marks that encode the sample, within the same role and condition.
     seen = {}
     for fig in doc["figures"]:
-        layers = data_layers(fig["spec"]["views"][0])
+        layers = unique_bindings(fig)
         single = len({s.get("link", {}).get("condition") for s in fig["sources"]}) == 1
-        for src, layer in zip(fig["sources"], layers, strict=True):
+        for layer, src in layers:
             sid = src.get("sample_id")
             link = src.get("link", {})
             if sid not in palette or palette[sid].get("role") == "reference":

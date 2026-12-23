@@ -10,6 +10,7 @@ from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    "binding_id",
     "source",
     "sheet",
     "x",
@@ -263,7 +264,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         grid = rule.get("marks") == "grid"
         cols.update(extra_columns(headers, opts, grid))
         if layers:
-            kind, channels = layers[i]
+            kind, channels = layers[opts["binding_id"]]
             cols.update({k: index_for(headers, v) for k, v in channels.items()})
         start, sr, ur = _metadata(table, cols, opts)
         if (
@@ -370,7 +371,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 values["x"]["values"] = [i + 1] * len(rows)
         else:
             categories = labels
-        sid = f"source:{i}"
+        sid = opts.get("binding_id", f"source:{i}")
+        if not isinstance(sid, str) or not sid or sid in data:
+            raise ValueError("Supply a unique binding ID for each input.")
         data[sid] = {
             "id": sid,
             "columns": values,
@@ -433,6 +436,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             {
                 **details,
                 "dataset_id": sid,
+                "binding_id": sid,
                 "sample": sample,
                 "file": table.name,
                 "y_quantity": y,

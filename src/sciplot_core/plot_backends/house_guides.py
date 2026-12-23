@@ -178,15 +178,15 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
     duplicate or reorder labels. Complex marks retain the caller's explicit
     generic-guide path rather than silently losing their symbols.
     """
-    view_id = guide.get("view_id")
-    if view_id is None or guide["scope"] != "view":
+    view_id = guide.get("anchor_view", guide.get("view_id"))
+    if view_id is None:
         return None
     if not guide["visible"]:
         return []
     layers = {
         layer["id"]: layer
         for view in ir["views"]
-        if view["id"] == view_id
+        if view["id"] == view_id or guide["scope"] == "figure"
         for layer in view["layers"]
     }
     entries = guide["entries"]
@@ -194,15 +194,21 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         kinds = [mark["type"] for mark in entry["marks"]]
         if (
             not kinds
-            or any(kind not in {"line", "point"} for kind in kinds)
+            or any(
+                kind not in {"line", "point", "errorbar", "bar", "boxplot", "band"}
+                for kind in kinds
+            )
+            or not set(kinds) & {"line", "point", "bar", "boxplot"}
             or len(kinds) != len(set(kinds))
             or entry["layer_id"] not in layers
         ):
             return None
     panel = next(panel for panel in ir["layout"]["panels"] if panel["view_id"] == view_id)
     parent, style = graph_path(view_id), guide["style"]
+    scope = next(v for v in ir["views"] if v["id"] == view_id)
+    anchor_layer = next(iter(scope["layers"]))
     providers = [
-        _symbol_provider(guide, entry, layers[entry["layer_id"]], index, parent)
+        _symbol_provider(guide, entry, anchor_layer, index, parent)
         for index, entry in enumerate(entries)
     ]
     settings: dict[str, Any] = {
@@ -278,6 +284,18 @@ def _symbol_provider(
         style = mark["style"]
         if mark["type"] == "line":
             settings.update(line_settings(style, "PlotLine"))
+        elif mark["type"] in ("bar", "boxplot"):
+            settings.update(
+                marker_settings(
+                    dict(
+                        marker="square",
+                        marker_color=style["border_color"],
+                        marker_fill_color=style["fill_color"],
+                        marker_line_width_pt=style["border_width_pt"],
+                        marker_size_pt=guide["style"]["font_size_pt"] * 0.28,
+                    )
+                )
+            )
         elif mark["type"] == "point" and style["marker_opacity"] != 0:
             settings.update(marker_settings(style))
     return {

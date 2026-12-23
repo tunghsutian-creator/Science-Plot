@@ -1,5 +1,6 @@
 """Physical panel choices and data-coordinate guides, independent of measurements."""
 
+from sciplot_core.plot_grammar.views import sole_view
 from math import isfinite
 
 from . import project
@@ -105,7 +106,7 @@ _LINE = dict(line_style="dashed", line_color="#666666", line_width_pt=0.6)
 def set_references(fig, lines):
     if not isinstance(lines, list):
         raise ValueError("Supply reference_lines as a list.")
-    view = fig["spec"]["views"][0]
+    view = sole_view(fig["spec"])
     layers = data_layers(view)
     references = []
     for i, line in enumerate(lines):
@@ -122,6 +123,7 @@ def set_references(fig, lines):
             dict(
                 id=f"layer:reference:{i}",
                 dataset_id=f"reference:{i}",
+                binding_id=f"reference:{i}",
                 role="guide",
                 label=f"{axis} = {value}",
                 legend=dict(visible=False, label=""),

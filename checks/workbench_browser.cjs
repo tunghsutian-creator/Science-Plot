@@ -286,7 +286,12 @@ async function transitionEdges(){
   const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
   accept({kind:'create',figures:names.slice(1).map((name,i)=>({
     name,panel_size:['120x55','180x55','60x55'][i%3],
-    rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]
+    ...(name==='Fig1d'?{
+      bindings:{signal:{source:'prepared/in.csv',x:'X',y:'Y',sample_id:'Trace'}},
+      views:[{id:'main',rule_id:'ordinary_xy',marks:'line',bindings:['signal'],limits:{x:[0,4],y:[0,100]}},
+        {id:'detail',zoom:{view:'main',x:[1,2],y:[10,30]},ticks:{x:[1,2],y:[10,30]},
+        placement:{parent_view:'main',anchor:'top-right',padding_mm:2,size_mm:[22,16],margins_mm:[6,2,2,5]}}]
+    }:{rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]})
   }))})
   accept({kind:'grid',grid:[{id:'Fig1',title:'Body',panels:names}]})
   accept({kind:'compose',group:'Fig1',cells:[
@@ -466,6 +471,15 @@ async function transitionEdges(){
     assert(!await p.locator('#image-loading').isVisible())
   }finally{pendingImage();pendingVector()}
   await p.waitForSelector('#photo svg[aria-label=Fig1d]')
+  await p.click('#point')
+  const series=p.locator('#photo svg g[id="view-detail--series-Trace"] polyline').first()
+  await series.waitFor()
+  const pt=await series.boundingBox()
+  await series.dispatchEvent('click',{clientX:pt.x+pt.width/2,clientY:pt.y+pt.height/2})
+  await p.fill('#pin-text','核验放大窗')
+  await p.press('#pin-text','Enter')
+  await p.locator('#pin-form').waitFor({state:'hidden'})
+  assert.equal(study(root,'brief').context.panel_pins.Fig1d.at(-1).target,'view-detail--series-Trace')
   await p.close()
   await stop()
 }

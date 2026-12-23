@@ -62,7 +62,7 @@ def signature(figures, mapping):
 
     def inputs(fig):
         cols = {k: v["columns"] for k, v in fig["datasets"].items()}
-        axes = fig["spec"]["views"][0]["axes"]
+        axes = [a for v in fig["spec"]["views"] for a in v["axes"]]
         extra = fig.get("composition", {})
         if "composition" in fig:
             regions = [
@@ -76,6 +76,7 @@ def signature(figures, mapping):
             cols,
             fig["sources"],
             extra.get("dependencies"),
+            fig.get("statistics"),
             axes[1]["label"] if "waterfall" in extra else None,
         ]
 
@@ -134,6 +135,11 @@ def observations(fig, src, series):
 
 
 def rows(fig):
+    if "bindings" in fig:
+        from sciplot_core.current.observations import graph_rows
+
+        yield from graph_rows(fig)
+        return
     if "composition" in fig:
         from sciplot_core.current.observations import composite_rows
 

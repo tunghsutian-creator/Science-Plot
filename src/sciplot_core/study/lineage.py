@@ -95,7 +95,7 @@ def graph(state, doc):
         colors = {}
         for row in rows:
             sid = row["sample_id"]
-            style = styles.get(sid)
+            style = f.get("sample_contract", {}).get(sid, styles.get(sid))
             if style:
                 condition = row["condition"]
                 paint = style.get("conditions", {}).get(condition, style["color"])

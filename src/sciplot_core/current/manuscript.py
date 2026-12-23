@@ -1,6 +1,7 @@
 """One complete, reproducible handoff from independent, read-only projects."""
 
 import csv
+from sciplot_core.plot_grammar.views import layers as all_layers
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -160,7 +161,7 @@ def inputs(request, expected_generation=None):
         }
         if not selected:
             continue
-        for layer in compile_plot(fig)["views"][0]["layers"]:
+        for layer in all_layers(compile_plot(fig)):
             sid = selected.get(layer["dataset_id"])
             if not sid:
                 continue
@@ -266,7 +267,9 @@ def _review_only(base, code, figure):
     """Compare with the actual baseline, even when several refreshes intervened."""
     old = decode_json((base / "data" / (code + ".json")).read_bytes())
     sources = old["sources"]
-    for prior, current in zip(sources, figure["sources"], strict=True):
+    by_id = {src["binding_id"]: src for src in figure["sources"]}
+    for prior in sources:
+        current = by_id[prior["binding_id"]]
         for key, stats in prior.get("statistics", {}).items():
             if "checked_hash" in stats:
                 stats["checked_hash"] = (

@@ -1,5 +1,6 @@
 """Compact pre-draw facts from a built panel, without re-reading source files."""
 
+from sciplot_core.plot_grammar.views import unique_bindings
 from sciplot_core.rendering_contract.quantities import catalog, header, normalize_label
 from .panel import data_layers
 from . import preferences
@@ -81,6 +82,20 @@ def _kind(kinds):
 
 def brief(fig, request, doc):
     """Use per-panel build options. Column indices are zero-based in the input table."""
+    if "bindings" in fig:
+        return dict(
+            rule=fig["rule_id"],
+            marks="views",
+            views=[
+                dict(
+                    id=v["id"],
+                    axes=[a["label"] for a in v["axes"]],
+                    layers=[layer["binding_id"] for layer in v["layers"]],
+                )
+                for v in fig["spec"]["views"]
+            ],
+            bindings=list(fig["bindings"]),
+        )
     (view,) = fig["spec"]["views"]
     layers = data_layers(view)
     kinds = {m["type"] for m in layers[0]["marks"]}
@@ -110,7 +125,7 @@ def brief(fig, request, doc):
     bindings = result["bindings"] = []
     series = request.get("series")
     warnings = {}
-    for i, (source, layer) in enumerate(zip(fig["sources"], layers, strict=True)):
+    for i, (layer, source) in enumerate(unique_bindings(fig)):
         opts = {**request, **series[i]} if series else request
         ds = fig["datasets"][source["dataset_id"]]
         (prov,) = ds["provenance"]["sources"]

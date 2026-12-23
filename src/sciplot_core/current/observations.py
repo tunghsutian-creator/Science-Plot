@@ -1,5 +1,6 @@
 """Pure comparisons shared by data binding, revision plans and handoff proofs."""
 
+from sciplot_core.plot_grammar.views import sole_view
 from itertools import zip_longest
 from math import isclose, isfinite
 from statistics import mean, stdev
@@ -159,7 +160,7 @@ def composite_rows(fig):
         }
         names = {k: normalize_label(c["label"], unit=c["unit"]) for k, c in cols.items()}
         if "waterfall" in plan:
-            names["y"] = fig["spec"]["views"][0]["axes"][1]["label"]
+            names["y"] = sole_view(fig["spec"])["axes"][1]["label"]
         names = {k: f"{k} · {v}" if v == "Sample" else v for k, v in names.items()}
         if len(set(names.values())) != len(names):
             raise ValueError("Use distinguishable measurement headings.")
@@ -183,3 +184,63 @@ def composite_rows(fig):
             keys.append(src["sample"])
         for i in range(len(next(iter(channels.values())))):
             yield keys + [channels[n][i] if n in channels else None for n in headers]
+
+
+def graph_rows(fig):
+    """One row per observed input row. Zoom, reused layers and derived means add none."""
+    from sciplot_core.plot_grammar.views import unique_bindings
+    from .project import digest
+
+    headers = [
+        "Binding",
+        "Sample",
+        "Specimen",
+        "Condition",
+        "Component",
+        "Quantity",
+        "X unit",
+        "X",
+        "Y unit",
+        "Y",
+        "Lower",
+        "Upper",
+        "Z unit",
+        "Z",
+    ]
+    yield headers
+    seen = set()
+    for _, src in unique_bindings(fig):
+        if src.get("statistic_role") == "summary" or src.get("series_role") in ("fit", "baseline"):
+            continue
+        key = src["binding_id"]
+        ds = fig["datasets"][src["dataset_id"]]
+        record = fig["statistics"].get(src.get("statistic_id"), {})
+        columns = ds["columns"]
+        ref = ds["provenance"]["sources"][0]
+        origin = digest([ref["sha256"], ref["table_selection"]["sheet"], ref["column_indices"]])
+        for index, row in enumerate(ref["rows"]):
+            ident = (origin, row)
+            if ident in seen:
+                continue
+            seen.add(ident)
+            specimen = record["specimens"][index] if record else src.get("specimen_id")
+
+            def value(role, cols=columns, i=index):
+                return cols[role]["values"][i] if role in cols else None
+
+            yield [
+                key.split(":")[0],
+                src.get("sample_id", src["sample"]),
+                specimen,
+                record.get("condition"),
+                record.get("component"),
+                src["y_quantity"],
+                None if record else columns["x"]["unit"],
+                None if record else value("x"),
+                columns["y"]["unit"],
+                value("y"),
+                value("y_low"),
+                value("y_high"),
+                columns.get("z", {}).get("unit"),
+                value("z"),
+            ]

@@ -71,6 +71,22 @@ def structural_publication_qa(
     canvas = [0.0, 0.0, float(layout["width_mm"]), float(layout["height_mm"])]
     panels = layout["panels"]
     lookup = {panel["view_id"]: panel for panel in panels}
+
+    def ancestors(panel):
+        parents = set()
+        while "parent_view" in panel:
+            parent = panel["parent_view"]
+            if (
+                parent not in lookup
+                or parent in parents
+                or not _contains(lookup[parent]["plot_mm"], panel["cell_mm"], 1e-7)
+            ):
+                raise ValueError("Inset frame exceeds its parent or forms a cycle.")
+            parents.add(parent)
+            panel = lookup[parent]
+        return parents
+
+    lineage = {k: ancestors(p) for k, p in lookup.items()}
     for index, panel in enumerate(panels):
         for key in ("cell_mm", "plot_mm"):
             rectangle = panel[key]
@@ -85,8 +101,9 @@ def structural_publication_qa(
         if not _contains(panel["cell_mm"], panel["plot_mm"], 1e-7):
             hard.append(_issue("plot_outside_panel", panel["view_id"]))
         for other in panels[index + 1 :]:
-            if other.get("parent_view") == panel["view_id"] and _contains(
-                panel["plot_mm"], other["cell_mm"], 1e-7
+            if (
+                panel["view_id"] in lineage[other["view_id"]]
+                or other["view_id"] in lineage[panel["view_id"]]
             ):
                 continue
             if _overlap(panel["cell_mm"], other["cell_mm"], 1e-7):

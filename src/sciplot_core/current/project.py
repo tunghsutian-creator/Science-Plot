@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from sciplot_core.foundation.strict_json import decode_json
 
-MAGIC = b"SciPlot\x00v2\n"
+MAGIC = b"SciPlot\x00v3\n"
 MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -162,6 +162,9 @@ def unpack(blob):
                 "fixed_width_mm",
                 "reference_lines",
                 "composition",
+                "bindings",
+                "statistics",
+                "sample_contract",
             }
             != required
             or not isinstance(fig["plot_id"], str)
@@ -202,6 +205,14 @@ def unpack(blob):
 
     for fig in project["figures"]:
         spec = fig["spec"]
+        if spec.get("schema_version") != 3:
+            raise ValueError("版本不兼容，请用当前版本重绘。")
+        if {"bindings", "sample_contract", "statistics"} & fig.keys():
+            if not {"bindings", "sample_contract", "statistics"} <= fig.keys():
+                raise ValueError("Incomplete graph snapshot.")
+            from .contracts import validate_labels
+
+            validate_labels(fig)
         layout = spec["layout"]
         width, height = canvas_dimensions(
             {k: layout[k] for k in ("width_mm", "height_mm")}, spec["rendering_contract"]

@@ -105,6 +105,8 @@ class Review:
         return True
 
     def blocked(self, item, cache):
+        if "views" in item:
+            return False
         """Check both coordinates even if one fails. Use the builder's frozen tables."""
         if "rule_id" not in item and not self._identify(item, cache):
             return True
@@ -200,7 +202,7 @@ class Review:
         fact["colors"] = report["colors"]
         if report["warnings"]:
             fact.setdefault("warnings", []).extend(report["warnings"])
-        if "rule_id" not in original:
+        if "rule_id" not in original and "views" not in original:
             fact["rule_from"] = "headers"
         missing = [w for w in fact.get("warnings", []) if w["code"] == "quantity_assumed"]
         if missing:

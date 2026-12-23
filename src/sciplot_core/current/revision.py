@@ -1,5 +1,6 @@
 """One sample, explicit targets, one guarded project write."""
 
+from sciplot_core.plot_grammar.views import layers as all_layers
 from . import project
 from .linked import include_sheets, pair, source_label, register
 from .observations import differences, grid_row, statistic_changes, summarize
@@ -73,9 +74,7 @@ def _category_change(fig, old, src, hit, a, b):
     }
     old["boxes"][category] = summary
     layer = next(
-        item
-        for item in fig["spec"]["views"][0]["layers"]
-        if item["dataset_id"] == old["dataset_id"]
+        item for item in all_layers(fig["spec"]) if item["dataset_id"] == old["dataset_id"]
     )
     mark = next(m for m in layer["marks"] if m["type"] == "boxplot" and m["position"] == i + 1)
     mark["summary"] = summary
@@ -106,6 +105,33 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     sid = hit["dataset_id"]
     old = next(s for s in fig["sources"] if s["dataset_id"] == sid)
     original = fig["datasets"][sid]
+    if "bindings" in fig:
+        if "statistic_role" in old:
+            raise ValueError("Replace joint statistics by binding ID with both tables.")
+        from .view_graph import rebind
+
+        patch = {k: v for k, v in prepared.items() if k != "script"}
+        rebind(
+            fig,
+            doc,
+            dict(
+                bindings={old["binding_id"]: patch},
+                **({"script": prepared["script"]} if "script" in prepared else {}),
+            ),
+            cache,
+        )
+        new = fig["datasets"][sid]
+        if original == new:
+            if allow_equal:
+                return None
+            raise ValueError("No measurement changed for this target.")
+        return dict(
+            hit,
+            before=_facts(original, None),
+            after=_facts(new, None),
+            new_file=next(s["file"] for s in fig["sources"] if s["dataset_id"] == sid),
+            new_script=fig["script"],
+        )
     name, rule = rule_for(fig["rule_id"])
     opts = dict(prepared)
     if "boxes" in old and "link" not in old:
@@ -179,7 +205,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     else:
         same = all(a[k]["values"] == b[k]["values"] for k in a)
     if "model_span" in old.get("link", {}):
-        layer = next(x for x in fig["spec"]["views"][0]["layers"] if x["dataset_id"] == sid)
+        layer = next(x for x in all_layers(fig["spec"]) if x["dataset_id"] == sid)
         span = old["link"]["model_span"]
         if layer["model_span"] != span:
             category_change["delta"] = {"model_span": [layer["model_span"], span]}
@@ -199,9 +225,7 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
             if key in src:
                 old[key] = src[key]
     if "boxes" in src and "link" in old or "z" in b:
-        layer = next(
-            layer for layer in fig["spec"]["views"][0]["layers"] if layer["dataset_id"] == sid
-        )
+        layer = next(layer for layer in all_layers(fig["spec"]) if layer["dataset_id"] == sid)
         for mark in layer["marks"]:
             if mark["type"] == "boxplot":
                 mark["summary"] = src["boxes"][sample_id]
@@ -291,7 +315,10 @@ def review(edit, request, changed, details, extra):
                 **new,
                 "change_kinds": change_kinds(old, new),
                 "warnings": warnings,
-                "domains": {s["dimension"]: s["domain"] for s in fig["spec"]["scales"]},
+                "domains": {
+                    s["id"] if "bindings" in fig else s["dimension"]: s["domain"]
+                    for s in fig["spec"]["scales"]
+                },
             }
         )
     from .external_stats import pending

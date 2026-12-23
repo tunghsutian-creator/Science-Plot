@@ -1,5 +1,7 @@
 """Workbook projections from saved numbers; read-only comparisons of explicit regions."""
 
+from sciplot_core.plot_grammar.views import sole_view
+from sciplot_core.plot_grammar.views import unique_bindings
 from itertools import chain, zip_longest
 from math import isclose
 from pathlib import Path
@@ -54,13 +56,18 @@ def block(fig, region=None, *, observations_only=False):
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
 
+    if "bindings" in fig:
+        from .observations import graph_rows
+
+        yield from graph_rows(fig)
+        return
     if "composition" in fig:
         from .observations import composite_rows
 
         yield from composite_rows(fig)
         return
     region = region or {}
-    view = fig["spec"]["views"][0]
+    view = sole_view(fig["spec"])
     from .observations import measured_sources
 
     sources = measured_sources(fig) if observations_only else fig["sources"]
@@ -341,6 +348,9 @@ def audit(path, workbook, mapping):
 
 def sheet_rows(code, fig):
     yield [code, fig["name"]]
+    if "bindings" in fig:
+        yield from block(fig)
+        return
     src = fig["sources"][0]
     if (
         src.get("link", {}).get("row_samples")
@@ -357,7 +367,7 @@ def sheet_rows(code, fig):
                 "Sample ID",
                 "Condition",
                 "Statistic",
-                fig["spec"]["views"][0]["axes"][1]["label"],
+                sole_view(fig["spec"])["axes"][1]["label"],
             ]
             for s in fig["sources"]:
                 stats = s["mean_evidence"]
@@ -371,7 +381,7 @@ def sheet_rows(code, fig):
         return
     from .samples import identities
 
-    for layer, s in zip(data_layers(fig["spec"]["views"][0]), fig["sources"], strict=True):
+    for layer, s in unique_bindings(fig):
         cols = fig["datasets"][s["dataset_id"]]["columns"]
         keys = [k for k in ("x", "y", "y_low", "y_high", "z", "c", "upper", "group") if k in cols]
         yield [layer["label"], s["y_quantity"]]

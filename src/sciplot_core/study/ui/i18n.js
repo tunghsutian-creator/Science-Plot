@@ -151,6 +151,7 @@ const english={
   "图例": "Legend",
   "坐标轴": "Axes",
   "放大窗": "Inset",
+  "辅助线": "Guides",
   "定点批注": "Pin",
   "从最近论文移除": "Remove from recent papers",
   "无效矢量图": "Invalid SVG",
