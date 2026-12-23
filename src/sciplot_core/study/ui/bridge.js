@@ -218,6 +218,7 @@ async function renderApp(ticket) {
   }
   const groups=study.grid.filter(g=>g.panels.length)
   const group=groups.find(g=>g===study.grid[groupIndex])||groups[0]
+  slides=group ? group.panels.map(p=>p.name) : []
   if(!group){
     content.innerHTML=`<div class="empty">${study.reviews.length?t('请在待审中核对建图方案'):t('等待建图')}</div>`;return
   }
@@ -234,11 +235,11 @@ async function renderApp(ticket) {
   }
 }
 let slides=[],writing=Promise.resolve(),writeCount=0
-function openDetail(name,order) {
+function openDetail(name,order=slides) {
   if(!name)return
   selected=name
   $('#notice').textContent=''
-  slides=order||study.grid.flatMap(g=>g.panels.map(p=>p.name))
+  slides=order
   presentApp.show(study,name,slides)
   if(writeCount||study.context.selected_panel!==name){
     const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
@@ -246,7 +247,7 @@ function openDetail(name,order) {
   }
 }
 const presentApp=lightbox({
-  step:delta=>openDetail(slides[slides.indexOf(selected)+delta],slides),
+  step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
   async image(panel){
     const target=paper, request=epoch, parts=[]
     let vector_cursor
@@ -271,9 +272,11 @@ async function appError(err,request){
     reviewGrid=study.grid_hash
     show(mode)
     if($('#viewer').open){
-      const names=new Set(study.grid.flatMap(g=>g.panels.map(p=>p.name)))
-      slides=slides.filter(n=>names.has(n))
-      if(names.has(selected))presentApp.show(study,selected,slides)
+      if(mode==='compose'){
+        const names=new Set(study.grid.flatMap(g=>g.panels.map(p=>p.name)))
+        slides=slides.filter(n=>names.has(n))
+      }
+      if(slides.includes(selected))presentApp.show(study,selected,slides)
       else $('#viewer').close()
     }
   }

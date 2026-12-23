@@ -16,7 +16,7 @@ let historical, state, timer, busy = false, refreshing = false, pending = false,
 const operations = new Set()
 let navigation=0
 let redrawGallery=false, settling=0
-let tab = 'figures', mode = 'curtain', reviewId, current
+let tab = 'figures', mode = 'curtain', reviewId, current, opener
 let expanded = false, scope = 'all', query = '', collapsed = false, visible = [], slides = []
 const flags = new Set()
 const feedback = new Map()
@@ -113,7 +113,7 @@ async function refresh() {
     $('#folder').value=''
     tab='figures'
     mode='curtain'
-    historical=reviewId=current=rebuildIssue=null
+    historical=reviewId=current=opener=rebuildIssue=null
     expanded=collapsed=redrawGallery=false
     scope='all'
     query=''
@@ -182,9 +182,9 @@ $('#upstream').onclick=e=>{
     }
   })
 }
-function render() {
+function render(focus = document.activeElement.dataset) {
   const field = document.activeElement
-  const focus = field.dataset.panel
+  const previous = visible
   const editing = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
   const {title,reviews} = state
   document.title = title + ' · SciPlot'
@@ -198,9 +198,6 @@ function render() {
   const groups=state.grid.filter(g=>g.panels.length)
   const scopes=groups.some(isSI)&&groups.some(g=>!isSI(g))
   if(!scopes)scope='all'
-  const todos=groups.reduce((n,g)=>n+g.panels.filter(p=>annotated(p.name)).length,0)
-  if(!todos)flags.delete('note')
-  if(!state.locked_panels.length)flags.delete('lock')
   const tools=$('#tools')
   tools.hidden = tab !== 'figures' || !groups.length
   tools.innerHTML=icon('search')
@@ -211,7 +208,7 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
   const offset = $('.jumps')?.scrollLeft || 0
   redrawGallery=tab==='figures'&&viewer.open
-  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures(scopes,todos)
+  if (tab==='figures'&&!redrawGallery) main.innerHTML = figures(scopes)
   if(tab==='compose'&&!viewer.open) mountComposer(main,state,{
     image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
@@ -226,53 +223,79 @@ function render() {
     slides = slides.filter(group)
     inspect()
   }
-  if (focus) tileFor(focus)?.focus({preventScroll:true})
+  if (tab==='figures' && !viewer.open) restoreFocus(focus,previous)
   const next = editing && !viewer.open && document.getElementById(field.id)
   if (next && next.selectionStart !== null) {
     next.focus({preventScroll:true})
     next.setSelectionRange(field.selectionStart,field.selectionEnd)
   }
 }
-const tileFor = name => document.querySelector(`[data-panel="${CSS.escape(name)}"]`)
-function matches(g, p) {
-  if (flags.has('note') && !annotated(p.name) || flags.has('lock') && !locked(p.name)) return false
-  const normalize = s => s.toLowerCase().replace(/\s+/g,'')
-  return !query || normalize([g.title,g.id,p.name,p.rule_id,note(p.name),...pins(p.name).map(pin=>pin.text),...p.samples,
-    ...p.samples.map(id => state.samples[id]?.label)].join(' ')).includes(normalize(query))
+function restoreFocus(focus,previous) {
+  const key = focus.action==='reset' ? 'action' : ['scope','flag','panel'].find(k=>focus[k])
+  if (!key) return
+  let target = main.querySelector(`[data-${key}="${CSS.escape(focus[key])}"]`)
+  if (!target && key==='panel') {
+    const index = Math.min(previous.indexOf(focus.panel),visible.length-1)
+    target = main.querySelectorAll('[data-panel]')[index]
+  }
+  const next = target || main.querySelector('[data-action=reset]') || $('#tools')
+  next.focus({preventScroll:true})
+}
+const normalize = s => s.toLowerCase().replace(/\s+/g,'')
+function matches(g, p, text) {
+  if (flags.has('lock') && !locked(p.name)) return false
+  return !text || normalize([g.title,g.id,p.name,p.rule_id,note(p.name),...pins(p.name).map(pin=>pin.text),...p.samples,
+    ...p.samples.map(id => state.samples[id]?.label)].join(' ')).includes(text)
 }
 function gallery() {
   visible = []
+  const text = normalize(query)
+  let todos = 0
+  const jumps = []
   const items = [false,true].map(si => {
     if (scope !== 'all' && si !== (scope === 'si')) return ''
     const canFold = si && !query && !flags.size
     const fold = canFold && collapsed
-    const groups = state.grid.map((g,i) => ({
-      ...g, index:i, panels:isSI(g) === si ? g.panels.filter(p => matches(g,p)) : []
-    })).filter(g => g.panels.length)
+    const groups = state.grid.flatMap((g,index) => {
+      if (isSI(g)!==si) return []
+      const matching = g.panels.filter(p=>matches(g,p,text))
+      const noted = matching.filter(p=>annotated(p.name))
+      todos += noted.length
+      const panels = flags.has('note') ? noted : matching
+      return panels.length ? [{...g,index,panels}] : []
+    })
     if (!groups.length) return ''
-    if (!fold) visible.push(...groups.flatMap(g => g.panels.map(p => p.name)))
+    if (!fold) for (const g of groups) {
+      visible.push(...g.panels.map(p=>p.name))
+      jumps.push(`<button data-jump="${g.index}" title="${html(g.title)}">${html(label(g))}</button>`)
+    }
     const toggle = canFold ? `<button data-action="fold" aria-expanded="${!fold}">
       ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
     return `<section class="group">${toggle}${fold ? '' : panelsView(groups,state)}</section>`
   }).join('')
-  if (!state.figure_count) return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
-  return items || `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
+  return {
+    galleryContent:items || `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`,
+    jumps:jumps.length>1 ? `<div class="jumps">${jumps.join('')}</div>` : '',
+    buttons:['note','lock'].filter(k=>flags.has(k)||(k==='note'?todos:state.locked_panels.length))
+      .map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? t('待 AI 修改')+' '+todos : t('已锁定')}</button>`).join('')
+  }
 }
-function figures(scopes,todos) {
-  if(!state.figure_count)return gallery()
-  const jumps=state.grid.map((g,i)=>!g.panels.length||isSI(g)!==(scope==='si') ? '' :
-    `<button data-jump="${i}" title="${html(g.title)}">${html(label(g))}</button>`).filter(Boolean)
+function figures(scopes) {
+  if (!state.figure_count) {
+    visible = []
+    return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
+  }
+  const {galleryContent,jumps,buttons} = gallery()
   const filtered = query || flags.size || scope!=='all'
-  const galleryContent=gallery()
-  const toolbar = expanded || scopes || jumps.length>1 || todos || state.locked_panels.length || filtered
+  const toolbar = expanded || scopes || jumps || buttons || filtered
   if(!toolbar)return `<div id="groups">${galleryContent}</div>`
   return `<div class="toolbar row ${expanded ? 'expanded' : ''}">
     ${scopes?`<div class="scope">${Object.entries({all:t('全部'),body:t('正文'),si:'SI'}).map(([id,text]) =>
       `<button data-scope="${id}" aria-pressed="${scope===id}">${text}</button>`).join('')}</div>`:''}
-    ${jumps.length>1?`<div class="jumps">${jumps.join('')}</div>`:''}
+    ${jumps}
     <div class="filters">
       ${expanded?`<label class="search">${icon('search')}<input id="search" type="search" aria-label="${t('搜索分图')}" placeholder="${t('搜索分图')}" title="${t('搜索分图（/）')}" value="${html(query)}"></label>`:''}
-      ${['note','lock'].filter(k=>k==='note'?todos:state.locked_panels.length).map(k => `<button data-flag="${k}" aria-pressed="${flags.has(k)}">${icon(k)}${k==='note' ? t('待 AI 修改')+' '+todos : t('已锁定')}</button>`).join('')}
+      ${buttons}
     </div>
     ${!expanded && filtered && visible.length?`<button class="clear" data-action="reset">${t('清除筛选')}</button>`:''}</div><div id="groups">${galleryContent}</div>`
 }
@@ -292,19 +315,23 @@ function inspect() {
 }
 function openPanel(name,order=visible) {
   if(!name||!group(name))return
-  if(!viewer.open)slides=order.slice()
+  if(!viewer.open){
+    slides=order.slice()
+    opener=name
+  }
   current=name
   inspect()
   if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
 viewer.onclose=()=>{
   if(viewer.open)return
-  if(redrawGallery)render()
+  if(redrawGallery)render({panel:opener})
+  else if(tab==='figures')restoreFocus({panel:opener},visible)
   if(tab==='compose'){
     if(main.dataset.grid!==state.grid_hash||main.dataset.generation!==String(state.generation))render()
     main.querySelector('.slot[aria-pressed=true]')?.focus({preventScroll:true})
-  }else tileFor(current)?.focus({preventScroll:true})
-  current=null
+  }
+  current=opener=null
 }
 document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
@@ -440,9 +467,17 @@ function filter() {
   window.scrollTo(0,0)
 }
 function search(field) {
+  if (query===field.value) return
   query = field.value
   $('#tools').classList.toggle('filtered',!!(query || flags.size || scope !== 'all'))
-  $('#groups').innerHTML = gallery()
+  // Keep the native search editor and its undo history intact.
+  const {galleryContent,jumps,buttons} = gallery()
+  const filters = $('.filters')
+  $('.jumps')?.remove()
+  filters.insertAdjacentHTML('beforebegin',jumps)
+  filters.querySelectorAll('[data-flag]').forEach(button=>button.remove())
+  filters.insertAdjacentHTML('beforeend',buttons)
+  $('#groups').innerHTML = galleryContent
   window.scrollTo(0,0)
 }
 document.addEventListener('input',e => {
@@ -510,26 +545,23 @@ document.addEventListener('click',e => {
     else flags.add(flag)
     return filter()
   }
-  if (action==='reset' || jump) {
+  if (jump) {
+    const tile = $('#g'+jump)
+    tile.scrollIntoView()
+    tile.focus({preventScroll:true})
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      tile.animate([{opacity:.5},{opacity:1}],{duration:320})
+    return
+  }
+  if (action==='reset') {
     scope = 'all'
     query = ''
     flags.clear()
-    if (jump) {
-      if (isSI(state.grid[jump])) collapsed = false
-      expanded = false
-      render()
-      const tile = $('#g'+jump)
-      tile?.scrollIntoView()
-      tile?.focus({preventScroll:true})
-      if (tile && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-        tile.animate([{opacity:.5},{opacity:1}],{duration:320})
-    } else filter()
-    return
+    return filter()
   }
   if (action==='fold') {
     collapsed = !collapsed
-    $('#groups').innerHTML = gallery()
-    return
+    return render()
   }
   if (button.dataset.version) {
     const {version:id,diff:name} = button.dataset
