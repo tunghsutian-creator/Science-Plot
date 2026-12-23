@@ -166,7 +166,12 @@ def test_matrix(name, tmp_path, monkeypatch):
     with publication.worker() as worker:
         report, svg, pdf = render(fig, worker)
     assert report["publication_qa"] == report["scientific_audit"] == "passed"
+    measurement = report["measurement"]
+    assert measurement["ir_hash"] == ir["ir_hash"]
+    assert measurement["labels"] and all(t["width_mm"] > 0 for t in measurement["labels"])
+    assert all(pair["deficit_mm"] == 0 for pair in measurement["pairs"])
     if len(ir["views"]) > 1:
+        assert measurement["minimum_mm"] >= 1.5
         assert b"view-main--" in svg
     target = tmp_path / "Paper.sciplot"
     project.save(target, doc)
@@ -373,3 +378,52 @@ def test_explicit_binding_and_bar_key(tmp_path):
     _, fig = make(req)
     with publication.worker() as worker:
         assert render(fig, worker)[0]["publication_qa"] == "passed"
+
+
+def test_joint_replacement_rechecks_boxes(tmp_path):
+    req = synthetic(tmp_path)["hidden"]
+    req["views"][-1]["projection"] = dict(bar=False, errorbar=False, box=True)
+    stats = req["bindings"]["stats"]
+    stats["boxes"] = {
+        sid: dict(
+            whisker_low=mu - s,
+            q1=mu - s / 2,
+            median=mu,
+            q3=mu + s / 2,
+            whisker_high=mu + s,
+            mean=mu,
+        )
+        for sid, mu, s in [("A", 4, 1), ("B", 7, 2)]
+    }
+    doc, fig = make(req)
+    original = figure.token(fig)
+    raw = tmp_path / "raw.csv"
+    wide = tmp_path / "wide.csv"
+    raw.write_text(
+        raw.read_text().replace("A1,3", "A1,4").replace("A2,4", "A2,5").replace("A3,5", "A3,6")
+    )
+    wide.write_text(wide.read_text().replace("A,4,1", "A,5,1"))
+    patch = dict(summary=dict(source=str(wide)), replicates=dict(source=str(raw)))
+
+    def replace_sources(**options):
+        service.replace_measurements(fig, doc, dict(bindings=dict(stats=options)), {})
+
+    with pytest.raises(ValueError, match="together"):
+        replace_sources(summary=patch["summary"])
+    with pytest.raises(ValueError, match="updated external boxes"):
+        replace_sources(**patch)
+    with pytest.raises(ValueError, match="External box"):
+        replace_sources(**patch, boxes=stats["boxes"])
+    assert figure.token(fig) == original
+    boxes = deepcopy(stats["boxes"])
+    boxes["A"] = {k: v + 1 for k, v in boxes["A"].items()}
+    replace_sources(**patch, boxes=boxes)
+    figure.fit(fig)
+    child = next(v for v in figure.compile_plot(fig)["views"] if v["id"] == "view:bar")
+    assert [
+        m["summary"]["mean"]
+        for layer in child["layers"]
+        for m in layer["marks"]
+        if m["type"] == "boxplot"
+    ] == [5, 7]
+    assert figure.token(fig)["scientific_hash"] != original["scientific_hash"]

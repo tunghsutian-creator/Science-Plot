@@ -106,15 +106,32 @@ def structural_publication_qa(
                 or other["view_id"] in lineage[panel["view_id"]]
             ):
                 continue
-            if _overlap(panel["cell_mm"], other["cell_mm"], 1e-7):
-                hard.append(_issue("panel_overlap", panel["view_id"], other_id=other["view_id"]))
-            if _overlap(panel["plot_mm"], other["plot_mm"], 1e-7):
-                hard.append(
-                    _issue("plot_area_overlap", panel["view_id"], other_id=other["view_id"])
+            for key, code in (("cell_mm", "panel_overlap"), ("plot_mm", "plot_area_overlap")):
+                distance = _rectangle_gap(panel[key], other[key])
+                if distance < -1e-7:
+                    hard.append(
+                        _issue(
+                            code,
+                            panel["view_id"],
+                            other_id=other["view_id"],
+                            gap_mm=distance,
+                            threshold_mm=0,
+                            deficit_mm=-distance,
+                        )
+                    )
+            if (
+                not (
+                    panel.get("parent_view")
+                    or other.get("parent_view")
+                    or panel.get("break_axis")
+                    or other.get("break_axis")
                 )
-            if panel["column"] == other["column"] and (
-                abs(panel["plot_mm"][0] - other["plot_mm"][0]) > 1e-7
-                or abs(panel["plot_mm"][2] - other["plot_mm"][2]) > 1e-7
+                and panel["column"] == other["column"]
+                and panel.get("row") != other.get("row")
+                and (
+                    abs(panel["plot_mm"][0] - other["plot_mm"][0]) > 1e-7
+                    or abs(panel["plot_mm"][2] - other["plot_mm"][2]) > 1e-7
+                )
             ):
                 soft.append(
                     _issue(
@@ -219,14 +236,23 @@ def native_publication_qa(
             hard.append(_issue(code, semantic_id, bounds_mm=bounds, allowed_bounds_mm=allowed))
     for index, first in enumerate(usable):
         for second in usable[index + 1 :]:
-            if first["semantic_id"] == second["semantic_id"] or not _overlap(
-                first["bounds_mm"], second["bounds_mm"], 0.30
-            ):
+            if first["semantic_id"] == second["semantic_id"] and first["role"] != "tick_label":
+                continue
+            distance = _rectangle_gap(first["bounds_mm"], second["bounds_mm"])
+            if distance >= -0.30:
                 continue
             # Glyph bounding boxes overlap deterministically; legibility remains
             # a soft judgement because sparse glyphs can share empty box space.
             soft.append(
-                _issue("text_collision", first["semantic_id"], other_id=second["semantic_id"])
+                _issue(
+                    "text_collision",
+                    first["semantic_id"],
+                    other_id=second["semantic_id"],
+                    gap_mm=distance,
+                    threshold_mm=-0.30,
+                    deficit_mm=-distance - 0.30,
+                    labels=[item.get("text", "") for item in (first, second)],
+                )
             )
     if data_points is not None or data_geometry is not None:
         from sciplot_core.plot_grammar.mark_geometry import geometry_intersects_box
@@ -294,3 +320,170 @@ def native_publication_qa(
             "Legend/annotation data collision was not evaluated without native point geometry."
         )
     return report
+
+
+def _rectangle_gap(first, second):
+    a, b, w, h = first
+    x, y, u, v = second
+    dx, dy = max(a - x - u, x - a - w), max(b - y - v, y - b - h)
+    return math.hypot(max(0, dx), max(0, dy)) if dx > 0 or dy > 0 else max(dx, dy)
+
+
+def _plot_edges(view):
+    """Visible axis/frame strokes and outward tick extents in page millimetres."""
+    from .decorations import PT_MM
+
+    axes = {a["side"]: a for a in view["axes"]}
+    result = {}
+    thickness = max(a["style"]["line_width_pt"] for a in axes.values()) * PT_MM / 2
+    for side, visible in view["container"]["frame_sides"].items():
+        axis = axes.get(side)
+        width = thickness if visible else 0.0
+        identity = view["id"] + ":frame:" + side
+        outer = width
+        if axis and axis["visible"]:
+            identity = axis["id"]
+            style = axis["style"]
+            major = (
+                style["tick_length_pt"] if axis["ticks"] and axis.get("ticks_visible", True) else 0
+            )
+            minor = (
+                style["minor_tick_length_pt"]
+                if axis["minor_ticks"] and style["minor_ticks_visible"]
+                else 0
+            )
+            length = PT_MM * max(major, minor)
+            if style["tick_direction"] == "out":
+                outer = max(width, length)
+            else:
+                width = max(width, length)
+        result[side] = (identity, width, outer)
+    return result
+
+
+def measure_views(ir, report, observations, ink):
+    """Compare complete measured envelopes against their true owners and peer ink."""
+    from itertools import combinations
+    from sciplot_core.rendering_contract.registry import render_value
+
+    views = {v["id"]: v for v in ir["views"]}
+    panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
+    legends = report.get("legend_clearance", {})
+    labels = []
+    envelopes = {}
+    edges = {}
+    pairs = []
+    for item in observations:
+        box = item["bounds_mm"]
+        labels.append(
+            dict(
+                id=item["semantic_id"],
+                view_id=item.get("view_id"),
+                role=item["role"],
+                text=item.get("text", ""),
+                bounds_mm=box,
+                width_mm=box[2],
+                height_mm=box[3],
+            )
+        )
+    for key, panel in panels.items():
+        sides = edges[key] = _plot_edges(views[key])
+        x, y, w, h = panel["plot_mm"]
+        left, top, right, bottom = (sides[side][2] for side in ("left", "top", "right", "bottom"))
+        boxes = [[x - left, y - top, w + left + right, h + top + bottom]]
+        boxes.extend(t["bounds_mm"] for t in labels if t["view_id"] == key)
+        if key in legends:
+            boxes.append(legends[key]["rect_mm"])
+        x = min(b[0] for b in boxes)
+        y = min(b[1] for b in boxes)
+        envelopes[key] = [
+            x,
+            y,
+            max(b[0] + b[2] for b in boxes) - x,
+            max(b[1] + b[3] for b in boxes) - y,
+        ]
+
+    def compare(a, b, kind, actual, threshold):
+        deficit = max(0.0, threshold - actual)
+        row = dict(
+            semantic_id=a,
+            other_id=b,
+            kind=kind,
+            gap_mm=round(actual, 6),
+            threshold_mm=threshold,
+            deficit_mm=round(deficit, 6),
+        )
+        pairs.append(row)
+        if deficit > 1e-6:
+            report["hard"].append(dict(code="view_clearance", **row))
+
+    for key, owner in ink.items():
+        x, y, w, h = owner.frame
+        obstacles = list(owner.per_mark())
+        for child, panel in panels.items():
+            if panel.get("parent_view") != key:
+                continue
+            rect = envelopes[child]
+            a, b, u, v = rect
+            distances = dict(left=a - x, top=b - y, right=x + w - a - u, bottom=y + h - b - v)
+            for side, (identity, radius, _) in edges[key].items():
+                compare(
+                    child,
+                    identity,
+                    "axis" if radius else "boundary",
+                    distances[side] - radius,
+                    owner.edge if radius else 0.0,
+                )
+            for ident, shape in obstacles:
+                compare(child, ident, "mark", shape.gaps(rect)[1], owner.gap)
+            if key in legends:
+                guide = next(
+                    (
+                        g["id"]
+                        for g in ir["guides"]
+                        if g.get("anchor_view", g.get("view_id")) == key and g["visible"]
+                    ),
+                    key + ":legend",
+                )
+                compare(
+                    child, guide, "legend", _rectangle_gap(rect, legends[key]["rect_mm"]), owner.gap
+                )
+            texts = {}
+            for label in labels:
+                if (
+                    label["view_id"] not in (key, None)
+                    or label["role"] == "legend"
+                    and key in legends
+                ):
+                    continue
+                target = label["id"]
+                texts[target] = min(
+                    texts.get(target, math.inf), _rectangle_gap(rect, label["bounds_mm"])
+                )
+            for target, distance in texts.items():
+                compare(child, target, "text", distance, owner.gap)
+    for a, b in combinations(panels, 2):
+        parent = panels[a].get("parent_view")
+        if parent != panels[b].get("parent_view"):
+            continue
+        if not parent and "stack" in ir.get("composite", {}):
+            # Adjacent facets intentionally share an axis. Text is still audited.
+            continue
+        gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
+        compare(
+            a, b, "sibling" if parent else "cell", _rectangle_gap(envelopes[a], envelopes[b]), gap
+        )
+    if len(panels) > 1:
+        for issue in report["soft"]:
+            if issue["code"] in {"text_collision", "legend_clearance"}:
+                report["hard"].append(issue)
+    report["checks"].append("measured_view_clearance")
+    report["status"] = "failed" if report["hard"] else "passed"
+    report["measurement"] = dict(
+        labels=labels,
+        envelopes_mm=envelopes,
+        pairs=pairs,
+        minimum_mm=min((p["gap_mm"] for p in pairs), default=None),
+        legend_clearance=legends,
+        renderer="veusz.native-text-bounds",
+    )

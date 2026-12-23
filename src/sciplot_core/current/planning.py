@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
-from . import external_stats, feedback, project, publication, width_repair
+from . import external_stats, feedback, project, publication, width_repair, measurement
+from sciplot_core.plot_layout.placements import candidates
 from .brief import brief
 from .contracts import _check_axis, quantity, rule_for
 from .figure import token
@@ -42,6 +43,8 @@ class Review:
     def error(self, exc, **fields):
         code = getattr(exc, "reason_code", None) or "invalid_figure"
         fields.update(getattr(exc, "axis_policy", {}))
+        if details := getattr(exc, "issues", None):
+            fields["failures"] = details
         self.issues.append(dict(self.panel, code=code, message=str(exc)[:280], **fields))
 
     def reject(self):
@@ -105,9 +108,9 @@ class Review:
         return True
 
     def blocked(self, item, cache):
+        """Check both coordinates even if one fails. Use the builder's frozen tables."""
         if "views" in item:
             return False
-        """Check both coordinates even if one fails. Use the builder's frozen tables."""
         if "rule_id" not in item and not self._identify(item, cache):
             return True
         name, rule = rule_for(item.get("rule_id"))
@@ -244,7 +247,9 @@ def _stamp(req, guards, figures):
     return project.digest([definition, snapshot, spec])[:24]
 
 
-def _draw(req, review, doc, guards, baseline, renderer):
+def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
+    indices = measurement.select(doc["figures"], stamp, plan) if plan is not None else None
+    verification = []
     project_file = "Paper.sciplot"
     rows = []
     with publication.publish(
@@ -261,6 +266,8 @@ def _draw(req, review, doc, guards, baseline, renderer):
             try:
                 with TemporaryDirectory(dir=stage) as tmp:
                     report = width_repair.render(fig, Path(tmp), renderer, watch)
+                    if indices is not None:
+                        verification.append(report["measurement"])
                     Path(tmp, "figure.pdf").rename(stage / pdf)
                 panel = Panel(fig)
                 preview = feedback.preview(panel, stage / pdf, report, watch, view)
@@ -276,6 +283,9 @@ def _draw(req, review, doc, guards, baseline, renderer):
                 height_mm=fig["height_mm"],
                 **preview,
             )
+            if "bindings" in fig:
+                row["views"] = fact["views"]
+                row["measurement"] = dict(report["measurement"], stage="verified_export")
             if watch:
                 observed = feedback.facts(panel, report, watch)
                 observed.pop("warnings", None)  # Already reported on the panel.
@@ -297,6 +307,8 @@ def _draw(req, review, doc, guards, baseline, renderer):
             rows.append(row)
         if review.issues:
             review.reject()
+        if indices is not None and measurement.receipt(stamp, indices, verification) != plan:
+            raise project.Conflict("Native geometry or rendering contract changed. Plan again.")
         gen = project.save(stage / project_file, doc)
     result = dict(project=project_file, figures=rows)
     if len(rows) == 1:
@@ -336,14 +348,22 @@ def prepare(source, req, *, renderer=None):
     external_stats.require_current(doc, added)
     _inputs(cache, guards)
     publication.recheck(guards)
-    if not drawing or "plan" in req:
-        stamp = _stamp(req, guards, added)
-        if drawing and req["plan"] != stamp:
-            raise project.Conflict("The drawing or its inputs changed. Plan again.")
+    stamp = _stamp(req, guards, added)
+    plan = req.get("plan")
+    if drawing and "plan" in req and not isinstance(plan, str):
+        raise project.Conflict("Invalid measurement receipt. Plan again.")
+    if not drawing or (plan is None and any(len(candidates(fig["spec"])) > 1 for fig in added)):
+        with publication.worker(renderer) as worker:
+            plan = measurement.inspect(added, review, worker, stamp)
+        publication.recheck(guards)
+        if review.issues:
+            if drawing:
+                review.reject()
+            return dict(ready=False, issues=review.issues, figures=review.facts)
     if drawing:
-        result = _draw(req, review, doc, guards, baseline, renderer)
+        result = _draw(req, review, doc, guards, baseline, renderer, stamp, plan)
     else:
-        result = dict(ready=True, figures=review.facts, plan=stamp)
+        result = dict(ready=True, figures=review.facts, plan=plan)
     if unused:
         result["unselected_records"] = unused
     return result

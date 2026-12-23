@@ -90,6 +90,8 @@ def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
         from sciplot_core.plot_grammar.current_view import crossing_warnings
 
         observed["layout"] = observed_layout(ir, qa)
+        if "measurement" in qa:
+            observed["measurement"] = dict(qa["measurement"], dpi=qa["dpi"], ir_hash=ir["ir_hash"])
         warnings.extend(crossing_warnings(ir))
     return {
         key: result[key]

@@ -28,7 +28,7 @@ def _read_ir(path: Path) -> tuple[dict[str, Any], str]:
 
 @contextmanager
 def _audited_candidate(
-    ir: dict[str, Any], candidate: Path, *, watch=None
+    ir: dict[str, Any], candidate: Path, *, watch=None, measuring=False
 ) -> Iterator[tuple[Any, dict[str, Any], str]]:
     """Audit the serialized native candidate, not the reference used to create it."""
     from sciplot_core.studio_core.runtime import load_renderer
@@ -62,7 +62,7 @@ def _audited_candidate(
 
         with colorbar_resolution(ir):
             qa = native_publication_qa(ir, loaded, **({"watch": watch} if watch else {}))
-            if audit["status"] != "passed" or qa["status"] != "passed":
+            if audit["status"] != "passed" or (not measuring and qa["status"] != "passed"):
                 raise ValueError(
                     f"Native audit or layout check failed: {audit.get('status')}, {qa.get('hard')}"
                 )
@@ -77,6 +77,21 @@ def _audited_candidate(
     finally:
         if existing is None:
             app.quit()
+
+
+def measure_panel(ir_path):
+    """Measure a reloaded native document. No image, PDF or project is published."""
+    ir, sha = _read_ir(ir_path)
+    with TemporaryDirectory(dir=ir_path.parent) as tmp:
+        with _audited_candidate(ir, Path(tmp) / "probe.vsz", measuring=True) as (_, result, _):
+            if file_sha256(ir_path) != sha:
+                raise ValueError("The input changed during measurement.")
+            return dict(
+                kind="sciplot_measurement",
+                ir_hash=ir["ir_hash"],
+                scientific_hash=ir["scientific_hash"],
+                **result,
+            )
 
 
 def render_panel_pdf(

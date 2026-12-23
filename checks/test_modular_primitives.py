@@ -82,6 +82,8 @@ def test_plate_native_size(tmp_path, worker, w, h, col, span, tracks):
         with pytest.raises(ValueError, match="exact slot"):
             composer.compose(grid, "Fig1", cells, doc)
     composer.compose(grid, "Fig1", cells, doc, tracks=tracks)
+    expected_tracks = tracks or dict(columns_mm=[30] * 6, rows_mm=[55] * 3, auto_rows=True)
+    assert grid[0]["tracks"] == expected_tracks
     composer.validate(grid, doc)
     items = plates.planned(grid)["1"]
     cell = next(c for _, c in items if c["kind"] == "panel")

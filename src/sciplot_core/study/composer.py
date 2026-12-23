@@ -46,8 +46,12 @@ def sizes(doc):
     }
 
 
-def axes(tracks):
-    if not isinstance(tracks, dict) or tracks.keys() - {"columns_mm", "rows_mm"}:
+def extensible(tracks):
+    return "rows_mm" not in tracks or tracks.get("auto_rows", False)
+
+
+def axes(tracks, *, capacity=False):
+    if not isinstance(tracks, dict) or tracks.keys() - {"columns_mm", "rows_mm", "auto_rows"}:
         raise ValueError("Supply columns_mm and/or rows_mm.")
     for key, maximum in (("columns_mm", 1000), ("rows_mm", 5500)):
         if key in tracks:
@@ -59,7 +63,23 @@ def axes(tracks):
                 or fsum(values) > maximum
             ):
                 raise ValueError(f"Invalid {key}. Use positive millimetres within {maximum} mm.")
-    return tracks.get("columns_mm", DEFAULT_COLUMNS), tracks.get("rows_mm", DEFAULT_ROWS)
+    columns = tracks.get("columns_mm", DEFAULT_COLUMNS)
+    rows = tracks.get("rows_mm", DEFAULT_ROWS)
+    if "auto_rows" in tracks and tracks["auto_rows"] is not True:
+        raise ValueError("Declare row heights to fix a grid.")
+    if capacity and extensible(tracks):
+        rows = (*rows, *DEFAULT_ROWS[len(rows) :])
+    return columns, rows
+
+
+def stored_tracks(plate, tracks):
+    """Persist the actual dimensions, including the default editable grid."""
+    columns, rows = axes(tracks, capacity=True)
+    height = max(bounds(c)[0] for c in plate)
+    result = dict(columns_mm=list(columns), rows_mm=list(rows[:height]))
+    if extensible(tracks):
+        result["auto_rows"] = True
+    return result
 
 
 def span(values, start, length):
@@ -73,7 +93,7 @@ def span(values, start, length):
 
 
 def slot(dimensions, name, x, y, tracks):
-    columns, rows = axes(tracks)
+    columns, rows = axes(tracks, capacity=True)
     width, height = dimensions[name]
     return span(columns, x, width), span(rows, y, height)
 
@@ -123,8 +143,9 @@ def layout(cells, dimensions, tracks=None):
     taken = set()
     used = set()
     tracks = {} if tracks is None else tracks
-    columns, rows = axes(tracks)
-    height = len(rows) if "rows_mm" in tracks else 3
+    columns, rows = axes(tracks, capacity=True)
+    height = 3 if extensible(tracks) else len(rows)
+    paired = tuple(columns) == DEFAULT_COLUMNS
     for src in cells:
         y, x = src["row"], src["col"]
         if (
@@ -178,9 +199,7 @@ def layout(cells, dimensions, tracks=None):
                 c = cell(
                     y,
                     x,
-                    2
-                    if "columns_mm" not in tracks and x % 2 == 0 and (y, x + 1) not in taken
-                    else 1,
+                    2 if paired and x % 2 == 0 and (y, x + 1) not in taken else 1,
                 )
                 result.append(c)
                 taken.update(coordinates(c))
@@ -190,11 +209,12 @@ def layout(cells, dimensions, tracks=None):
 def validate(grid, doc):
     dimensions = sizes(doc)
     for group in grid:
-        if "tracks" in group and ("plate" not in group or not group["tracks"]):
-            raise ValueError("Tracks require a plate.")
-        if (
-            "plate" in group
-            and layout(group["plate"], dimensions, group.get("tracks")) != group["plate"]
+        if ("tracks" in group) != ("plate" in group):
+            raise ValueError("Every composed plate needs its physical tracks.")
+        if "plate" in group and (
+            not group["plate"]
+            or layout(group["plate"], dimensions, group["tracks"]) != group["plate"]
+            or stored_tracks(group["plate"], group["tracks"]) != group["tracks"]
         ):
             raise ValueError("Incomplete plate geometry.")
     check_unique(grid)
@@ -226,10 +246,7 @@ def compose(grid, group, cells, doc, *, tracks=None):
     if tracks is None:
         tracks = target.get("tracks", {})
     target["plate"] = layout(cells, sizes(doc), tracks)
-    if tracks:
-        target["tracks"] = tracks
-    else:
-        target.pop("tracks", None)
+    target["tracks"] = stored_tracks(target["plate"], tracks)
     check_unique(grid)
     return target["plate"]
 
@@ -286,6 +303,7 @@ def save(study, data):
             if cells == plate:
                 return dict(grid_hash=base, cells=group.get("plate", []))
             group["plate"] = cells
+            group["tracks"] = stored_tracks(cells, group.get("tracks", {}))
             check_unique(grid)
         else:
             cells = compose(grid, data["group"], data["cells"], doc)
@@ -300,12 +318,15 @@ def save(study, data):
 def edit(plate, dimensions, action, ids, *, panel=None, note="", tracks=None):
     """Apply one operation to a complete, validated plate."""
     tracks = {} if tracks is None else tracks
-    if "rows_mm" in tracks and action in {"trim", "append"}:
+    if not extensible(tracks) and action in {"trim", "append"}:
         raise ValueError("Change rows_mm to resize a fixed grid.")
     height = max(bounds(c)[0] for c in plate)
     if action == "append":
+        columns, _ = axes(tracks)
         return layout(
-            plate + [cell(height, 0, 1 if "columns_mm" in tracks else 2)], dimensions, tracks
+            plate + [cell(height, 0, 2 if tuple(columns) == DEFAULT_COLUMNS else 1)],
+            dimensions,
+            tracks,
         )
     if action == "trim":
         if height <= 3 or any(

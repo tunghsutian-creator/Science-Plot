@@ -110,7 +110,7 @@ sciplot study . --request '{"op":"impact","raw_id":"test"}' --json
 
 行距 2.5 mm，三行整页 180 × 170 mm。跨行图顶对齐，保留 110 mm 原高。导出裁掉末尾全空行，其余每格依阅读顺序编号，包括空白与占位。默认网格仅放右下角时编号为 i。
 
-AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实际图号替换。行列从零开始，默认每列 30 mm，每行 55 mm。可在 compose 中与 cells 同级指定 `"tracks":{"columns_mm":[33.125,89.375,48.75],"rows_mm":[54.75]}`，按连续列宽与行高之和精确放入分图，槽位不合则拒绝。省略 tracks 沿用本组设置，空对象恢复默认网格。缺省位置补空，每张图只能用一次。分图省略跨度，外部占位用 `col_span` 和 `row_span`。
+AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实际图号替换。行列从零开始，默认每列 30 mm，每行 55 mm。可在 compose 中与 cells 同级指定 `"tracks":{"columns_mm":[33.125,89.375,48.75],"rows_mm":[54.75]}`，按连续列宽与行高之和精确放入分图，槽位不合则拒绝。省略 tracks 沿用本组设置，空对象恢复默认网格。保存后每张拼版都有完整的 columns_mm 和 rows_mm。省略行高时 auto_rows 标记允许在工作台加减行。缺省位置补空，每张图只能用一次。分图省略跨度，外部占位用 `col_span` 和 `row_span`。
 
 ```json
 {"op":"propose","kind":"compose","group":"Fig1","cells":[

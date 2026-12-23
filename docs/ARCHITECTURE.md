@@ -83,7 +83,7 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。冷启动在缓存锁内按原分图渲染，核对 IR 与审计结果后原子发布。重复打开、下载和导出复用同一产物。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，旧版 SVG 缓存首次读取时原位升级，无需重绘。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
 
-`study/composer.py` 管理 30 × 55 mm 网格。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
+`study/composer.py` 将列宽和行高以毫米写入 `study.json`，默认网格为 30 × 55 mm。按连续轨道的宽高之和核对每张图的尺寸，允许小数轨道。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
 
 `study/exports.py` 固定工程版本和图组，安装前检查输入与目标目录摘要。`study/source_data.py` 将拼版编号映射到分图与试样级纯数据表。带清单的整稿交付仍由 `current/` 负责。`study/gc.py` 在采纳或同步的写锁内收集无引用输出，决议和提案目录回收在同一事务完成，历史快照上限 15 条。箱线图通过 `box.cap_fraction` 指定帽宽比例。
 
@@ -101,3 +101,11 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 Paper.sciplot、FigureSpec 和 PlotIR 只接受第 3 版。旧封装须重绘。普通图仍可直接给图种与表列，单图和显式视图图层都持有 binding_id。current/view_graph.py 将声明转为命名视图、数据引用、共享标度和图例成员。current/statistical_binding.py 校验分组和未舍入统计端点，汇总和重复值各自带来源行号。图例名、刻度名、样本身份和试样身份各自保存。隐藏的观测不参与绘图，仍进入数据审计和 Source Data。
 
 plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框。plot_grammar/composite.py 在 IR 封存之前展开分段与放大实例。原生进程读取已封存的视图、标度、绘制顺序及布局，不再改写 IR。按 binding_id 换表后共用来源的视图同步投影。原生 SVG 用视图和样本共同标识图层，工作台按相同标识存储批注。组合图使用现有审阅、锁定、版本及拼版事务。
+
+## 原生计划与交付复核
+
+`current/measurement.py` 为整张分图选择布局。固定位置只测一次。自动位置按同级序号错开四角，整图最多四轮，首个合格候选即停止。结构错误直接返回对象 ID 和原因。每轮通过 `Renderer.measure` 在隔离进程保存并回读临时 VSZ，校验原生文档和科学数据。测量不会创建交付物或填充导出缓存。
+
+`plot_backends/figure_qa.py` 按原生打印分辨率采集文字框。`plot_layout/publication.py` 合并绘图区、轴框、刻度、文字与图例得到视图包络。父图的每个可见图元复用 `Ink` 和 `Clearance` 的物理投影、线宽与线段距离，连续标量场保守占满父绘图区。对子图和父图的边、线段、标签、图例以及同级包络分别报告净距、阈值和缺口。原生试绘与成品核验共用这些检查。
+
+计划编号绑定输入文件、图形声明、渲染契约、选中的位置、IR 和实测结果。带编号的 draw 直接复用选中位置，并在临时交付目录中独立核对最终实测摘要。声明或输入变化、无可行候选、几何不一致时整批不发布。当前契约的回归见 `checks/test_native_plan.py` 和 `checks/test_view_graph.py`。

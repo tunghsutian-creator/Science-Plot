@@ -6,7 +6,7 @@ import sys
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import NativeCategoryOmission
 from sciplot_core.studio_core.runtime import load_renderer
-from .managed import render_panel_pdf
+from .managed import render_panel_pdf, measure_panel
 
 
 def main():
@@ -19,12 +19,16 @@ def main():
             job = decode_json(line)
             folder = Path(job["directory"])
             try:
-                result = render_panel_pdf(
-                    folder / "current.json",
-                    folder / "figure.pdf",
-                    tiff_300=folder / "figure.tiff" if job["tiff"] else None,
-                    watch=job.get("watch"),
-                    svg=job.get("svg"),
+                result = (
+                    measure_panel(folder / "current.json")
+                    if job.get("measure")
+                    else render_panel_pdf(
+                        folder / "current.json",
+                        folder / "figure.pdf",
+                        tiff_300=folder / "figure.tiff" if job["tiff"] else None,
+                        watch=job.get("watch"),
+                        svg=job.get("svg"),
+                    )
                 )
                 status = b"+"
             except NativeCategoryOmission as exc:

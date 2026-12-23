@@ -8,7 +8,7 @@
 {"op":"draw","figures":[{"name":"F","rule_id":"rheology_frequency_sweep","source":"sweep.csv","x":0,"y":3}],"out":"figure"}
 ```
 
-已知表头可用 guide 查询图种、图元、标准轴与尺度。只有确定测量意图后才用 template。已有处理表时直接用 plan 核对列、轴和偏好。单表单系列可省略 rule_id，由程序核对表头和单位。恰有两列默认顺序为 x、y，宽表要显式指定。只在唯一匹配时返回 rule_from=headers 和计划编号。核对实验类型后再按编号 draw。多个实验都符合时补充 rule_id，禁止猜测。guide 和 plan 均不出图、不写文件。
+已知表头可用 guide 查询图种、图元、标准轴与尺度。只有确定测量意图后才用 template。已有处理表时直接用 plan 核对列、轴和偏好。单表单系列可省略 rule_id，由程序核对表头和单位。恰有两列默认顺序为 x、y，宽表要显式指定。只在唯一匹配时返回 rule_from=headers 和计划编号。核对实验类型后再按编号 draw。多个实验都符合时补充 rule_id，禁止猜测。guide 只查询规则。plan 在隔离进程回读临时原生文档，返回原生文字与视图净距测量，不发布工程或图件。多视图的定位与测量字段见[独立绘图](standalone.md#核验布局)。
 
 ```jsonl
 {"op":"guide","x":"Frequency / Hz","y":"G″ / kPa"}

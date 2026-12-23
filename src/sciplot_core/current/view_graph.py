@@ -14,7 +14,7 @@ from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITI
 from . import themes
 from .panel import set_size, set_presentation
 from .prepare import only_keys, archive_script, COLUMNS
-from .statistical_binding import statistical_view, check_stats
+from .statistical_binding import statistical_view, check_box, check_stats
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
 
@@ -307,6 +307,8 @@ def assemble_views(req, doc, cache):
                 only_keys(entry, {"binding_id"})
             item["bindings"] = [entry["binding_id"] for entry in entries]
         placement = dict(item.get("placement", {}))
+        if "resolved_anchor" in placement:
+            raise ValueError("The planner owns resolved_anchor.")
         if "kind" in placement:
             hint = placement.pop("kind")
             if hint != ("inset" if "parent_view" in placement else "cell"):
@@ -473,8 +475,20 @@ def assemble_views(req, doc, cache):
     )
     if "panel_size" in req:
         set_size(fig, req["panel_size"])
-    fit(fig)
-    return fig
+    from sciplot_core.plot_layout.placements import candidates, resolve
+
+    options = candidates(spec)
+    for i, choice in enumerate(options):
+        resolve(spec, choice)
+        try:
+            fit(fig)
+            return fig
+        except ValueError as exc:
+            if (
+                i == len(options) - 1
+                or getattr(exc, "reason_code", "") != "figure_publication_qa_failed"
+            ):
+                raise
 
 
 def validate_graph(fig):
@@ -511,6 +525,14 @@ def validate_graph(fig):
             raise ValueError("Detached sample or specimen binding.")
         if "statistic_id" in source and records[source["statistic_id"]]["sample_id"] != sid:
             raise ValueError("Mismatched statistical group identity.")
+        if "statistic_id" in source:
+            record = records[source["statistic_id"]]
+            for mark in layer["marks"]:
+                if mark["type"] == "boxplot":
+                    expected = fig["bindings"][key.partition(":")[0]]["input"]["boxes"][sid]
+                    if mark["summary"] != expected:
+                        raise ValueError("Box projection differs from the supplied summary.")
+                    check_box(record, expected)
         if not layer.get("visible", True):
             continue
         members.setdefault(sid, []).append(layer["id"])
@@ -583,13 +605,23 @@ def rebind(fig, doc, options, cache):
         raise ValueError("Identify existing bindings for replacement.")
     candidate = deepcopy(fig)
     sources = {s["binding_id"]: s for s in candidate["sources"]}
+    bound_boxes = {}
+    for layer, source in bound_layers(candidate):
+        if source.get("statistic_role") == "replicates":
+            bound_boxes.setdefault(source["statistic_id"], []).append(layer)
     for key, patch in changes.items():
         meta = candidate["bindings"][key]
         raw = deepcopy(meta["input"])
         if "summary" in raw:
-            only_keys(patch, {"summary", "replicates"})
+            only_keys(patch, {"summary", "replicates", "boxes"})
             for role in ("summary", "replicates"):
+                if "source" not in patch.get(role, {}):
+                    raise ValueError(
+                        "Rebind summary and replicates together for a statistics binding."
+                    )
                 raw[role].update(patch[role])
+            if "boxes" in patch:
+                raw["boxes"] = deepcopy(patch["boxes"])
         else:
             raw.update(patch)
         part = _component(
@@ -623,6 +655,18 @@ def rebind(fig, doc, options, cache):
                 for k in ("condition", "component", "quantity")
             ):
                 raise ValueError("Changing group keys requires a new declaration.")
+            if "boxes" in raw:
+                if (
+                    "boxes" not in patch
+                    and record["values"] != candidate["statistics"][group]["values"]
+                ):
+                    raise ValueError("Supply updated external boxes with changed specimens.")
+                summary = raw["boxes"].get(record["sample_id"])
+                check_box(record, summary)
+                for layer in bound_boxes.get(group, ()):
+                    for mark in layer["marks"]:
+                        if mark["type"] == "boxplot":
+                            mark["summary"] = deepcopy(summary)
             candidate["statistics"][group] = record
         meta["input"] = _portable(raw)
     if "script" in options:

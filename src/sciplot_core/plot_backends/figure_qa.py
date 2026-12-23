@@ -163,6 +163,7 @@ def native_publication_qa(
                     float(bounds[2] - bounds[0]) * factor,
                     float(bounds[3] - bounds[1]) * factor,
                 ]
+                record["text"] = str(args[4] if len(args) > 4 else kwargs.get("text", ""))
                 observations.append(record)
                 if record["semantic_id"] in expected_labels:
                     text = args[4] if len(args) > 4 else kwargs["text"]
@@ -270,6 +271,14 @@ def native_publication_qa(
     from .bar_ink import audit_bars
 
     audit_bars(ir, result)
+    from .key_layout import Ink
+    from sciplot_core.plot_layout.publication import measure_views
+
+    parents = {p["parent_view"] for p in panels.values() if "parent_view" in p}
+    ink = {
+        v["id"]: Ink(ir, v, panels[v["id"]]["plot_mm"]) for v in ir["views"] if v["id"] in parents
+    }
+    measure_views(ir, result, observations, ink)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:

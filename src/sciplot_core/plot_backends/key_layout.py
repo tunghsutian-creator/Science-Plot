@@ -1,6 +1,6 @@
 """One physical clearance calculation for Veusz keys, color strips and captions."""
 
-from itertools import pairwise
+from itertools import pairwise, chain
 
 from sciplot_core.plot_layout.clearance import Clearance
 
@@ -35,13 +35,12 @@ class Ink(Clearance):
         )
 
         physical = template(ir.get("rendering_contract"))
-        segments = []
+        groups = {}
         x, y, w, h = frame
         axis = max(a["style"]["line_width_pt"] for a in view["axes"]) * PT_MM / 2
         edge = render_value("legend.edge_padding_mm", ir.get("rendering_contract"))
         gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
         scales = {s["id"]: s for s in ir["scales"]}
-        obstacles = []
         selection = None
         for layer in view["layers"]:
             if not layer.get("visible", True):
@@ -50,6 +49,7 @@ class Ink(Clearance):
             data = coordinates(ir, layer)
             for mark in layer["marks"]:
                 kind, style = mark["type"], mark["style"]
+                segments, obstacles = groups.setdefault(mark["id"], ([], []))
                 if kind == "rule":
                     if visible_mark(kind, style):
                         for line in mark_data_geometry(data, mark):
@@ -62,14 +62,21 @@ class Ink(Clearance):
                                 segment = (x, v, x + w, v)
                             segments.append((*segment, style["line_width_pt"] * PT_MM / 2))
                     continue
-                if kind in ("rule", "text", "scalar_grid") or not visible_mark(kind, style):
+                if kind == "scalar_grid":
+                    # A continuous field has no certified free cells for an inset.
+                    # Its own colour key is laid out outside the plotting area.
+                    obstacles.append((x, y, x + w, y + h, 0))
+                    continue
+                if kind == "text" or not visible_mark(kind, style):
                     continue
                 if kind == "point" and style.get("marker_density") == "physical":
                     if selection is None:
                         selection = physical_marker_occurrence(ir, view)
-                        obstacles.extend(
-                            (s.x_mm, s.y_mm, s.x_mm, s.y_mm, s.radius_mm) for s in selection.glyphs
-                        )
+                        for glyph in selection.glyphs:
+                            key = glyph.representative.mark_id
+                            groups.setdefault(key, ([], []))[1].append(
+                                (glyph.x_mm, glyph.y_mm, glyph.x_mm, glyph.y_mm, glyph.radius_mm)
+                            )
                     continue
                 radius = (
                     physical_marker_radius_mm(mark)
@@ -95,7 +102,33 @@ class Ink(Clearance):
                         continue
                     for (a, b), (u, v) in pairwise(points):
                         segments.append((a, b, u, v, radius))
-        super().__init__(frame, physical, axis, edge, gap, segments, obstacles)
+        self.groups = groups
+        super().__init__(
+            frame,
+            physical,
+            axis,
+            edge,
+            gap,
+            list(chain.from_iterable(g[0] for g in groups.values())),
+            list(chain.from_iterable(g[1] for g in groups.values())),
+        )
+
+    def per_mark(self):
+        """Keep object ownership through the same physical projections used by the key."""
+        for identity, (segments, obstacles) in self.groups.items():
+            if segments or obstacles:
+                yield (
+                    identity,
+                    Clearance(
+                        self.frame,
+                        self.physical,
+                        self.axis,
+                        self.edge,
+                        self.gap,
+                        segments,
+                        obstacles,
+                    ),
+                )
 
 
 def native_cells(box, dpi, pad):

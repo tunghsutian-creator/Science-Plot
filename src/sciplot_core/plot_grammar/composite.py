@@ -95,13 +95,18 @@ def frames(ir):
         position = inset.get("position", "top-right")
         if position not in {"top-right", "bottom-right", "top-left", "bottom-left"}:
             raise ValueError("Choose an inset corner.")
+        from sciplot_core.rendering_contract.registry import render_value
+
+        edge = render_value("legend.edge_padding_mm", ir.get("rendering_contract"))
+        # Reserve room for the complete axes, including the outward tick labels.
+        inner_h = min(0.34, 0.5 - (6 + edge) / h)
         rect = inset.get(
             "box",
             [
-                0.63 if "right" in position else 0.14,
-                0.075 if "top" in position else 0.53,
+                1 - 0.32 - (edge + 2.3) / w if "right" in position else (edge + 9) / w,
+                (edge + 2) / h if "top" in position else 1 - inner_h - (edge + 5) / h,
                 0.32,
-                0.34,
+                inner_h,
             ],
         )
         a, b, p, q = numbers(rect, 4)
@@ -296,8 +301,12 @@ def expand_units(ir):
                 },
             )
         if k is not None:
-            if "axis_break" in ir["composite"] and not n:
-                part.update(break_axis="xy"[k], base_frame=panel["plot_mm"])
+            if "axis_break" in ir["composite"]:
+                if not n:
+                    part.update(break_axis="xy"[k], base_frame=panel["plot_mm"])
+                # An interior cut has neither a perpendicular axis nor a frame.
+                inner = (("right", "left"), ("bottom", "top"))[k][n]
+                view["container"]["frame_sides"][inner] = False
             part[("column", "row")[k]] = n
             end = cell[k] + cell[k + 2] if n == len(units) - 1 else box[k] + box[k + 2]
             if n:

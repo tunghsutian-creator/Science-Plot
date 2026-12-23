@@ -318,7 +318,8 @@ async function transitionEdges(){
     }
   })
   const to=async(name,y)=>{
-    const el=p.locator('[data-panel='+name+'] img')
+    // On reload the gallery inserts the tile before attaching its preview.
+    const el=p.locator('[data-panel='+name+'] img[src]')
     await p.mouse.move(3,5)
     await el.evaluate(async (im,y)=>{await im.decode();scrollBy(0,im.getBoundingClientRect().top-y)},y)
     await delay(205)
@@ -459,7 +460,7 @@ async function transitionEdges(){
     await p.waitForFunction(()=>!document.querySelector('#viewer').open)
   }finally{png();svg()}
   await p.click('[data-tab=compose]')
-  await p.locator('.board img[data-art=Fig1d]').evaluate(im=>im.decode())
+  await p.locator('.board img[data-art=Fig1d][src]').evaluate(im=>im.decode())
   await p.click('.board img[data-art=Fig1a]')
   const pendingImage=await pause('**/api/preview/Fig1d.png*')
   const pendingVector=await pause('**/api/svg/Fig1d.svg*')

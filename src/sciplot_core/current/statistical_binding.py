@@ -1,5 +1,6 @@
 """Joint evidence from measured replicates and a separately prepared summary."""
 
+from itertools import pairwise
 from math import isclose
 from statistics import mean, stdev
 
@@ -58,6 +59,19 @@ def check_stats(record):
     for end, sign in (("low", -1), ("high", 1)):
         if record[end] != record["mean"] + sign * record["sd"]:
             raise ValueError(f"Expected full precision mean ± SD endpoint {end}.")
+
+
+def check_box(record, summary):
+    """Boxes are external evidence. Never infer quartiles while rebinding a table."""
+    required = ("whisker_low", "q1", "median", "q3", "whisker_high")
+    if not isinstance(summary, dict) or not {"mean", *required} <= summary.keys():
+        raise ValueError("Boxes require external quartiles and whiskers for each sample.")
+    values = record["values"]
+    positions = [min(values), *(summary[k] for k in required), max(values)]
+    if not isclose(summary["mean"], record["mean"], rel_tol=1e-12, abs_tol=1e-14) or any(
+        not a <= b for a, b in pairwise(positions)
+    ):
+        raise ValueError("External box differs from the bound specimens.")
 
 
 def join(binding, cache):
@@ -244,16 +258,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                 enabled = []
                 if projection["box"]:
                     summary = binding.get("boxes", {}).get(sample)
-                    if not summary:
-                        raise ValueError(
-                            "Boxes require external quartiles and whiskers for each sample."
-                        )
-                    if not isclose(
-                        summary["mean"], r["mean"], rel_tol=1e-12, abs_tol=1e-14
-                    ) or not min(values) <= summary["whisker_low"] <= summary[
-                        "whisker_high"
-                    ] <= max(values):
-                        raise ValueError("External box differs from the bound specimens.")
+                    check_box(r, summary)
                     enabled = marks(
                         ident,
                         dict(boxes={sample: summary}),

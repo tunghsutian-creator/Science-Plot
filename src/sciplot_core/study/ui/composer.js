@@ -107,6 +107,7 @@ export function composer() {
     const owner=session
     const group=state.grid.find(g=>g.id===groupID)||state.grid[0]
     const spec={...state.plate_label,...group.tracks}
+    const editableRows=!spec.rows_mm||spec.auto_rows
     groupID=group.id
     const cells=group.plate||state.initial_plate
     let c=cells.find(t=>t.id===selected)||cells[0]
@@ -143,7 +144,7 @@ export function composer() {
         <div class="row between desk-top">
           ${dropdown('figure-group',t('拼版图组'),state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
           <small>${sum(columns(spec))} × ${paperHeight(plateHeight(cells),spec)} mm</small>
-          <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${!spec.rows_mm&&plateHeight(cells)>3?action('trim',t('减行')):''}${spec.rows_mm?'':action('append',t('加行'),'add')}
+          <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${editableRows&&plateHeight(cells)>3?action('trim',t('减行')):''}${editableRows?action('append',t('加行'),'add'):''}
             ${canExport?action('export',t('导出本页')):''}</div>
         </div>
         <div class="board-space">${board(cells,spec,c.id)}</div>

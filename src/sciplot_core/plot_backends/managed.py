@@ -233,13 +233,45 @@ class Renderer:
         if self.process is None:
             self._start()
 
-    def _paint(self, ir, workspace, tiff, watch, svg):
+    def measure(self, ir):
+        """Submit one isolated native measurement. Never populate the export cache."""
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with self.lease, TemporaryDirectory() as folder:
+            workspace = Path(folder)
+            with (workspace / "current.json").open("xb") as stream:
+                stream.write(encode_json_line(ir))
+            try:
+                result = self._paint(ir, workspace, False, None, None, measure=True)
+                if (
+                    result["kind"] != "sciplot_measurement"
+                    or result["ir_hash"] != ir["ir_hash"]
+                    or result["scientific_hash"] != ir["scientific_hash"]
+                    or result["scientific_audit"]["status"] != "passed"
+                ):
+                    raise RenderError("Native measurement does not match the input IR.")
+                self.panels += 1
+                if (self.panels - self.cache_hits) % self.limit == 0:
+                    self.close()
+                return result["publication_qa"]
+            except BaseException:
+                self._stop(abort=True)
+                raise
+
+    def _paint(self, ir, workspace, tiff, watch, svg, *, measure=False):
         self.prepare()
         proc = self.process
         try:
             proc.stdin.write(
                 encode_json_line(
-                    {"directory": str(workspace), "tiff": tiff, "watch": watch, "svg": svg}
+                    {
+                        "directory": str(workspace),
+                        "tiff": tiff,
+                        "watch": watch,
+                        "svg": svg,
+                        "measure": measure,
+                    }
                 )
             )
             proc.stdin.flush()

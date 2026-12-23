@@ -896,7 +896,11 @@ def test_atomic_plate_operations(paper, monkeypatch):
     apply("placeholder", "r0c0", note=" SEM ")
     assert apply("clear", "r0c0")[0]["kind"] == "empty"
     assert len(apply("append")) == 12
+    assert study.snapshot()[0]["grid"][0]["tracks"] == dict(
+        columns_mm=[30] * 6, rows_mm=[55] * 4, auto_rows=True
+    )
     assert len(apply("trim")) == 9
+    assert study.snapshot()[0]["grid"][0]["tracks"]["rows_mm"] == [55] * 3
     assert apply("place", "r2c4", panel=NAMES[0])[-1]["panel"] == NAMES[0]
     assert commits == [[study.state]] * 7
     assert composer.save(study, dict(request, cells=[]))["grid_hash"] == before["grid_hash"]

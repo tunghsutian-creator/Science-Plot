@@ -18,12 +18,14 @@ def insert_children(layout, views):
             px, py, pw, ph = frames[parent]["plot_mm"]
             if len({"box", "box_mm", "size_mm"} & rule.keys()) != 1:
                 raise ValueError("Declare one inset box, box_mm or size_mm.")
+            if ("anchor" in rule or "padding_mm" in rule) and "size_mm" not in rule:
+                raise ValueError("Specify anchor or padding only with size_mm.")
             if "size_mm" in rule:
                 w, h = rule["size_mm"]
                 gap = rule.get("padding_mm", 1.5)
                 anchor = rule.get("anchor", "bottom-right")
                 if anchor == "auto":
-                    anchor = "bottom-right"
+                    anchor = rule["resolved_anchor"]
                 x = pw - w - gap if anchor.endswith("right") else gap
                 y = ph - h - gap if anchor.startswith("bottom") else gap
             elif "box" in rule:
@@ -65,3 +67,31 @@ def paint_order(ir):
             yield from branch(p["view_id"])
 
     return reversed(list(branch(None)))
+
+
+CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
+
+
+def candidates(spec):
+    """Four deterministic rounds for the complete graph, independent of its size."""
+    offsets = {}
+    counters = {}
+    for view in spec["views"]:
+        rule = view.get("placement", {})
+        if rule.get("anchor") != "auto":
+            continue
+        parent = rule["parent_view"]
+        offsets[view["id"]] = counters.get(parent, 0)
+        counters[parent] = offsets[view["id"]] + 1
+        if counters[parent] > len(CORNERS):
+            raise ValueError("At most four automatic corners per parent. Use explicit inset boxes.")
+    return [
+        {key: CORNERS[(i + offset) % len(CORNERS)] for key, offset in offsets.items()}
+        for i in range(len(CORNERS) if offsets else 1)
+    ]
+
+
+def resolve(spec, choice):
+    for view in spec["views"]:
+        if view["id"] in choice:
+            view["placement"]["resolved_anchor"] = choice[view["id"]]

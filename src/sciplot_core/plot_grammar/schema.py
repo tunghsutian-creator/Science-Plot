@@ -458,6 +458,7 @@ def placement_schema():
             "padding_mm": NUMBER,
             "margins_mm": rect,
             "z_order": {"type": "integer"},
+            "resolved_anchor": {"enum": ["top-right", "bottom-right", "top-left", "bottom-left"]},
             "anchor": {"enum": ["top-right", "bottom-right", "top-left", "bottom-left", "auto"]},
         },
         ["parent_view"],
