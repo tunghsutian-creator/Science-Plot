@@ -3,7 +3,7 @@
 from pathlib import Path
 from sciplot_core.current import external_stats, project, samples
 from sciplot_core.foundation.file_hashing import file_sha256
-from .state import install, read
+from .state import read
 
 
 def register(study, req):
@@ -46,7 +46,7 @@ def register(study, req):
                     changed = True
         if changed:
             with study.publish():
-                install(study.root, {study.state: state})
+                study.commit({study.state: state})
     return dict(raw_files=state["raw_files"], scripts=state["scripts"])
 
 

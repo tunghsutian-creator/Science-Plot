@@ -433,6 +433,16 @@ document.addEventListener('click',e => {
   const button = e.target.closest('button')
   if (!button || !state || button.disabled || viewer.contains(button)) return
   const {action,tab:target,mode:next,panel:name,undo} = button.dataset
+  if(button.id==='source-data')return perform(button,async()=>{
+    const result=await fetch(`/api/source-data.xlsx?epoch=${state.study_epoch}&v=${state.generation}&grid=${state.grid_hash}`)
+    if(!result.ok)throw Error((await result.json()).message)
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(await result.blob())
+    link.download='Source Data.xlsx'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+    $('#options').hidePopover()
+  })
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
     const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
@@ -493,6 +503,13 @@ document.addEventListener('click',e => {
     return perform(button,async () => {
       const p=await api('history/'+undo+'/rollback',{base_generation:state.generation,base_grid_hash:state.grid_hash})
       return () => choose(p.proposal_id)
+    })
+  }
+  if(action==='repreview'){
+    const key=active().proposal_id
+    return perform(button,async()=>{
+      const result=await api(`proposal/${key}/repreview`,{base_generation:state.generation})
+      return ()=>choose(result.proposal_id)
     })
   }
   if (action==='accept' || action==='reject') {

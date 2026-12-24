@@ -1,0 +1,82 @@
+{
+  "02c2f7456ee29b1d960b6786206ae29f767fd239ae822f104e365a209f8de37a": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {}
+  ],
+  "33916d495972f901a52da1ce121011c2ff2dee2d39052bacb9f57cc85c0864c1": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {}
+  ],
+  "3e8dc83b46fa84f6f836f18d6b6976770cb99592a2669f0b6fda37007686dfe9": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {
+      "band.border_width_pt": 1.2,
+      "band.fill_opacity": 1.0,
+      "legend.curve_clearance_mm": 2.0,
+      "legend.edge_padding_mm": 1.0,
+      "line.width_pt": 1.2,
+      "marker.opacity": 0.95,
+      "panel_label.font_size_pt": 7.0
+    }
+  ],
+  "62adcf2cfc12c0e3470c0f919703f5864564b390bfd5470a94369e79a05d8bc8": [
+    "sciplot-enclosed-v1",
+    "sciplot-enclosed-v2",
+    {}
+  ],
+  "7b88c11133905a8e986b0b6c6658285e79eab24470d0882219f40318363de552": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {}
+  ],
+  "b0125ac76d25d1abece479f96cffd5d9808edc7632201c8e066c9dd6bc9d4989": [
+    "sciplot-minimal-v1",
+    "sciplot-minimal-v2",
+    {}
+  ],
+  "bdaeea79b93b55ae233184b1638e365a8902e2c0837b24ab758a546efcb75e42": [
+    "sciplot-enclosed-v1",
+    "sciplot-enclosed-v2",
+    {}
+  ],
+  "c9beaa68fd10b5271050c07710c2bbda1dd13c33fcd463b1bcffb4d3b5736f8a": [
+    "sciplot-minimal-v1",
+    "sciplot-minimal-v2",
+    {}
+  ],
+  "cfa4b10e83756d86748cf5ebae1d1d7f0123933470e86b374bbaaa2c23aadf30": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {
+      "bar.border_width_pt": 0.0,
+      "bar.stack_outline_pt": 0.65,
+      "errorbar.line_width_pt": 0.8,
+      "marker.opacity": 0.95
+    }
+  ],
+  "e3604c242daeca103e7ff32d929d4bcb6b01ed99820e64cbffa56bd12cc5327e": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {
+      "bar.border_width_pt": 0.0,
+      "bar.stack_outline_pt": 0.65,
+      "box.point_opacity": 0.8,
+      "errorbar.line_width_pt": 0.8,
+      "marker.opacity": 0.95
+    }
+  ],
+  "fab5730974fff549bca38076828a384adb049d8b4a770fcb428cf775c5e03d47": [
+    "sciplot-house-style-v2",
+    "sciplot-house-style-v3",
+    {
+      "legend.curve_clearance_mm": 2.0,
+      "legend.edge_padding_mm": 1.0,
+      "line.width_pt": 1.2,
+      "marker.opacity": 0.95,
+      "panel_label.font_size_pt": 7.0
+    }
+  ]
+}

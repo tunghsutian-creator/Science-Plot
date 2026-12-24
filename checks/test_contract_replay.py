@@ -24,9 +24,10 @@ def test_snapshot_is_self_contained(identity):
         styles.require_binding(dict(binding, sample_fills=False))
 
 
-def test_old_envelope_is_rejected():
-    with pytest.raises(ValueError, match="版本不兼容，请用当前版本重绘"):
-        project.unpack(b"SciPlot\x00v1\n")
+@pytest.mark.parametrize("header", project.PREVIOUS)
+def test_truncated_historical_envelope_is_rejected(header):
+    with pytest.raises(ValueError, match="checksum"):
+        project.unpack(header)
 
 
 @pytest.mark.parametrize(

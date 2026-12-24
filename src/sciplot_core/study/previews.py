@@ -8,6 +8,7 @@ from threading import RLock
 from xml.etree.ElementTree import ParseError
 
 from sciplot_core.current import figure, project
+from sciplot_core.current.migration import archived
 from sciplot_core.current.contracts import validate_saved_units
 from sciplot_core.current.dialogue import _panel_slug
 from sciplot_core.current.panel import panel_size
@@ -22,7 +23,13 @@ SEAL_PREFIX = b"\n<!--sciplot:"
 def check_receipt(fig, receipt):
     """Legacy receipts predate figure bindings. Verify their compiled IR on first use."""
     validate_saved_units(fig)
-    identity = project.digest(fig)
+    original = archived(fig)
+    if original and "binding" not in receipt:
+        # Pre-binding receipts attest only to the on-disk files, never new artwork.
+        if receipt.get("publication_qa") == receipt.get("scientific_audit") == "passed":
+            return
+        raise project.Conflict(f"{fig['name']} 缺少已核验的历史图。")
+    identity = original or project.digest(fig)
     key = identity, receipt["ir_hash"]
     if "binding" in receipt:
         valid = receipt["binding"] == project.digest([*key, receipt["pdf_sha256"]])
@@ -72,15 +79,13 @@ def png(root, slug, fig):
     return bytes(buffer.data())
 
 
-def cached(study, doc, fig, entry, ir, repair):
-    if not entry or entry["ir_hash"] != ir["ir_hash"]:
-        return None
+def cached(study, doc, fig, entry, repair):
     path = pdf_path(study, doc, fig)
     if not path.is_file():
         return None
     raw = path.read_bytes()
     if sha(raw) != entry["pdf_sha256"]:
-        if not repair:
+        if not repair or archived(fig):
             raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请备份改稿后再同步。")
         return None
     cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
@@ -90,21 +95,31 @@ def cached(study, doc, fig, entry, ir, repair):
             image = png(study.root, path.stem, fig)
         if sha(image) != entry["png_sha256"]:
             raise ValueError("Check the PDF before regenerating its preview.")
-        with study.locked():
-            install(study.meta, {cache: image})
+        if repair:
+            with study.locked():
+                install(study.meta, {cache: image})
     return raw, image, entry
 
 
 def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, repair=False):
+    if entry and not (vector or tiff):
+        try:
+            check_receipt(fig, entry)
+        except project.Conflict:
+            # Explicit rebinds can change the source identity before the preview is rebuilt.
+            if archived(fig):
+                raise
+        else:
+            if hit := cached(study, doc, fig, entry, repair):
+                return hit
+    if archived(fig):
+        raise project.Conflict(f"{fig['name']} 的原图缺失，请恢复历史 PDF 或通过提案比较新图。")
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, media, print_review
 
     advice = color_review.review(fig, doc)["soft_warnings"] + print_review.dpi_warnings(
         media.manifest(ir)
     )
-    if hit := cached(study, doc, fig, entry, ir, repair):
-        raw, image, evidence = hit
-        return raw, image, dict(evidence, soft_warnings=advice)
     with TemporaryDirectory(dir=study.meta) as tmp:
         root = Path(tmp)
         target = root / "figures"
@@ -216,8 +231,14 @@ def preview(study, renderer, name, expected=None):
     with study.locked():
         doc, gen = study.view_document(expected)
         receipt = read(study.state)["renders"].get(name)
+        fig = panels(doc)[name]
         if receipt:
-            check_receipt(panels(doc)[name], receipt)
+            check_receipt(fig, receipt)
+        if archived(fig) or study.view:
+            if receipt and (hit := cached(study, doc, fig, receipt, False)):
+                return hit[1]
+            raise project.Conflict(f"{name} 缺少已核验的历史预览，请恢复原始 PDF。")
+        if receipt:
             path = study.path(
                 f".sciplot/cache/{receipt['pdf_sha256']}.png", ".sciplot", exists=False
             )
@@ -238,7 +259,7 @@ def vector_seal(receipt, digest):
     return SEAL_PREFIX + binding.encode("ascii") + b"-->"
 
 
-def read_vector(study, path, receipt):
+def read_vector(study, path, receipt, *, persist=True):
     if not path.exists():
         return None
     raw = path.read_bytes()
@@ -254,7 +275,8 @@ def read_vector(study, path, receipt):
         return None
     if vector != content:
         raw = vector + marker + proof
-        install(study.meta, {path: raw})
+        if persist:
+            install(study.meta, {path: raw})
     return raw
 
 
@@ -266,11 +288,19 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
     outputs = {}
     with pdf_path(study, doc, fig).open("rb") as pdf:
         fcntl.flock(pdf, fcntl.LOCK_EX)
-        if vector and (cached_svg := read_vector(study, path, receipt)):
+        if vector and (
+            cached_svg := read_vector(
+                study, path, receipt, persist=not study.view and not archived(fig)
+            )
+        ):
             outputs["svg"] = cached_svg
         create = vector and "svg" not in outputs
+        if (create or tiff) and archived(fig):
+            raise project.Conflict(
+                f"{fig['name']} 没有已核验的该格式原图，请使用原 PDF 或通过提案审阅新版绘图。"
+            )
         if create or tiff:
-            with TemporaryDirectory(dir=study.meta) as temp:
+            with TemporaryDirectory(dir=None if study.view else study.meta) as temp:
                 stage = Path(temp)
                 audit = render(fig, stage, tiff, renderer, svg=create)
                 if (
@@ -295,8 +325,9 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
                     with study.locked():
                         if read(study.state)["renders"].get(fig["name"]) != receipt:
                             raise project.Conflict("分图已变化，请重新打开。")
-                        with study.publish():
-                            svg_path.replace(path)
+                        if not study.view:
+                            with study.publish():
+                                svg_path.replace(path)
     return outputs
 
 
@@ -307,6 +338,8 @@ def svg(study, renderer, name, expected=None):
         fig = panels(doc)[name]
         check_receipt(fig, receipt)
         path = vector_path(study, receipt)
-        if result := read_vector(study, path, receipt):
+        if result := read_vector(
+            study, path, receipt, persist=not study.view and not archived(fig)
+        ):
             return result
     return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]

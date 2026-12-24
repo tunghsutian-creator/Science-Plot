@@ -874,13 +874,13 @@ def test_atomic_plate_operations(paper, monkeypatch):
         group="Fig1", base_generation=before["generation"], base_grid_hash=before["grid_hash"]
     )
     commits = []
-    install = composer.install
+    commit = study.commit
 
-    def record(root, files):
+    def record(files):
         commits.append(list(files))
-        install(root, files)
+        return commit(files)
 
-    monkeypatch.setattr(composer, "install", record)
+    monkeypatch.setattr(study, "commit", record)
 
     def apply(action, *ids, **args):
         result = composer.save(study, dict(request, edit=dict(action=action, ids=ids, **args)))

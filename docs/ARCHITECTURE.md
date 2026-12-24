@@ -25,7 +25,7 @@
 
 ### 当前工程的确定性回放（Clean Break）
 
-本分支只接受当前工程封装、样式 ID 和内容摘要。过期工程提示“版本不兼容，请用当前版本重绘”。`rendering_contract/registry.py` 核验当前快照，算法不按历史版本分流。具名样式随工程封存。旧发布资源不进入新包。回归见 `checks/test_contract_replay.py`，撤走原表后，在独立原生进程中重新验证摘要、IR 和 PDF、SVG 文件字节。
+软件版本、文件封装和绘图规则各自演进。current/project.py 先验证大小、完整性和摘要，current/migration.py 在内存中补齐历史结构与确定的数据关联。style_migrations.json 按已知摘要保存纯样式参数差量。已有规则快照固定，新增规则保留旧参数映射。所有算法只走当前编译与渲染路径。未知封装和无从验证的规则明确报错。回归见 `checks/test_contract_replay.py`，撤走原表后，在独立原生进程中重新验证摘要、IR 和 PDF、SVG 文件字节。
 
 `current/panel.py` 区分固定毫米值与自动选宽序列。拼版默认使用 30 × 55 mm 格子，可声明 `tracks.columns_mm` 和 `tracks.rows_mm`。面板尺寸等于连续轨道之和，跨行面板按首行顶边对齐，行间距只用于行定位与外部占位。拼版只平移原生图稿，拒绝非等大槽位。
 
@@ -82,7 +82,7 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 ## 5.1 物理拼版与输出生命周期
 
-浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。冷启动在缓存锁内按原分图渲染，核对 IR 与审计结果后原子发布。重复打开、下载和导出复用同一产物。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，旧版 SVG 缓存首次读取时原位升级，无需重绘。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
+浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。冷启动在缓存锁内按原分图渲染，核对 IR 与审计结果后原子发布。重复打开、下载和导出复用同一产物。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，工作台只读浏览时在内存中转换旧缓存。历史图没有有效矢量缓存时展示已归档的位图。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
 
 `study/composer.py` 将列宽和行高以毫米写入 `study.json`，默认网格为 30 × 55 mm。按连续轨道的宽高之和核对每张图的尺寸，允许小数轨道。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
 
@@ -99,7 +99,7 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 ## 多视图与证据
 
-Paper.sciplot、FigureSpec 和 PlotIR 只接受第 3 版。旧封装须重绘。普通图仍可直接给图种与表列，单图和显式视图图层都持有 binding_id。current/view_graph.py 将声明转为命名视图、数据引用、共享标度和图例成员。current/statistical_binding.py 校验分组和未舍入统计端点，汇总和重复值各自带来源行号。图例名、刻度名、样本身份和试样身份各自保存。隐藏的观测不参与绘图，仍进入数据审计和 Source Data。
+写入只用第 3 版。v1、v2 读入保留原始 generation，未编辑的历史图复用校验通过的原 PDF 与 PNG。工作台选择在会话内保留，单独导出 Source Data 只在内存中组表和核验。历史 DSC 仅从登记且摘要一致的仪器表中以完整温度和相对热流序列唯一匹配，不执行脚本。编辑时仅为受影响的分图生成对比提案。首次保存先在 .sciplot/backups/ 校验带时间戳的只读 ZIP，再复用写锁和事务日志提交工程与课题状态。普通图仍可直接给图种与表列，单图和显式视图图层都持有 binding_id。current/view_graph.py 将声明转为命名视图、数据引用、共享标度和图例成员。current/statistical_binding.py 校验分组和未舍入统计端点，汇总和重复值各自带来源行号。图例名、刻度名、样本身份和试样身份各自保存。隐藏的观测不参与绘图，仍进入数据审计和 Source Data。
 
 plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框。plot_grammar/composite.py 在 IR 封存之前展开分段与放大实例。原生进程读取已封存的视图、标度、绘制顺序及布局，不再改写 IR。按 binding_id 换表后共用来源的视图同步投影。原生 SVG 用视图和样本共同标识图层，工作台按相同标识存储批注。组合图使用现有审阅、锁定、版本及拼版事务。
 

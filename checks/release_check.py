@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import traceback
@@ -203,7 +204,8 @@ def inspect_type(page, record):
     regular, italic = "ArialMT", "Arial-ItalicMT"
     fonts = page.get_fonts()
     assert fonts and all(page.parent.extract_font(f[0])[3] for f in fonts), fonts
-    assert all(f[3] in {regular, italic} for f in fonts), fonts
+    # PDF subset font names may carry a six-letter uppercase prefix (ISO 32000).
+    assert all(re.sub(r"^[A-Z]{6}\+", "", f[3]) in {regular, italic} for f in fonts), fonts
     for trace in page.get_texttrace():
         for code, glyph, *_ in trace["chars"]:
             assert glyph > 0 or chr(code).isspace(), (code, glyph, trace["font"])

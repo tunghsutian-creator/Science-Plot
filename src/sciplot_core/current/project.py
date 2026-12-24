@@ -16,7 +16,12 @@ from uuid import uuid4
 from sciplot_core.foundation.strict_json import decode_json
 
 MAGIC = b"SciPlot\x00v3\n"
+PREVIOUS = (b"SciPlot\x00v1\n", b"SciPlot\x00v2\n")
 MAX_BYTES = 256 * 1024 * 1024
+
+
+class Upgraded(dict):
+    """Transient indication that saving this decoded document requires a backup."""
 
 
 class Conflict(ValueError):
@@ -73,6 +78,11 @@ def _archive(project):
     figures = []
     for original in project["figures"]:
         fig = original
+        if "archived_render" in fig:
+            from .migration import archived
+
+            if not archived(fig):
+                fig = {k: v for k, v in fig.items() if k != "archived_render"}
         spec = fig["spec"]
         binding = spec.get("rendering_contract", {})
         if "snapshot" in binding:
@@ -88,7 +98,11 @@ def _archive(project):
             fig = dict(fig, spec={k: v for k, v in fig["spec"].items() if k != "resources"})
         figures.append(fig)
     if not styles and not assets:
-        return project
+        return (
+            project
+            if all(a is b for a, b in zip(figures, project["figures"], strict=True))
+            else dict(project, figures=figures)
+        )
     paper = dict(project.get("paper", {}))
     if styles:
         paper["embedded_styles"] = styles
@@ -119,9 +133,9 @@ def referenced_scripts(figures):
 
 
 def unpack(blob):
-    if not blob.startswith(MAGIC):
+    if not blob.startswith((MAGIC, *PREVIOUS)):
         if blob.startswith(b"SciPlot\x00"):
-            raise ValueError("版本不兼容，请用当前版本重绘。")
+            raise ValueError("未知的 SciPlot 工程格式，请使用支持该格式的版本打开。")
         raise ValueError("Unsupported project. Create a current .sciplot from prepared data.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
@@ -149,6 +163,13 @@ def unpack(blob):
         raise ValueError("Invalid project payload.")
     if not isinstance(project["project_id"], str) or len(project["project_id"]) != 32:
         raise ValueError("Missing project identity.")
+    from .migration import normalize
+
+    try:
+        if normalize(project, previous=blob.startswith(PREVIOUS)):
+            project = Upgraded(project)
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError("Invalid archived figure or rendering parameters.") from exc
     required = {
         "plot_id",
         "revision",
@@ -168,6 +189,7 @@ def unpack(blob):
             not isinstance(fig, dict)
             or set(fig)
             - {
+                "archived_render",
                 "style_origin",
                 "recipe_origin",
                 "fixed_width_mm",
@@ -192,7 +214,7 @@ def unpack(blob):
         ):
             raise ValueError("Invalid figure snapshot.")
         if fig["spec"].get("schema_version") != 3:
-            raise ValueError("版本不兼容，请用当前版本重绘。")
+            raise ValueError("Unknown figure schema in this project.")
         if not isinstance(fig["spec"].get("views"), list) or not all(
             isinstance(view, dict) for view in fig["spec"]["views"]
         ):
@@ -228,6 +250,11 @@ def unpack(blob):
 
     for fig in project["figures"]:
         spec = fig["spec"]
+        if "archived_render" in fig:
+            from .migration import archived
+
+            if not archived(fig):
+                raise ValueError("Invalid archived figure identity.")
         if {"bindings", "sample_contract", "statistics"} & fig.keys():
             if not {"bindings", "sample_contract", "statistics"} <= fig.keys():
                 raise ValueError("Incomplete graph snapshot.")
@@ -308,13 +335,18 @@ def save(path, project, expected=None, *, install=None):
                         "Project already exists. Use --append-to with its current generation."
                     ) from e
             else:
-                original, current = read(path)
+                prior = read_bytes(path)
+                original, current = unpack(prior)
                 if current != expected or original["project_id"] != project["project_id"]:
                     raise Conflict(
                         "Project changed. Reopen it and review the current figure.",
                         generation=current,
                         state="already_current" if generation == current else "stale",
                     )
+                if isinstance(original, Upgraded):
+                    from .backup import preserve
+
+                    preserve(path, prior)
                 # Keep a dependent PDF swap in the same CAS lease. Its owner
                 # restores the previous export if the project rename fails.
                 with install() if install else nullcontext():

@@ -3,7 +3,7 @@
 from math import fsum, isclose
 
 from sciplot_core.current import project
-from .state import install, read
+from .state import read
 
 DEFAULT_COLUMNS = (30.0,) * 6
 DEFAULT_ROWS = (55.0,) * 100
@@ -311,7 +311,7 @@ def save(study, data):
         if base != current:
             check_locks(state["locked_panels"], before, grid)
             with study.publish():
-                install(study.meta, {study.state: state})
+                study.commit({study.state: state})
         return dict(grid_hash=current, cells=cells)
 
 

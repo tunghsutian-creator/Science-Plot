@@ -46,6 +46,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
     with study.locked():
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.view_document()
+        study.selection(ctx, gen)
         pending = proposals.listing(study, pending=True)
         if sidebar:
             recent = history.summary(study)
@@ -122,6 +123,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
+            archived_panels=[name for name, f in figures.items() if f.get("archived_render")],
             initial_plate=composer.initial(),
             plate_label=label_style,
             grid_hash=project.digest(state["grid"]),
@@ -136,6 +138,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
                         )
                         for name, row in p["panels"].items()
                     },
+                    historical_candidate=proposals.historical_candidate(study, p),
                     stale=proposals.stale(state, gen, p)
                     or ("rebuild" in p and p["rebuild"] != key),
                 )
@@ -286,6 +289,10 @@ def operate(study, request, renderer=None):
         )
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))
+    if op == "source_data":
+        from .source_data import export
+
+        return export(study, request)
     if op == "export":
         from .exports import export
 

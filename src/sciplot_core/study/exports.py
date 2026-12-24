@@ -259,7 +259,7 @@ class Publication:
         self.outputs = {}
         self.receipts = state["renders"]
         self.stems = {n: "figures/" + v.replace(" ", "") for n, v in self.mapping.items()}
-        self.sheets = source_data.sheets(self.figures, self.mapping)
+        self.sheets = source_data.sheets(self.figures, self.mapping, study=study, state=state)
         self.keys = {BOOK: source_data.signature(self.sheets)}
         for name, stem in self.stems.items():
             self.keys[stem] = panel_key(self.receipts[name])
@@ -326,7 +326,9 @@ class Publication:
                     self.outputs[stem + "." + fmt] = raw
             else:
                 cached = previews.vector_path(self.study, receipt)
-                if "svg" in todo and (raw := previews.read_vector(self.study, cached, receipt)):
+                if "svg" in todo and (
+                    raw := previews.read_vector(self.study, cached, receipt, persist=False)
+                ):
                     self.outputs[stem + ".svg"] = raw
                     todo.remove("svg")
                 if todo:

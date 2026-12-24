@@ -1,12 +1,18 @@
-# SciPlot 6.0.6 论文工作台
+# SciPlot 6.0.7 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.6 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.7 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
 ```
 
 先看 `context` 中的选中图、样品、`panel_notes`、`panel_pins` 和 `last_feedback`，再看置顶决策、`locked_panels`、`samples`、`grid`、`drift`、`untracked_files` 和待审方案。`status` 是 `brief` 的别名。请求可传行内 JSON、文件路径或 `-` 读取标准输入。请求内的数据路径相对课题根目录。
+
+## 已有工程
+
+直接打开 v1、v2 或 v3 工程。查看原图和单独导出数据无需迁移文件或重新绘图。在工作台的“导出与更多”中点“单独导出 Source Data.xlsx”。命令行可用 `sciplot study . --request '{"op":"source_data","output":"/absolute/output/Source Data.xlsx"}' --json`，输出需为课题目录外未占用的绝对路径。导出复用工程图例与分组，无法核对未偏移热流时会指出需要补充的观测列。
+
+旧图的编辑沿用提案流程。对比历史原图和当前绘图结果后由用户决定。旧版调整提案可通过“按当前规则生成新提案”重新预览。首次保存修改会先在 `.sciplot/backups/` 校验带 UTC 时间戳的只读 ZIP，内含原 Paper.sciplot、study.json 与 SHA256SUMS，再原地提交。不要删除或覆盖这些备份。
 
 ## 开始新论文
 

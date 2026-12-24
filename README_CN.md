@@ -123,7 +123,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- 安装器保留旧版本目录和本地预处理脚本。同一版本目录已有不同构建时会停止安装。旧工程格式可能需要重绘。
+- 安装器保留旧版本目录和本地预处理脚本。同一版本目录已有不同构建时会停止安装。支持直接打开 v1、v2 工程。首次保存编辑时先校验只读备份，再原地升级。在工作台菜单可单独下载 Source Data.xlsx。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 
 </details>

@@ -123,7 +123,7 @@ Review the proposal in an MCP Apps client or open the latest study with `$HOME/.
 
 - The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
 - Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
-- The installer preserves earlier version directories and local preprocessing scripts. A different build in the same version directory stops installation. Older project formats may require redrawing.
+- The installer preserves earlier version directories and local preprocessing scripts. A different build in the same version directory stops installation. Open v1 and v2 projects directly. The first saved edit makes a verified read-only backup before upgrading in place. Download Source Data independently from the workbench menu.
 - Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 
 </details>

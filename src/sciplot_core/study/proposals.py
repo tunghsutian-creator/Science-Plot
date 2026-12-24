@@ -47,6 +47,32 @@ def load(study, key):
     return record
 
 
+def historical_candidate(study, row):
+    if "edits" not in row or row["generation"] == row["base_generation"]:
+        return False
+    path = study.path(
+        proposal_dir(study, row["proposal_id"]) / "candidate.sciplot", ".sciplot", exists=False
+    )
+    if not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return stream.read(len(project.MAGIC)) in project.PREVIOUS
+
+
+def repreview(study, key, generation, renderer):
+    """Replay only explicit edit intent as a new review. Never adopt a legacy rendering."""
+    with study.locked():
+        old = load(study, key)
+        if (
+            old["status"] != "pending"
+            or old["kind"] != "adjust"
+            or not historical_candidate(study, old)
+        ):
+            raise project.Conflict("请选择待审的历史调整提案。")
+    req = {k: old[k] for k in ("edits", "title", "note", "agent")}
+    return propose(study, dict(req, kind="adjust", base_generation=generation), renderer)
+
+
 def listing(study, *, pending=False):
     rows = [
         load(study, d.name)
@@ -386,6 +412,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     elif not rebuild:
         draw(study, doc, gen, req, grid, paths, state)
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
+    for fig in doc["figures"]:
+        if fig["name"] in affected:
+            fig.pop("archived_render", None)
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
@@ -539,6 +568,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 before_size=panel_size(prev) if prev else None,
                 after_size=panel_size(f),
                 changes=difference(prev, f),
+                archived_before=bool(prev and prev.get("archived_render")),
                 before_png=before if prev else None,
                 before_sha256=before_hash if prev else None,
                 after_png=after,
@@ -623,6 +653,8 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     if obj["generation"] and obj["generation"] != obj["base_generation"]:
         raw = study.path(candidate, ".sciplot").read_bytes()
         doc, gen = project.unpack(raw)
+        if not raw.startswith(project.MAGIC):
+            raise project.Conflict("请按当前绘图规则重新预览旧提案，然后再采纳。")
         if gen != obj["generation"]:
             raise ValueError("Candidate generation mismatch.")
         linked.preflight(doc)
@@ -736,7 +768,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             prepare_panel_files(study, state, base, doc, obj["panels"], files)
             if obj["base_generation"]:
-                files.update(history.snapshot(study, state, obj))
+                files.update(history.snapshot(study, state, obj, base))
             if ctx["selected_panel"] in obj["panels"] and ctx[
                 "selected_panel"
             ] not in previews.panels(doc):
@@ -782,7 +814,10 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                         raise ValueError("输出目录不能是链接。")
                     parent.mkdir(parents=True, exist_ok=True)
             generation = obj["generation"] if accept else study.view_document()[1]
-            install(study.meta, files, retire=[folder], generation=generation)
+            if accept:
+                generation = study.commit(files, retire=[folder], generation=generation)
+            else:
+                install(study.meta, files, retire=[folder], generation=generation)
     return obj, dict(
         proposal_id=key,
         status="accepted" if accept else "rejected",
@@ -805,6 +840,7 @@ def accept(study, key, renderer=None, *, restore=False):
     for other in pending:
         if (
             "edits" not in other
+            or historical_candidate(study, other)
             or other["base_generation"] != accepted["base_generation"]
             or other["base_generation"] == result["generation"]
             or set(other["edits"]).intersection(accepted["panels"])

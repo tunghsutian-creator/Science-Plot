@@ -398,7 +398,9 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
     lock.setAttribute('aria-checked',locked)
     lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
+    const archived=state.archived_panels?.includes(name)
     if(files){
+      $('#get-svg').hidden=!!archived
       const query='?epoch='+state.study_epoch+'&v='+state.generation
       $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'+query
       $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query
@@ -418,7 +420,8 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
       const bitmap=current&&canvas.preview(thumb)
       loading.hidden=!!bitmap
       if(!bitmap)fetchPreview(revision,name)
-      load(revision,opening?motion.enter(bitmap):null)
+      const settled=opening?motion.enter(bitmap):null
+      if(!archived)load(revision,settled)
     }
     savedNote=state.context.panel_notes[name]??''
     const value=drafts.get(draftKey)?.text??savedNote

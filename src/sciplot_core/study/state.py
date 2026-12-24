@@ -138,12 +138,16 @@ class Study:
         return project.new(), None
 
     @contextmanager
-    def locked(self, *, init=False):
+    def locked(self, *, init=False, readonly=False):
         if init:
             self.root.mkdir(exist_ok=True, parents=True)
         with project.directory_lock(self.root):
             if self.meta.is_dir() and not self.meta.is_symlink():
-                recover(self.meta)
+                if readonly or self.view:
+                    if any(self.meta.glob(".commit-*/undo.json")):
+                        raise project.Conflict("课题有未完成的保存，请先执行事务恢复。")
+                else:
+                    recover(self.meta)
             if (
                 not init
                 and not self.meta.is_symlink()
@@ -232,15 +236,49 @@ class Study:
         recent.papers(self, title)
         return dict(project_file=str(self.file), title=title)
 
-    def snapshot(self):
-        with self.locked():
+    def commit(self, files, *, retire=(), generation=None):
+        """Save a user edit under the existing directory lease, with a single undo log."""
+        if self.file.exists():
+            original, before = self.view_document()
+            if isinstance(original, project.Upgraded):
+                from sciplot_core.current.backup import preserve
+
+                raw = project.read_bytes(self.file)
+                if project.unpack(raw)[1] != before:
+                    raise project.Conflict("Paper changed during upgrade.")
+                if self.file not in files:
+                    files[self.file], generation = project.pack(original)
+                if files[self.file] is not None:
+                    upgraded, generation = project.unpack(files[self.file])
+                    if (
+                        isinstance(upgraded, project.Upgraded)
+                        or upgraded["project_id"] != original["project_id"]
+                    ):
+                        raise project.Conflict(
+                            "Review the old proposal with current plotting rules before saving."
+                        )
+                files.setdefault(self.state, read(self.state))
+                preserve(self.file, raw, self.state)
+        install(self.meta, files, retire=retire, generation=generation)
+        return generation
+
+    def selection(self, ctx, gen):
+        if self.view and getattr(self.view, "selection", None):
+            generation, focus = self.view.selection
+            if gen == generation:
+                ctx.update(focus)
+        return ctx
+
+    def snapshot(self, *, readonly=False):
+        with self.locked(readonly=readonly):
             return read(self.state), read(self.context), *self.document()
 
     def focus(self, req):
         with self.locked():
             state, ctx = read(self.state), read(self.context)
-            original = deepcopy(ctx)
             doc, generation = self.view_document()
+            self.selection(ctx, generation)
+            original = deepcopy(ctx)
             if req.get("base_generation", generation) != generation:
                 raise project.Conflict("分图已更新，请刷新后重试。")
             panels = {f["name"] for f in doc["figures"]}
@@ -298,7 +336,21 @@ class Study:
                 files[self.state] = state
             if files:
                 with self.publish():
-                    install(self.meta, files)
+                    focus = (
+                        "selected_group",
+                        "selected_panel",
+                        "selected_sample",
+                        "selected_proposal",
+                    )
+                    if self.view and req.keys() <= {"op", "base_generation", *focus}:
+                        self.view.selection = generation, {k: ctx[k] for k in focus}
+                    elif not self.view and req.keys() <= {"op", "base_generation", *focus}:
+                        if not any("archived_render" in f for f in doc["figures"]):
+                            install(self.meta, files)
+                    else:
+                        self.commit(files)
+                        if self.view and self.context in files:
+                            self.view.selection = None
             return dict(
                 context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"]
             )

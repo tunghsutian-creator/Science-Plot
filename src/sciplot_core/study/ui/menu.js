@@ -25,6 +25,7 @@ export function historyView(preview,{name,id,info}) {
 
 export function menu(state) {
   return `<div class="menu-section">
+    <button id="source-data" class="save">${t('单独导出 Source Data.xlsx')}</button>
     <b>${t('投稿格式')}</b>
     <div class="row formats">${['SVG','PDF','TIFF'].map(k=>`<label><input type="checkbox" value="${k.toLowerCase()}" ${k==='TIFF'?'':'checked'}>${k==='TIFF'?'TIFF 300 dpi':k}</label>`).join('')}</div>
     <p role="alert"></p>

@@ -139,7 +139,7 @@ def record(edit, request):
                 declared = data_layers(sole_view(fig["spec"]))
                 bar = next(m for m in declared[0]["marks"] if m["type"] == "bar")
                 if "panel_fraction" not in bar:
-                    raise ValueError("Missing declared bar width. 版本不兼容，请用当前版本重绘。")
+                    raise ValueError("This bar has no declared width to save as a preference.")
                 value = bar["panel_fraction"]
             else:
                 mark_type = "line" if field == "line_width_pt" else "point"

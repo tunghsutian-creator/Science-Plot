@@ -42,7 +42,7 @@ def _snapshot(contract_id: str, digest: str):
     from jsonschema import Draft202012Validator
 
     if contract_id not in _DIGESTS or digest != _DIGESTS[contract_id]:
-        raise ValueError("Rendering contract content changed. 版本不兼容，请用当前版本重绘。")
+        raise ValueError("绘图规则版本不兼容或摘要不匹配，请核对工程来源。")
     filename = contract_id + ".json"
     payload = json.loads(files(__package__).joinpath("styles", filename).read_text())
     Draft202012Validator(rendering_contract_schema()).validate(payload)

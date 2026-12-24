@@ -302,6 +302,15 @@ class Handler(BaseHTTPRequestHandler):
         if "epoch" in query and query["epoch"] != [epoch]:
             raise project.Conflict("论文已切换，请刷新后重试。")
         (expected,) = query.get("v", [None])
+        if route == "/api/source-data.xlsx":
+            from .source_data import download
+
+            (grid_hash,) = query.get("grid", [None])
+            return self.send(
+                200,
+                download(w, expected, grid_hash),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
         if route == "/api/delivery/proof.pdf":
             return self.send(200, preflight.proof(w), "application/pdf")
         if route == "/api/state":
@@ -398,6 +407,10 @@ class Handler(BaseHTTPRequestHandler):
                     op="propose", kind="grid", agent="SciPlot", title="调整图组", grid=data["grid"]
                 )
                 req.update({k: data[k] for k in ("base_generation", "base_grid_hash") if k in data})
+            case ["api", "proposal", key, "repreview"]:
+                return proposals.repreview(
+                    study, key, data["base_generation"], self.server.renderer
+                )
             case ["api", "proposal", key, op] if op in ("accept", "reject"):
                 req = dict(
                     op=op,
@@ -488,7 +501,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(path=None, port=47120, no_open=False):
     with Sidecar(path if path is not None else recent.latest(), port) as server:
-        previews.ensure(server.study, server.renderer)
         recent.papers(server.study, server.title)
         print(server.url, flush=True)
         if not no_open:
