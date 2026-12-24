@@ -67,6 +67,7 @@ def resolved_layout_schema(*, allow_empty: bool = False) -> dict[str, Any]:
     )
     panel["properties"].update(
         parent_view=IDENTIFIER,
+        inset_bounds={"const": "cell"},
         bleed_mm=NONNEGATIVE,
         z_order={"type": "integer"},
         break_axis={"enum": ["x", "y"]},

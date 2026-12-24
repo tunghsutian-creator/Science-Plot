@@ -29,12 +29,13 @@ def _contract(req, doc, binding):
     profiles = themes.profiles(doc.get("paper", {}).get("samples", {}), binding)
     provided = req.get("samples", {})
     result = {}
-    for key in dict.fromkeys([*profiles, *provided]):
+    palette = contract_value("palette.colors", binding)
+    for index, key in enumerate(dict.fromkeys([*profiles, *provided])):
         profile = profiles.get(key, {})
         item = provided.get(key, {})
         only_keys(item, {"legend_label", "category_label", "color", "bar_fill"})
-        color = item.get("color", profile.get("color"))
-        if not color or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+        color = item.get("color", profile.get("color", palette[index % len(palette)]))
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
             raise ValueError(f"Declare a color for sample {key}.")
         label = profile.get("label", key)
         fill = item.get("bar_fill", profile.get("appearance", {}).get("bar_fill"))
@@ -54,7 +55,11 @@ def _contract(req, doc, binding):
             color=color.lower(),
             legend_label=item.get("legend_label", label),
             category_label=item.get("category_label", label),
-            origin="figure.samples" if "color" in item else "paper.samples",
+            origin="figure.samples"
+            if "color" in item
+            else "paper.samples"
+            if "color" in profile
+            else "palette.colors",
             **({"bar_fill": fill.lower()} if fill else {}),
         )
     return result
@@ -66,7 +71,9 @@ def _style(kind, profile, contract):
         return {"line_color": base}
     if kind == "point":
         return {"marker_color": base}
-    if kind in ("polygon", "bar", "boxplot"):
+    if kind == "polygon":
+        return dict(border_color=base, fill_color=base)
+    if kind in ("bar", "boxplot"):
         fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
         return dict(border_color=base, fill_color=fill.lower())
     return {}

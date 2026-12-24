@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .registry import load_contract, require_binding
+from .registry import contract_value, load_contract, require_binding
 
 STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "line": {
@@ -44,6 +44,7 @@ STYLE_PROPERTIES: dict[str, dict[str, str]] = {
         "line_width_pt": "errorbar.line_width_pt",
         "cap_width_pt": "errorbar.adapter_cap_width_pt",
     },
+    "polygon": {"fill_opacity": "fill.opacity", "border_width_pt": "line.width_pt"},
     "bar": {"border_width_pt": "bar.border_width_pt"},
     "boxplot": {"line_width_pt": "line.width_pt", "line_color": "foreground.color"},
     "scalar_grid": {},
@@ -60,6 +61,14 @@ _FONT = {
 }
 
 
+def validate_polygon_opacity(value, binding):
+    maximum = contract_value("fill.maximum_opacity", binding)
+    if type(value) not in (int, float) or not 0 <= value <= maximum:
+        raise ValueError(
+            f"Polygon fill_opacity must be between 0 and fill.maximum_opacity ({maximum:g})."
+        )
+
+
 def resolved_style_defaults(
     kind: str, series_index: int = 0, *, binding: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -73,7 +82,7 @@ def resolved_style_defaults(
 def style_provenance(
     kind: str, series_index: int = 0, *, binding: dict[str, Any] | None = None
 ) -> dict[str, dict[str, Any]]:
-    kind = {"polygon": "bar", "segment": "rule"}.get(kind, kind)
+    kind = {"segment": "rule"}.get(kind, kind)
     if series_index < 0:
         raise ValueError("Series style ordinal cannot be negative.")
     contract = require_binding(binding) if binding is not None else load_contract()
@@ -122,6 +131,9 @@ def style_provenance(
         radius["value"] = (radius["value"] - result["marker_line_width_pt"]["value"]) / 2
         select("marker_color", "palette.colors", index=series_index)
         select("marker", "marker.sequence", index=series_index)
+    if kind == "polygon":
+        for channel in ("fill_color", "border_color"):
+            select(channel, "palette.colors", index=series_index)
     if kind == "bar":
         color = properties["palette.colors"]["value"][
             series_index % len(properties["palette.colors"]["value"])

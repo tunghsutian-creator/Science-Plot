@@ -1,6 +1,6 @@
 """Trace per-mark color choices without creating geometry or opening source tables."""
 
-from sciplot_core.plot_grammar.house import StyleResolver
+from sciplot_core.plot_grammar.house import StyleResolver, series_layers
 from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
 
@@ -10,9 +10,9 @@ def _source(mark, field, trace, src, profile, shared):
         return trace.get("contract_property", trace["source"])
     if mark.get("auto_contrast") and field == "line_color":
         return "bar.error_color"
-    if "origin" in profile and mark["type"] != "errorbar":
+    if "origin" in profile and mark["type"] != "errorbar" and field != "marker_fill_color":
         origin = profile["origin"]
-        if field == "fill_color":
+        if field == "fill_color" and mark["type"] in {"bar", "boxplot"}:
             return origin + (".bar_fill" if "bar_fill" in profile else " + bar.single_tint")
         return origin
     link = src.get("link")
@@ -63,7 +63,7 @@ def review(fig, doc):
     colors = []
     warnings = []
     for view in spec["views"]:
-        for idx, layer in enumerate(view["layers"]):
+        for idx, layer in series_layers(view["layers"]):
             if not layer.get("visible", True):
                 continue
             src = origins.get(layer["dataset_id"], {})

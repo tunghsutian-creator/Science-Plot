@@ -1,6 +1,7 @@
 """Prepared row-level primitives and evidence dependencies. No chart-name dispatcher."""
 
 from sciplot_core.plot_grammar.authoring import single_view_figure
+from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .tables import snapshot, index_for, number
 from .prepare import only_keys
@@ -89,7 +90,7 @@ def bind(key, raw, mapping, cache):
     return ds, src
 
 
-def marks(entry, src, columns):
+def marks(entry, src, columns, contract):
     result = []
     for opt in entry["marks"]:
         mark = dict(type=opt) if isinstance(opt, str) else dict(opt)
@@ -106,7 +107,9 @@ def marks(entry, src, columns):
         if kind == "text" and "text" in columns:
             mark["labels"] = [src["dictionaries"]["text"][i] for i in columns["text"]["values"]]
             mark["text"] = mark["labels"][0]
-        mark.setdefault("style", {})
+        style = mark.setdefault("style", {})
+        if kind == "polygon" and "fill_opacity" in style:
+            validate_polygon_opacity(style["fill_opacity"], contract)
         result.append(mark)
     if not result:
         raise ValueError("Supply at least one mark.")
@@ -183,7 +186,7 @@ def component(options, bindings, contract, cache):
                 y_scale="scale:y",
                 mapping_semantics={a: v["quantity"] for a, v in coords.items()},
                 mappings={a: a for a in cols if a not in {"text", "c"}},
-                marks=marks(entry, src, cols),
+                marks=marks(entry, src, cols, contract),
                 style={},
                 z_order=entry.get("z_order", len(layers)),
                 visible=entry.get("visible", True),

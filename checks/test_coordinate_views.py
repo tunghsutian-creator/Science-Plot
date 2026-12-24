@@ -37,9 +37,9 @@ def field(root):
     common = dict(rule_id="ordinary_xy", marks="line")
     return dict(
         name="Fig1a",
-        panel_size="165x120",
+        panel_size="120x85",
         bindings=b,
-        grid=dict(row_weights=[1, 2.2], column_weights=[2.5, 1]),
+        grid=dict(row_weights=[1, 2.2], column_weights=[3, 1], gap_x_mm=1, gap_y_mm=0),
         views=[
             dict(
                 id="field",
@@ -52,7 +52,8 @@ def field(root):
                 common,
                 id="top",
                 bindings=["top"],
-                limits=dict(x=[-0.5, 23.5]),
+                limits=dict(x=[-0.5, 23.5], y=[-0.5, 10.5]),
+                ticks=dict(y=[0, 5, 10]),
                 placement=dict(row=0, column=0),
                 axis_layout=dict(x=dict(label_visible=False, tick_labels_visible=False)),
             ),
@@ -60,7 +61,8 @@ def field(root):
                 common,
                 id="right",
                 bindings=["right"],
-                limits=dict(y=[-0.5, 15.5]),
+                limits=dict(y=[-0.5, 15.5], x=[-0.5, 10.5]),
+                ticks=dict(x=[0, 5, 10]),
                 placement=dict(row=1, column=1),
                 axis_layout=dict(y=dict(label_visible=False, tick_labels_visible=False)),
             ),
@@ -77,14 +79,17 @@ def coordinate(root, kind):
     stats = req["views"].pop()
     main = dict(id="main", layers=[])
     req["views"] = [main, stats]
-    req["panel_size"] = "180x145" if kind == "ternary" else "175x90"
+    req["panel_size"] = "110x80" if kind == "ternary" else "120x55"
+    for sample in req["samples"].values():
+        del sample["color"]
+    stats["bar_panel_fraction"] = 0.13
     req["shared_legend"]["location"] = "top-left"
     if kind == "ternary":
-        stats["placement"].update(anchor="top-right", size_mm=[32, 21], margins_mm=[12, 2, 1, 2])
+        stats["placement"].update(anchor="top-right", size_mm=[34, 24], margins_mm=[12, 2, 1, 2])
         main["coordinate"] = dict(kind=kind, labels=["A", "B", "C"])
     else:
         stats["placement"] = dict(row=0, column=1)
-        req["grid"] = dict(column_weights=[1.6, 1])
+        req["grid"] = dict(column_weights=[1.12 if kind == "polar" else 1.4, 1], gap_x_mm=1)
         req["shared_legend"].update(anchor_view="bar", location="top-left", columns=2)
         stats["limits"]["y"] = [0, 13]
     for j, k in enumerate(("a", "b")):
@@ -119,7 +124,7 @@ def coordinate(root, kind):
             rows = list(
                 enumerate(([77, 52, 82, 63, 74, 55] if j == 0 else [48, 88, 56, 81, 46, 80]), 1)
             )
-            marks = [dict(type="polygon", style=dict(fill_opacity=0.35)), "point"]
+            marks = ["polygon", "point"]
             mapping = dict(spoke=0, value=1)
         req["bindings"][k] = dict(source=table(root, k, header, rows), sample_id=k.upper())
         main["layers"].append(dict(binding_id=k, mappings=mapping, marks=marks))

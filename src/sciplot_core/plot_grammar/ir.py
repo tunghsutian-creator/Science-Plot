@@ -283,6 +283,9 @@ def _object_bindings(result, scales, views):
     panels = result["layout"]["panels"]
     if {panel["view_id"] for panel in panels} != set(views) or len(panels) != len(views):
         _invalid("Every view requires exactly one resolved physical panel.", "/layout/panels")
+    for panel in panels:
+        if ("inset_bounds" in panel) != ("coordinate" in views[panel["view_id"]]):
+            _invalid("Inset bounds must match the coordinate domain.", "/layout/panels")
     return layers
 
 

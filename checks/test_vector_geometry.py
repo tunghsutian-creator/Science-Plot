@@ -53,6 +53,27 @@ def test_contours(project):
     )
     assert f["composition"]["field"] == "source:0"
     assert "Phase" in "".join(svg.itertext())
+    faces = [
+        m
+        for v in compile_plot(f)["views"]
+        for layer in v["layers"]
+        for m in layer["marks"]
+        if m["type"] == "polygon"
+    ]
+    assert len(faces) == 2
+    assert faces[1]["style"]["fill_opacity"] == 0.34
+    assert faces[1]["style"]["fill_color"] == "#3568c0"
+    colors = {part["color"].lower() for part in faces[0]["parts"]}
+    assert colors and colors <= {
+        p.get("fill", "").lower()
+        for p in svg.findall(".//{*}path")
+        if p.get("fill-opacity", "1") == "1"
+    }
+
+
+def test_envelope_opacity_limit(project):
+    with pytest.raises(ValueError, match="fill.maximum_opacity"):
+        create(project, layers=[dict(type="polygon", low="Y", high="Z", opacity=0.46)])
 
 
 def test_bridges(project):

@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from .placements import inset_bounds
+
 if TYPE_CHECKING:
     from sciplot_core.plot_grammar.mark_geometry import Geometry
 
@@ -79,7 +81,7 @@ def structural_publication_qa(
             if (
                 parent not in lookup
                 or parent in parents
-                or not _contains(lookup[parent]["plot_mm"], panel["cell_mm"], 1e-7)
+                or not _contains(inset_bounds(lookup[parent]), panel["cell_mm"], 1e-7)
             ):
                 raise ValueError("Inset frame exceeds its parent or forms a cycle.")
             parents.add(parent)
@@ -420,7 +422,7 @@ def measure_views(ir, report, observations, ink):
             report["hard"].append(dict(code="view_clearance", **row))
 
     for key, owner in ink.items():
-        x, y, w, h = owner.frame
+        x, y, w, h = inset_bounds(panels[key])
         obstacles = list(owner.per_mark())
         for child, panel in panels.items():
             if panel.get("parent_view") != key:

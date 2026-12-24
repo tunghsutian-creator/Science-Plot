@@ -48,7 +48,8 @@ def media(root, fmt="PNG", width=1024):
     )
     return dict(
         name="Fig1a",
-        panel_size="155x77",
+        panel_size="120x55",
+        grid=dict(gap_x_mm=1),
         assets={
             "field": dict(
                 source=str(path),

@@ -520,7 +520,10 @@ def vertex_settings(ir, view, layer, mark):
         else:
             geom = cols(part.points, "Pos")
             if "parts" in mark:
+                # Sealed scalar faces reproduce the opaque colour key, independently
+                # of the uniform, translucent area style used for ordinary polygons.
                 geom["Fill/color"] = mark["parts"][i]["color"]
+                geom["Fill/transparency"] = 0
             out.append(geom)
     if "ring_id" in data and kind == "polygon" and mark["style"]["border_width_pt"]:
         out.extend(

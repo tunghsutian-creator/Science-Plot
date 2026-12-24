@@ -10,8 +10,18 @@ from sciplot_core.rendering_contract import (
     resolved_style_defaults,
     resolved_style_provenance,
 )
+from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.plot_document.errors import fail
 from .styles import resolve_style
+
+
+def series_layers(layers):
+    """Evidence-only inputs keep their data but consume no display palette slot."""
+    index = 0
+    for layer in layers:
+        yield index, layer
+        if layer.get("visible", True):
+            index += 1
 
 
 class StyleResolver:
@@ -38,7 +48,7 @@ class StyleResolver:
         scope_names: list[str] | None = None,
     ) -> dict[str, Any]:
         if self.binding is None:
-            return resolve_style(kind, scopes, override)
+            return resolve_style(kind, scopes, override, index=index)
         result = deepcopy(resolved_style_defaults(kind, series_index=index, binding=self.binding))
         trace = {
             key: {**record, "source": "RenderingStyleContract"}
@@ -59,6 +69,8 @@ class StyleResolver:
         for key, value in override.items():
             result[key] = deepcopy(value)
             trace[key] = {"value": value, "source": "object override", "semantic_id": identity}
+        if kind == "polygon":
+            validate_polygon_opacity(result["fill_opacity"], self.binding)
         for key, value in result.items():
             if "color" in key:
                 result[key] = value.lower()

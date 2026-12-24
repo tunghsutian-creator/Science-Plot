@@ -1,5 +1,6 @@
 """Bind arbitrary ordered mark families to the standard source and figure model."""
 
+from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.plot_grammar.views import layers as all_layers
 from copy import deepcopy
 from uuid import uuid4
@@ -117,14 +118,14 @@ def build_composite(req, doc, cache, contract, rule):
                     }
                 )
             else:
-                path["opacity"] = layer.get("opacity", 0.32)
+                if "opacity" in layer:
+                    validate_polygon_opacity(layer["opacity"], contract)
+                    path["opacity"] = layer["opacity"]
                 if ("low" in layer or "high" in layer) and not ("y" in layer or "y" in req):
                     if not {"low", "high"} <= layer.keys():
                         raise ValueError("Specify both envelope limits.")
                     path["envelope"] = True
                     channels["upper"] = layer["high"]
-                if not 0 <= path["opacity"] <= 1:
-                    raise ValueError("Polygon opacity must be a fraction.")
             plan.setdefault("paths", {})[sid] = path
         row = {k: v for k, v in layer.items() if k in BINDINGS}
         if dims:
@@ -257,9 +258,9 @@ def build_composite(req, doc, cache, contract, rule):
         if kind in ("polygon", "contour"):
             if "group" in col:
                 layer["mappings"]["group_id"] = "group"
-            style = {"fill_opacity": d.get("opacity", 0.32)}
+            style = {"fill_opacity": d["opacity"]} if "opacity" in d else {}
             if kind == "contour":
-                style.update(fill_opacity=1, border_width_pt=0)
+                style.update(border_width_pt=0)
             layer["marks"] = [dict(id=layer["id"] + ":polygon", type="polygon", style=style)]
             if kind == "contour":
                 layer["marks"].append(

@@ -4,6 +4,8 @@ from copy import deepcopy
 from typing import Any
 
 from sciplot_core.plot_document.schema import closed
+from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
+from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.style_values import LINE_STYLE_VALUES
 
 NUMBER = {"type": "number"}
@@ -33,7 +35,10 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
         "marker_line_width_pt": NONNEGATIVE,
     },
     "bar": FILL,
-    "polygon": FILL,
+    "polygon": {
+        **FILL,
+        "fill_opacity": {**FILL["fill_opacity"], "maximum": contract_value("fill.maximum_opacity")},
+    },
     "segment": {key: value for key, value in LINE.items() if key != "line_join"},
     "band": FILL,
     "boxplot": {
@@ -84,7 +89,6 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "marker_line_width_pt": 0.5,
     },
     "bar": _BASE_FILL,
-    "polygon": _BASE_FILL,
     "segment": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "band": {**_BASE_FILL, "fill_opacity": 0.25},
     "scalar_grid": {},
@@ -155,12 +159,14 @@ def scope_schema(*, layer: bool = False) -> dict[str, Any]:
 
 
 def resolve_style(
-    kind: str, scopes: list[dict[str, Any]], override: dict[str, Any]
+    kind: str, scopes: list[dict[str, Any]], override: dict[str, Any], *, index: int = 0
 ) -> dict[str, Any]:
-    result = deepcopy(DEFAULTS[kind])
+    result = resolved_style_defaults(kind, index) if kind == "polygon" else deepcopy(DEFAULTS[kind])
     for scope in scopes:
         result.update(deepcopy(scope.get(kind, {})))
     result.update(deepcopy(override))
+    if kind == "polygon":
+        validate_polygon_opacity(result["fill_opacity"], None)
     for key, value in result.items():
         if "color" in key:
             result[key] = value.lower()

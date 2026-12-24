@@ -23,7 +23,7 @@ def geometry(root):
         opts = dict(binding_id=key, mappings=dict(x=0, y=1), marks=["point"])
         if key == "area":
             opts.update(
-                marks=[dict(type="polygon", style=dict(fill_opacity=0.6))],
+                marks=[dict(type="polygon", style=dict(fill_opacity=0.45))],
                 mappings=dict(x=0, y=1, group_id=2, ring_id=3),
             )
             b[key].update(derived=dict(inputs=["ref"], method="boundary", params={}))
@@ -42,6 +42,45 @@ def geometry(root):
         panel_size="120x85",
         views=[dict(id="plot", layers=layers, limits=dict(x=[-1, 8], y=[-1, 8]))],
     )
+
+
+def test_polygon_contract(tmp_path):
+    from sciplot_core.current.color_review import review
+    from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
+    from sciplot_core.plot_grammar.ir import validate_ir
+
+    req = geometry(tmp_path)
+    doc, fig = make(req)
+    ir = figure.compile_plot(fig)
+    style = ir["views"][0]["layers"][1]["marks"][0]["style"]
+    assert style["fill_opacity"] == contract_value("fill.maximum_opacity") == 0.45
+    assert style["border_color"] == style["fill_color"] == "#222222"
+    assert review(fig, doc)["colors"][0]["channels"]["fill_color"]["source"] == "palette.colors"
+    for i, color in enumerate(contract_value("palette.colors")):
+        projected = resolved_style_defaults("polygon", i)
+        assert projected["border_color"] == projected["fill_color"] == color
+        assert projected["fill_opacity"] == contract_value("fill.opacity") == 0.34
+    style["fill_opacity"] = 0.4501
+    with pytest.raises(ValueError, match="document contract"):
+        validate_ir(ir)
+    # An explicit bar tint must never reach a polygon of the same sample.
+    req["samples"] = {"S": dict(color="#2A9D8F", bar_fill="#ffffff")}
+    req["bindings"]["area"]["sample_id"] = "S"
+    doc, fig = make(req)
+    channels = review(fig, doc)["colors"][0]["channels"]
+    assert (
+        channels["fill_color"]
+        == channels["border_color"]
+        == dict(color="#2a9d8f", source="figure.samples")
+    )
+
+
+@pytest.mark.parametrize("value", [0.4501, 0.8, -0.1, True])
+def test_polygon_opacity_limit(tmp_path, value):
+    req = geometry(tmp_path)
+    req["views"][0]["layers"][1]["marks"][0]["style"]["fill_opacity"] = value
+    with pytest.raises(ValueError, match=r"fill.maximum_opacity .*0\.45"):
+        make(req)
 
 
 def test_vertices(tmp_path):

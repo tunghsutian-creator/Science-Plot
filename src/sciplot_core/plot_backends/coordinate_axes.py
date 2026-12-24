@@ -1,5 +1,6 @@
 """Guides below data in the same locked physical frame as the native marks."""
 
+from functools import partial
 from math import cos, sin, tau
 from sciplot_core.plot_grammar.coordinates import direction
 from sciplot_core.plot_grammar.domain_values import linear_ticks
@@ -13,6 +14,7 @@ def grid(ir, view, frame, graphs, label):
     if opt and opt["kind"] == "polar":
         plan["radial_title"] = view["axes"][1]["label"]
     style = view["axes"][0]["style"]
+    label = partial(label, size=style["font_size_pt"])
 
     def draw(points, *, outline=False):
         pts = list(points)
@@ -60,7 +62,6 @@ def grid(ir, view, frame, graphs, label):
                 f"{axis['name']} {outer:g} {axis['unit']}",
                 pos(a, b, 2.5 * cos(t), -4 * sin(t)),
                 align="left" if cos(t) > 0.2 else "right" if cos(t) < -0.2 else "center",
-                size=7,
             )
     elif plan["coordinate"] == "ternary":
         vertices = [(0, 0), (1, 0), (0.5, 1)]
@@ -83,12 +84,11 @@ def grid(ir, view, frame, graphs, label):
                 plan["labels"][i],
                 pos(*at(a, b, 0.5), dx * 7, dy * 7),
                 angle=0 if plan.get("label_orientation") == "horizontal" else [-60, 0, 60][i],
-                size=7,
             )
     else:
         radius = plan["radius"]
         if "radial_title" in plan:
-            label("radius-title", plan["radial_title"], pos(0.5, 0, dy=6.5), size=7)
+            label("radius-title", plan["radial_title"], pos(0.5, 0, dy=6.5))
         for degree in range(0, 360, 45):
             t = direction(degree, plan["polar"])
             cs, sn = cos(t), sin(t)
@@ -116,8 +116,8 @@ def grid(ir, view, frame, graphs, label):
         def positions(t):
             return [
                 (
-                    cos(t) * (r * w / (2 * radius) + 2),
-                    sin(t) * (r * h / (2 * radius) + 2),
+                    cos(t) * (r * w / (2 * radius) + 1.7),
+                    sin(t) * (r * h / (2 * radius) + 1.7),
                 )
                 for r in ticks
             ]
@@ -128,7 +128,13 @@ def grid(ir, view, frame, graphs, label):
                 ((a * w / 2 - u) / 2.1) ** 2 + ((b * h / 2 - v) / 1.4) ** 2 for a, b in points
             )
 
-        options = (positions(direction(d + 22.5, plan["polar"])) for d in range(0, 360, 45))
+        # Try the bisectors first, then nearby angles. Prefer a single
+        # direction that clears every radial label at the physical font size.
+        options = (
+            positions(direction(d + angle, plan["polar"]))
+            for angle in (22.5, 17.5, 27.5)
+            for d in range(0, 360, 45)
+        )
         labels = max(options, key=lambda pts: sum(min(clearance(pt), 1) for pt in pts))
         for i, v in enumerate(ticks):
             r = v / radius / 2

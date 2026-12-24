@@ -177,11 +177,12 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 以下声明使用列名引用，标准表分别保存离散轮廓和有向线段。
 
 ```json
-{"name":"Fig1a","panel_size":"120x85","bindings":{"area":{"source":"prepared/area.csv"},"link":{"source":"prepared/link.csv","x_quantity":"X","y_quantity":"Y"}},"views":[{"id":"map","layers":[{"binding_id":"area","mappings":{"x":"X","y":"Y","group_id":"Group","ring_id":"Ring","order":"Order"},"marks":[{"type":"polygon","style":{"fill_opacity":0.4}}]},{"binding_id":"link","mappings":{"x0":"X0","y0":"Y0","x1":"X1","y1":"Y1"},"marks":[{"type":"segment","arrow":"end","head_length_mm":1.8,"head_width_mm":1.2}]}]}]}
+{"name":"Fig1a","panel_size":"120x85","bindings":{"area":{"source":"prepared/area.csv"},"link":{"source":"prepared/link.csv","x_quantity":"X","y_quantity":"Y"}},"views":[{"id":"map","layers":[{"binding_id":"area","mappings":{"x":"X","y":"Y","group_id":"Group","ring_id":"Ring","order":"Order"},"marks":["polygon"]},{"binding_id":"link","mappings":{"x0":"X0","y0":"Y0","x1":"X1","y1":"Y1"},"marks":[{"type":"segment","arrow":"end","head_length_mm":1.8,"head_width_mm":1.2}]}]}]}
 ```
 
+- 普通 `polygon` 从当前色卡取同色轮廓与填充。默认主题为 `control_first_bright`，填充不透明度为 0.34，`style.fill_opacity` 允许 0 至 0.45。图内样本可省略 `color`，优先沿用论文已登记的样本色，其余按样本声明顺序取色。无样本时按可见图层顺序取色。连续场仍用数值色阶。
 - 面的每组首环为外边界，其余为孔。单环可省 ring_id，单组可省 group_id，省 order 时沿用源行序。点、线、面和逐行 text 可分层。`overlay_of` 只引用同一视图中层序更低的可见绑定。计算所得顶点另列 `derived.inputs`、`method` 与 `params`，原始观测可在 `visible=false` 层保留。脚本归档后不会自动执行。布局坐标指定 `space=layout`，须无量纲。
-- `coordinate.kind` 取 ternary、polar 或 radar，分别绑定 `a/b/c`、`theta/r`、`spoke/value`。分别给出三项 labels、角度 unit 与 radius、顺序 axes 和每轴的单位、方向、上下限。同一 `coordinate.scale_id` 绑定语义兼容的分量尺度。普通视图与 heatmap 的共享用 `share_scales`，如 `{"axis":"x","views":["map","top"],"align":true}`。色阶复用须声明相同 `color_scale_id`。共享样本色和图例用 `samples` 和 `shared_legend`，选择 `anchor_view` 与 `location` 或单独的 `cell` 行列。在三角形角落、圆盘外和标量场空区放置内嵌仍要避开坐标轴、文字与图例。零值单元受保护。
+- `coordinate.kind` 取 ternary、polar 或 radar，分别绑定 `a/b/c`、`theta/r`、`spoke/value`。分别给出三项 labels、角度 unit 与 radius、顺序 axes 和每轴的单位、方向、上下限。同一 `coordinate.scale_id` 绑定语义兼容的分量尺度。普通视图与 heatmap 的共享用 `share_scales`，如 `{"axis":"x","views":["map","top"],"align":true}`。色阶复用须声明相同 `color_scale_id`。共享样本色和图例用 `samples` 和 `shared_legend`，选择 `anchor_view` 与 `location` 或单独的 `cell` 行列。三元、极坐标和雷达图的内嵌位置相对于父视图单元，其余视图相对于净绘图区。在三角形角落、圆盘外和标量场空区放置内嵌仍要避开坐标轴、文字与图例。零值单元受保护。
 - 第三方渲染结果作为 `assets` 登记，每项给出 source、provenance，可附 sha256。视图使用 `kind=media_view`、`asset_id` 和可选的 `width_mm` 或 `height_mm`。原图按纵横比放置，PNG、JPEG、单页 TIFF 需使用灰度或 RGB 显示稿，检查低于 300 dpi 的预警。静态 SVG 使用 viewBox 和内联几何，禁止外链、脚本、字体依赖和嵌套图像。单个文件上限 64 MiB，SVG 上限 8 MiB，光栅最多 4800 万像素，工程解压后上限 256 MiB。
 - 标尺依赖资产的 `calibration`，如 `{"units_per_pixel":0.05,"unit":"µm","evidence":"标定记录编号"}`。视图可给 `"scale_bar":{"length":10,"unit":"µm","at":[675,690],"color":"#ffffff"}`。锚点以定向后图像左上角为原点，SVG 按 viewBox 单位。`annotations` 中 text 和 segment 各给 id、所属资产 target、color 及位置。印刷 DPI 只衡量分辨率。
 

@@ -10,6 +10,7 @@ from sciplot_core.plot_document.validation import validate_wire
 
 from .decorations import (
     DECORATED_AXIS_POLICIES,
+    PT_MM,
     compact_right_power10_budget,
     decoration_budget,
     extra_title_mm,
@@ -154,6 +155,33 @@ def solve_layout(
                     resolved[side] = max(
                         resolved[side], panel_margins_mm[side] + extra_title_mm(axis, 0)
                     )
+            view = by_id[view_id]
+            if "coordinate" in view or "media" in view:
+                # The projection owns the space for its labels. The grid only
+                # reserves panel headings, never a second Cartesian axis gutter.
+                resolved.update(left=0.0, right=0.0, bottom=0.0)
+                if not view.get("panel_label"):
+                    resolved["top"] = 0.0
+            else:
+                for axis in axes:
+                    if (
+                        axis["view_id"] != view_id
+                        or axis["label_visible"]
+                        or axis.get("tick_labels_visible", True)
+                    ):
+                        continue
+                    side = axis["side"]
+                    # Unlabelled marginal scales still need room for ticks
+                    # and the end labels on the perpendicular axis.
+                    opposite = {"left": "right", "bottom": "top"}.get(side)
+                    if opposite:
+                        reserve = panel_margins_mm[opposite]
+                        if side == "bottom" and "x" in view.get("align", []):
+                            style = axis["style"]
+                            reserve = 1.5 + PT_MM * max(
+                                style["tick_length_pt"], style["font_size_pt"] / 2
+                            )
+                        resolved[side] = min(resolved[side], reserve)
             budgets[view_id] = resolved
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [
@@ -250,6 +278,11 @@ def solve_layout(
         y = margin["top"] + sum(heights[:row]) + row * y_gap
         left, right = horizontal[column]["left"], horizontal[column + column_span - 1]["right"]
         top, bottom = vertical[row]["top"], vertical[row + row_span - 1]["bottom"]
+        if "coordinate" in by_id[view_id]:
+            # Private projected dimensions cannot share Cartesian spines.
+            left, top, right, bottom = (
+                budgets[view_id][side] for side in ("left", "top", "right", "bottom")
+            )
         plot = [x + left, y + top, cell_width - left - right, cell_height - top - bottom]
         if plot[2] < budgets[view_id]["min_width"] or plot[3] < budgets[view_id]["min_height"]:
             fail(

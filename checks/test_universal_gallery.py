@@ -1,6 +1,7 @@
 """Public v3 acceptance matrix. Build fresh fixtures, retire sources and cold-replay."""
 
 import inspect
+from itertools import combinations
 import json
 import math
 from pathlib import Path
@@ -9,6 +10,10 @@ import sys
 import xml.etree.ElementTree as ET
 
 import pymupdf
+from PIL import Image
+
+from sciplot_core.rendering_contract import contract_value
+from sciplot_core.current import color_review
 
 from sciplot_core.current import project, publication, figure
 from sciplot_core.current.dialogue import handle
@@ -19,7 +24,8 @@ from test_view_graph import render
 
 
 def density(x, values, bw):
-    grid = [i * 0.1 for i in range(11, 100)]
+    low, high = min(values) - 2.5 * bw, max(values) + 2.5 * bw
+    grid = [low + i * (high - low) / 88 for i in range(89)]
     freq = [sum(math.exp(-0.5 * ((v - y) / bw) ** 2) for v in values) for y in grid]
     edge = [0.36 * f / max(freq) for f in freq]
     return [(x - r, y) for r, y in zip(edge, grid, strict=True)] + [
@@ -31,9 +37,9 @@ def distribution(root):
     script = root / "compute.py"
     script.write_text("import math\n" + inspect.getsource(density))
     bindings, layers, samples = {}, [], {}
-    for i, color in enumerate(["#316992", "#bb4d33", "#197568"], 1):
+    for i, label in enumerate(("Reference", "Cycle 1", "Cycle 2"), 1):
         key = f"group{i}"
-        samples[key] = dict(legend_label=("Reference", "Cycle 1", "Cycle 2")[i - 1], color=color)
+        samples[key] = dict(legend_label=label)
         raw = sorted(
             3.35
             + i * 0.93
@@ -63,22 +69,23 @@ def distribution(root):
             layers.append(dict(binding_id=name, mappings=mapping, marks=marks, **extra))
 
         add("raw", [(i, v) for v in raw], ["point"], visible=False)
-        add("KDE", density(i, raw, 0.62), [dict(type="polygon", style=dict(fill_opacity=0.8))])
+        add("KDE", density(i, raw, 0.62), ["polygon"])
         q1, median, q3 = raw[7], raw[14], raw[21]
         box = [
-            (i - 0.08, q1, 1),
-            (i + 0.08, q1, 1),
-            (i + 0.08, q3, 1),
-            (i - 0.08, q3, 1),
-            (i - 0.08, q1, 1),
+            (i - 0.11, q1, 1),
+            (i + 0.11, q1, 1),
+            (i + 0.11, q3, 1),
+            (i - 0.11, q3, 1),
+            (i - 0.11, q1, 1),
         ]
         for j, y in enumerate((raw[0], raw[-1], median)):
-            box.extend([(i - 0.08, y, 2 + j), (i + 0.08, y, 2 + j)])
+            half = 0.11 if j == 2 else 0.05
+            box.extend([(i - half, y, 2 + j), (i + half, y, 2 + j)])
         box.extend([(i, raw[0], 5), (i, q1, 5), (i, q3, 6), (i, raw[-1], 6)])
         add(
             "quantiles",
             box,
-            [dict(type="line", style=dict(line_style="solid", line_width_pt=0.85))],
+            [dict(type="line", style=dict(line_style="solid"))],
             overlay_of=key + "KDE",
         )
         add(
@@ -87,14 +94,14 @@ def distribution(root):
             [
                 dict(
                     type="point",
-                    style=dict(marker="circle", marker_size_pt=2.7, marker_fill_color="#ffffff"),
+                    style=dict(marker="circle", marker_fill_color="#ffffff"),
                 )
             ],
             overlay_of=key + "KDE",
         )
     return dict(
         name="Fig1a",
-        panel_size="105x72",
+        panel_size="60x55",
         bindings=bindings,
         samples=samples,
         script=str(script),
@@ -125,9 +132,10 @@ def flows(root):
     b = dict(flow=dict(source=table(root, "flow", "X,Y", flux)))
     layers = [dict(binding_id="flow", mappings=dict(x=0, y=1), marks=["point"], visible=False)]
 
-    def poly(name, rows, color, opacity, params):
+    def poly(name, rows, sample, params, *, outline=True):
         b[name] = dict(
             source=table(root, name, "X,Y", rows),
+            sample_id=sample,
             space="layout",
             derived=dict(inputs=["flow"], method="routing", params=params),
         )
@@ -136,33 +144,30 @@ def flows(root):
                 binding_id=name,
                 mappings=dict(x=0, y=1),
                 marks=[
-                    dict(
-                        type="polygon",
-                        style=dict(fill_color=color, border_width_pt=0, fill_opacity=opacity),
-                    )
+                    "polygon" if outline else dict(type="polygon", style=dict(border_width_pt=0))
                 ],
             )
         )
 
     bands = []
-    for i, (a, d, c) in enumerate([(9, 11, "#3a7798"), (7, 4, "#289581"), (0, 0, "#bd663d")]):
+    for i, (a, d, sample) in enumerate([(9, 11, "AP"), (7, 4, "AQ"), (0, 0, "BQ")]):
         height = flux[i][1]
         points = ribbon(a, d, height)
         bands.append(points)
         assert all(
             math.isclose(points[-1 - n][1] - v, height) for n, (_, v) in enumerate(points[:49])
         )
-        poly(f"band{i}", points, c, 0.69, dict(flow_id=i + 1, source=a, target=d))
+        poly(f"band{i}", points, sample, dict(flow_id=i + 1, source=a, target=d), outline=False)
     # Check both ends and every linear interval between consecutive route vertices.
     for n in range(49):
         assert all(math.isclose(p[n][0], bands[0][n][0]) for p in bands)
         assert all(u[n][1] >= v[-1 - n][1] - 1e-10 for u, v in zip(bands, bands[1:], strict=False))
-    for i, (x, y, h, c) in enumerate(
+    for i, (x, y, h, sample) in enumerate(
         [
-            (2, 7, 6, "#226089"),
-            (2, 0, 4, "#ac542e"),
-            (9.6, 11, 4, "#226089"),
-            (9.6, 0, 6, "#1e786c"),
+            (2, 7, 6, "AP"),
+            (2, 0, 4, "BQ"),
+            (9.6, 11, 4, "AP"),
+            (9.6, 0, 6, "AQ"),
         ]
     ):
         n = 0 if x == 2 else 48
@@ -172,8 +177,7 @@ def flows(root):
         poly(
             f"node{i}",
             [(x, y), (x + 0.4, y), (x + 0.4, y + h), (x, y + h)],
-            c,
-            1,
+            sample,
             dict(origin=[x, y], height=h),
         )
     b["names"] = dict(
@@ -190,8 +194,9 @@ def flows(root):
     hide = dict(visible=False, ticks_visible=False, tick_labels_visible=False, label_visible=False)
     return dict(
         name="Fig1b",
-        panel_size="105x72",
+        panel_size="90x55",
         bindings=b,
+        samples={key: dict(legend_label=key) for key in ("AP", "AQ", "BQ")},
         script=str(script),
         views=[
             dict(
@@ -217,6 +222,149 @@ CASES = (
     "G6a-raster",
     "G6b-vector",
 )
+
+
+# Independent physical acceptance targets. Do not infer these from the requests.
+SIZES_MM = dict(
+    zip(CASES, [(60, 55), (90, 55), (120, 85), (110, 80), *[(120, 55)] * 4], strict=True)
+)
+SIZES_MM["G6-plate"] = (120, 112.5)
+
+
+def check_sheet(case, page, svg, preview):
+    size = SIZES_MM[case]
+    assert math.dist([pt * 25.4 / 72 for pt in page.rect[2:]], size) < 0.001
+    assert [svg.get(k) for k in ("width", "height")] == [f"{mm:g}mm" for mm in size]
+    if preview:
+        # 20 px/mm, including a whole number of pixels for the 2.5 mm gutter.
+        path = preview / (case + ".png")
+        page.get_pixmap(dpi=508).save(path)
+        with Image.open(path) as image:
+            assert image.size == tuple(mm * 20 for mm in size)
+            for pixels, dpi, mm in zip(image.size, image.info["dpi"], size, strict=True):
+                assert math.isclose(pixels * 25.4 / dpi, mm, abs_tol=0.001)
+
+
+def check_text_boxes(labels):
+    boxes = []
+    for label in labels:
+        x, y, w, h = label["bounds_mm"]
+        boxes.append((label["text"], pymupdf.Rect(x, y, x + w, y + h)))
+    for (a, first), (b, second) in combinations(boxes, 2):
+        assert not first.intersects(second), (a, b, first, second)
+
+
+def check_distribution(ir, contract, marks):
+    # Verify actual quantiles and require the full marker (including its pen)
+    # to clear both box edges even when printed at 300 dpi.
+    dots = [m["style"] for m in marks if m["type"] == "point"]
+    lines = [m["style"] for m in marks if m["type"] == "line"]
+    assert len(dots) == len(lines) == 3
+    (panel,) = ir["layout"]["panels"]
+    (scale,) = [s for s in ir["scales"] if s["dimension"] == "y"]
+    lo, hi = scale["domain"]
+    factor = panel["plot_mm"][3] / (hi - lo)
+    for index, (dot, line) in enumerate(zip(dots, lines, strict=True), 1):
+
+        def values(name, index=index):
+            return ir["datasets"][f"group{index}{name}"]["columns"]["y"]["values"]
+
+        raw = sorted(values("raw"))
+        (median,) = values("median")
+        assert len(raw) == 29 and median == raw[14] and len(values("KDE")) == 178
+        assert values("quantiles")[:5] == [raw[7], raw[7], raw[21], raw[21], raw[7]]
+        assert dot["marker_fill_color"] == "#ffffff"
+        diameter = 2 * dot["marker_size_pt"] + dot["marker_line_width_pt"]
+        assert diameter == contract_value("marker.diameter_pt", contract)
+        assert line["line_width_pt"] == contract_value("line.width_pt", contract)
+        gap = (
+            factor * min(median - raw[7], raw[21] - median)
+            - (diameter + line["line_width_pt"]) * 25.4 / 144
+        )
+        assert gap > 25.4 / 300
+
+
+def check_appearance(case, doc, fig, ir, page, svg):
+    contract = ir["rendering_contract"]
+    assert contract_value("palette.id", contract) == "control_first_bright"
+    colors = [c.lower() for c in contract_value("palette.colors", contract)]
+    assert colors[:3] == ["#222222", "#3568c0", "#c83e4d"]
+    assert (ir["layout"]["width_mm"], ir["layout"]["height_mm"]) == SIZES_MM[case]
+    # Check physical text in the exported PDF, including coordinate guides.
+    spans = [
+        s
+        for b in page.get_text("dict")["blocks"]
+        for line in b.get("lines", [])
+        for s in line["spans"]
+    ]
+    assert spans
+    for span in spans:
+        size = (
+            contract_value("legend.font_size_pt", contract)
+            if span["text"] in ("Control", "Treated")
+            else 7
+        )
+        assert abs(span["size"] - size) < 0.01
+    marks = [
+        m
+        for view in ir["views"]
+        for layer in view["layers"]
+        if layer.get("visible", True)
+        for m in layer["marks"]
+    ]
+    channels = {row["mark_id"]: row["channels"] for row in color_review.review(fig, doc)["colors"]}
+    for mark in marks:
+        if mark["type"] in ("line", "point", "polygon"):
+            channel = {"line": "line_color", "point": "marker_color", "polygon": "fill_color"}[
+                mark["type"]
+            ]
+            assert channels[mark["id"]][channel]["source"] == "palette.colors"
+            assert mark["style"][channel] in colors
+    areas = [m for m in marks if m["type"] == "polygon"]
+    indices = {
+        "G1-distribution": [0, 1, 2],
+        "G2-flows": [0, 1, 2, 0, 2, 0, 1],
+        "G5b-radar": [0, 1],
+    }.get(case, [])
+    paths = {
+        g.get("data-mark"): g.find(".//{*}path")
+        for g in svg.iter()
+        if ":polygon:" in g.get("data-mark", "")
+    }
+    assert len(paths) == len(areas) == len(indices)
+    for mark, index in zip(areas, indices, strict=True):
+        style = mark["style"]
+        path = paths[mark["id"]]
+        assert style["fill_color"] == style["border_color"] == path.get("fill") == colors[index]
+        assert style["fill_opacity"] == float(path.get("fill-opacity")) == 0.34
+        assert (
+            ir["style_provenance"][mark["id"]]["fill_opacity"]["contract_property"]
+            == "fill.opacity"
+        )
+        if style["border_width_pt"]:
+            assert path.get("stroke") == colors[index]
+            assert float(path.get("stroke-width")) == contract_value("line.width_pt", contract)
+        else:
+            assert case == "G2-flows" and path.get("stroke") == "none"
+    if areas:
+        # PDF uses 8-bit alpha. Audit the actual painted faces as well as the styles.
+        paints = [
+            p for p in page.get_drawings() if p["fill"] and abs(p["fill_opacity"] - 0.34) < 1 / 255
+        ]
+        assert sorted(tuple(round(c * 255) for c in p["fill"]) for p in paints) == sorted(
+            tuple(bytes.fromhex(colors[i][1:])) for i in indices
+        )
+    if case == "G1-distribution":
+        assert sum(s["text"] == "Strength (MPa)" for s in spans) == 1
+        check_distribution(ir, contract, marks)
+    if case == "G3-heatmap":
+        (grid,) = ir["scalar_grids"].values()
+        assert grid["colormap_name"] == "viridis"
+    if case.startswith("G6"):
+        assert any(
+            abs(p["rect"].width * 25.4 / 72 - 10) < 0.01 and p["rect"].height < 0.01
+            for p in page.get_drawings()
+        )
 
 
 def declarations(root):
@@ -288,9 +436,32 @@ def verify_document(out, *, cold=False, preview=None):
             if i == 3:
                 check_field_axes(ir, pdf)
             assert not report["warnings"]
-            if preview:
-                with pymupdf.open(stream=pdf, filetype="pdf") as d:
-                    d[0].get_pixmap(dpi=200).save(preview / (case + ".png"))
+            with pymupdf.open(stream=pdf, filetype="pdf") as d:
+                check_sheet(case, d[0], page, preview)
+                check_appearance(case, doc, fig, ir, d[0], page)
+            measurement = report["measurement"]
+            check_text_boxes(measurement["labels"])
+            if i == 3:
+                # Distance from the full colour key envelope to the first right tick.
+                gap = next(
+                    p["gap_mm"]
+                    for p in measurement["pairs"]
+                    if {p["semantic_id"], p["other_id"]} == {"view:field", "view:right"}
+                )
+                assert 1 < gap < 7
+            if i == 4:
+                boxes = {p["view_id"]: p for p in ir["layout"]["panels"]}
+                assert boxes["view:main"]["plot_mm"][2] >= 75
+                assert boxes["view:bar"]["plot_mm"][2:] == [21, 20]
+                assert any(
+                    p["other_id"] == "view:main:domain" and p["gap_mm"] >= p["threshold_mm"]
+                    for p in measurement["pairs"]
+                )
+            if i >= 7:
+                (media_fact,) = report["media"]
+                assert math.isclose(media_fact["scale_length_mm"], 10)
+                if i == 7:
+                    assert math.isclose(media_fact["effective_dpi"], 508)
             data = dict(ir=ir, token=figure.token(fig), targets=targets, source=rows, report=report)
             check = out / (case + ".json")
             vector = out / (case + ".svg")
@@ -303,6 +474,8 @@ def verify_document(out, *, cold=False, preview=None):
             summary.append(
                 dict(
                     case=case,
+                    size_mm=SIZES_MM[case],
+                    palette=contract_value("palette.id", ir["rendering_contract"]),
                     rows=len(rows) - 1,
                     views=len(ir["views"]),
                     minimum_mm=report["measurement"]["minimum_mm"],
@@ -315,7 +488,7 @@ def verify_document(out, *, cold=False, preview=None):
             pdfs[fig["name"]] = pdf
         if cold:
             assert worker.cache_hits == 0
-    tracks = dict(columns_mm=[155], rows_mm=[77, 77])
+    tracks = dict(columns_mm=[120], rows_mm=[55, 55])
     cells = [
         dict(kind="panel", row=i, col=0, panel=fig["name"])
         for i, fig in enumerate(doc["figures"][-2:])
@@ -334,8 +507,7 @@ def verify_document(out, *, cold=False, preview=None):
             )
             >= 2
         )
-        if preview:
-            d[0].get_pixmap(dpi=200).save(preview / "G6-plate.png")
+        check_sheet("G6-plate", d[0], ET.fromstring(vector), preview)
     if cold:
         assert vector == (out / "plate.svg").read_bytes()
     else:
@@ -368,7 +540,7 @@ def gallery(root, preview=None):
 
 
 def test_public_matrix(tmp_path):
-    gallery(tmp_path)
+    gallery(tmp_path, preview=tmp_path)
 
 
 def test_workbench_matrix(tmp_path, study_home):

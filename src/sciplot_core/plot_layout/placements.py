@@ -5,6 +5,11 @@ class InsetSizeError(ValueError):
     reason_code = "layout_insufficient_plot_space"
 
 
+def inset_bounds(frame):
+    """Non-rectangular domains have free corners in their containing cell."""
+    return frame["cell_mm"] if frame.get("inset_bounds") == "cell" else frame["plot_mm"]
+
+
 def fit_content(view, frame, multi):
     from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
 
@@ -12,7 +17,10 @@ def fit_content(view, frame, multi):
     if multi and any(
         m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"]
     ):
-        box[2] -= COLORBAR_RIGHT_MARGIN_MM
+        # Reserve the complete physical guide budget once, including the
+        # ordinary right margin when there is no secondary axis there.
+        right = frame["cell_mm"][0] + frame["cell_mm"][2] - box[0] - box[2]
+        box[2] -= max(0, COLORBAR_RIGHT_MARGIN_MM - right)
     if media := view.get("media"):
         from math import isclose
 
@@ -29,12 +37,20 @@ def fit_content(view, frame, multi):
             raise InsetSizeError("Media must fit its physical slot at the original aspect ratio.")
         box[:] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
     if coord := view.get("coordinate"):
-        ratio = 2 / 3**0.5 if coord["kind"] == "ternary" else 1
-        gutter = 16 if coord["kind"] == "radar" else 10
+        # Millimetre allowances for the outward tick and title offsets in
+        # coordinate_axes. Keep the projected data domain equilateral/circular.
+        kind = coord["kind"]
+        ratio = 2 / 3**0.5 if kind == "ternary" else 1
+        gutter, top, bottom = {
+            "ternary": (6, 4.5, 9.5),
+            "polar": (9, 5.5, 9.5),
+            "radar": (16, 6, 6),
+        }[kind]
         x, y, w, h = box
-        height = min(h - 12, (w - 2 * gutter) / ratio)
+        height = min(h - top - bottom, (w - 2 * gutter) / ratio)
         width = height * ratio
-        box[:] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
+        box[:] = [x + (w - width) / 2, y + top + (h - top - bottom - height) / 2, width, height]
+        frame["inset_bounds"] = "cell"
     if min(box[2:]) < 4 and (
         view.get("coordinate")
         or any(m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"])
@@ -73,7 +89,7 @@ def insert_children(layout, views):
             parent = rule["parent_view"]
             if parent not in frames:
                 continue
-            px, py, pw, ph = frames[parent]["plot_mm"]
+            px, py, pw, ph = inset_bounds(frames[parent])
             if len({"box", "box_mm", "size_mm"} & rule.keys()) != 1:
                 raise ValueError("Declare one inset box, box_mm or size_mm.")
             if ("anchor" in rule or "padding_mm" in rule) and "size_mm" not in rule:

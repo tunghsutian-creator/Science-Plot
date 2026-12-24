@@ -16,7 +16,7 @@ from sciplot_core.plot_layout import (
 )
 
 from .house_legends import resolve_house_legends
-from .house import StyleResolver, axis_flow, resolved_layout_input
+from .house import StyleResolver, axis_flow, resolved_layout_input, series_layers
 from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
 from .current_view import _apply_domains, _geometries, _viewport_warnings
@@ -361,7 +361,7 @@ def _project_views(spec, scales, scopes, resolver):
             if resolver.binding is not None
             else sorted(view["layers"], key=lambda item: item["z_order"])
         )
-        for series_index, layer in enumerate(layer_order):
+        for series_index, layer in series_layers(layer_order):
             resolved = {key: deepcopy(value) for key, value in layer.items() if key != "style"}
             for mark in resolved["marks"]:
                 mark["style"] = resolver.resolve(
