@@ -1,6 +1,6 @@
-# SciPlot 6.0.7 论文工作台
+# SciPlot 6.0.8 论文工作台
 
-一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.7 版本。在课题目录内读取已有的 AGENTS.md，然后运行
+一篇论文对应一个目录。Codex、Antigravity、Claude Code 和 Cursor 都从同一份课题状态接手。先用 `sciplot doctor --json` 确认当前运行的是 6.0.8 版本。在课题目录内读取已有的 AGENTS.md，然后运行
 
 ```sh
 sciplot study . --request '{"op":"brief"}' --json
@@ -202,7 +202,7 @@ AI 用 `sciplot_study_propose`，CLI 用以下完整图组布局示例，按实�
 
 下列 composite_plot 简写每次选择一种分框，需要组合时使用上面的 views。放大窗可改用 box [左, 上, 宽, 高] 的比例框。共享轴用 `"stack":{"share":"x","facets":[{"layers":[1],"weight":7},{"layers":[2],"weight":3}]}`，以 1 起算的数据图层序号划分 2 到 4 个分面。share 为 y 时左右排列。断轴用 `"axis_break":{"axis":"y","range":[20,60],"weights":[1,2]}`，比例按数值从低到高。原始观测保留在投稿表。
 
-灯箱的 SVG 链接按需导出。整稿交付同时核验 `figures/*.pdf`、`figures_svg/*.svg`、数据表和清单。Illustrator 中可按样品、坐标轴、图例和放大窗独立编辑，保留原文件作核验依据。
+放大分图时优先读取校验通过的原 SVG，缺失时按当前缩放与屏幕像素密度查看原 PDF。浏览不重绘、不写回工程。仅在已有有效 SVG 时显示 SVG 下载链接。整稿交付同时核验 `figures/*.pdf`、`figures_svg/*.svg`、数据表和清单。Illustrator 中可按样品、坐标轴、图例和放大窗独立编辑，保留原文件作核验依据。
 
 ## 出版排版
 

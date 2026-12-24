@@ -953,6 +953,38 @@ async function restoreSubmission(){
   if(conflict>=0)errors.splice(conflict,1)
   await p.close()
 }
+async function originalPdfZoom(){
+  const root=path.join(tmp,'Zoom')
+  setup(root,'Zoom','Y')
+  const cache=path.join(root,'.sciplot','cache')
+  const vectors=fs.readdirSync(cache).filter(f=>f.endsWith('.svg'))
+  assert.equal(vectors.length,1)
+  // Only disturb the synthetic fixture. A viewer must never regenerate this file.
+  const file=path.join(cache,vectors[0])
+  fs.unlinkSync(file)
+  await start(root)
+  const p=await page()
+  await p.goto(url)
+  await p.click('.tile')
+  const image=p.locator('#photo > img[alt=Fig1a]')
+  await image.waitFor()
+  assert(await p.isHidden('#get-svg'))
+  const full=await image.evaluate(el=>el.naturalWidth)
+  await p.fill('#zoom','400')
+  await p.waitForFunction(w=>{
+    const img=document.querySelector('#photo > img')
+    const [page,,,y,width]=new URL(img.src).searchParams.get('viewport').split(',').map(Number)
+    return page>=4*w-4&&y>0&&img.naturalWidth===width&&width<page
+  },full)
+  const src=await image.getAttribute('src')
+  await p.dispatchEvent('#viewport','wheel',{deltaX:98,deltaY:30})
+  await p.waitForFunction(s=>document.querySelector('#photo > img').src!==s,src)
+  await p.click('#percent')
+  await p.waitForFunction(w=>document.querySelector('#photo > img').naturalWidth===w,full)
+  assert(!fs.existsSync(file))
+  await p.close()
+  await stop()
+}
 async function concurrentEditors(){
   const root=path.join(tmp,'Editors')
   setup(root,'Editors','Y')
@@ -1120,6 +1152,7 @@ async function check(){
   await filteredGallery()
   await transitionEdges()
   await operationOrder()
+  await originalPdfZoom()
   await concurrentEditors()
   await physicalScale()
   await start(A)
@@ -1134,7 +1167,7 @@ async function check(){
   await checkSides(wb)
   await wb.close()
   assert.deepEqual(errors,[])
-  console.log('PASS: sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: read-only PDF zoom and pan, sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

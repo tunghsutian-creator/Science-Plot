@@ -17,7 +17,6 @@ from sciplot_core.cli.entrypoint import _failure
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
-from .state import read
 from . import (
     lineage,
     composer,
@@ -332,21 +331,22 @@ class Handler(BaseHTTPRequestHandler):
                 raw = proposals.artifact(w, proposals.load(w, key), item[:-4], side)
                 return self.send(200, raw, "image/png")
             case ["api", "svg", item] if item.endswith(".svg"):
-                return self.send(
-                    200, previews.svg(w, self.server.renderer, item[:-4], expected), "image/svg+xml"
+                raw = previews.svg(
+                    w, self.server.renderer, item[:-4], expected, viewer="viewer" in query
                 )
+                if raw is None:
+                    return self.send(204, b"")
+                return self.send(200, raw, "image/svg+xml")
             case ["api", "preview", item] if item.endswith(".png"):
                 return self.send(
                     200, previews.preview(w, self.server.renderer, item[:-4], expected), "image/png"
                 )
             case ["api", "pdf", item] if item.endswith(".pdf") and len(item) > 4:
-                name = item[:-4]
-                with w.locked():
-                    doc, _ = w.view_document(expected)
-                    fig = previews.panels(doc)[name]
-                    receipt = read(w.state)["renders"][name]
-                    previews.check_receipt(fig, receipt)
-                    raw = exports.approved_pdf(w, doc, fig, receipt)
+                raw = exports.panel_pdf(w, item[:-4], expected)
+                if "viewport" in query:
+                    (region,) = query["viewport"]
+                    viewport = [int(n) for n in region.split(",")]
+                    return self.send(200, exports.pdf_view(raw, viewport), "image/png")
                 return self.send(200, raw, "application/pdf")
         self.send_error(404)
 

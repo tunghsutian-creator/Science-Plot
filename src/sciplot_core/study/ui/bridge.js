@@ -39,10 +39,10 @@ async function tool(action,args={},target=paper) {
   }
   let data=await request(args)
   if(action==='context'&&data.completed)return tool('view',{},target)
-  if(action!=='view'||!data.next_cursor)return data
+  if(!['view','pdf_view'].includes(action)||!data.next_cursor)return data
   const parts=[data.fragment]
   while(data.next_cursor){
-    data=await request({view_cursor:data.next_cursor})
+    data=await request({...args,view_cursor:data.next_cursor})
     parts.push(data.fragment)
   }
   return JSON.parse(parts.join(''))
@@ -275,6 +275,8 @@ const presentApp=lightbox({
     do{
       const chunk=await tool('vector',{panel,vector_cursor,base_generation:generation},target)
       if(request!==transition||generation!==study.generation)return
+      if(chunk.pdf)return {pdf:async viewport=>
+        (await tool('pdf_view',{panel,viewport,base_generation:generation},target)).src}
       parts.push(chunk.svg)
       vector_cursor=chunk.next_cursor
     }while(vector_cursor)

@@ -75,15 +75,54 @@ function paging(frame,step) {
   }
 }
 
+// The PDF stays in the local project. Request its visible area at screen
+// resolution. Keep the last frame in place while a gesture is in progress.
+function pdfPage(source,panel,photo,failed) {
+  let timer, current, visible
+  function clear(){
+    clearTimeout(timer)
+    current=null
+  }
+  function update(left,top,width,height,frame){
+    // Reserve headroom for rounding the clip to whole pixels on very large displays.
+    const ratio=Math.min(devicePixelRatio,Math.sqrt(16e6/(frame.width*frame.height)),
+      65535/Math.max(width,height))
+    const w=Math.ceil(width*ratio), h=Math.ceil(height*ratio)
+    const x=Math.max(0,Math.floor(-left*w/width)), y=Math.max(0,Math.floor(-top*h/height))
+    const dx=Math.min(w,Math.ceil((frame.width-left)*w/width))-x
+    const dy=Math.min(h,Math.ceil((frame.height-top)*h/height))-y
+    const region=[w,h,x,y,dx,dy]
+    if(current?.every((value,i)=>value===region[i]))return
+    clear()
+    current=region
+    timer=setTimeout(async()=>{
+      try{
+        const tile=new Image()
+        tile.alt=panel.name
+        tile.src=await source(region)
+        await tile.decode()
+        if(current!==region)return
+        Object.assign(tile.style,{left:100*x/w+'%',top:100*y/h+'%',width:100*dx/w+'%',height:100*dy/h+'%'})
+        visible?.remove()
+        photo.append(tile)
+        visible=tile
+      }catch(err){
+        if(current===region){clear();failed(err)}
+      }
+    },visible?50:0)
+  }
+  return {width:panel.width_mm,height:panel.height_mm,update,clear}
+}
+
 export function canvasView(step,pins,onZoom) {
   const frame=$('#viewport'), photo=$('#photo'), markers=$('#markers')
   const slider=$('#zoom'), percent=$('#percent')
   const swipe=paging(frame,step)
-  let scale=1,x=0,y=0,drag,gesture,snap
+  let scale=1,x=0,y=0,drag,gesture,snap,pdf
   const clamp=(n,b)=>Math.max(-b,Math.min(n,b))
   function paint(rect) {
     const child=photo.firstElementChild
-    const box=child?.viewBox?.baseVal || (child instanceof HTMLCanvasElement && child)
+    const box=pdf || child?.viewBox?.baseVal || (child instanceof HTMLCanvasElement && child)
     if(!box?.width||!box.height)return
     const frameBox=rect||frame.getBoundingClientRect()
     const {width,height,left,top}=scale===1?pins.area(frameBox.width,frameBox.height,box.width/box.height):
@@ -93,8 +132,9 @@ export function canvasView(step,pins,onZoom) {
     const w=box.width*fit, h=box.height*fit
     x=clamp(x,w*(scale-1)/2)
     y=clamp(y,h*(scale-1)/2)
-    const bounds={width:w*scale+'px',height:h*scale+'px',
-      left:left+(width-w*scale)/2+x+'px',top:top+(height-h*scale)/2+y+'px'}
+    const px=left+(width-w*scale)/2+x, py=top+(height-h*scale)/2+y
+    const bounds={width:w*scale+'px',height:h*scale+'px',left:px+'px',top:py+'px'}
+    pdf?.update(px,py,w*scale,h*scale,frameBox)
     Object.assign(photo.style,bounds)
     Object.assign(markers.style,bounds)
     pins.place()
@@ -161,9 +201,11 @@ export function canvasView(step,pins,onZoom) {
     paint()
   }
   photo.onlostpointercapture=()=>{drag=null}
-  photo.onclick=e=>{if(photo.firstElementChild?.viewBox)pins.anchor(e)}
+  photo.onclick=e=>{if(pdf||photo.firstElementChild?.viewBox)pins.anchor(e)}
   frame.onclick=e=>{if(e.target===frame)pins.dismiss()}
   const observer=new ResizeObserver(()=>paint())
+  // Moving between displays can change pixel density without resizing the frame.
+  window.addEventListener('resize',()=>{if(pdf)paint()})
   observer.observe(frame)
   observer.observe($('#pin-form'))
   return {
@@ -171,6 +213,8 @@ export function canvasView(step,pins,onZoom) {
       if(closed)swipe.reset()
       else swipe.settle()
       drag=gesture=null
+      pdf?.clear()
+      pdf=null
       photo.replaceChildren()
       photo.removeAttribute('style')
       markers.removeAttribute('style')
@@ -190,6 +234,11 @@ export function canvasView(step,pins,onZoom) {
       photo.replaceChildren(bitmap)
       paint()
       return bitmap
+    },
+    pdf(source,panel,pin,failed){
+      pdf=pdfPage(source,panel,photo,failed)
+      if(pin)pins.reveal(pin)
+      paint()
     },
     show(raw,label,pin){
       const svg=drawing(raw)

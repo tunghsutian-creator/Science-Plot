@@ -58,7 +58,7 @@ def view_page(result, cursor):
 
 
 def bounded(result, op, cursor, *, paper):
-    if op == "view":
+    if op in ("view", "pdf_view"):
         return view_page(result, cursor)
     encoded = encode_json_line(result)
     if not cursor and len(encoded) < BUDGET:

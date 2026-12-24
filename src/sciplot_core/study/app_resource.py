@@ -11,7 +11,7 @@ from sciplot_core import __version__
 from sciplot_core.current import project
 from . import mcp_results
 from .state import read
-from . import composer, brief, operate, previews, proposals
+from . import composer, brief, exports, operate, previews, proposals
 
 URI = "ui://sciplot/workbench.html"
 RESOURCE = dict(
@@ -127,7 +127,9 @@ def vector(study, worker, panel, cursor, expected):
     limit = mcp_results.BUDGET // 2 - 256
     start = 0
     if not cursor:
-        raw = previews.svg(study, worker, panel, expected)
+        raw = previews.svg(study, worker, panel, expected, viewer=True)
+        if raw is None:
+            return dict(pdf=True)
         if len(raw) <= limit:
             return dict(svg=raw.decode())
     with study.locked():
@@ -175,6 +177,10 @@ def action(study, worker, args):
     expected = args.get("base_generation")
     if op == "vector":
         return vector(study, worker, args["panel"], args.get("vector_cursor"), expected)
+    if op == "pdf_view":
+        data = exports.panel_pdf(study, args["panel"], expected)
+        raw = exports.pdf_view(data, args["viewport"])
+        return dict(src="data:image/png;base64," + b64encode(raw).decode())
     if op == "image":
         name = args["panel"]
         if "proposal_id" in args:

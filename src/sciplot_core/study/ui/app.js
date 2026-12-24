@@ -255,8 +255,10 @@ function figures() {
 const present=lightbox({
   files:true, write:context, report:notify, closed:closePanel, preview, canReturn:()=>!redrawGallery,
   image:async name=>{
-    const res=await fetch('/api/svg/'+url(name)+'.svg?epoch='+state.study_epoch+'&v='+state.generation)
+    const query='?epoch='+state.study_epoch+'&v='+state.generation
+    const res=await fetch('/api/svg/'+url(name)+'.svg'+query+'&viewer=1')
     if(!res.ok)throw Error((await res.json()).message)
+    if(res.status===204)return {pdf:region=>'/api/pdf/'+url(name)+'.pdf'+query+'&viewport='+region.join(',')}
     return res.text()
   },
   step:delta=>openPanel(slides[slides.indexOf(current)+delta])

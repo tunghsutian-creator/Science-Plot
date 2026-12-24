@@ -980,6 +980,10 @@ def test_vector_cache_and_retirement(paper, monkeypatch):
     receipt = study.snapshot()[0]["renders"][name]
     cache = study.meta / "cache"
     path = cache / (receipt["pdf_sha256"] + ".svg")
+    # Accepted proposals include SVG. Exercise older studies and explicit cold exports too.
+    assert previews.svg(study, None, name, viewer=True) == path.read_bytes()
+    path.unlink()
+    assert previews.svg(study, None, name, viewer=True) is None and not path.exists()
     paint = publication.render
     calls = []
 

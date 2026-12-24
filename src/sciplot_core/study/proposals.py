@@ -536,7 +536,8 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 doc,
                 f,
                 lane,
-                vector=dest.with_suffix(".svg") if "svg" in formats else None,
+                # Collect the semantic view in the same job as the requested new PDF.
+                vector=dest.with_suffix(".svg"),
                 tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
             )
 
@@ -694,6 +695,14 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
             study, obj, name, "after"
         )
+        if "svg_sha256" in evidence:
+            svg = folder / "figures" / Path(info["after_png"]).with_suffix(".svg").name
+            raw = study.path(svg, ".sciplot").read_bytes()
+            if previews.sha(raw) != evidence["svg_sha256"]:
+                raise project.Conflict("Reviewed artwork changed.")
+            files[previews.vector_path(study, evidence)] = raw + previews.vector_seal(
+                evidence, evidence["svg_sha256"]
+            )
         state.setdefault("renders", {})[name] = evidence
     previous = None
     if "submission_hash" in obj:

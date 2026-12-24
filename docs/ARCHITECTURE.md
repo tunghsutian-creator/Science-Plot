@@ -82,7 +82,7 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 ## 5.1 物理拼版与输出生命周期
 
-浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。冷启动在缓存锁内按原分图渲染，核对 IR 与审计结果后原子发布。重复打开、下载和导出复用同一产物。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，工作台只读浏览时在内存中转换旧缓存。历史图没有有效矢量缓存时展示已归档的位图。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
+浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。新建或修改分图时在同一次绘图任务中保留语义 SVG，采纳提案时校验并与 PDF 一并提交。单独导出时仍可按原分图的当前规则生成缺失的 SVG。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，工作台只读浏览时在内存中转换旧缓存。放大查看只读已有 SVG。没有有效 SVG 时，从核验过的原 PDF 字节按屏幕像素密度、缩放和可见区域解码当前画面，仅在内存中传递。缩略图只用于过渡。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
 
 `study/composer.py` 将列宽和行高以毫米写入 `study.json`，默认网格为 30 × 55 mm。按连续轨道的宽高之和核对每张图的尺寸，允许小数轨道。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
 

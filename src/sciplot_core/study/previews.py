@@ -65,13 +65,18 @@ def pdf_path(study, doc, fig):
 
 
 def png(root, slug, fig):
-    from PyQt6.QtCore import QBuffer, QIODevice
     from PyQt6.QtWidgets import QApplication
     from sciplot_core.current.proof import panel_image
 
     _app = QApplication.instance() or QApplication([])
     width, height = map(float, panel_size(fig).split("x"))
     image = panel_image(root, slug, round(width * 10), round(height * 10), exact=True)
+    return encode_png(image)
+
+
+def encode_png(image):
+    from PyQt6.QtCore import QBuffer, QIODevice
+
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG"):
@@ -331,15 +336,17 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
     return outputs
 
 
-def svg(study, renderer, name, expected=None):
+def svg(study, renderer, name, expected=None, *, viewer=False):
     with study.locked():
         doc, _ = study.view_document(expected)
         receipt = read(study.state)["renders"][name]
         fig = panels(doc)[name]
         check_receipt(fig, receipt)
         path = vector_path(study, receipt)
-        if result := read_vector(
-            study, path, receipt, persist=not study.view and not archived(fig)
-        ):
+        result = read_vector(
+            study, path, receipt, persist=not (viewer or study.view or archived(fig))
+        )
+        # Looking at any panel is read-only. Only an explicit export can create artwork.
+        if result or viewer:
             return result
     return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]

@@ -9,24 +9,36 @@ from . import composer, ensure_current, lineage, plate_labels, plates, previews,
 from .state import install, read
 
 
-def raster(data, target, height, width=180):
-    from PyQt6.QtCore import QBuffer, QIODevice, QSize
-    from PyQt6.QtPdf import QPdfDocument
+def pdf_image(data, size, options=None):
+    """Decode one page from the exact bytes checked by the caller."""
+    from PyQt6.QtCore import QBuffer, QIODevice
+    from PyQt6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
     from PyQt6.QtWidgets import QApplication
-    from PyQt6.QtGui import QImage
-    from PIL import Image
 
     _app = QApplication.instance() or QApplication([])
     doc = QPdfDocument(None)
     buffer = QBuffer()
     buffer.setData(data)
     buffer.open(QIODevice.OpenModeFlag.ReadOnly)
-    doc.load(buffer)
-    if doc.status() != QPdfDocument.Status.Ready:
-        raise ValueError("整页 PDF 无法打开。")
+    try:
+        doc.load(buffer)
+        if doc.status() != QPdfDocument.Status.Ready or doc.pageCount() != 1:
+            raise ValueError("整页 PDF 无法打开。")
+        image = doc.render(0, size, options or QPdfDocumentRenderOptions())
+        if image.isNull():
+            raise ValueError("Cannot display the PDF.")
+        return image
+    finally:
+        doc.close()
+
+
+def raster(data, target, height, width=180):
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QImage
+    from PIL import Image
+
     size = QSize(round(width * 300 / 25.4), round(height * 300 / 25.4))
-    image = doc.render(0, size).convertToFormat(QImage.Format.Format_RGBA8888)
-    doc.close()
+    image = pdf_image(data, size).convertToFormat(QImage.Format.Format_RGBA8888)
     raw = image.constBits().asstring(image.sizeInBytes())
     overlay = Image.frombytes("RGBA", (size.width(), size.height()), raw)
     canvas = Image.new("RGB", overlay.size, "white")
@@ -41,6 +53,38 @@ def approved_pdf(study, doc, fig, receipt):
     if previews.sha(pdf) != receipt["pdf_sha256"]:
         raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请同步分图。")
     return pdf
+
+
+def panel_pdf(study, name, expected):
+    with study.locked():
+        doc, _ = study.view_document(expected)
+        fig = previews.panels(doc)[name]
+        receipt = read(study.state)["renders"][name]
+        previews.check_receipt(fig, receipt)
+        return approved_pdf(study, doc, fig, receipt)
+
+
+def pdf_view(data, viewport):
+    """Sample just the visible rectangle in device pixels, even at 400%."""
+    from PyQt6.QtCore import QRect, QSize
+    from PyQt6.QtPdf import QPdfDocumentRenderOptions
+
+    page_w, page_h, x, y, width, height = viewport
+    if not (
+        all(type(n) is int for n in viewport)
+        and 0 < width <= page_w <= 65536
+        and 0 < height <= page_h <= 65536
+        and 0 <= x <= page_w - width
+        and 0 <= y <= page_h - height
+        and width * height <= 16_777_216
+    ):
+        raise ValueError("Invalid PDF viewport.")
+    options = QPdfDocumentRenderOptions()
+    options.setScaledSize(QSize(page_w, page_h))
+    options.setScaledClipRect(QRect(x, y, width, height))
+    with previews.paint_lock:
+        image = pdf_image(data, QSize(width, height), options)
+    return previews.encode_png(image)
 
 
 def location(study, state, kind):
@@ -312,18 +356,16 @@ class Publication:
             if candidate and name in candidate["panels"]:
                 info = candidate["panels"][name]
                 slug = Path(info["after_png"]).stem
-                for fmt in todo:
-                    path = candidate["folder"] / "figures" / (slug + "." + fmt)
+                if "svg" in todo:
+                    self.outputs[stem + ".svg"] = candidate["files"][
+                        previews.vector_path(self.study, receipt)
+                    ]
+                if "tiff" in todo:
+                    path = candidate["folder"] / "figures" / (slug + ".tiff")
                     raw = self.study.path(path, ".sciplot").read_bytes()
-                    if (
-                        previews.sha(raw)
-                        != receipt["svg_sha256" if fmt == "svg" else "tiff_300_sha256"]
-                    ):
+                    if previews.sha(raw) != receipt["tiff_300_sha256"]:
                         raise project.Conflict("Reviewed artwork changed.")
-                    if fmt == "svg":
-                        raw += previews.vector_seal(receipt, receipt["svg_sha256"])
-                        candidate["files"][previews.vector_path(self.study, receipt)] = raw
-                    self.outputs[stem + "." + fmt] = raw
+                    self.outputs[stem + ".tiff"] = raw
             else:
                 cached = previews.vector_path(self.study, receipt)
                 if "svg" in todo and (

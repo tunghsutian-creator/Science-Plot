@@ -107,6 +107,79 @@ def test_browse_export_never_paints_or_writes(legacy, monkeypatch):
     assert inventory(study.root) == before
 
 
+def test_verified_vector_or_pdf_view_without_plotting(legacy, monkeypatch):
+    from base64 import b64decode
+    from PIL import Image, ImageChops, ImageStat
+    from sciplot_core.study import exports, mcp
+
+    def fail(*args, **kwargs):
+        pytest.fail("The viewer must not run the plot pipeline or write to the project")
+
+    for owner, func in [
+        (previews, "artwork"),
+        (previews, "render"),
+        (figure, "compile_plot"),
+        (transaction, "write"),
+    ]:
+        monkeypatch.setattr(owner, func, fail)
+    study, _ = checked_study(legacy.root)
+    state, _, doc, generation = study.snapshot()
+    name = "Fig1a"
+    receipt = state["renders"][name]
+    path = previews.vector_path(study, receipt)
+    body = path.read_bytes().split(previews.SEAL_PREFIX)[0]
+    vector = body + previews.vector_seal(receipt, previews.sha(body))
+    path.write_bytes(vector)
+
+    def view(action, **args):
+        params = dict(
+            paper=str(legacy.root), action=action, panel=name, base_generation=generation, **args
+        )
+        response = mcp.call(legacy.root, None, dict(name="sciplot_app", arguments=params))
+        assert not response["isError"], response["content"]
+        return response["structuredContent"]
+
+    before = inventory(study.root)
+    assert view("vector")["svg"].encode() == vector
+    assert inventory(study.root) == before
+    path.write_bytes(b"invalid" + vector)
+    assert view("vector") == {"pdf": True}
+    path.unlink()
+    before = inventory(study.root)
+    assert view("vector") == {"pdf": True}
+    pdf = exports.panel_pdf(study, name, generation)
+    with pytest.raises(project.Conflict):
+        exports.panel_pdf(study, name, "stale")
+    with pytest.raises(project.Conflict):
+        previews.svg(study, None, name, "stale", viewer=True)
+
+    def pixels(region):
+        return Image.open(
+            BytesIO(b64decode(view("pdf_view", viewport=region)["src"].split(",")[1]))
+        ).convert("RGB")
+
+    full = pixels([2400, 2200, 0, 0, 2400, 2200])
+    clip = pixels([2400, 2200, 260, 230, 1100, 890])
+    assert clip.size == (1100, 890)
+    assert min(clip.convert("L").getextrema()) < 100
+    # PDFium rounds clipped glyphs/strokes independently at pixel boundaries.
+    difference = ImageChops.difference(full.crop((260, 230, 1360, 1120)), clip)
+    assert max(ImageStat.Stat(difference).mean) < 5
+    for invalid in (
+        [2, 2, -1, 0, 1, 1],
+        [10, 10, 8, 7, 3, 2],
+        [65537, 1, 0, 0, 1, 1],
+        [8192, 8192, 0, 0, 8192, 8192],
+        [1, 1, 0, 0, 0, 1],
+    ):
+        with pytest.raises(ValueError, match="viewport"):
+            exports.pdf_view(pdf, invalid)
+    assert inventory(study.root) == before
+    previews.pdf_path(study, doc, previews.panels(doc)[name]).write_bytes(pdf + b"changed")
+    with pytest.raises(project.Conflict):
+        exports.panel_pdf(study, name, generation)
+
+
 def test_read_verified_v1_v2_and_reject_unknown(legacy):
     for header in project.PREVIOUS:
         doc = legacy.snapshot()[2]

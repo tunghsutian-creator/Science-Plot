@@ -130,6 +130,7 @@ TOOLS.extend(
                         "view",
                         "image",
                         "vector",
+                        "pdf_view",
                         "context",
                         "accept",
                         "reject",
@@ -137,6 +138,12 @@ TOOLS.extend(
                     ]
                 ),
                 panel=STRING,
+                viewport=dict(
+                    type="array",
+                    items=dict(type="integer", minimum=0, maximum=65536),
+                    minItems=6,
+                    maxItems=6,
+                ),
                 vector_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 view_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 selected_panel=STRING,
@@ -349,7 +356,7 @@ def call(path, worker, params, server=None):
     try:
         action = args["action"] if op == "app" else op
         if "view_cursor" in args:
-            if action != "view":
+            if action not in ("view", "pdf_view"):
                 raise ValueError("Only a view can be resumed.")
             cursor = args.pop("view_cursor")
         study = bind_study(path, op, args, server)

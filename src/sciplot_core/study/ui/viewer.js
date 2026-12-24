@@ -370,12 +370,20 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
         loading.hidden=true
     }catch{} // The vector request owns error reporting.
   }
-  async function load(id,settled) {
+  async function load(id,settled,state) {
+    const failed=err=>{if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
     try{
       const raw=await image(name)
       await settled
-      if(id===revision&&dialog.open&&!motion.closing()&&raw!=null)canvas.show(raw,name,id.pin)
-    }catch(err){if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
+      if(id!==revision||!dialog.open||motion.closing()||raw==null)return
+      if(raw.pdf){
+        const panel=state.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+        canvas.pdf(raw.pdf,panel,id.pin,failed)
+      }else{
+        canvas.show(raw,name,id.pin)
+        if(files)$('#get-svg').hidden=false
+      }
+    }catch(err){failed(err)}
     finally{if(id===revision)loading.hidden=true}
   }
   function show(state,panel,slides,destination) {
@@ -398,12 +406,11 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
     lock.setAttribute('aria-checked',locked)
     lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
-    const archived=state.archived_panels?.includes(name)
     if(files){
-      $('#get-svg').hidden=!!archived
+      if(key!==revision?.key)$('#get-svg').hidden=true
       const query='?epoch='+state.study_epoch+'&v='+state.generation
       $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'+query
-      $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query
+      $('#get-svg').href='/api/svg/'+url(name)+'.svg'+query+'&viewer=1'
       $('#get-svg').download=name+'.svg'
     }
     if(key!==revision?.key) {
@@ -421,7 +428,7 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
       loading.hidden=!!bitmap
       if(!bitmap)fetchPreview(revision,name)
       const settled=opening?motion.enter(bitmap):null
-      if(!archived)load(revision,settled)
+      load(revision,settled,state)
     }
     savedNote=state.context.panel_notes[name]??''
     const value=drafts.get(draftKey)?.text??savedNote
