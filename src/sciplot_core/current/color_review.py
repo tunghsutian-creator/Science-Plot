@@ -3,6 +3,7 @@
 from sciplot_core.plot_grammar.house import StyleResolver, series_layers
 from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
+from .print_review import PaletteReview, canvas
 
 
 def _source(mark, field, trace, src, profile, shared):
@@ -62,6 +63,8 @@ def review(fig, doc):
     bg = spec["theme"].get("background_color", "#ffffff")
     colors = []
     warnings = []
+    soft = canvas(fig)
+    palette = PaletteReview(resolver.binding)
     for view in spec["views"]:
         for idx, layer in series_layers(view["layers"]):
             if not layer.get("visible", True):
@@ -100,6 +103,12 @@ def review(fig, doc):
                     if field.endswith("color")
                 }
                 if channels:
+                    if layer["dataset_id"] != fig.get("composition", {}).get("field"):
+                        soft.extend(
+                            palette.check(
+                                view, layer, mark, style, resolver.trace[mark["id"]], channels, src
+                            )
+                        )
                     colors.append(
                         dict(
                             view_id=view["id"],
@@ -119,7 +128,7 @@ def review(fig, doc):
                     warnings.append(
                         dict(code="local_errorbar_reversal", mark_id=error["id"], color="#ffffff")
                     )
-    return dict(colors=colors, warnings=warnings)
+    return dict(colors=colors, warnings=warnings, soft_warnings=soft)
 
 
 def preflight_colors(doc):

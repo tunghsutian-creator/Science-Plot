@@ -116,6 +116,12 @@ select { appearance: none; width: 100%; padding-right: 29px; text-overflow: elli
 .primary { background: var(--accent); color: white; font-weight: 620 }
 [data-theme=dark] .primary { color: #051422 }
 .warning, .danger { color: var(--alert) }
+.print-advice {margin:8px 0 14px;padding:0 14px;color:var(--quiet);background:var(--soft);
+  border-radius:12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.print-advice summary {padding:10px 0;color:var(--accent);font-size:14px}
+.print-advice summary small {margin-left:6px}
+.print-advice ul {margin:0;padding:0 0 12px 18px;max-height:13em;overflow:auto}
+.print-advice li + li {margin-top:6px}
 .tag, .warning { font-size: 12px; background: var(--soft); border-radius: 15px; padding: 4px 9px }
 #toast { position: fixed; inset: auto 0 90px; z-index: 6; width: fit-content; max-width: 90%; margin: auto;
   padding:11px 20px; border-radius:var(--menu); pointer-events:none }

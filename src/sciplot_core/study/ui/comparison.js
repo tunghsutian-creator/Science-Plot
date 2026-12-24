@@ -1,6 +1,6 @@
 import { t, reviewTitle } from './i18n.js'
 import {board,samePlateSize} from './composer.js'
-import { html, icon, sizes, url } from './common.js'
+import { html, icon, sizes, url, printAdvice } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
   if (target.dataset.split) {
@@ -96,6 +96,7 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
   return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
+    ${printAdvice([[name,info.soft_warnings]])}
     <div class="proof">${pair(mode,key,name,views,geometry)}${differences(info)}</div></section>`
 }
 

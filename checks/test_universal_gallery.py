@@ -527,6 +527,7 @@ def gallery(root, preview=None):
             "-", dict(op="draw", out=str(out), figures=requests, plan=plan["plan"]), renderer=worker
         )
         for before, after in zip(plan["figures"], result["figures"], strict=True):
+            assert before["soft_warnings"] == after["soft_warnings"] == []
             assert before["measurement"]["ir_hash"] == after["measurement"]["ir_hash"]
             assert before["measurement"]["pairs"] == after["measurement"]["pairs"]
             assert all(not pair["deficit_mm"] for pair in after["measurement"]["pairs"])

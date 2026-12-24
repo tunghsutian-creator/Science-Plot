@@ -485,6 +485,36 @@ async function transitionEdges(){
   await stop()
 }
 
+async function printAdvice(){
+  const root=path.join(tmp,'Advice'), p=await page()
+  study(root,'init',{title:'Print advice'})
+  fs.writeFileSync(root+'/prepared/in.csv',sample)
+  await start(root)
+  try{
+    const f={name:'Fig1a',panel_size:'195x145',rule_id:'composite_plot',
+      source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]}
+    const q=(await call('study_propose',{paper:root,kind:'create',figures:[f]})).structuredContent
+    assert(q.layout_ok)
+    assert.deepEqual(q.soft_warnings.Fig1a.map(w=>w.code),['nonstandard_canvas','small_type_ratio'])
+    await p.goto(url)
+    await p.click('[data-tab=reviews]')
+    const advice=p.locator('.print-advice:visible')
+    await advice.locator('summary').click()
+    assert.match(await advice.innerText(),/195 × 145 mm/)
+    assert.equal(await advice.locator('li').count(),2)
+    assert(await p.isEnabled('[data-action=accept]'))
+    await p.click('[data-action=accept]')
+    await p.locator('.tile').first().waitFor()
+    await p.setViewportSize({width:420,height:800})
+    await advice.locator('summary').click()
+    assert.match(await advice.innerText(),/7 pt/)
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    assert.deepEqual((await call('study_brief',{paper:root})).structuredContent.soft_warnings,q.soft_warnings)
+  }finally{
+    await p.close()
+    await stop()
+  }
+}
 async function managedMedia(){
   const root=path.join(tmp,'Media'), p=await page()
   study(root,'init',{title:'Embedded raster'})
@@ -1085,6 +1115,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await printAdvice()
   await managedMedia()
   await filteredGallery()
   await transitionEdges()

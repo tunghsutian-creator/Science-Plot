@@ -140,6 +140,12 @@ def test_guardrails(tmp_path):
     assert report["ready"], report
     assert any(w["code"] == "low_print_dpi" for w in report["figures"][0]["warnings"])
     assert report["figures"][0]["media"][0]["effective_dpi"] == pytest.approx(127)
+    [low] = [w for w in report["figures"][0]["soft_warnings"] if w["code"] == "low_print_dpi"]
+    assert low in report["figures"][0]["warnings"]
+    assert low["effective_dpi"] == pytest.approx(127) and low["minimum_dpi"] == 300
+    out = tmp_path / "low-resolution"
+    drawn = handle("-", dict(op="draw", plan=report["plan"], figures=[req], out=str(out)))
+    assert drawn["figures"][0]["soft_warnings"] == report["figures"][0]["soft_warnings"]
     for patch in ("calibration", "sha256", "aspect"):
         bad = deepcopy(req)
         if patch == "calibration":

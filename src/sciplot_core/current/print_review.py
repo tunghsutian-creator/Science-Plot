@@ -1,0 +1,152 @@
+"""Advisory print checks. Never alter layout, scientific validation or plan receipts."""
+
+from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.projection import tint
+
+PREFERRED_MM = ((60, 55), (90, 55), (120, 55), (120, 110))
+MIN_TYPE_RATIO = 0.02
+TINT_KEYS = {
+    ("bar", "fill_color"): ("bar.single_tint",),
+    ("boxplot", "fill_color"): ("box.fill_tint", "bar.single_tint"),
+    ("boxplot", "border_color"): ("box.edge_tint",),
+    ("point", "marker_fill_color"): ("reference.tint",),
+}
+
+
+def canvas(fig):
+    if "fixed_width_mm" not in fig:
+        return []
+    spec = fig["spec"]
+    w, h = (spec["layout"][k] for k in ("width_mm", "height_mm"))
+    binding = spec["rendering_contract"]
+    # Compare nominal physical type, not glyph ink (which varies with the text).
+    pt = contract_value("font.size_pt", binding)
+    choices = [list(size) for size in PREFERRED_MM]
+    advice = (
+        "Consider "
+        + ", ".join(f"{a}×{b}" for a, b in choices)
+        + " mm if the data and journal allow."
+    )
+    info = dict(width_mm=w, height_mm=h, suggested_sizes_mm=choices)
+    out = []
+    if w > 180 or h > 110:
+        out.append(
+            dict(
+                code="nonstandard_canvas",
+                **info,
+                message=f"Explicit {w:g}×{h:g} mm canvas exceeds the usual 180×110 mm paper range. "
+                + advice,
+            )
+        )
+    ratio = pt * 25.4 / 72 / h
+    if ratio < MIN_TYPE_RATIO:
+        out.append(
+            dict(
+                code="small_type_ratio",
+                **info,
+                font_size_pt=pt,
+                type_height_ratio=ratio,
+                reference_ratio=MIN_TYPE_RATIO,
+                message=f"Nominal {pt:g} pt type occupies {ratio:.2%} of the canvas height. "
+                + advice,
+            )
+        )
+    return out
+
+
+def dpi_warnings(media):
+    return [
+        dict(
+            code="low_print_dpi",
+            asset_id=item["asset_id"],
+            view_id=item["view_id"],
+            effective_dpi=item["effective_dpi"],
+            minimum_dpi=300,
+            message="Effective print resolution below 300 dpi. Supply more pixels or use a smaller physical width.",
+        )
+        for item in media
+        if item.get("effective_dpi", 300) < 300 - 1e-8
+    ]
+
+
+class PaletteReview:
+    """Check sample ink against the bound theme and its own derived paints."""
+
+    def __init__(self, binding):
+        self.binding = binding
+        self.name = contract_value("palette.id", binding)
+        self.colors = {c.lower() for c in contract_value("palette.colors", binding)}
+        self.opacity = contract_value("fill.opacity", binding)
+        self.tints = {}
+
+    def _tints(self, key):
+        if key not in self.tints:
+            amount = contract_value(key, self.binding)
+            self.tints[key] = {tint(color, amount) for color in self.colors}
+        return self.tints[key]
+
+    def _derived(self, kind, field, color, source, link):
+        if source in {"bar.error_color", "condition_colors", "series_role"}:
+            return True
+        if kind == "point":
+            if field == "marker_fill_color" and color == "#ffffff":
+                return True  # Hollow marker on paper.
+            if (
+                source.startswith("paper.samples")
+                and field == "marker_color"
+                and color == contract_value("reference.edge", self.binding).lower()
+            ):
+                return True
+        if (
+            not source.startswith(("paper.samples", "figure.samples", "palette.colors"))
+            or ".appearance." in source
+            or source.endswith(".bar_fill")
+        ):
+            return False
+        if "component" in link or link.get("stacked"):
+            from .series import style_parts
+
+            if any(style_parts(link, c, self.binding).lower() == color for c in self.colors):
+                return True
+        return any(color in self._tints(key) for key in TINT_KEYS.get((kind, field), ()))
+
+    def check(self, view, layer, mark, style, trace, channels, src):
+        kind = mark["type"]
+        info = dict(
+            view_id=view["id"],
+            layer_id=layer["id"],
+            mark_id=mark["id"],
+            sample_id=src.get("sample_id"),
+        )
+        grouped = {}
+        for field, channel in channels.items():
+            color, origin = channel["color"].lower(), channel["source"]
+            if (
+                color in self.colors
+                or trace[field]["source"] == "RenderingStyleContract"
+                or (field == "border_color" and not style.get("border_width_pt", 0))
+                or self._derived(kind, field, color, origin, src.get("link", {}))
+            ):
+                continue
+            grouped.setdefault((color, origin), []).append(field)
+        for (color, origin), fields in grouped.items():
+            yield dict(
+                code="off_palette_color",
+                **info,
+                color=color,
+                source=origin,
+                channels=fields,
+                palette_id=self.name,
+                message=f"{color} from {origin} is outside {self.name}. Check the intended sample colour.",
+            )
+        if kind == "polygon" and style["fill_opacity"] != self.opacity:
+            opacity = style["fill_opacity"]
+            yield dict(
+                code="polygon_fill_opacity",
+                **info,
+                fill_opacity=opacity,
+                default_opacity=self.opacity,
+                maximum_opacity=contract_value("fill.maximum_opacity", self.binding),
+                source=trace["fill_opacity"]["source"],
+                message=f"Polygon fill opacity {opacity:g} differs from the theme default {self.opacity:g}.",
+            )

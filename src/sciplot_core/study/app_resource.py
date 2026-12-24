@@ -79,7 +79,14 @@ def view(study):
         panels = {
             n: {
                 k: p[k]
-                for k in ("before_size", "after_size", "change_kinds", "changes", "layout_issues")
+                for k in (
+                    "before_size",
+                    "after_size",
+                    "change_kinds",
+                    "changes",
+                    "layout_issues",
+                    "soft_warnings",
+                )
             }
             for n, p in row["panels"].items()
         }
@@ -101,6 +108,7 @@ def view(study):
         )
     return dict(
         title=state["title"],
+        soft_warnings=state["soft_warnings"],
         project_file=state["project_file"],
         context=state["context"],
         locked_panels=state["locked_panels"],

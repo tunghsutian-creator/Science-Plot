@@ -97,8 +97,14 @@ def cached(study, doc, fig, entry, ir, repair):
 
 def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, repair=False):
     ir = figure.compile_plot(fig)
+    from sciplot_core.current import color_review, media, print_review
+
+    advice = color_review.review(fig, doc)["soft_warnings"] + print_review.dpi_warnings(
+        media.manifest(ir)
+    )
     if hit := cached(study, doc, fig, entry, ir, repair):
-        return hit
+        raw, image, evidence = hit
+        return raw, image, dict(evidence, soft_warnings=advice)
     with TemporaryDirectory(dir=study.meta) as tmp:
         root = Path(tmp)
         target = root / "figures"
@@ -127,6 +133,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
     from sciplot_core.plot_grammar.current_view import crossing_warnings
 
     evidence = dict(
+        soft_warnings=advice,
         ir_hash=ir["ir_hash"],
         binding=project.digest([project.digest(fig), ir["ir_hash"], digest]),
         pdf_sha256=digest,

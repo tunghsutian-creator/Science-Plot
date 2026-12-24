@@ -21,6 +21,9 @@
 - 先查 ok。plan 还要查 ready，失败时集中处理 issues。panel、binding 从 1 起算，列号和数据点从 0 起算。select_column 要按实验意图选列，quantity_assumed 要补物理量。不可根据数值猜测，禁止静默换算。applied 列实际继承的偏好，explicit 列本次指定的偏好，ignored 说明未应用的字段。unit_default 表示采用图种默认单位，需核对来源。
 - draw 同样先检查输入，每图只交付一张编号 PDF 和共享的 Paper.sciplot。仅当未指定 panel_size 且原生绘制器漏画横轴类别名，允许按同高度下一档画幅加宽一次，核验通过才保留并返回 repair。失败时整批不交付。成功也要看 warnings 与实际 PDF。单图用顶层 ref，多图用各自 figures 内的 ref。整篇论文交付仍用 manuscript 和 verify。
 
+- 逐图查看 `plan` 与 `draw` 的 `figures[].soft_warnings`。`nonstandard_canvas` 表示指定宽度超过 180 mm 或高度超过 110 mm。`small_type_ratio` 表示契约标称字号换算成毫米后低于画布高度的 2%。优先考虑 `suggested_sizes_mm`，先调整布局，必要的定制尺寸可保留。
+- `off_palette_color` 给出图层、通道、实际颜色、`source` 与当前色卡。优先沿用 `palette.colors`（默认 `control_first_bright`）。`polygon_fill_opacity` 提示偏离主题默认填充不透明度（默认 0.34，上限 0.45）。`low_print_dpi` 表示光栅有效印刷分辨率不足 300 dpi，优先换高分辨率原件。软提示不影响 `ready`，不能取代数据、净距或导出核验。
+
 ## 在首次出图时查看指定位置
 
 在需要复核的 figure 内加 watch，按值或序号精确指定。observed.samples 返回选中行的 [序号,x,y]，另有上下界或 z 时返回 channels。observed.points 和 observed.marks 报告实际绘制。给 preview 传 {} 可查看全页，或用 box 指定 watch、s1.errorbar 等图元、x、y、legend 或毫米矩形，width 默认 480 像素。PNG 取自这次交付的 PDF。没有可见区域时查 preview_issue，保留已有裁切信息。省略两个字段即可只出 PDF 和工程。

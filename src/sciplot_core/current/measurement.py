@@ -3,6 +3,7 @@
 from sciplot_core.plot_layout.placements import candidates, resolve
 from . import project
 from .figure import compile_plot
+from .print_review import dpi_warnings
 
 
 def _probe(fig, worker):
@@ -62,17 +63,10 @@ def inspect(figures, review, worker, stamp):
             from .media import manifest
 
             fact["media"] = list(manifest(compile_plot(fig)))
-            for item in fact["media"]:
-                if item.get("effective_dpi", 300) < 300 - 1e-8:
-                    fact.setdefault("warnings", []).append(
-                        dict(
-                            code="low_print_dpi",
-                            asset_id=item["asset_id"],
-                            effective_dpi=item["effective_dpi"],
-                            minimum_dpi=300,
-                            message="Effective print resolution below 300 dpi. Supply more pixels or use a smaller physical width.",
-                        )
-                    )
+            low_dpi = dpi_warnings(fact["media"])
+            if low_dpi:
+                fact.setdefault("warnings", []).extend(low_dpi)
+                fact["soft_warnings"].extend(low_dpi)
         index = result["selected"]
         failed = result["attempts"][index]["failures"]
         if failed:

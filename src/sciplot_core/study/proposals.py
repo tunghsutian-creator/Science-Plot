@@ -570,7 +570,17 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         for n, row in record["panels"].items()
         for code in feedback.layout_issues(row)
     ]
-    return dict(record, layout_ok=not issues, **({"layout_issues": issues} if issues else {}))
+    soft = {
+        name: hints
+        for name, row in record["panels"].items()
+        if (hints := row.get("receipt", {}).get("soft_warnings"))
+    }
+    return dict(
+        record,
+        layout_ok=not issues,
+        soft_warnings=soft,
+        **({"layout_issues": issues} if issues else {}),
+    )
 
 
 def artifact(study, obj, name, side):

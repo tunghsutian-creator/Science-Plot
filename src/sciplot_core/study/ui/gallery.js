@@ -1,5 +1,5 @@
 import { t, bindLabels } from './i18n.js'
-import { $, html, icon } from './common.js'
+import { $, html, icon, printAdvice } from './common.js'
 import { pinLabel } from './pins.js'
 
 function pinEntry(name,pin,index) {
@@ -157,7 +157,8 @@ export function galleryControls(change,jump) {
     const list=flags.has('note')
     const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
       preview?.(p.name),list,expanded.has(p.name))).join(''))
-    return `<div class="${list?'note-list':'grid'}">${rows.join('')}</div>`
+    const advice=printAdvice(groups.flatMap(g=>g.panels.map(p=>[p.name,state.soft_warnings?.[p.name]])))
+    return advice+`<div class="${list?'note-list':'grid'}">${rows.join('')}</div>`
   }
   let scope='all', query=''
   row.innerHTML='<div class="scope"><button data-scope="all"><span data-label>全部</span></button>'+

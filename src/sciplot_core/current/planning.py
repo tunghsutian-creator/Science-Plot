@@ -9,6 +9,7 @@ from sciplot_core.plot_layout.placements import candidates
 from .brief import brief
 from .contracts import _check_axis, quantity, rule_for
 from .figure import token
+from .print_review import dpi_warnings
 from .prepare import (
     _bindings,
     _column,
@@ -203,6 +204,7 @@ class Review:
         )
         report = review(figure, doc)
         fact["colors"] = report["colors"]
+        fact["soft_warnings"] = report["soft_warnings"]
         if report["warnings"]:
             fact.setdefault("warnings", []).extend(report["warnings"])
         if "rule_id" not in original and "views" not in original:
@@ -280,6 +282,7 @@ def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
                 name=fig["name"],
                 pdf=pdf,
                 colors=fact["colors"],
+                soft_warnings=list(fact["soft_warnings"]),
                 axes=[fact[r]["label"] for r in ("x", "y", "z") if r in fact],
                 width_mm=fig["spec"]["layout"]["width_mm"],
                 height_mm=fig["height_mm"],
@@ -294,6 +297,10 @@ def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
                 row["observed"] = dict(samples=values, **panel.channels(watch), **observed)
             if "repair" in report:
                 row["repair"] = report["repair"]
+            if report.get("media"):
+                for warning in dpi_warnings(report["media"]):
+                    if warning not in row["soft_warnings"]:
+                        row["soft_warnings"].append(warning)
             warnings = fact.get("warnings", []) + report["warnings"]
             if warnings:
                 row["warnings"] = warnings

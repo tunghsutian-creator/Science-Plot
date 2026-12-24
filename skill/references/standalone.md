@@ -1,6 +1,6 @@
-独立绘图时，新图优先用 [AI 绘图协议](dialogue.md)。明确输入时用 `ai - --request - --json` 直接 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
+独立绘图时，新图优先用 [AI 绘图协议](dialogue.md)。用 `ai - --request - --json` 先 plan，核对后带回执 draw。需要继承偏好时把第一个 `-` 换成参考工程。有真实表头时用 guide，有处理表时可直接 plan 核对图种、列、轴和偏好。首图需观察局部时，在对应 figure 加 watch 和 preview。多图各自有 ref。已确认的显示调整合并用一次 adjust。普通 .sciplot 草稿默认原地更新，adjust 或 commit 省略 out 即可。核对返回的 project、pdf 和新 ref，已交付的目录保持只读。多轮操作用 `ai 工程 --stream --json`。每次只画一份，合并处理 issues，核对实际 PDF。
 
-新图先选画幅。物理版面固定轴框、右栏和分面，横轴与纵轴分别根据可见墨迹映射范围。出现碰撞时保留原始观测，检查回执里的间距和缺口。色卡通过 `sciplot rules --json` 查询 `field_palettes`。自定义色卡、雷达缺测与闭合策略见[出版排版](study.md#出版排版)。本版只重放当前工程及其绑定样式。遇到旧版本工程，请用当前版本重绘。
+新图优先按 60 × 55、90 × 55、120 × 55 或 120 × 110 mm 排版，期刊或内容有明确需要时再自定义画幅。优先沿用样本色与当前 `palette.colors`，普通 `polygon` 默认同色描边、0.34 不透明度，最大 0.45。物理版面固定轴框、右栏和分面，横轴与纵轴分别根据可见墨迹映射范围。出现碰撞时保留原始观测，检查回执里的间距和缺口。色卡通过 `sciplot rules --json` 查询 `field_palettes`。自定义色卡、雷达缺测与闭合策略见[出版排版](study.md#出版排版)。本版只重放当前工程及其绑定样式。遇到旧版本工程，请用当前版本重绘。
 
 普通单图展示一个响应量，异构组合按视图分别指定。用 panel_size 锁定宽×高，如 90x55 或 89.375x54.75，单位 mm。用 panel.size 原地改尺寸。连续曲线已有绝对上下界时可选 `interval_style="band"`。用 reference_lines 指定参考线，白底空心点设 `s1.fill_color` 为 `#ffffff`，外部拟合结果用 `series_role="fit"`。具体输入见[建图说明](ordinary-create.md)。
 
@@ -50,4 +50,4 @@
 
 在 `plan` 中重发准备好的 figures。固定框试绘一次。使用 `size_mm` 时可设 `anchor` 为 `auto`，整图最多搜索四轮。同一个父图最多四个自动位置，更多子图需给出明确的框。跨断口的子图必须移入单个可见区段。定位应保留文字、误差棒和父曲线所需的物理留白。
 
-核对 `ready` 和每张图的 `measurement`。其中 `labels` 给出真实文字宽高，`envelopes_mm` 给出完整包络，`pairs` 列出对象 ID、`gap_mm`、`threshold_mm` 和 `deficit_mm`。失败时按 `issues`、`attempts` 调整位置或尺寸。试绘通过后将同样输入及返回的 `plan` 交给 `draw`。若输入有变化，重新计划。只有最终导出通过复核才会写入工程和 PDF。更新联合统计时需同时给出汇总表、原值表，若试样改变也要更新已绑定的外部箱线统计。
+核对 `ready` 和每张图的 `measurement`，并按[绘图协议](dialogue.md)复核 `soft_warnings`。其中 `labels` 给出真实文字宽高，`envelopes_mm` 给出完整包络，`pairs` 列出对象 ID、`gap_mm`、`threshold_mm` 和 `deficit_mm`。失败时按 `issues`、`attempts` 调整位置或尺寸。试绘通过后将同样输入及返回的 `plan` 交给 `draw`。若输入有变化，重新计划。只有最终导出通过复核才会写入工程和 PDF。更新联合统计时需同时给出汇总表、原值表，若试样改变也要更新已绑定的外部箱线统计。

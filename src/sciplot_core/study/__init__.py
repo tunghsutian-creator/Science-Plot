@@ -65,6 +65,11 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
         project_file=str(study.file),
         generation=gen,
         figure_count=len(figures),
+        soft_warnings={
+            name: warnings
+            for name in figures
+            if (warnings := state.get("renders", {}).get(name, {}).get("soft_warnings"))
+        },
         context=ctx,
         locked_panels=locked,
         drift=drift,
@@ -124,7 +129,11 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
                 dict(
                     p,
                     panels={
-                        name: dict(row, layout_issues=feedback.layout_issues(row))
+                        name: dict(
+                            row,
+                            layout_issues=feedback.layout_issues(row),
+                            soft_warnings=row.get("receipt", {}).get("soft_warnings", []),
+                        )
                         for name, row in p["panels"].items()
                     },
                     stale=proposals.stale(state, gen, p)

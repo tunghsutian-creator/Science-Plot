@@ -55,7 +55,8 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Create with paper_config and figures, adjust with edits by panel, "
+        "Submit for review. Check per-panel soft_warnings for non-blocking print advice. "
+        "Create with paper_config and figures, adjust with edits by panel, "
         "revise with refresh or profiles, or supply the complete grid of {id,title,panels}. "
         "For compose supply group ID and cells. Zero-based row,col. Default 6 columns of 30×55 mm. Optional tracks with columns_mm and rows_mm arrays of positive lengths. Slots must fit exactly. "
         "Use kind panel with panel name (auto size) or placeholder with col_span,row_span,note. Omit blanks.",
@@ -319,6 +320,7 @@ def invoke(study, worker, op, args, server):
                 "title",
                 "layout_ok",
                 "layout_issues",
+                "soft_warnings",
                 "review_panels",
             )
             if k in data

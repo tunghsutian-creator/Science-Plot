@@ -1,3 +1,4 @@
+import { t } from './i18n.js'
 const $ = selector => document.querySelector(selector)
 const html = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
@@ -36,6 +37,35 @@ function icon(key) {
     <path d="${paths[key]}"/></svg>`
 }
 export { $, html, url, sizes, icon }
+
+// Informational only. Advice never changes approval or export controls.
+function printMessage(w) {
+  const sizes=w.suggested_sizes_mm?.map(pair=>pair.join('×')).join(' / ')
+  switch(w.code) {
+    case 'nonstandard_canvas':
+      return `${w.width_mm} × ${w.height_mm} mm · ${t('超出常用论文画幅，建议优先考虑')} ${sizes} mm`
+    case 'small_type_ratio':
+      return `${w.font_size_pt} pt · ${t('字号占画布高度')} ${(100*w.type_height_ratio).toFixed(2)}% · ${t('请核对印刷比例')}`
+    case 'off_palette_color':
+      return `${w.sample_id || w.layer_id} · ${w.color} ${t('不在当前色卡中')} (${w.palette_id}) · ${t('来源')} ${w.source}`
+    case 'polygon_fill_opacity':
+      return `${w.sample_id || w.layer_id} · ${t('多边形填充不透明度')} ${w.fill_opacity} · ${t('主题默认值')} ${w.default_opacity}`
+    case 'low_print_dpi':
+      return `${w.asset_id} · ${Number(w.effective_dpi.toFixed(2))} dpi · ${t('建议提高原图分辨率或减小印刷尺寸')} (≥ ${w.minimum_dpi} dpi)`
+    default:
+      return w.message
+  }
+}
+
+export function printAdvice(panels) {
+  const lines=new Set()
+  for(const [name,warnings] of panels)
+    for(const w of warnings || [])
+      lines.add(`<li><b>${html(name)}</b> · ${html(printMessage(w))}</li>`)
+  if(!lines.size)return ''
+  return `<details class="print-advice"><summary>${t('排版提示')} · ${lines.size} <small>${t('仅供参考')}</small></summary>
+    <ul>${[...lines].join('')}</ul></details>`
+}
 
 // A neutral centre and a rounded, inward-sampling rim. Only the control's
 // geometry enters this map. The browser samples the live backdrop itself.
