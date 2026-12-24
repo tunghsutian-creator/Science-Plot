@@ -166,7 +166,12 @@ def component(options, bindings, contract, cache):
         label = raw.get("label", src["sample"])
         links = {}
         if target := entry.get("overlay_of"):
-            if target not in data or key == target:
+            if not any(
+                layer["binding_id"] == target
+                and layer["visible"]
+                and layer["z_order"] < entry.get("z_order", len(layers))
+                for layer in layers
+            ):
                 raise ValueError("Declare an existing overlay target below this layer.")
             links["overlay_of"] = target
         layers.append(

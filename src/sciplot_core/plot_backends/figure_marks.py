@@ -467,11 +467,23 @@ def mark_nodes(
                 "type": node_type,
                 "path": path if index == 0 else f"{path}_{index}",
                 "settings": settings,
-                "semantic_id": mark["id"],
+                "mark_id": mark["id"],
+                "semantic_id": f"{mark['id']}:row:{index}" if kind == "text" else mark["id"],
                 "view_id": view["id"],
                 "role": "annotation" if kind == "text" else "mark",
             }
         )
+    if (
+        layer["role"] == "geometry"
+        and kind in ("polygon", "line", "segment")
+        and layer["mappings"].keys() & {"group_id", "ring_id"}
+    ):
+        from sciplot_core.plot_grammar.vertices import part_keys
+
+        for node, (group, ring) in zip(nodes, part_keys(coordinates(ir, layer), mark), strict=True):
+            node["group_id"] = group
+            if ring is not None:
+                node["ring_id"] = ring
     # Veusz paints the last child first. Keep the opaque box behind its median.
     if kind == "polygon":
         return sorted(nodes, key=lambda n: n["type"] == "polygon")

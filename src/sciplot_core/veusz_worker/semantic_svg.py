@@ -37,6 +37,7 @@ def groups(ir, names):
     owners = {graph_path(p["view_id"]): p["view_id"] for p in ir["layout"]["panels"]}
     for node in drawing_plan(ir):
         path = node["path"]
+        semantic = node.get("mark_id", node.get("semantic_id"))
         if node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis":
             group = "axes"
         elif node["type"] in {"svgfile", "imagefile"} or "/media_" in path:
@@ -53,7 +54,7 @@ def groups(ir, names):
         elif node["type"] in ("document", "page", "graph") or path == "/page1/background":
             group = "paper"
         else:
-            group = marks.get(node.get("semantic_id"), "guides")
+            group = marks.get(semantic, "guides")
         if len(owners) > 1:
             owner = node.get("view_id") or next(
                 (
@@ -65,8 +66,11 @@ def groups(ir, names):
             )
             if owner:
                 group = owner.replace(":", "-") + "--" + group
-        if node.get("semantic_id") in detail:
-            group = (group, node["semantic_id"], path.rsplit("/", 1)[-1])
+        if semantic in detail:
+            attrs = {
+                "data-" + k: str(node[k + "_id"]) for k in ("group", "ring") if k + "_id" in node
+            }
+            group = (group, node["semantic_id"], path.rsplit("/", 1)[-1], attrs)
         mapping[path] = group
     return mapping
 
@@ -125,8 +129,8 @@ def _document(raw, layers, mm, *, ordered=False):
         group = layers[int(record.attrib.pop("data-record"))]
         subgroup = None
         if isinstance(group, tuple):
-            group, semantic, part = group
-            subgroup = (semantic, part)
+            group, semantic, part, attrs = group
+            subgroup = (semantic, part, attrs)
         target = None
         for primitive in _flatten(record, {}):
             item = primitive
@@ -152,9 +156,9 @@ def _document(raw, layers, mm, *, ordered=False):
             parent = targets[group]
             if subgroup:
                 if target is None:
-                    semantic, part = subgroup
+                    semantic, part, attrs = subgroup
                     target = ET.SubElement(
-                        parent, "g", {"id": "primitive-" + part, "data-mark": semantic}
+                        parent, "g", {"id": "primitive-" + part, "data-mark": semantic, **attrs}
                     )
                 parent = target
             if clip := item.attrib.pop("clip-path", None):

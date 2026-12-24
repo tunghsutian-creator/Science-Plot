@@ -364,6 +364,13 @@ def _projections(result, scales, compiled_display, compiled_scalar_grids):
     for view in result["views"]:
         media = view.get("media")
         for layer in view["layers"]:
+            if "overlay_of" in layer and not any(
+                lower["binding_id"] == layer["overlay_of"]
+                and lower["z_order"] < layer["z_order"]
+                and lower.get("visible", True)
+                for lower in view["layers"]
+            ):
+                _invalid("Missing or occluded overlay target.", "/views/layers/overlay_of")
             if (layer["role"] == "media") != bool(media):
                 _invalid("Invalid media ownership.", "/views")
         if media:

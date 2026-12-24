@@ -427,6 +427,28 @@ def trace_rows(panels):
         "Row mask",
     ]
     for code, panel in panels.items():
+        for source in panel.figure["sources"]:
+            if asset := source.get("media"):
+                calibration = asset.get("calibration", {})
+                yield [
+                    code,
+                    None,
+                    asset.get("provenance"),
+                    "Media / " + asset["intrinsic"]["format"],
+                    calibration.get("unit"),
+                    None,
+                    0,
+                    (f"{calibration['units_per_pixel']} per source unit" if calibration else None),
+                    None,
+                    calibration.get("evidence"),
+                    source.get("relative_path", asset["file"]),
+                    None,
+                    asset["sha256"],
+                    source["dataset_id"],
+                    None,
+                    None,
+                    None,
+                ]
         for row in panel_entries(panel.figure):
             upstream = row.get("review_with", {}).get("plot_id")
             name = row.get("link", {}).get("table")
@@ -474,6 +496,8 @@ def book_rows(panels):
 
 
 def _measured_rows(fig):
+    if "bindings" in fig:
+        return sum(1 for _ in block(fig)) - 1
     return sum(len(d["columns"]["x"]["values"]) for d in fig["datasets"].values())
 
 

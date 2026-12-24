@@ -239,3 +239,74 @@ def test_color_scale_contract(tmp_path):
     two["color_range"] = [0, 2]
     with pytest.raises(ValueError, match="Shared color"):
         make(req)
+
+
+def test_rebind_grid(tmp_path):
+    from sciplot_core.current import service
+
+    req = field(tmp_path)
+    doc, fig = make(req)
+    path = Path(req["bindings"]["field"]["source"])
+    rows = path.read_text().splitlines()
+    index = next(i for i, s in enumerate(rows) if s.startswith("8,6,"))
+    rows[index] = "8,6,77"
+    path.write_text("\n".join(rows) + "\n")
+    service.replace_measurements(fig, doc, dict(bindings={"field": dict(source=str(path))}), {})
+    (grid,) = figure.compile_plot(fig)["scalar_grids"].values()
+    assert grid["z_values"][6][8] == grid["color_range"][1] == 77
+
+
+@pytest.mark.parametrize("kind", ["polar", "radar", "ternary"])
+def test_component_scale_identity(tmp_path, kind):
+    from copy import deepcopy
+
+    req = coordinate(tmp_path, kind)
+    main = deepcopy(req["views"][0])
+    main["coordinate"]["scale_id"] = "shared"
+    other = deepcopy(main)
+    other.update(id="second", placement=dict(row=0, column=1))
+    req.update(
+        views=[main, other],
+        grid={},
+        bindings={k: req["bindings"][k] for k in ("a", "b")},
+        panel_size="180x100",
+    )
+    del req["shared_legend"]
+    ir = figure.compile_plot(make(req)[1])
+    assert all(v["coordinate"]["scale_id"] == "shared" for v in ir["views"])
+    if kind == "polar":
+        other["coordinate"]["radius"] += 1
+    elif kind == "radar":
+        other["coordinate"]["axes"][0]["scale_max"] += 1
+    else:
+        other["coordinate"]["labels"].reverse()
+    with pytest.raises(ValueError, match="Shared coordinate scales"):
+        figure.compile_plot(make(req)[1])
+
+
+def test_field_legend_cell_and_empty_mask(tmp_path):
+    req = field(tmp_path)
+    req["samples"] = {"A": dict(legend_label="Marginals", color="#345CA4", category_label="A")}
+    for key in ("top", "right"):
+        req["bindings"][key].update(sample_id="A")
+    req["shared_legend"] = dict(cell=dict(row=0, column=1))
+    _, fig = make(req)
+    with publication.worker() as worker:
+        result, svg, _ = render(fig, worker)
+        pairs = [p for p in result["measurement"]["pairs"] if p["kind"] == "legend"]
+        assert len(pairs) == 3 and all(p["gap_mm"] > p["threshold_mm"] for p in pairs)
+        assert b"Marginals" in svg
+        req["shared_legend"]["cell"]["row"] = 1
+        with pytest.raises(ValueError, match="unoccupied"):
+            make(req)
+        req["shared_legend"] = dict(anchor_view="field", location="top-right")
+        ir = figure.compile_plot(make(req)[1])
+        assert any(r["code"] == "coordinate_legend_overlap" for r in worker.measure(ir)["hard"])
+        path = Path(req["bindings"]["field"]["source"])
+        path.write_text(
+            "Length (mm),Height (mm),Power (W)\n"
+            + "".join(f"{x},{y},{x + y}\n" for x in range(24) for y in range(16) if x < 12 or y < 8)
+        )
+        _, fig = make(req)
+        report, svg, _ = render(fig, worker)
+        assert b"Marginals" in svg and report["publication_qa"] == "passed"

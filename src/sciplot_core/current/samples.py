@@ -24,6 +24,8 @@ def identities(src):
 def panel_entries(fig):
     """One projection for impact, revision targets and the submission trace sheet."""
     for layer, src in unique_bindings(fig):
+        if layer["role"] == "media":
+            continue
         view = ownership(fig["spec"], layer["id"])
         sid = src["dataset_id"]
         data = fig["datasets"][sid]

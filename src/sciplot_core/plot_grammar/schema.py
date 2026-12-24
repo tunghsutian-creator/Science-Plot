@@ -232,6 +232,7 @@ def coordinate_schema():
         "oneOf": [
             closed(
                 dict(
+                    scale_id=IDENTIFIER,
                     kind={"const": "polar"},
                     unit={"enum": ["deg", "rad"]},
                     radius=POSITIVE,
@@ -243,6 +244,7 @@ def coordinate_schema():
             ),
             closed(
                 dict(
+                    scale_id=IDENTIFIER,
                     kind={"const": "ternary"},
                     labels={"type": "array", "minItems": 3, "maxItems": 3, "items": label},
                     label_orientation={"enum": ["parallel", "horizontal"]},
@@ -251,6 +253,7 @@ def coordinate_schema():
             ),
             closed(
                 dict(
+                    scale_id=IDENTIFIER,
                     kind={"const": "radar"},
                     axes={"type": "array", "minItems": 3, "maxItems": 32, "items": spoke},
                     origin_deg=NUMBER,
@@ -435,6 +438,7 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
     }
     required = [key for key in fields if key != "view_id"]
     fields["anchor_view"] = IDENTIFIER
+    fields["cell"] = closed({dim: {"type": "integer", "minimum": 0} for dim in ("row", "column")})
     fields["members"] = {
         "type": "object",
         "additionalProperties": {"type": "array", "items": IDENTIFIER, "uniqueItems": True},

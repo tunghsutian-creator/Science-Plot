@@ -66,11 +66,28 @@ def positions(cols, coordinate, connected):
 
 
 def project_views(spec, data, *, check=False):
+    shared = {}
     for view in spec["views"]:
         if not (coord := view.get("coordinate")):
             continue
         for layer in view["layers"]:
             cols = data[layer["dataset_id"]]["columns"]
+            if scale_id := coord.get("scale_id"):
+                # Share the scientific scale, never normalised display coordinates.
+                signature = {
+                    k: v
+                    for k, v in coord.items()
+                    if k not in ("scale_id", "wrap", "label_orientation")
+                }
+                signature.setdefault("origin_deg", 90 if coord["kind"] == "radar" else 0)
+                signature.setdefault("clockwise", False)
+                signature["channels"] = [
+                    (layer["mapping_semantics"][d], cols[d]["unit"]) for d in "xy"
+                ]
+                if shared.setdefault(scale_id, signature) != signature:
+                    raise ValueError(
+                        "Shared coordinate scales require identical components, units, orientation and bounds."
+                    )
             vertices = positions(
                 cols, coord, any(m["type"] in ("line", "polygon") for m in layer["marks"])
             )

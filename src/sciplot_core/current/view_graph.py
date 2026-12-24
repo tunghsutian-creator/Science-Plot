@@ -142,7 +142,7 @@ def _component(options, bindings, profiles, doc, cache, contract):
     }
     if opts.get("rule_id") in ("performance_radar", "composite_plot"):
         raise ValueError(
-            "Use Cartesian rule IDs per view. Polar, ternary and radar require a dedicated frame."
+            "Use coordinate.kind and bind the original components on primitive layers."
         )
     opts["series"] = [dict(_source_options(bindings[k], profiles), binding_id=k) for k in keys]
     opts.setdefault("legend", False)
@@ -244,8 +244,21 @@ def _share(scales, views, groups):
 
 
 def _guide(views, profiles, policy):
-    only_keys(policy, {"anchor_view", "location", "columns", "order"})
-    anchor = views[policy["anchor_view"]]
+    only_keys(policy, {"anchor_view", "location", "columns", "order", "cell"})
+    if "cell" in policy:
+        slot = policy["cell"]
+        if (
+            "anchor_view" in policy
+            or "location" in policy
+            or not isinstance(slot, dict)
+            or set(slot) != {"row", "column"}
+            or any(type(n) is not int or not 0 <= n < 16 for n in slot.values())
+        ):
+            raise ValueError("Choose a free legend cell with row and column or an anchor view.")
+        # The native key needs a host graph only for its symbol providers.
+        anchor = next(v for v in views.values() if "placement" not in v)
+    else:
+        anchor = views[policy["anchor_view"]]
     if policy.get("location", "top-right") not in (
         "top-right",
         "bottom-right",
@@ -287,6 +300,8 @@ def _guide(views, profiles, policy):
         location=policy.get("location", "top-right"), columns=policy.get("columns", 1)
     )
     guide.pop("view_id")
+    if "cell" in policy:
+        guide["cell"] = dict(policy["cell"])
     ids = [reps[k]["id"] for k in order]
     guide.update(
         scope="figure",
@@ -301,7 +316,13 @@ def _guide(views, profiles, policy):
 
 def _portable(options):
     if isinstance(options, dict):
-        return {k: _portable(v) for k, v in options.items() if k not in {"source", "sha256"}}
+        # Algorithm parameters are opaque evidence. A parameter named source
+        # or sha256 is not a file dependency to strip from the binding.
+        return {
+            k: deepcopy(v) if k == "derived" else _portable(v)
+            for k, v in options.items()
+            if k not in {"source", "sha256"}
+        }
     return options
 
 
@@ -491,6 +512,10 @@ def assemble_views(req, doc, cache):
     only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
     rows = max(c["row"] + c["row_span"] for c in cells)
     cols = max(c["column"] + c["column_span"] for c in cells)
+    for guide in guides:
+        if "cell" in guide:
+            rows = max(rows, guide["cell"]["row"] + 1)
+            cols = max(cols, guide["cell"]["column"] + 1)
     resolve = []
     for i, (a, b) in enumerate(combinations(views.values(), 2)):
         policy = {}
@@ -761,6 +786,28 @@ def rebind(fig, doc, options, cache):
             new = part["datasets"][k]["columns"]
             if new.keys() != old.keys() or any(new[c]["unit"] != old[c]["unit"] for c in new):
                 raise ValueError("Preserve bound columns and units.")
+            if "z" in new:
+                from .figure import grid_values
+
+                if new["z"]["label"] != old["z"]["label"]:
+                    raise ValueError("Preserve the scalar field quantity.")
+                for layer, _ in bound_layers(candidate):
+                    if layer["dataset_id"] != k:
+                        continue
+                    for mark in layer["marks"]:
+                        if mark["type"] != "scalar_grid":
+                            continue
+                        grid = grid_values(
+                            new, sparse=True, profiles=layer["mapping_semantics"]["y"] == "category"
+                        )
+                        if any(mark["grid"][t] != grid[t] for t in ("x_values", "y_values")):
+                            raise ValueError(
+                                "Changing spatial grid axes requires a new declaration."
+                            )
+                        mark["grid"] = grid
+                        if mark["automatic_color_range"]:
+                            values = [v for v in new["z"]["values"] if v is not None]
+                            mark["color_range"] = [min(values), max(values)]
             sources[k].update(src)
         candidate["datasets"].update(part["datasets"])
         for group, record in part.get("statistics", {}).items():

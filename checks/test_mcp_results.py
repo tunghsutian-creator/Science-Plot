@@ -38,6 +38,11 @@ def test_focus_and_exact_contract(tmp_path):
     rules = parsed(read("rules_catalog"))["rules"]
     assert len(rules) == 49
     assert "multi_view" in rules and "composite_plot" in rules
+    for term in ("polygon", "segment", "三元", "media_view", "shared_legend"):
+        found = parsed(read("rules_catalog", query=term))["rules"]
+        assert any(
+            row["rule_id"] == "multi_view" and "coordinate" in row["contract"] for row in found
+        )
     assert parsed(read("study_register")) == {"raw_files": {}, "scripts": {}}
 
 

@@ -222,6 +222,9 @@ def native_publication_qa(
         for layer in view["layers"]:
             if layer["role"] == "media" or not layer.get("visible", True):
                 continue
+            # Anchors position text. They are not painted data points.
+            if all(m["type"] == "text" for m in layer["marks"]):
+                continue
             marks = (
                 [mark for mark in layer["marks"] if mark["type"] in native_marks] if bound else []
             )

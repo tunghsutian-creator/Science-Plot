@@ -218,6 +218,17 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
                 a, c, u, v = item["bounds_mm"]
                 left, t, r, b = min(a, left), min(c, t), max(a + u, r), max(b, c + v)
         rect = [left, t, r - left, b - t]
+        if node["type"] == "key" and "cell" in guide:
+            x, y, w, h = node["allowed_bounds_mm"]
+            gap = min(left - x, t - y, x + w - r, y + h - b)
+            if gap < -0.001:
+                report["hard"].append(
+                    dict(code="legend_cell_overflow", semantic_id=guide["id"], gap_mm=gap)
+                )
+            report.setdefault("legend_clearance", {})[guide["id"]] = dict(
+                rect_mm=rect, cell_mm=[x, y, w, h], edge_mm=gap
+            )
+            continue
         frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == ident)
         view = next(v for v in ir["views"] if v["id"] == ident)
         ink = Ink(ir, view, frame)
@@ -226,7 +237,12 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
             data = ink.gaps(origin, cells)[1]
         if node.get("outside"):
             axis = left - frame[0] - frame[2] - ink.axis
-        if "coordinate" in view and data < ink.gap - 0.001:
+        protected = (
+            "coordinate" in view
+            or "media" in view
+            or any(m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"])
+        )
+        if protected and data < ink.gap - 0.001:
             report["hard"].append(
                 dict(
                     code="coordinate_legend_overlap",

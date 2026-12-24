@@ -14,12 +14,17 @@ def catalog():
     data["rules"]["composite_plot"] = COMPOSITE
     data["multi_view"] = dict(
         marks="views",
-        description="One managed FigureSpec v3. Give a measurement rule_id per view.",
+        keywords="polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
+        description="One managed FigureSpec v3. Declare a measurement rule, primitive layers, or a media asset per view.",
         bindings="Map IDs to prepared source/sheet/columns with sample_id and specimen_id or a summary + replicates binding.",
         views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
         placement="cell row/column or inset parent_view with size_mm and anchor, box_mm or box. Margins are left, top, right, bottom.",
         statistics="summary: sample_id, mean, sd, n. replicates: sample_id, specimen_id, value. Declare quantity and unit. Projection toggles bar, errorbar, points, box.",
-        sharing=["share_scales", "shared_legend", "samples"],
+        sharing=["share_scales", "shared_legend", "samples", "color_scale_id"],
+        alignment="share_scales entries use axis x/y, views and optional align=true to lock plot edges. A heatmap cell has its own colorbar. Use shared_legend.anchor_view with location or shared_legend.cell with a free row and column.",
+        geometry="layers entries bind binding_id, mappings and marks. Map polygon x/y plus optional group_id/ring_id/order, segment x0/y0/x1/y1 and arrow none/start/end/both, or line, point, text. Supply derived.inputs, method and params for computed tables.",
+        coordinate="coordinate.kind ternary uses a,b,c and labels. Polar uses theta,r, unit deg/rad and radius. Radar uses spoke,value and ordered axes. Use the same coordinate.scale_id to link compatible component scales. Projected x/y are private.",
+        media="kind=media_view references asset_id in assets. Freeze PNG/JPEG/single-page TIFF or closed static SVG from source. Give provenance, optional sha256, width_mm or height_mm on view. Scale bars require calibration with unit, units_per_pixel and evidence. Check effective_dpi and warnings.",
         composition=["grid", "stack", "axis_break"],
     )
     return data

@@ -6,6 +6,7 @@ from pathlib import Path
 from sciplot_core.foundation.media import inspect, MAX_FILE
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from .prepare import only_keys
+from .tables import ScopedSource
 
 
 def freeze(key, raw, cache, resources):
@@ -23,13 +24,17 @@ def freeze(key, raw, cache, resources):
     if raw.get("sha256", checksum) != checksum:
         raise ValueError("Source media SHA-256 mismatch.")
     resources[checksum] = encoded
-    return dict(
+    metadata = dict(
         asset_id=key,
         sha256=checksum,
         intrinsic=info,
         file=path.name,
         **{k: raw[k] for k in ("provenance", "calibration") if k in raw},
     )
+    source = raw["source"]
+    if isinstance(source, ScopedSource):
+        metadata["relative_path"] = source.path.relative_to(source.root).as_posix()
+    return metadata
 
 
 def component(options, asset, contract):
@@ -54,6 +59,8 @@ def component(options, asset, contract):
     if options.get("kind") != "media_view" or options.get("asset_id") != asset["asset_id"]:
         raise ValueError("A media view must name its asset.")
     key = asset["asset_id"]
+    asset = dict(asset)
+    relative = asset.pop("relative_path", None)
     media = dict(
         asset,
         **{
@@ -107,6 +114,8 @@ def component(options, asset, contract):
         y_quantity="image_height",
         media=asset,
     )
+    if relative is not None:
+        src["relative_path"] = relative
     scales, axes = [], []
     for k, col in columns.items():
         axis_options = dict(

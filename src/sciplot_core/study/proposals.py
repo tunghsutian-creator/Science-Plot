@@ -70,6 +70,12 @@ def inputs(study, data):
             if key in ("source", "script") and isinstance(value, str):
                 full = study.path(value, "prepared" if key == "source" else "scripts")
                 data[key] = ScopedSource(study.root, full) if key == "source" else str(full)
+            elif (
+                key == "derived"
+                and isinstance(value, dict)
+                and {"inputs", "method"} <= value.keys()
+            ):
+                continue
             elif key not in ("samples", "profiles", "edits", "units"):
                 inputs(study, value)
 

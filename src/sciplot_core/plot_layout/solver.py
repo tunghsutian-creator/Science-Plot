@@ -86,6 +86,7 @@ def solve_layout(
     annotations: list[dict[str, Any]] | None = None,
     panel_margins_mm: dict[str, float] | None = None,
     secondary_axis_policy: str | None = None,
+    guide_cell: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Resolve millimetres, top-left origin; no native coordinates are accepted."""
     del annotations  # Annotation scientific anchors are resolved by the semantic compiler.
@@ -280,6 +281,24 @@ def solve_layout(
             }
         )
     guide_bounds = None
+    if guide_cell is not None:
+        row, column = guide_cell["row"], guide_cell["column"]
+        if (
+            guide
+            or not (0 <= row < rows and 0 <= column < columns)
+            or any(
+                c["row"] <= row < c["row"] + c["row_span"]
+                and c["column"] <= column < c["column"] + c["column_span"]
+                for c in layout["cells"]
+            )
+        ):
+            raise ValueError("The shared legend needs an unoccupied grid cell.")
+        guide_bounds = [
+            margin["left"] + sum(widths[:column]) + column * x_gap,
+            margin["top"] + sum(heights[:row]) + row * y_gap,
+            widths[column],
+            heights[row],
+        ]
     if guide:
         original = layout["outer_margins_mm"]
         guide_bounds = {

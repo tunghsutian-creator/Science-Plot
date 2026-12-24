@@ -248,13 +248,13 @@ def graph_rows(fig):
                 record.get("condition"),
                 record.get("component"),
                 src["y_quantity"],
-                None if record else columns["x"]["unit"],
+                None if record else (columns["x"]["unit"] or None),
                 None if record else value("x"),
-                columns["y"]["unit"],
+                columns["y"]["unit"] or None,
                 value("y"),
                 value("y_low"),
                 value("y_high"),
-                columns.get("z", {}).get("unit"),
+                columns.get("z", {}).get("unit") or None,
                 value("z"),
                 *(
                     src["dictionaries"][k][value(k)]

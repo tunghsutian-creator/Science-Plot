@@ -191,6 +191,12 @@ def unpack(blob):
             or not isinstance(fig["sources"], list)
         ):
             raise ValueError("Invalid figure snapshot.")
+        if fig["spec"].get("schema_version") != 3:
+            raise ValueError("版本不兼容，请用当前版本重绘。")
+        if not isinstance(fig["spec"].get("views"), list) or not all(
+            isinstance(view, dict) for view in fig["spec"]["views"]
+        ):
+            raise ValueError("Invalid figure views.")
         ids.append(fig["plot_id"])
     if referenced_scripts(project["figures"]) != scripts.keys() or any(
         not isinstance(item, dict)
@@ -215,12 +221,13 @@ def unpack(blob):
     from .media import restore
 
     restore(project)
+    # A shared payload pool can exist without a user paper policy.
+    if project.get("paper") == {}:
+        del project["paper"]
     from .panel import canvas_dimensions
 
     for fig in project["figures"]:
         spec = fig["spec"]
-        if spec.get("schema_version") != 3:
-            raise ValueError("版本不兼容，请用当前版本重绘。")
         if {"bindings", "sample_contract", "statistics"} & fig.keys():
             if not {"bindings", "sample_contract", "statistics"} <= fig.keys():
                 raise ValueError("Incomplete graph snapshot.")

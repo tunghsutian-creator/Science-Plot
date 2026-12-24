@@ -646,6 +646,7 @@ def _compile_projected(
         roots,
         [a for a in flat_axes if a["view_id"] in grid_ids],
         [g for g in guides if "anchor_view" not in g],
+        guide_cell=next((g["cell"] for g in guides if g["visible"] and "cell" in g), None),
         panel_margins_mm=panel_margins,
         secondary_axis_policy=spec.get("axis_layout_policy"),
     )

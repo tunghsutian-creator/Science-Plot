@@ -485,6 +485,44 @@ async function transitionEdges(){
   await stop()
 }
 
+async function managedMedia(){
+  const root=path.join(tmp,'Media'), p=await page()
+  study(root,'init',{title:'Embedded raster'})
+  fs.writeFileSync(root+'/prepared/series.csv',sample)
+  await p.setContent('<svg width="640" height="480"><rect width="640" height="480" fill="#2e4059"/><circle cx="320" cy="240" r="112" fill="#91c1e1"/></svg>')
+  const file=root+'/prepared/field.png'
+  await p.locator('svg').screenshot({path:file})
+  const f={
+    name:'Fig1a',panel_size:'150x77',
+    bindings:{scan:{source:'prepared/series.csv',x:'X',y:'Y'}},
+    assets:{field:{source:'prepared/field.png',provenance:'Synthetic viewport',
+      calibration:{units_per_pixel:0.1,unit:'µm',evidence:'Test scale'}}},
+    views:[{id:'image',kind:'media_view',asset_id:'field',width_mm:48,
+      scale_bar:{length:10,unit:'µm',at:[435,425],color:'#ffffff'}},
+      {id:'curve',rule_id:'ordinary_xy',marks:'line',bindings:['scan'],placement:{row:0,column:1}}]
+  }
+  const proposal=study(root,'propose',{kind:'create',figures:[f]})
+  study(root,'accept',{proposal_id:proposal.proposal_id})
+  fs.renameSync(file,root+'/field.offline')
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.locator('.tile img').first().click()
+    const image=p.locator('#photo svg g[id="view-image--series-media"] image')
+    await image.waitFor()
+    assert.match(await image.evaluate(el=>el.href.baseVal),/^data:image\/png;base64,/)
+    assert.match(await p.locator('#photo svg').textContent(),/10\s*µm/)
+    await p.click('#point')
+    const pt=await image.boundingBox()
+    await image.dispatchEvent('click',{clientX:pt.x+pt.width/2,clientY:pt.y+pt.height/2})
+    await p.fill('#pin-text','检查标尺')
+    await p.press('#pin-text','Enter')
+    await p.locator('#pin-form').waitFor({state:'hidden'})
+    assert.equal(study(root,'brief').context.panel_pins.Fig1a.at(-1).target,'view-image--series-media')
+    console.log('PASS: managed raster after source removal, scale and semantic pin')
+  }finally{await p.close();await stop()}
+}
+
 async function filteredGallery(){
   const root=filteredPaper
   setup(root,'Filtered','Y')
@@ -1047,6 +1085,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await managedMedia()
   await filteredGallery()
   await transitionEdges()
   await operationOrder()

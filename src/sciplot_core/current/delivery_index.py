@@ -133,6 +133,8 @@ def table(fig):
     for entry in panel_entries(fig):
         groups.setdefault(entry["dataset_id"], []).append(entry)
     for layer, _ in unique_bindings(fig):
+        if layer["role"] == "media":
+            continue
         key = layer["dataset_id"]
         cols = fig["datasets"][key]["columns"]
         ids = groups[key]

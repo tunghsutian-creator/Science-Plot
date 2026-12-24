@@ -58,7 +58,8 @@ def grid(ir, view, frame, graphs, label):
             label(
                 f"spoke{i}",
                 f"{axis['name']} {outer:g} {axis['unit']}",
-                pos(a, b, 6 * cos(t), -4 * sin(t)),
+                pos(a, b, 2.5 * cos(t), -4 * sin(t)),
+                align="left" if cos(t) > 0.2 else "right" if cos(t) < -0.2 else "center",
                 size=7,
             )
     elif plan["coordinate"] == "ternary":
@@ -115,8 +116,8 @@ def grid(ir, view, frame, graphs, label):
         def positions(t):
             return [
                 (
-                    cos(t) * r * w / (2 * radius),
-                    sin(t) * r * h / (2 * radius) + (1.7 if sin(t) > 0 else -1.7),
+                    cos(t) * (r * w / (2 * radius) + 2),
+                    sin(t) * (r * h / (2 * radius) + 2),
                 )
                 for r in ticks
             ]

@@ -256,7 +256,9 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         "semantic_id": guide["id"],
         "role": "legend",
         "view_id": view_id,
-        "allowed_bounds_mm": panel["plot_mm"],
+        "allowed_bounds_mm": ir["layout"]["figure_guide_bounds_mm"]
+        if "cell" in guide
+        else panel["plot_mm"],
     }
     # Graph children paint backwards. Providers contain no data, and the key
     # precedes actual marks when the caller assembles the drawing plan.
@@ -339,14 +341,22 @@ def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> No
 
             lw = advance(label, guide["style"], True)
             avoid.append([x + width - 2 - lw, y + 1.7, lw, 2.6])
-        left, top, _, _ = Ink(ir, view, node["allowed_bounds_mm"]).place(
-            kw,
-            kh,
-            location,
-            avoid=avoid,
-            cells=native_cells(box, dpi, inset),
-            fixed="position_fraction" not in guide,
-        )
+        if "cell" in guide:
+            if kw > width or kh > height:
+                raise ValueError("The measured shared legend exceeds its allocated cell.")
+            left, top = x + (width - kw) / 2, y + (height - kh) / 2
+            x, y, width, height = next(
+                p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == node["view_id"]
+            )
+        else:
+            left, top, _, _ = Ink(ir, view, node["allowed_bounds_mm"]).place(
+                kw,
+                kh,
+                location,
+                avoid=avoid,
+                cells=native_cells(box, dpi, inset),
+                fixed="position_fraction" not in guide,
+            )
         for k, v in dict(
             horzPosn="manual",
             vertPosn="manual",

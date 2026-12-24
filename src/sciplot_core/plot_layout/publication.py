@@ -378,7 +378,9 @@ def measure_views(ir, report, observations, ink):
         labels.append(
             dict(
                 id=item["semantic_id"],
-                view_id=item.get("view_id"),
+                view_id=item["semantic_id"]
+                if item["semantic_id"] in legends and "cell_mm" in legends[item["semantic_id"]]
+                else item.get("view_id"),
                 role=item["role"],
                 text=item.get("text", ""),
                 bounds_mm=box,
@@ -462,6 +464,18 @@ def measure_views(ir, report, observations, ink):
                 )
             for target, distance in texts.items():
                 compare(child, target, "text", distance, owner.gap)
+    for key, guide in legends.items():
+        if "cell_mm" in guide:
+            envelopes[key] = guide["rect_mm"]
+            for view_id in panels:
+                gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
+                compare(
+                    key,
+                    view_id,
+                    "legend",
+                    _rectangle_gap(guide["rect_mm"], envelopes[view_id]),
+                    gap,
+                )
     for a, b in combinations(panels, 2):
         parent = panels[a].get("parent_view")
         if parent != panels[b].get("parent_view"):

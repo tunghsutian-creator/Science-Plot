@@ -56,6 +56,7 @@ def test_vertices(tmp_path):
     with publication.worker() as worker:
         report, svg, pdf = render(fig, worker)
     assert report["scientific_audit"] == "passed" and b"data-mark" in svg
+    assert b'data-group="0"' in svg and b'data-group="1"' in svg and b'data-ring="1"' in svg
     assert b"left" in svg and b"right" in svg and pdf.startswith(b"%PDF")
     target = tmp_path / "Paper.sciplot"
     project.save(target, doc)
@@ -96,3 +97,15 @@ def test_source_checks_reject_mutation(tmp_path):
 
     with pytest.raises(ValueError, match="Arrow"):
         drawing_plan(figure.compile_plot(make(req)[1]))
+
+
+def test_text_instances_have_distinct_targets(tmp_path):
+    req = geometry(tmp_path)
+    (tmp_path / "labels.csv").write_text("X,Y,A,B\n2,7,left,0\n2,7,right,0\n")
+    _, fig = make(req)
+    with publication.worker() as worker:
+        report, svg, _ = render(fig, worker)
+    assert b":row:0" in svg and b":row:1" in svg
+    assert not any(w["code"] == "text_data_collision" for w in report["warnings"])
+    issue = next(w for w in report["warnings"] if w["code"] == "text_collision")
+    assert issue["semantic_id"] != issue["other_id"]

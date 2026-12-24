@@ -60,7 +60,7 @@ def validate_field(figure, view, layer, mark):
         or layer["legend"]["visible"]
         or "display_stack" in view
         or any(
-            guide["visible"] and guide.get("anchor_view", guide.get("view_id")) == view["id"]
+            guide["visible"] and guide["scope"] != "figure" and guide.get("view_id") == view["id"]
             for guide in figure["guides"]
         )
     ):

@@ -25,7 +25,7 @@ def media(root, fmt="PNG", width=1024):
         ]
         for j in range(28):
             points = " ".join(
-                f"{x},{int(230 + j * 12 + 90 * sin(x / 120 + j / 18))}" for x in range(0, 1025, 8)
+                f"{x},{int(210 + j * 11 + 90 * sin(x / 120 + j / 18))}" for x in range(0, 1025, 8)
             )
             svg.append(
                 f'<polyline points="{points}" stroke="#{50 + j * 4:02x}{130 + j * 4:02x}dc" stroke-width="4" fill="none"/>'
@@ -67,7 +67,7 @@ def media(root, fmt="PNG", width=1024):
                 asset_id="field",
                 width_mm=51.2,
                 scale_bar=dict(
-                    length=10, unit="µm", at=[width * 0.68, height * 0.91], color="#ffffff"
+                    length=10, unit="µm", at=[width * 0.68, height * 0.935], color="#ffffff"
                 ),
                 annotations=[
                     dict(
@@ -138,6 +138,7 @@ def test_guardrails(tmp_path):
     report = handle("-", dict(op="plan", figures=[req]))
     assert report["ready"], report
     assert any(w["code"] == "low_print_dpi" for w in report["figures"][0]["warnings"])
+    assert report["figures"][0]["media"][0]["effective_dpi"] == pytest.approx(127)
     for patch in ("calibration", "sha256", "aspect"):
         bad = deepcopy(req)
         if patch == "calibration":
@@ -200,3 +201,53 @@ def test_invalid_frame(tmp_path):
     req = media(tmp_path)
     req["views"][0]["annotations"][0]["target"] = "other"
     assert not handle("-", dict(op="plan", figures=[req]))["ready"]
+
+
+@pytest.mark.usefixtures("study_home")
+def test_study_delivery(tmp_path):
+    from pathlib import Path
+    from sciplot_core.study import handle as workbench, Study
+    from sciplot_core.current import delivery_index
+
+    workbench(tmp_path, dict(op="init"))
+    figures = []
+    for suffix, width in (("a", 1024), ("b", 1280)):
+        folder = tmp_path / "prepared" / suffix
+        folder.mkdir()
+        req = media(folder, width=width)
+        req["name"] = "Fig1" + suffix
+        for src in [req["assets"]["field"], req["bindings"]["scan"]]:
+            src["source"] = Path(src["source"]).relative_to(tmp_path).as_posix()
+        figures.append(req)
+    q = workbench(tmp_path, dict(op="propose", kind="create", figures=figures))
+    workbench(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
+    doc, _ = Study(tmp_path).document()
+    from sciplot_core.current import submission
+
+    assert [
+        s["relative_path"] for fig in doc["figures"] for s in fig["sources"] if "media" in s
+    ] == ["prepared/a/map.png", "prepared/b/map.png"]
+    req = figures[0]
+    fig = doc["figures"][0]
+    assert len(delivery_index.table(fig).splitlines()) == 51
+    panel = delivery_index.Panel.capture(doc, project.generation(doc), fig)
+    sheets = dict(submission.book_rows({"Fig1a": panel}))
+    assert sheets["Contents"][1][-1] == 50
+    assert any(
+        row[12] == req["assets"]["field"]["sha256"] and row[6] == 0 for row in sheets["Trace"]
+    )
+    result = workbench(tmp_path, dict(op="deliver"))
+    assert result["verified"] and workbench(tmp_path, dict(op="deliver"))["reused"]
+
+
+def test_changed_media_blocks_plan(tmp_path):
+    req = media(tmp_path)
+    asset = req["assets"]["field"]
+    del asset["sha256"]
+    planned = handle("-", dict(op="plan", figures=[req]))
+    assert planned["ready"]
+    Image.new("L", (1024, 768), color=23).save(asset["source"])
+    out = tmp_path / "out"
+    with pytest.raises(project.Conflict):
+        handle("-", dict(op="draw", figures=[req], plan=planned["plan"], out=str(out)))
+    assert not out.exists()

@@ -124,3 +124,29 @@ def arrows(a, b, mark, scales, size):
                     tuple(inverse(z, s, w) for z, s, w in zip(coords, scales, size, strict=True))
                 )
             yield (tip, *wings)
+
+
+def part_keys(data, mark):
+    """Group and ring codes in native part order. The project holds the codebooks."""
+    kind = mark["type"]
+    if kind == "segment":
+        count = {"none": 1, "start": 2, "end": 2, "both": 3}[mark.get("arrow", "none")]
+        for group_id in data["group_id"]:
+            yield from [(group_id, None)] * count
+        return
+    rings = list(groups(data))
+    if kind == "polygon":
+        for g, _ in rings:
+            yield (g, None)
+        if "ring_id" in data and mark["style"]["border_width_pt"]:
+            for g, parts in rings:
+                for ring in parts:
+                    yield g, ring
+    elif kind == "line":
+        from .mark_geometry import _runs
+
+        for g, parts in rings:
+            for ring, rows in parts.items():
+                for run in _runs((data["x"][i], data["y"][i]) for i in rows):
+                    if len(run) > 1:
+                        yield g, ring if "ring_id" in data else None

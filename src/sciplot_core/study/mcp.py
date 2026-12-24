@@ -183,7 +183,7 @@ def rules(args):
     }.items():
         category = contract.get("marks", "line")
         summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
-        key = (name + " " + summary).lower()
+        key = (name + " " + summary + " " + contract.get("keywords", "")).lower()
         if args.get("category", "").lower() not in key or args.get("query", "").lower() not in key:
             continue
         if args.get("rule_id", name) != name:
