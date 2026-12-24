@@ -76,7 +76,7 @@ def _display_title(key, title):
 def quantity(name, selector):
     """Use context for exact display names, including f vs ω, T vs t and |G*|."""
     config = catalog()
-    rule = config["rules"][name]
+    rule = config["rules"]["ordinary_xy" if name == "geometry" else name]
     title = str(selector).strip()
     key = normal(title)
     if _MODULUS.fullmatch(title):

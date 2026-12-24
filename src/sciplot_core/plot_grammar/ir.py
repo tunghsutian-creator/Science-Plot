@@ -87,10 +87,6 @@ def ir_schema() -> dict[str, Any]:
         "composite": {"type": "object"},
     }
     fields["color_key"] = {"type": "object"}
-    fields["vector_paths"] = {
-        "type": "object",
-        "additionalProperties": {"type": "array", "items": {"type": "object"}},
-    }
     fields["display_curves"] = {
         "type": "object",
         "propertyNames": IDENTIFIER,
@@ -136,7 +132,6 @@ def ir_schema() -> dict[str, Any]:
                 "style_provenance",
                 "composite",
                 "display_curves",
-                "vector_paths",
                 "color_key",
                 "scalar_grids",
             }
@@ -352,6 +347,9 @@ def _annotation_bindings(result, views, scales):
 
 
 def _projections(result, scales, compiled_display, compiled_scalar_grids):
+    from .isolines import contour_parts
+
+    contour_parts(result, check=True)
     expected_scalar = (
         resolve_scalar_grids(result["views"], result["datasets"], result.get("rendering_contract"))
         if compiled_scalar_grids is None

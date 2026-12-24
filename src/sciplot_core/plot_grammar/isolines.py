@@ -174,33 +174,28 @@ def field(cols, options):
     return fills, lines, dict(limits=limits, colors=colors, title=title)
 
 
-def paths(ir):
-    shapes = {}
-    for sid, option in ir["composite"].get("paths", {}).items():
-        cols = ir["datasets"][sid]["columns"]
-        if option["type"] == "contour":
-            fills, lines, ir["color_key"] = field(cols, option)
-        else:
-            xs = cols["x"]["values"]
-            groups = cols["group"]["values"] if "group" in cols else [0] * len(xs)
-            polygons = defaultdict(list)
-            for i, g in enumerate(groups):
-                polygons[g].append(i)
-            fills, lines = [], []
-            for indices in polygons.values():
-                points = [(xs[i], cols["y"]["values"][i]) for i in indices]
-                if len(set(points)) < 3:
-                    raise ValueError("Each polygon needs three distinct vertices.")
-                fills.append((points, None))
-        shapes[sid] = [
-            {"xData": [p[0] for p in line], "yData": [p[1] for p in line]} for line in lines
-        ]
-        for ring, color in reversed(fills):
-            shapes[sid].append(
-                dict(
-                    xPos=[p[0] for p in ring],
-                    yPos=[p[1] for p in ring],
-                    **({"Fill/color": color} if color else {}),
-                )
-            )
-    return shapes
+def contour_parts(ir, *, check=False):
+    """Only data vertices enter the IR. Check each sealed part against the source mesh."""
+    field_id = ir.get("composite", {}).get("field")
+    key = None
+    for view in ir["views"]:
+        for layer in view["layers"]:
+            parts = {}
+            if field_id and layer["dataset_id"] == field_id:
+                opt = ir["composite"]["paths"][field_id]
+                fills, lines, key = field(ir["datasets"][field_id]["columns"], opt)
+                parts["line"] = [dict(points=list(map(list, line))) for line in lines]
+                parts["polygon"] = [
+                    dict(points=list(map(list, ring)), color=color)
+                    for ring, color in reversed(fills)
+                ]
+            for m in layer["marks"]:
+                expect = parts.get(m["type"])
+                if check and m.get("parts") != expect:
+                    raise ValueError("Contour projection differs from its source mesh.")
+                if not check and expect is not None:
+                    m["parts"] = expect
+    if check and ir.get("color_key") != key:
+        raise ValueError("Color key differs from its scalar field.")
+    if not check and key:
+        ir["color_key"] = key

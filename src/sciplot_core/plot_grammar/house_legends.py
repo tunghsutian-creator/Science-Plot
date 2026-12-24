@@ -21,7 +21,7 @@ from .mark_geometry import (
 )
 
 
-_FOOTPRINT_MARKS = {"bar", "band", "errorbar"}
+_FOOTPRINT_MARKS = {"polygon", "segment", "bar", "band", "errorbar"}
 
 
 def resolve_house_legends(
@@ -40,7 +40,7 @@ def resolve_house_legends(
         if guide["scope"] != "view":
             continue
         if (guide["entries"] or guide["location"] != "inside-best") and all(
-            all(mark["type"] in {"line", "point"} for mark in entry["marks"])
+            all(mark["type"] in {"segment", "polygon", "line", "point"} for mark in entry["marks"])
             and len({mark["type"] for mark in entry["marks"]}) == len(entry["marks"])
             for entry in guide["entries"]
         ):

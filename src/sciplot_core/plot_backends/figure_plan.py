@@ -21,6 +21,8 @@ from sciplot_core.plot_backends.figure_marks import (
 def grammar_capabilities() -> dict[str, Any]:
     return {
         "marks": [
+            "polygon",
+            "segment",
             "line",
             "point",
             "bar",
@@ -506,7 +508,7 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
                         _legend_point(identity + mark["id"], values, entry["symbol_mm"], layout)
                     )
                 continue
-            if kind in {"bar", "band"}:
+            if kind in {"polygon", "bar", "band"}:
                 native_type = "rect"
                 settings.update(
                     {
@@ -521,7 +523,7 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
                         "Border/width": number_unit(values["border_width_pt"], "pt"),
                     }
                 )
-            elif kind in {"line", "rule", "errorbar"}:
+            elif kind in {"segment", "line", "rule", "errorbar"}:
                 settings.update(
                     {
                         "mode": "point-to-point",

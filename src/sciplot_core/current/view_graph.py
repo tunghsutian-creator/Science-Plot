@@ -62,11 +62,11 @@ def _contract(req, doc, binding):
 
 def _style(kind, profile, contract):
     base = profile["color"]
-    if kind == "line":
+    if kind in ("segment", "line"):
         return {"line_color": base}
     if kind == "point":
         return {"marker_color": base}
-    if kind in ("bar", "boxplot"):
+    if kind in ("polygon", "bar", "boxplot"):
         fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
         return dict(border_color=base, fill_color=fill.lower())
     return {}
@@ -108,6 +108,10 @@ def _component(options, bindings, profiles, doc, cache, contract):
         or any(k not in bindings for k in keys)
     ):
         raise ValueError("A view needs distinct, existing binding IDs.")
+    if "layers" in options:
+        from .geometry import component
+
+        return component(options, bindings, contract, cache)
     if any("summary" in bindings[k] for k in keys):
         if len(keys) != 1 or options.get("rule_id") != "categorical":
             raise ValueError("Declare a categorical view for each statistical binding.")
@@ -230,7 +234,9 @@ def _guide(views, profiles, policy):
                 )
             members.setdefault(sid, []).append(layer["id"])
             kinds = {m["type"] for m in layer["marks"]}
-            if kinds & {"line", "point", "bar", "boxplot"} and (sid not in reps or view is anchor):
+            if kinds & {"polygon", "segment", "line", "point", "bar", "boxplot"} and (
+                sid not in reps or view is anchor
+            ):
                 reps[sid] = layer
     order = policy.get("order", list(members))
     if set(order) != members.keys() or len(set(order)) != len(order):
@@ -303,8 +309,20 @@ def assemble_views(req, doc, cache):
             entries = item.pop("layers")
             if "bindings" in item or not isinstance(entries, list):
                 raise ValueError("Declare either layers or a list of binding IDs.")
+            if any("marks" in entry for entry in entries):
+                if (
+                    any("marks" not in entry for entry in entries)
+                    or item.get("rule_id", "geometry") != "geometry"
+                ):
+                    raise ValueError("Use explicit marks on every geometry layer.")
+                item["layers"] = entries
             for entry in entries:
-                only_keys(entry, {"binding_id"})
+                only_keys(
+                    entry,
+                    {"binding_id", "mappings", "marks", "z_order", "visible", "overlay_of"}
+                    if "layers" in item
+                    else {"binding_id"},
+                )
             item["bindings"] = [entry["binding_id"] for entry in entries]
         placement = dict(item.get("placement", {}))
         if "resolved_anchor" in placement:
@@ -350,6 +368,10 @@ def assemble_views(req, doc, cache):
                 part = _component(item, bindings, profiles, doc, cache, contract)
                 for k in item["bindings"]:
                     meta = dict(rule_id=part["rule_id"], input=_portable(bindings[k]))
+                    if "layers" in item:
+                        entry = next(e for e in item["layers"] if e["binding_id"] == k)
+                        if "mappings" in entry:
+                            meta["input"]["columns"] = entry["mappings"]
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
@@ -473,6 +495,9 @@ def assemble_views(req, doc, cache):
         datasets=datasets,
         sources=list(sources.values()),
     )
+    from .geometry import lineage
+
+    lineage(fig, metadata)
     if "panel_size" in req:
         set_size(fig, req["panel_size"])
     from sciplot_core.plot_layout.placements import candidates, resolve
@@ -492,7 +517,17 @@ def assemble_views(req, doc, cache):
 
 
 def validate_graph(fig):
+    from .geometry import lineage
+
+    lineage(fig)
     spec = fig["spec"]
+    for layer, src in bound_layers(fig):
+        cols = fig["datasets"][layer["dataset_id"]]["columns"]
+        for m in layer["marks"]:
+            if "labels" in m and m["labels"] != [
+                src["dictionaries"]["text"][i] for i in cols["text"]["values"]
+            ]:
+                raise ValueError("Text differs from bound rows.")
     profiles = fig["sample_contract"]
     members = {}
     layers = {}
@@ -624,14 +659,29 @@ def rebind(fig, doc, options, cache):
                 raw["boxes"] = deepcopy(patch["boxes"])
         else:
             raw.update(patch)
-        part = _component(
-            dict(rule_id=meta["rule_id"], bindings=[key]),
-            {key: raw},
-            fig["sample_contract"],
-            doc,
-            cache,
-            fig["spec"]["rendering_contract"],
-        )
+        if meta["rule_id"] == "geometry":
+            from .geometry import bind
+
+            ds, src = bind(key, raw, raw["columns"], cache)
+            part = dict(datasets={key: ds}, sources=[src])
+            for layer, _ in bound_layers(candidate):
+                if layer["dataset_id"] == key and "text" in ds["columns"]:
+                    for m in layer["marks"]:
+                        if m["type"] == "text":
+                            m["labels"] = [
+                                src["dictionaries"]["text"][i]
+                                for i in ds["columns"]["text"]["values"]
+                            ]
+                            m["text"] = m["labels"][0]
+        else:
+            part = _component(
+                dict(rule_id=meta["rule_id"], bindings=[key]),
+                {key: raw},
+                fig["sample_contract"],
+                doc,
+                cache,
+                fig["spec"]["rendering_contract"],
+            )
         if {s for s in sources if s.split(":")[0] == key} != part["datasets"].keys():
             raise ValueError("Changing group coverage requires a new declaration.")
         for src in part["sources"]:
@@ -671,5 +721,8 @@ def rebind(fig, doc, options, cache):
         meta["input"] = _portable(raw)
     if "script" in options:
         candidate["script"] = archive_script(doc, options["script"], cache)
+    from .geometry import lineage
+
+    lineage(candidate, changes)
     validate_graph(candidate)
     fig.update(candidate)

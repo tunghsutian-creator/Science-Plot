@@ -101,7 +101,21 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             "type": {"const": kind},
             "style": style_schema(kind, resolved=resolved),
         }
-        if kind == "bar":
+        if resolved and kind in {"line", "polygon"}:
+            fields["parts"] = {
+                "type": "array",
+                "items": closed(
+                    {"points": {"type": "array", "minItems": 2, "items": PAIR}, "color": COLOR},
+                    ["points"],
+                ),
+            }
+        if kind == "segment":
+            fields.update(
+                arrow={"enum": ["none", "start", "end", "both"]},
+                head_length_mm=POSITIVE,
+                head_width_mm=POSITIVE,
+            )
+        elif kind == "bar":
             fields.update(baseline=NUMBER, width_data=POSITIVE, panel_fraction=POSITIVE)
         elif kind == "errorbar":
             fields["auto_contrast"] = BOOL
@@ -130,6 +144,11 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 }
             )
         elif kind == "text":
+            fields["labels"] = {
+                "type": "array",
+                "minItems": 1,
+                "items": {**TEXT, "minLength": 1, "maxLength": 500},
+            }
             fields["text"] = {"type": "string", "minLength": 1, "maxLength": 500}
         branches.append(
             closed(
@@ -137,7 +156,17 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 [
                     k
                     for k in fields
-                    if k not in ("field_palette", "panel_fraction", "auto_contrast")
+                    if k
+                    not in (
+                        "parts",
+                        "labels",
+                        "arrow",
+                        "head_length_mm",
+                        "head_width_mm",
+                        "field_palette",
+                        "panel_fraction",
+                        "auto_contrast",
+                    )
                 ],
             )
         )
@@ -229,7 +258,22 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         "dataset_id": IDENTIFIER,
         "binding_id": IDENTIFIER,
         "mappings": closed(
-            {name: IDENTIFIER for name in ("x", "y", "z", "y_low", "y_high")}, ["x"]
+            {
+                name: IDENTIFIER
+                for name in (
+                    "x",
+                    "y",
+                    "z",
+                    "y_low",
+                    "y_high",
+                    "x_end",
+                    "y_end",
+                    "group_id",
+                    "ring_id",
+                    "order",
+                )
+            },
+            ["x"],
         ),
         "mapping_semantics": closed({"x": TEXT, "y": TEXT}),
         "x_scale": IDENTIFIER,
@@ -245,6 +289,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
     fields.update(
+        overlay_of=TEXT,
         sample_id=TEXT,
         specimen_id=TEXT,
         specimens=BOOL,

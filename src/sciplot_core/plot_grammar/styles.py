@@ -33,6 +33,8 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
         "marker_line_width_pt": NONNEGATIVE,
     },
     "bar": FILL,
+    "polygon": FILL,
+    "segment": {key: value for key, value in LINE.items() if key != "line_join"},
     "band": FILL,
     "boxplot": {
         **FILL,
@@ -82,6 +84,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "marker_line_width_pt": 0.5,
     },
     "bar": _BASE_FILL,
+    "polygon": _BASE_FILL,
+    "segment": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "band": {**_BASE_FILL, "fill_opacity": 0.25},
     "scalar_grid": {},
     "boxplot": {**_BASE_FILL, "fill_opacity": 0.28, "line_color": "#000000", "line_width_pt": 0.7},
@@ -93,7 +97,19 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "annotation": {**_BASE_FONT, "align_h": "left", "align_v": "center"},
 }
 POINT_MARKER_DENSITY = "style.point.marker_density"
-MARK_TYPES = ("line", "point", "bar", "errorbar", "band", "rule", "text", "scalar_grid", "boxplot")
+MARK_TYPES = (
+    "polygon",
+    "segment",
+    "line",
+    "point",
+    "bar",
+    "errorbar",
+    "band",
+    "rule",
+    "text",
+    "scalar_grid",
+    "boxplot",
+)
 
 
 def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:

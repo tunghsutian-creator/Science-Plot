@@ -13,6 +13,7 @@ from sciplot_core.studio_core.svg_markers import serialize
 def groups(ir, names):
     mapping = {}
     marks = {}
+    detail = set()
     ids = {}
     for view in ir["views"]:
         for layer in view["layers"]:
@@ -27,6 +28,12 @@ def groups(ir, names):
                 ids[raw] = name
             for m in layer["marks"]:
                 marks[m["id"]] = ids[raw]
+                if (
+                    m["type"] in {"segment", "polygon", "text"}
+                    or layer["mappings"].keys() & {"group_id", "order"}
+                    or "parts" in m
+                ):
+                    detail.add(m["id"])
     owners = {graph_path(p["view_id"]): p["view_id"] for p in ir["layout"]["panels"]}
     for node in drawing_plan(ir):
         path = node["path"]
@@ -55,6 +62,8 @@ def groups(ir, names):
             )
             if owner:
                 group = owner.replace(":", "-") + "--" + group
+        if node.get("semantic_id") in detail:
+            group = (group, node["semantic_id"], path.rsplit("/", 1)[-1])
         mapping[path] = group
     return mapping
 
@@ -111,6 +120,11 @@ def _document(raw, layers, mm, *, ordered=False):
     counts = {}
     for record in drawing:
         group = layers[int(record.attrib.pop("data-record"))]
+        subgroup = None
+        if isinstance(group, tuple):
+            group, semantic, part = group
+            subgroup = (semantic, part)
+        target = None
         for primitive in _flatten(record, {}):
             item = primitive
             if group == "paper" and item.get("stroke") == "none":
@@ -133,6 +147,13 @@ def _document(raw, layers, mm, *, ordered=False):
                     targets[group].set("data-target", group)
             previous = group
             parent = targets[group]
+            if subgroup:
+                if target is None:
+                    semantic, part = subgroup
+                    target = ET.SubElement(
+                        parent, "g", {"id": "primitive-" + part, "data-mark": semantic}
+                    )
+                parent = target
             if clip := item.attrib.pop("clip-path", None):
                 if clip in full:
                     parent.append(item)
@@ -143,7 +164,7 @@ def _document(raw, layers, mm, *, ordered=False):
                 parent = clips[parent, clip]
             parent.append(item)
     for g in targets.values():
-        if len(g) == 1 and g[0].tag == "g":
+        if len(g) == 1 and g[0].tag == "g" and "id" not in g[0].attrib:
             child = g[0]
             g.attrib.update(child.attrib)
             g.remove(child)

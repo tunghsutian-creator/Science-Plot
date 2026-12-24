@@ -210,7 +210,11 @@ def graph_rows(fig):
     yield headers
     seen = set()
     for _, src in unique_bindings(fig):
-        if src.get("statistic_role") == "summary" or src.get("series_role") in ("fit", "baseline"):
+        if (
+            "derived" in fig["bindings"][src["binding_id"].partition(":")[0]]["input"]
+            or src.get("statistic_role") == "summary"
+            or src.get("series_role") in ("fit", "baseline")
+        ):
             continue
         key = src["binding_id"]
         ds = fig["datasets"][src["dataset_id"]]

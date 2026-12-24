@@ -1,4 +1,4 @@
-"""Exact source-array, scale binding and mark-geometry native evidence for IR v2."""
+"""Exact source-array, scale binding and mark-geometry native evidence for IR v3."""
 
 import math
 from typing import Any
@@ -122,6 +122,11 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     continue
                 base_name = native_name("mark", layer["id"] + "/" + mark["id"])
                 geometry = mark_geometry(ir, view, layer, mark)
+                if mark["type"] in {"polygon", "segment", "text"} or layer["mappings"].keys() & {
+                    "order",
+                    "group_id",
+                }:
+                    _check_primitives(ir, view, layer, mark, loaded, base_path)
                 actual_nodes = [
                     child
                     for child in graph.children
@@ -190,3 +195,98 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         "scales": list(scale_records.values()),
         "view_ids": [view["id"] for view in ir["views"]],
     }
+
+
+def _check_primitives(ir, view, layer, mark, loaded, path):
+    """Walk bound row indices independently from the geometry writer and native painter."""
+    from sciplot_core.plot_backends.figure_marks import mark_nodes
+    from sciplot_core.plot_grammar.mark_geometry import fraction
+
+    for node in mark_nodes(ir, view, layer, mark):
+        widget = loaded.resolveWidgetPath(None, node["path"])
+        if widget.typename != node["type"] or any(
+            not _same(loaded.resolveSettingPath(widget, k).get(), v)
+            for k, v in node["settings"].items()
+        ):
+            raise ValueError(f"Changed native appearance for {mark['id']}.")
+    if mark["type"] not in {"polygon", "segment", "line"} or "parts" in mark:
+        return
+    columns = ir["datasets"][layer["dataset_id"]]["columns"]
+    data = {k: columns[v]["values"] for k, v in layer["mappings"].items()}
+    rows = list(zip(data["x"], data["y"], strict=True))
+
+    def channel(i, name):
+        target = loaded.resolveWidgetPath(None, path + (f"_{i}" if i else ""))
+        return loaded.resolveSettingPath(target, name).get()
+
+    def vertices(i, suffix="Pos"):
+        return list(zip(channel(i, "x" + suffix), channel(i, "y" + suffix), strict=True))
+
+    if mark["type"] == "segment":
+        frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+        scales = {s["id"]: s for s in ir["scales"]}
+
+        def mm(pt):
+            return tuple(
+                frame[i + 2] * fraction(pt[i], scales[layer[d + "_scale"]])
+                for i, d in enumerate("xy")
+            )
+
+        cursor = 0
+        for j, a in enumerate(rows):
+            b = (data["x_end"][j], data["y_end"][j])
+            if vertices(cursor) != [a] or vertices(cursor, "Pos2") != [b]:
+                raise ValueError("Native segment differs from original endpoints.")
+            cursor += 1
+            for end, tip, tail in (("start", a, b), ("end", b, a)):
+                if mark.get("arrow") not in (end, "both"):
+                    continue
+                t, p, q = vertices(cursor)
+                u, v = mm(p), mm(q)
+                center = tuple((x + y) / 2 for x, y in zip(u, v, strict=True))
+                length = mark.get("head_length_mm", 1.8)
+                if t != tip or not all(
+                    math.isclose(actual, expected, abs_tol=1e-8)
+                    for actual, expected in (
+                        (math.dist(u, v), mark.get("head_width_mm", 1.2)),
+                        (math.dist(center, mm(t)), length),
+                        (math.dist(center, mm(tail)), math.dist(mm(tip), mm(tail)) - length),
+                        (math.dist(mm(t), u), math.dist(mm(t), v)),
+                    )
+                ):
+                    raise ValueError("Arrow differs from the declared physical dimensions.")
+                cursor += 1
+        return
+    groups = {}
+    for i in range(len(rows)):
+        group = data["group_id"][i] if "group_id" in data else 0
+        ring = data["ring_id"][i] if "ring_id" in data else 0
+        groups.setdefault(group, {}).setdefault(ring, []).append(i)
+    cursor = 0
+    for i, group in enumerate(groups.values()):
+        expected = []
+        for indices in group.values():
+            if "order" in data:
+                indices.sort(key=data["order"].__getitem__)
+            ring = [rows[k] for k in indices]
+            if mark["type"] == "line":
+                run = []
+                for p in [*ring, (None, None)]:
+                    if None not in p:
+                        run.append(p)
+                    else:
+                        if len(run) > 1:
+                            if vertices(cursor, "Data") != run:
+                                raise ValueError("Line run differs from bound rows.")
+                            cursor += 1
+                        run = []
+                continue
+            if ring[-1] == ring[0]:
+                ring.pop()
+            if "ring_id" in data and mark["style"]["border_width_pt"]:
+                if vertices(len(groups) + cursor, "Data") != ring + ring[:1]:
+                    raise ValueError("Ring stroke differs from bound vertices.")
+                cursor += 1
+            expected.extend(ring if len(group) == 1 else ring + ring[:1] + expected[:1])
+        if mark["type"] == "polygon" and vertices(i) != expected:
+            raise ValueError("Polygon differs from source group or ring order.")

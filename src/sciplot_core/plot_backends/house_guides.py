@@ -195,10 +195,11 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         if (
             not kinds
             or any(
-                kind not in {"line", "point", "errorbar", "bar", "boxplot", "band"}
+                kind
+                not in {"polygon", "segment", "line", "point", "errorbar", "bar", "boxplot", "band"}
                 for kind in kinds
             )
-            or not set(kinds) & {"line", "point", "bar", "boxplot"}
+            or not set(kinds) & {"segment", "polygon", "line", "point", "bar", "boxplot"}
             or len(kinds) != len(set(kinds))
             or entry["layer_id"] not in layers
         ):
@@ -282,9 +283,9 @@ def _symbol_provider(
     }
     for mark in entry["marks"]:
         style = mark["style"]
-        if mark["type"] == "line":
+        if mark["type"] in ("segment", "line"):
             settings.update(line_settings(style, "PlotLine"))
-        elif mark["type"] in ("bar", "boxplot"):
+        elif mark["type"] in ("polygon", "bar", "boxplot"):
             settings.update(
                 marker_settings(
                     dict(

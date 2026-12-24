@@ -95,7 +95,7 @@ def polygon_appearance(points: tuple[Point, ...], mark: dict[str, Any]) -> list[
 
 def visible_mark(kind: str, style: dict[str, Any]) -> bool:
     """Ignore fully transparent drawings, not hidden original observations."""
-    if kind in {"band", "bar", "boxplot"}:
+    if kind in {"polygon", "band", "bar", "boxplot"}:
         return bool(round((1 - style["fill_opacity"]) * 100) < 100 or style["border_width_pt"] > 0)
     if kind == "point":
         return style["marker"] != "none" and marker_transparency(style["marker_opacity"]) < 100
@@ -143,6 +143,35 @@ def mark_data_geometry(
     """
     result: list[Geometry] = []
     kind = mark["type"]
+    if "parts" in mark:
+        return [
+            Geometry(
+                "path" if kind == "line" else "polygon", tuple(map(tuple, p["points"])), mark["id"]
+            )
+            for p in mark["parts"]
+        ]
+    if kind == "polygon" or (kind == "line" and data.keys() & {"group_id", "order"}):
+        from .vertices import paths, odd_even
+
+        for _, rings in paths(data, kind == "polygon"):
+            if kind == "polygon":
+                result.append(Geometry("polygon", odd_even(rings), mark["id"]))
+            else:
+                result.extend(
+                    Geometry("path", tuple(run), mark["id"])
+                    for ring in rings
+                    for run in _runs(ring)
+                    if len(run) >= 2
+                )
+        if not result:
+            raise ValueError("No drawable path.")
+        return result
+    if kind == "segment":
+        for x, y, u, v in zip(*(data[k] for k in ("x", "y", "x_end", "y_end")), strict=True):
+            if None in (x, y, u, v) or (x, y) == (u, v):
+                raise ValueError("A segment requires two distinct finite endpoints.")
+            result.append(Geometry("path", ((x, y), (u, v)), mark["id"]))
+        return result
     if kind == "scalar_grid":
         from .scalar_grids import scalar_grid_edges
 

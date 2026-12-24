@@ -41,7 +41,7 @@ class _MarkerOptions(TypedDict, total=False):
     equalarea: bool
 
 
-_PATH_MARKS = {"line", "bar", "band", "errorbar", "boxplot"}
+_PATH_MARKS = {"polygon", "segment", "line", "bar", "band", "errorbar", "boxplot"}
 _NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
@@ -350,7 +350,7 @@ def _native_mark_geometry(
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
 
         stroke_radius = 0.0
-        if node["type"] == "xy" and mark["type"] == "bar":
+        if node["type"] == "xy" and mark["type"] in {"polygon", "bar"}:
             stroke_radius = physical_size_points(settings["PlotLine/width"]) * PT_MM / 2
             parts = [
                 Geometry(
@@ -367,13 +367,14 @@ def _native_mark_geometry(
             columns = ir["datasets"][layer["dataset_id"]]["columns"]
             paired = {role: columns[layer["mappings"][role]]["values"] for role in ("x", "y")}
             display = ir.get("display_curves", {}).get(identity, {}).get("curve")
-            if layer["dataset_id"] in ir.get("vector_paths", {}):
+            if isinstance(settings["xData"], list):
+                mark = {k: v for k, v in mark.items() if k != "parts"}
                 paired = {"x": settings["xData"], "y": settings["yData"]}
             parts = mark_data_geometry(paired, mark, display=display)
         elif node["type"] == "boxplot":
             parts = mark_data_geometry(coordinates(ir, layer), mark)
         elif node["type"] == "line":
-            if mark["type"] == "rule":
+            if mark["type"] in {"segment", "rule"}:
                 stroke_radius = physical_size_points(settings["Line/width"]) * PT_MM / 2
             points: tuple[Point, ...] = (
                 (settings["xPos"][0], settings["yPos"][0]),
@@ -386,7 +387,7 @@ def _native_mark_geometry(
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
             parts = (
                 [Geometry("polygon", points, identity)]
-                if mark["type"] == "errorbar" or layer["dataset_id"] in ir.get("vector_paths", {})
+                if mark["type"] in {"errorbar", "segment"}
                 else polygon_appearance(points, mark)
             )
 

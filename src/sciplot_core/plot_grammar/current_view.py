@@ -20,6 +20,12 @@ def _geometries(
 ) -> dict[str, list[Geometry]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     result = {}
+    if spec.get("composite", {}).get("field"):
+        from .isolines import contour_parts
+        from copy import deepcopy
+
+        spec = deepcopy(spec)
+        contour_parts(dict(spec, datasets=datasets))
     for view in spec["views"]:
         for layer in view["layers"]:
             geometry = layer_geometry(layer, datasets, display_curves=display)

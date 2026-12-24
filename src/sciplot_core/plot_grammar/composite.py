@@ -251,11 +251,6 @@ def expand_units(ir):
     """Resolve one logical frame into audited instances before the only IR seal."""
     if "composite" not in ir:
         return ir
-    from .isolines import paths
-
-    if "paths" in ir["composite"]:
-        ir = dict(ir)
-        ir["vector_paths"] = paths(ir)
     units = frames(ir)
     (old,) = ir["views"]
     layout = ir["layout"]

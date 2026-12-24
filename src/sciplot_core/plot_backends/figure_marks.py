@@ -112,8 +112,10 @@ def mark_geometry(
         xs, ys = (cols[k]["values"] for k in "xy")
         close = (xs[0], ys[0]) != (xs[-1], ys[-1])
         return [dict(xData=xs + xs[: int(close)], yData=ys + ys[: int(close)])]
-    if layer["dataset_id"] in ir.get("vector_paths", {}):
-        return ir["vector_paths"][layer["dataset_id"]]
+    if kind in ("polygon", "segment") or (
+        kind == "line" and ("parts" in mark or layer["mappings"].keys() & {"group_id", "order"})
+    ):
+        return vertex_settings(ir, view, layer, mark)
     if kind == "point" and mark["style"].get("marker_density") == "physical":
         return [{role + "Data": display_dataset_name(mark["id"], role) for role in ("x", "y")}]
     if kind == "line" and "model_span" in layer:
@@ -197,7 +199,7 @@ def mark_geometry(
         if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
             return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
     for item in mark_data_geometry(data, mark):
-        if kind in {"bar", "band"}:
+        if kind in {"bar", "band", "polygon"}:
             points = item.points
             face = {}
             if kind == "bar":
@@ -330,6 +332,8 @@ def mark_nodes(
         "bar": "polygon",
         "band": "polygon",
         "rule": "line",
+        "segment": "line",
+        "polygon": "polygon",
         "errorbar": "line",
         "text": "label",
         "boxplot": "boxplot",
@@ -376,7 +380,7 @@ def mark_nodes(
         )
     else:
         base["positioning"] = "axes"
-        if kind in {"bar", "band"}:
+        if kind in {"bar", "band", "polygon"}:
             base.update(
                 {
                     "Fill/color": style["fill_color"],
@@ -387,7 +391,7 @@ def mark_nodes(
                     "Line/hide": style["border_width_pt"] == 0,
                 }
             )
-        elif kind in {"rule", "errorbar"}:
+        elif kind in {"rule", "errorbar", "segment"}:
             base.update(
                 {
                     "mode": "point-to-point",
@@ -403,26 +407,9 @@ def mark_nodes(
     nodes = []
     for index, geometry in enumerate(mark_geometry(ir, view, layer, mark)):
         settings, node_type = {**base, **geometry}, native_type
-        if layer["dataset_id"] in ir.get("vector_paths", {}):
-            if "xPos" in geometry:
-                field = "Fill/color" in geometry
-                opt = ir["composite"]["paths"][layer["dataset_id"]]
-                node_type = "polygon"
-                settings = {
-                    "xAxis": base["xAxis"],
-                    "yAxis": base["yAxis"],
-                    "positioning": "axes",
-                    "Fill/color": style["line_color"],
-                    "Fill/hide": False,
-                    "Fill/transparency": 0 if field else round(100 * (1 - opt["opacity"])),
-                    "Line/hide": field,
-                    "Line/color": style["line_color"],
-                    "Line/width": number_unit(style["line_width_pt"], "pt"),
-                    **geometry,
-                }
-            else:
-                settings.update({"PlotLine/color": "#25252B", "PlotLine/width": "0.4pt"})
-        if kind == "errorbar" and "Fill/color" in geometry:
+        if kind == "text" and "labels" in mark:
+            settings.update(text_settings(mark["labels"][index], style))
+        if kind in ("segment", "errorbar") and "Fill/color" in geometry:
             node_type = "polygon"
             settings = {
                 "xAxis": base["xAxis"],
@@ -447,8 +434,11 @@ def mark_nodes(
                 settings["Line/width"] = number_unit(
                     render_value("box.median_width_pt", ir.get("rendering_contract")), "pt"
                 )
-        if kind == "bar" and (
-            layer.get("stack_inner") or style.get("baseline_border_visible") is False
+        if (
+            kind == "polygon"
+            and "ring_id" in layer["mappings"]
+            or kind == "bar"
+            and (layer.get("stack_inner") or style.get("baseline_border_visible") is False)
         ):
             if "xData" in geometry:
                 node_type = "xy"
@@ -483,4 +473,45 @@ def mark_nodes(
             }
         )
     # Veusz paints the last child first. Keep the opaque box behind its median.
+    if kind == "polygon":
+        return sorted(nodes, key=lambda n: n["type"] == "polygon")
     return nodes[1:] + nodes[:1] if kind == "boxplot" else nodes
+
+
+def vertex_settings(ir, view, layer, mark):
+    from sciplot_core.plot_grammar.vertices import arrows, paths
+
+    kind = mark["type"]
+    data = coordinates(ir, layer)
+    frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+    scales = {s["id"]: s for s in ir["scales"]}
+    axes = [scales[layer[d + "_scale"]] for d in "xy"]
+    out = []
+
+    def cols(points, channel):
+        return {k + channel: [p[i] for p in points] for i, k in enumerate("xy")}
+
+    for i, part in enumerate(mark_data_geometry(data, mark)):
+        if kind == "segment":
+            a, b = part.points
+            out.append(dict(xPos=[a[0]], yPos=[a[1]], xPos2=[b[0]], yPos2=[b[1]]))
+            for arrow in arrows(a, b, mark, axes, frames[view["id"]][2:]):
+                out.append(
+                    {
+                        **cols(arrow, "Pos"),
+                        "Fill/color": mark["style"]["line_color"],
+                        "positioning": "axes",
+                    }
+                )
+        elif kind == "line":
+            out.append(cols(part.points, "Data"))
+        else:
+            geom = cols(part.points, "Pos")
+            if "parts" in mark:
+                geom["Fill/color"] = mark["parts"][i]["color"]
+            out.append(geom)
+    if "ring_id" in data and kind == "polygon" and mark["style"]["border_width_pt"]:
+        out.extend(
+            cols((*ring, ring[0]), "Data") for _, rings in paths(data, True) for ring in rings
+        )
+    return out

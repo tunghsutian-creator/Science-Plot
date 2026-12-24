@@ -254,7 +254,22 @@ def build_composite(req, doc, cache, contract, rule):
             layer["marks"] = [m for m in layer["marks"] if m["type"] == "line"]
         elif ("y_low" in col) != (kind in {"band", "errorbar"}):
             raise ValueError("Only band and errorbar require low and high columns.")
-        if kind in ("band", "errorbar"):
+        if kind in ("polygon", "contour"):
+            if "group" in col:
+                layer["mappings"]["group_id"] = "group"
+            style = {"fill_opacity": d.get("opacity", 0.32)}
+            if kind == "contour":
+                style.update(fill_opacity=1, border_width_pt=0)
+            layer["marks"] = [dict(id=layer["id"] + ":polygon", type="polygon", style=style)]
+            if kind == "contour":
+                layer["marks"].append(
+                    dict(
+                        id=layer["id"] + ":line",
+                        type="line",
+                        style=dict(line_color="#25252b", line_width_pt=0.4, line_style="solid"),
+                    )
+                )
+        elif kind in ("band", "errorbar"):
             layer["marks"] = [
                 m
                 for m in marks(

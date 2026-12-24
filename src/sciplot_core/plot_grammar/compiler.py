@@ -708,4 +708,7 @@ def _compile_projected(
     from .composite import expand_instances
 
     ir = expand_instances(ir, spec)
+    from .isolines import contour_parts
+
+    contour_parts(ir)
     return _seal_compiled_figure(ir, display, scalar_grids)
