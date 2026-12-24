@@ -219,7 +219,8 @@ def graph_rows(fig):
     seen = set()
     for _, src in unique_bindings(fig):
         if (
-            "derived" in fig["bindings"][src["binding_id"].partition(":")[0]]["input"]
+            "media" in src
+            or "derived" in fig["bindings"][src["binding_id"].partition(":")[0]]["input"]
             or src.get("statistic_role") == "summary"
             or src.get("series_role") in ("fit", "baseline")
         ):

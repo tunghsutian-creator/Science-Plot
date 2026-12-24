@@ -325,11 +325,11 @@ def removeBOMs(script):
         "AA\ufeffAA" -> "AAAA"
         'C:\\ufeff\\a.csv' -> 'C:\\ufeff\\a.csv'
     """
-    pattern = r'(.*?)(\\+)ufeff(.*?)'
+    # A VSZ can have a multi-megabyte base64 literal on a single line.
+    # Only examine the start of each backslash run. Matching the preceding
+    # text from every possible offset made the no-BOM case quadratic.
+    pattern = r'(?<!\\)(\\+)ufeff'
     def replacer(m):
-        bs = m.group(2)
-        if len(bs) % 2 == 0:
-            return m.group(0)
-        else:
-            return f"{m.group(1)}{bs[1:]}{m.group(3)}"
+        bs = m.group(1)
+        return m.group(0) if len(bs) % 2 == 0 else bs[1:]
     return re.sub(pattern, replacer, script)

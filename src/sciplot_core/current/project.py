@@ -69,6 +69,7 @@ def project_path(value):
 def _archive(project):
     """One embedded style per digest across every figure in a paper."""
     styles = {}
+    assets = {}
     figures = []
     for original in project["figures"]:
         fig = original
@@ -80,10 +81,20 @@ def _archive(project):
             if styles.setdefault(key, binding["snapshot"]) != binding["snapshot"]:
                 raise ValueError("Conflicting snapshots for a style.")
             fig = dict(fig, spec=dict(spec, rendering_contract=ref))
+        if "resources" in spec:
+            for key, bits in spec["resources"].items():
+                if assets.setdefault(key, bits) != bits:
+                    raise ValueError("Conflicting media payloads for one digest.")
+            fig = dict(fig, spec={k: v for k, v in fig["spec"].items() if k != "resources"})
         figures.append(fig)
-    if not styles:
+    if not styles and not assets:
         return project
-    return dict(project, paper=dict(project["paper"], embedded_styles=styles), figures=figures)
+    paper = dict(project.get("paper", {}))
+    if styles:
+        paper["embedded_styles"] = styles
+    if assets:
+        paper["embedded_assets"] = assets
+    return dict(project, paper=paper, figures=figures)
 
 
 def generation(project):
@@ -201,6 +212,9 @@ def unpack(blob):
             binding = fig["spec"]["rendering_contract"]
             if binding["contract_id"] == CUSTOM_ID:
                 binding["snapshot"] = styles[binding["content_hash"]]
+    from .media import restore
+
+    restore(project)
     from .panel import canvas_dimensions
 
     for fig in project["figures"]:

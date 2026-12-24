@@ -220,7 +220,7 @@ def native_publication_qa(
         panel = panels[view["id"]]
         x0, y0, width, height = panel["plot_mm"]
         for layer in view["layers"]:
-            if not layer.get("visible", True):
+            if layer["role"] == "media" or not layer.get("visible", True):
                 continue
             marks = (
                 [mark for mark in layer["marks"] if mark["type"] in native_marks] if bound else []

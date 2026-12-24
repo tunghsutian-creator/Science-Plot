@@ -175,6 +175,48 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
     return {"oneOf": branches}
 
 
+RESOURCES = {
+    "type": "object",
+    "propertyNames": DIGEST,
+    "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 89478488},
+}
+
+
+def media_schema():
+    text = {**TEXT, "minLength": 1}
+    positive_size = {**PAIR, "items": POSITIVE}
+    intrinsic = closed(
+        dict(
+            format={"enum": ["PNG", "JPEG", "TIFF", "SVG"]},
+            orientation={"type": "integer", "minimum": 1, "maximum": 8},
+            size=positive_size,
+            view_box={"type": "array", "minItems": 4, "maxItems": 4, "items": NUMBER},
+        ),
+        ["format", "size", "orientation"],
+    )
+    common = dict(id=IDENTIFIER, target=IDENTIFIER, color=COLOR)
+    label = closed(dict(common, type={"const": "text"}, at=PAIR, text=text))
+    arrow = closed(
+        dict(common, type={"const": "segment"}, start=PAIR, end=PAIR, arrow=BOOL),
+        [*common, "type", "start", "end"],
+    )
+    return closed(
+        dict(
+            asset_id=IDENTIFIER,
+            sha256=DIGEST,
+            intrinsic=intrinsic,
+            file=text,
+            provenance=text,
+            width_mm=POSITIVE,
+            height_mm=POSITIVE,
+            calibration=closed(dict(units_per_pixel=POSITIVE, unit=text, evidence=text)),
+            scale_bar=closed(dict(length=POSITIVE, unit=text, color=COLOR, at=PAIR)),
+            annotations={"type": "array", "maxItems": 256, "items": {"oneOf": [label, arrow]}},
+        ),
+        ["asset_id", "sha256", "intrinsic", "file"],
+    )
+
+
 def coordinate_schema():
     label = {**TEXT, "minLength": 1}
     spoke = closed(
@@ -324,7 +366,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         "mapping_semantics": closed({"x": TEXT, "y": TEXT}),
         "x_scale": IDENTIFIER,
         "y_scale": IDENTIFIER,
-        "marks": {"type": "array", "minItems": 1, "items": mark_schema(resolved=resolved)},
+        "marks": {"type": "array", "items": mark_schema(resolved=resolved)},
         "role": {"type": "string", "minLength": 1},
         "label": TEXT,
         "legend": closed({"visible": BOOL, "label": TEXT}),
@@ -570,6 +612,7 @@ def figure_spec_schema() -> dict[str, Any]:
         ["id", "panel_label", "style", "axes", "layers"],
     )
     view["properties"].update(
+        media=media_schema(),
         coordinate=coordinate_schema(),
         align={"type": "array", "uniqueItems": True, "items": {"enum": ["x", "y"]}},
         placement=placement_schema(),
@@ -595,6 +638,7 @@ def figure_spec_schema() -> dict[str, Any]:
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
     }
+    fields["resources"] = RESOURCES
     fields["composite"] = {"type": "object"}
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
@@ -605,6 +649,12 @@ def figure_spec_schema() -> dict[str, Any]:
             key
             for key in fields
             if key
-            not in {"composite", "composition_policy", "axis_layout_policy", "publication_spacing"}
+            not in {
+                "resources",
+                "composite",
+                "composition_policy",
+                "axis_layout_policy",
+                "publication_spacing",
+            }
         ],
     )

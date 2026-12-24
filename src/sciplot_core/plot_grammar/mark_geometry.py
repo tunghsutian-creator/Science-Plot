@@ -258,6 +258,10 @@ def layer_geometry(
     display_curves: dict[str, Any] | None = None,
 ) -> list[Geometry]:
     data = data_coordinates(datasets, layer)
+    if layer["role"] == "media":
+        x, w = data["x"]
+        y, h = data["y"]
+        return [Geometry("polygon", ((x, y), (x, h), (w, h), (w, y)), layer["id"])]
     return [
         item
         for mark in layer["marks"]

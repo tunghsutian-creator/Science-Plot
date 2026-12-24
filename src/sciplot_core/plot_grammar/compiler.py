@@ -322,6 +322,7 @@ def _project_views(spec, scales, scopes, resolver):
         result: dict[str, Any] = {
             "id": view["id"],
             "panel_label": view["panel_label"],
+            **({"media": view["media"]} if "media" in view else {}),
             **({"coordinate": view["coordinate"]} if "coordinate" in view else {}),
             "container": resolve_container(view, resolver.binding),
             "panel_label_style": resolver.resolve(
@@ -680,6 +681,7 @@ def _compile_projected(
             "background_color": spec["theme"].get("background_color", background).lower(),
         },
         "datasets": datasets,
+        **({"resources": spec["resources"]} if "resources" in spec else {}),
         **({"composite": spec["composite"]} if "composite" in spec else {}),
         "scales": [
             {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}

@@ -66,7 +66,12 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         datasets.append({**evidence, "unit": unit})
     scale_records = {item["id"]: item for item in ir["scales"]}
     layers = []
+    assets = []
     for view in ir["views"]:
+        if view.get("media"):
+            from .media import audit
+
+            assets.append(audit(ir, view, loaded))
         graph = loaded.resolveWidgetPath(None, graph_path(view["id"]))
         for scale_id in {
             layer[dimension + "_scale"] for layer in view["layers"] for dimension in ("x", "y")
@@ -191,6 +196,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         "scientific_hash": ir["scientific_hash"],
         "ir_hash": ir["ir_hash"],
         "datasets": datasets,
+        **({"media": assets} if assets else {}),
         "layers": layers,
         "scales": list(scale_records.values()),
         "view_ids": [view["id"] for view in ir["views"]],

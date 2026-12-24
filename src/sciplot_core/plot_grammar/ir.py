@@ -19,6 +19,8 @@ from .schema import (
     rendering_binding_schema,
     annotation_schema,
     axis_schema,
+    media_schema,
+    RESOURCES,
     coordinate_schema,
     container_schema,
     guide_schema,
@@ -45,6 +47,7 @@ def ir_schema() -> dict[str, Any]:
             "id": IDENTIFIER,
             "panel_label": {"type": ["string", "null"], "maxLength": 16},
             "panel_label_style": style_schema("annotation", resolved=True),
+            "media": media_schema(),
             "coordinate": coordinate_schema(),
             "container": container_schema(resolved=True),
             "axes": {"type": "array", "items": axis_schema(resolved=True)},
@@ -68,6 +71,7 @@ def ir_schema() -> dict[str, Any]:
     fields = {
         "kind": {"const": "sciplot_plot_ir"},
         "schema_version": {"const": 3},
+        "resources": RESOURCES,
         "scientific_hash": DIGEST,
         "presentation_hash": DIGEST,
         "figure": closed({"id": IDENTIFIER, "background_color": COLOR}),
@@ -128,6 +132,7 @@ def ir_schema() -> dict[str, Any]:
             for key in fields
             if key
             not in {
+                "resources",
                 "ir_hash",
                 "rendering_contract",
                 "composition_policy",
@@ -355,6 +360,32 @@ def _projections(result, scales, compiled_display, compiled_scalar_grids):
     from .coordinate_views import project_views
 
     project_views(result, result["datasets"], check=True)
+    assets = set()
+    for view in result["views"]:
+        media = view.get("media")
+        for layer in view["layers"]:
+            if (layer["role"] == "media") != bool(media):
+                _invalid("Invalid media ownership.", "/views")
+        if media:
+            from sciplot_core.foundation.media import checked
+
+            (layer,) = view["layers"]
+            key = media["sha256"]
+            ds = result["datasets"][layer["dataset_id"]]
+            if (
+                media["asset_id"] != layer["binding_id"]
+                or key not in result.get("resources", {})
+                or ds["provenance"]["sources"][0]["sha256"] != key
+                or any(
+                    ds["columns"][axis]["values"] != [0, n]
+                    for axis, n in zip("xy", media["intrinsic"]["size"], strict=True)
+                )
+            ):
+                _invalid("Media asset does not match the bound extent.", "/resources")
+            checked(result["resources"][key], media)
+            assets.add(key)
+    if assets != result.get("resources", {}).keys():
+        _invalid("Unbound media resource.", "/resources")
     expected_scalar = (
         resolve_scalar_grids(result["views"], result["datasets"], result.get("rendering_contract"))
         if compiled_scalar_grids is None

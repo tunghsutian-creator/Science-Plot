@@ -93,6 +93,10 @@ def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
         if "measurement" in qa:
             observed["measurement"] = dict(qa["measurement"], dpi=qa["dpi"], ir_hash=ir["ir_hash"])
         warnings.extend(crossing_warnings(ir))
+    if "resources" in ir:
+        from .media import manifest
+
+        observed["media"] = list(manifest(ir))
     return {
         key: result[key]
         for key in ("ir_hash", "scientific_hash", "pdf_sha256", "tiff_300_sha256", "svg_sha256")

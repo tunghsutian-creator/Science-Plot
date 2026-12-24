@@ -22,6 +22,8 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
 def mark_mappings_match(layer: dict[str, Any]) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if layer["role"] == "media" or not kinds:
+        return layer["role"] == "media" and not kinds and channels == {"x", "y"}
     if kinds == {"segment"}:
         return channels - {"group_id"} == {"x", "y", "x_end", "y_end"}
     if kinds <= {"line", "polygon", "point", "text"}:

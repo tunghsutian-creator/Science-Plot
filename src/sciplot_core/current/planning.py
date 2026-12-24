@@ -235,6 +235,8 @@ def _inputs(cache, guards):
     for key, value in cache.items():
         if isinstance(value, Table) and isinstance(key[0], Path):
             guards[key[0]] = value.sha256
+        elif key[0] == "asset":
+            guards[key[1]] = value[0]
         elif key[0] == "script":
             guards[key[1]] = value
 
@@ -345,6 +347,17 @@ def prepare(source, req, *, renderer=None):
         if drawing:
             review.reject()
         return dict(ready=False, issues=review.issues)
+    if any("resources" in fig["spec"] for fig in added):
+        if len(project.encode(project._archive(doc))) > project.MAX_BYTES:
+            review.issues.append(
+                dict(
+                    code="project_size_limit",
+                    message="Project exceeds the 256 MiB uncompressed limit.",
+                )
+            )
+            if drawing:
+                review.reject()
+            return dict(ready=False, issues=review.issues)
     external_stats.require_current(doc, added)
     _inputs(cache, guards)
     publication.recheck(guards)

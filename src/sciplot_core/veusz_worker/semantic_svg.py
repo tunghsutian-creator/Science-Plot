@@ -39,6 +39,9 @@ def groups(ir, names):
         path = node["path"]
         if node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis":
             group = "axes"
+        elif node["type"] in {"svgfile", "imagefile"} or "/media_" in path:
+            group = "series-media"
+            detail.add(node["semantic_id"])
         elif node["type"] == "image":
             group = "series-field"
         elif (

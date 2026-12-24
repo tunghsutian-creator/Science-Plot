@@ -43,6 +43,8 @@ class Ink(Clearance):
         gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
         scales = {s["id"]: s for s in ir["scales"]}
         selection = None
+        if "media" in view:
+            groups[view["id"] + ":media"] = ([], [(x, y, x + w, y + h, 0)])
         if coord := view.get("coordinate"):
             key = view["id"] + ":domain"
             groups[key] = ([], [])

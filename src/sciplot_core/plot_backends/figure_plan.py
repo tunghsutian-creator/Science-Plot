@@ -429,6 +429,11 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                         "Resolved legend flow has unsupported symbol channels.",
                     )
                 graph_nodes.extend(guide_nodes)
+        if "media" in view:
+            from .media import nodes as media_nodes
+
+            graph_nodes.extend(media_nodes(ir, view))
+            continue
         from .scientific_keys import decorations
 
         decorations(ir, view, panel, page_foreground)

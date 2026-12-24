@@ -58,6 +58,21 @@ def inspect(figures, review, worker, stamp):
     for number, (fig, fact) in enumerate(zip(figures, review.facts, strict=True), 1):
         result = _probe(fig, worker)
         fact["measurement"] = result
+        if "resources" in fig["spec"] and "ir_hash" in result:
+            from .media import manifest
+
+            fact["media"] = list(manifest(compile_plot(fig)))
+            for item in fact["media"]:
+                if item.get("effective_dpi", 300) < 300 - 1e-8:
+                    fact.setdefault("warnings", []).append(
+                        dict(
+                            code="low_print_dpi",
+                            asset_id=item["asset_id"],
+                            effective_dpi=item["effective_dpi"],
+                            minimum_dpi=300,
+                            message="Effective print resolution below 300 dpi. Supply more pixels or use a smaller physical width.",
+                        )
+                    )
         index = result["selected"]
         failed = result["attempts"][index]["failures"]
         if failed:

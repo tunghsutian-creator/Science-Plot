@@ -108,6 +108,10 @@ def _component(options, bindings, profiles, doc, cache, contract):
         or any(k not in bindings for k in keys)
     ):
         raise ValueError("A view needs distinct, existing binding IDs.")
+    if options.get("kind") == "media_view":
+        from .media import component
+
+        return component(options, bindings[options["asset_id"]], contract)
     if "layers" in options:
         from .geometry import component
 
@@ -201,7 +205,7 @@ def _share(scales, views, groups):
         if dim not in ("x", "y") or len(set(names)) != len(names) or len(names) < 2:
             raise ValueError("Share x or y across at least two different views.")
         owners = [views[k] for k in names]
-        if any("coordinate" in v for v in owners):
+        if any("coordinate" in v or "media" in v for v in owners):
             raise ValueError("Projected x/y are private coordinate axes.")
         if group.get("align"):
             for v in owners:
@@ -258,7 +262,7 @@ def _guide(views, profiles, policy):
             sid = layer.get("sample_id")
             if not layer.get("visible", True):
                 continue
-            if any(m["type"] == "scalar_grid" for m in layer["marks"]):
+            if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
                 continue
             if sid not in profiles:
                 raise ValueError(
@@ -314,6 +318,7 @@ def assemble_views(req, doc, cache):
             "views",
             "bindings",
             "samples",
+            "assets",
             "shared_legend",
             "share_scales",
             "grid",
@@ -325,10 +330,17 @@ def assemble_views(req, doc, cache):
         raise ValueError("Use a rule_id on each view.")
     if "panel_size" in req and "min_width_mm" in req:
         raise ValueError("Choose panel_size or min_width_mm.")
-    if not isinstance(req.get("views"), list) or not isinstance(req.get("bindings"), dict):
+    if not isinstance(req.get("views"), list) or not isinstance(req.get("bindings", {}), dict):
         raise ValueError("Declare a view list and named bindings.")
     contract = themes.active(doc, cache)
-    bindings = req.get("bindings", {})
+    bindings = dict(req.get("bindings", {}))
+    from .media import freeze
+
+    resources = {}
+    for key, raw in req.get("assets", {}).items():
+        if key in bindings:
+            raise ValueError("Use distinct asset and table IDs.")
+        bindings[_id(key)] = freeze(key, raw, cache, resources)
     for key in bindings:
         _id(key)
     profiles = _contract(req, doc, contract)
@@ -337,6 +349,10 @@ def assemble_views(req, doc, cache):
     queue = []
     for raw in req["views"]:
         item = dict(raw)
+        if item.get("kind") == "media_view":
+            if "bindings" in item:
+                raise ValueError("Declare a media view by asset_id.")
+            item["bindings"] = [item["asset_id"]]
         if "layers" in item:
             entries = item.pop("layers")
             if "bindings" in item or not isinstance(entries, list):
@@ -383,7 +399,7 @@ def assemble_views(req, doc, cache):
                 only_keys(zoom, {"view", "x", "y"})
                 if not parent or zoom["view"] != parent:
                     raise ValueError("Zoom must reuse the declared parent.")
-                if "coordinate" in views[parent]:
+                if "coordinate" in views[parent] or "media" in views[parent]:
                     raise ValueError("Choose an independent child for a non-Cartesian parent.")
                 part = deepcopy(parts[parent])
                 view = sole_view(part["spec"])
@@ -514,6 +530,8 @@ def assemble_views(req, doc, cache):
         publication_spacing=True,
         axis_layout_policy="decorated_secondary_sides_v1",
     )
+    if resources:
+        spec["resources"] = resources
     fig = dict(
         name=req.get("name", "Figure"),
         rule_id="multi_view",
@@ -554,6 +572,16 @@ def validate_graph(fig):
     from .geometry import lineage
 
     lineage(fig)
+    for view in fig["spec"]["views"]:
+        if media := view.get("media"):
+            evidence = next(
+                s.get("media") for s in fig["sources"] if s["binding_id"] == media["asset_id"]
+            )
+            if not evidence or any(
+                media.get(k) != evidence.get(k)
+                for k in ("asset_id", "sha256", "intrinsic", "file", "provenance", "calibration")
+            ):
+                raise ValueError("Media metadata or calibration detached from source.")
     spec = fig["spec"]
     for layer, src in bound_layers(fig):
         cols = fig["datasets"][layer["dataset_id"]]["columns"]
@@ -604,7 +632,7 @@ def validate_graph(fig):
                     check_box(record, expected)
         if not layer.get("visible", True):
             continue
-        if any(m["type"] == "scalar_grid" for m in layer["marks"]):
+        if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
             continue
         members.setdefault(sid, []).append(layer["id"])
         if sid in profiles:

@@ -13,6 +13,21 @@ def fit_content(view, frame, multi):
         m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"]
     ):
         box[2] -= COLORBAR_RIGHT_MARGIN_MM
+    if media := view.get("media"):
+        from math import isclose
+
+        iw, ih = media["intrinsic"]["size"]
+        x, y, w, h = box
+        width = media.get("width_mm", media.get("height_mm", min(h, w * ih / iw)) * iw / ih)
+        height = media.get("height_mm", width * ih / iw)
+        if (
+            not isclose(width * ih, height * iw, rel_tol=1e-10)
+            or width > w + 1e-9
+            or height > h + 1e-9
+            or min(width, height) <= 0
+        ):
+            raise InsetSizeError("Media must fit its physical slot at the original aspect ratio.")
+        box[:] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
     if coord := view.get("coordinate"):
         ratio = 2 / 3**0.5 if coord["kind"] == "ternary" else 1
         gutter = 16 if coord["kind"] == "radar" else 10
