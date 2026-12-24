@@ -5,9 +5,17 @@ import numpy as np
 
 
 class Clearance:
-    def __init__(self, frame, physical, axis, edge, gap, segments, obstacles=()):
+    def __init__(self, frame, physical, axis, edge, gap, segments, obstacles=(), areas=()):
         self.frame, self.physical = frame, physical
         self.axis, self.edge, self.gap = axis, edge, gap
+        self.areas = areas
+        if areas:
+            from itertools import pairwise
+
+            segments = list(segments)
+            for rings, radius in areas:
+                for ring in rings:
+                    segments.extend((*a, *b, radius) for a, b in pairwise((*ring, ring[0])))
         self.segments = np.asarray(segments, dtype=float).reshape(-1, 5).T
         self.obstacles = np.array(obstacles, dtype=float).reshape(-1, 5).T
 
@@ -53,6 +61,12 @@ class Clearance:
                 )
             )
             data = min(data, float((np.where(hit, 0, s) - r).min()))
+        if self.areas and data > 0:
+            from sciplot_core.plot_grammar.mark_geometry import _in_polygon
+
+            for rings, radius in self.areas:
+                if sum(_in_polygon((x, y), ring) for ring in rings) % 2:
+                    data = min(data, -radius)
         left, t, width, height = self.frame
         axis = min(x - left, left + width - x - w, y - t, t + height - y - h) - self.axis
         return axis, data

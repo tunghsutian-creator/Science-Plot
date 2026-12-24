@@ -322,6 +322,7 @@ def _project_views(spec, scales, scopes, resolver):
         result: dict[str, Any] = {
             "id": view["id"],
             "panel_label": view["panel_label"],
+            **({"coordinate": view["coordinate"]} if "coordinate" in view else {}),
             "container": resolve_container(view, resolver.binding),
             "panel_label_style": resolver.resolve(
                 view["id"] + ":panel-label",
@@ -445,7 +446,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
         if first.get("facet") and not frame:
             panel_margins = dict(left=17, right=3, top=3, bottom=11)
-        elif not first.get("facet"):
+        elif not first.get("facet") and len(views) == 1:
             panel_margins = {
                 **panel_margins,
                 "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM,

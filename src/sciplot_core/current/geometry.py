@@ -29,7 +29,18 @@ def bind(key, raw, mapping, cache):
     table = snapshot(raw["source"], raw.get("sheet"), cache)
     if raw.get("sha256", table.sha256) != table.sha256:
         raise ValueError(f"Source digest differs for {key}.")
-    alias = {"x0": "x", "y0": "y", "x1": "x_end", "y1": "y_end"}
+    alias = {
+        "a": "x",
+        "b": "y",
+        "theta": "x",
+        "r": "y",
+        "spoke": "x",
+        "value": "y",
+        "x0": "x",
+        "y0": "y",
+        "x1": "x_end",
+        "y1": "y_end",
+    }
     indices = {alias.get(k, k): index_for(table.headers, v) for k, v in mapping.items()}
     if (
         len(mapping) != len(indices)
@@ -190,6 +201,44 @@ def component(options, bindings, contract, cache):
     )
     (view,) = spec["views"]
     set_presentation(view, options)
+    coord = options.get("coordinate", {"kind": "cartesian"})
+    if coord != {"kind": "cartesian"}:
+        kind = coord["kind"]
+        if kind not in ("ternary", "polar", "radar") or any(
+            k in options
+            for k in (
+                "limits",
+                "ticks",
+                "axis_break",
+                "axis_layout",
+                "x_scale",
+                "y_scale",
+                "x_direction",
+                "y_direction",
+            )
+        ):
+            raise ValueError("Declare bounds and transforms on the coordinate system.")
+        if any(m["type"] == "segment" for layer in layers for m in layer["marks"]):
+            raise ValueError(
+                "A segment needs Cartesian endpoints. Project a bound line for this coordinate system."
+            )
+        view["coordinate"] = coord
+        view["container"]["frame_sides"] = dict.fromkeys(("top", "bottom", "left", "right"), False)
+        for axis in view["axes"]:
+            axis.update(
+                visible=False, label_visible=False, ticks_visible=False, tick_labels_visible=False
+            )
+        for s in spec["scales"]:
+            lo = 0 if kind == "ternary" else -1
+            s.update(
+                domain=[lo, 1],
+                domain_rule={
+                    "minimum": dict(mode="fixed", value=lo),
+                    "maximum": dict(mode="fixed", value=1),
+                },
+            )
+    elif any("c" in ds["columns"] for ds in data.values()):
+        raise ValueError("Use the ternary coordinate system for three components.")
     return dict(spec=spec, sources=sources, datasets=data, rule_id="geometry")
 
 

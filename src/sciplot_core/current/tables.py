@@ -204,7 +204,8 @@ def dataset(
             labels = list(codes)
         else:
             values = [
-                number(row[idx], i, idx) for i, row in enumerate(table.rows[start:end], start)
+                None if role == "z" and row[idx] in (None, "") else number(row[idx], i, idx)
+                for i, row in enumerate(table.rows[start:end], start)
             ]
         data[role] = {
             "values": values,

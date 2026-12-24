@@ -36,7 +36,11 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
     ]
     if not records:
         return
-    view, layer, mark = records[0]
+    for view, layer, mark in records:
+        validate_field(figure, view, layer, mark)
+
+
+def validate_field(figure, view, layer, mark):
     if layer.get("facet") and layer["mapping_semantics"]["y"] != "category":
         fail(
             "figure_scalar_scope",
@@ -46,8 +50,6 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
         )
     if (
         "rendering_contract" not in figure
-        or len(records) != 1
-        or len(figure["views"]) != 1
         or any(
             other is not layer
             and (other["role"] != "guide" or any(m["type"] != "rule" for m in other["marks"]))
@@ -57,7 +59,10 @@ def validate_scalar_scope(figure: dict[str, Any]) -> None:
         or not layer.get("visible", True)
         or layer["legend"]["visible"]
         or "display_stack" in view
-        or any(guide["visible"] for guide in figure["guides"])
+        or any(
+            guide["visible"] and guide.get("anchor_view", guide.get("view_id")) == view["id"]
+            for guide in figure["guides"]
+        )
     ):
         fail(
             "figure_scalar_scope",
@@ -101,6 +106,8 @@ def resolve_scalar_grids(
     views: list[dict[str, Any]], datasets: dict[str, dict[str, Any]], binding=None
 ) -> dict[str, Any]:
     result = {}
+    shared = {}
+    palettes = {}
     for view in views:
         for layer in view["layers"]:
             for mark in layer["marks"]:
@@ -151,6 +158,17 @@ def resolve_scalar_grids(
                     colormap_name=palette,
                     colormap_colors=colors,
                 )
+                if palettes.setdefault(palette, colors) != colors:
+                    raise ValueError("Color map IDs must identify unique colors.")
+                if scale_id := mark.get("color_scale_id"):
+                    g = result[mark["id"]]
+                    definition = [
+                        g[k] for k in ("z_label", "z_unit", "color_range", "colormap_colors")
+                    ]
+                    if shared.setdefault(scale_id, definition) != definition:
+                        raise ValueError(
+                            "Shared color scales need identical quantity, unit, limits and palette."
+                        )
     return result
 
 
@@ -166,12 +184,16 @@ def require_visible_scalar_cells(
             index for index, (a, b) in enumerate(pairwise(edges)) if a < domain[1] and b > domain[0]
         ]
 
-    (layer,) = (
+    for layer in (
         layer
         for view in views
         for layer in view["layers"]
         if any(m["id"] in grids for m in layer["marks"])
-    )
+    ):
+        _require_cells(layer, grids, scales, visible_cells)
+
+
+def _require_cells(layer, grids, scales, visible_cells):
     grid = grids[layer["marks"][0]["id"]]
     xs, ys = (
         visible_cells(grid[axis + "_values"], scales[layer[axis + "_scale"]]["domain"])
@@ -193,3 +215,28 @@ def require_visible_scalar_cells(
         "/views/layers/marks/grid",
         "visible_scalar_cells",
     )
+
+
+def mask_runs(grid):
+    """Closed occupied X runs on the native centre/half-spacing convention."""
+
+    def edges(centers):
+        lo, hi = scalar_grid_edges(centers)
+        return [lo, *((a + b) / 2 for a, b in pairwise(centers)), hi]
+
+    ys = edges(grid["y_values"])
+    xs = edges(grid["x_values"])
+    if grid.get("profile_rows"):
+        for j, (_, centers, _) in enumerate(profile_cells(grid)):
+            a, b = scalar_grid_edges(centers)
+            yield a, ys[j], b, ys[j + 1]
+        return
+    for j, row in enumerate(grid["z_values"]):
+        start = None
+        for i, val in enumerate((*row, None)):
+            if val is None:
+                if start is not None:
+                    yield xs[start], ys[j], xs[i], ys[j + 1]
+                    start = None
+            elif start is None:
+                start = i

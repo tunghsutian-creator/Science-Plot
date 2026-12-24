@@ -9,7 +9,7 @@ def ornaments(ir, view, panel, graphs, foreground):
     from .figure_plan import page_label
 
     plan = ir.get("composite", {"decorations": []})
-    if "parent_view" in panel and "break_axis" not in panel:
+    if "parent_view" in panel and "break_axis" not in panel and "coordinate" not in view:
         return
     frame = panel["plot_mm"]
     x, y, w, h = frame
@@ -91,10 +91,19 @@ def ornaments(ir, view, panel, graphs, foreground):
     def label(name, text, pos, align="center", angle=0, role="axis_label", size=6):
         style = dict(view["axes"][0]["style"], align_h=align, align_v="center", font_size_pt=size)
         foreground.append(
-            page_label(name, text, pos, style, layout, role=role, angle=angle, view_id=view["id"])
+            page_label(
+                view["id"] + ":" + name if "coordinate" in view else name,
+                text,
+                pos,
+                style,
+                layout,
+                role=role,
+                angle=angle,
+                view_id=view["id"],
+            )
         )
 
-    if "coordinate" in plan:
+    if "coordinate" in plan or "coordinate" in view:
         from .coordinate_axes import grid
 
         grid(ir, view, frame, graphs, label)

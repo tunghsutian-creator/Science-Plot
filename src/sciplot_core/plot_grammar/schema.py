@@ -134,6 +134,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
         elif kind == "scalar_grid":
             fields["grid"] = scalar_centres_schema()
+            fields["color_scale_id"] = IDENTIFIER
             fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
             fields["field_palette"] = closed(
@@ -164,6 +165,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "head_length_mm",
                         "head_width_mm",
                         "field_palette",
+                        "color_scale_id",
                         "panel_fraction",
                         "auto_contrast",
                     )
@@ -171,6 +173,50 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             )
         )
     return {"oneOf": branches}
+
+
+def coordinate_schema():
+    label = {**TEXT, "minLength": 1}
+    spoke = closed(
+        dict(
+            name=label,
+            unit=label,
+            scale_min=NUMBER,
+            scale_max=NUMBER,
+            direction={"enum": ["higher_is_better", "lower_is_better"]},
+        )
+    )
+    return {
+        "oneOf": [
+            closed(
+                dict(
+                    kind={"const": "polar"},
+                    unit={"enum": ["deg", "rad"]},
+                    radius=POSITIVE,
+                    origin_deg=NUMBER,
+                    clockwise=BOOL,
+                    wrap={"enum": ["positive", "negative"]},
+                ),
+                ["kind", "unit", "radius"],
+            ),
+            closed(
+                dict(
+                    kind={"const": "ternary"},
+                    labels={"type": "array", "minItems": 3, "maxItems": 3, "items": label},
+                    label_orientation={"enum": ["parallel", "horizontal"]},
+                ),
+                ["kind", "labels"],
+            ),
+            closed(
+                dict(
+                    kind={"const": "radar"},
+                    axes={"type": "array", "minItems": 3, "maxItems": 32, "items": spoke},
+                    origin_deg=NUMBER,
+                ),
+                ["kind", "axes"],
+            ),
+        ]
+    }
 
 
 def container_schema(*, resolved=False):
@@ -524,6 +570,8 @@ def figure_spec_schema() -> dict[str, Any]:
         ["id", "panel_label", "style", "axes", "layers"],
     )
     view["properties"].update(
+        coordinate=coordinate_schema(),
+        align={"type": "array", "uniqueItems": True, "items": {"enum": ["x", "y"]}},
         placement=placement_schema(),
         rule_id=IDENTIFIER,
         axis_break=break_schema(),

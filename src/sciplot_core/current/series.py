@@ -50,6 +50,11 @@ def style_parts(link, color, contract):
 
 def drawing(fig, *, fitting=False):
     spec, data = fig["spec"], render_data(fig)
+    if any("coordinate" in v for v in spec["views"]):
+        from sciplot_core.plot_grammar.coordinate_views import project_views
+
+        spec, data = deepcopy(spec), deepcopy(data)
+        project_views(spec, data)
     if "composition" in fig:
         from .composite import projection
 

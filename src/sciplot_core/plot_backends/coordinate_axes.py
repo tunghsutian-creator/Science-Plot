@@ -8,12 +8,15 @@ from .figure_marks import graph_path, number_unit, scale_name
 
 def grid(ir, view, frame, graphs, label):
     x, y, w, h = frame
-    plan = ir["composite"]
+    opt = view.get("coordinate")
+    plan = dict(opt, coordinate=opt["kind"], polar=opt) if opt else ir["composite"]
+    if opt and opt["kind"] == "polar":
+        plan["radial_title"] = view["axes"][1]["label"]
     style = view["axes"][0]["style"]
 
     def draw(points, *, outline=False):
         pts = list(points)
-        if plan["coordinate"] == "polar":
+        if plan["coordinate"] in ("radar", "polar"):
             pts = [(2 * a - 1, 2 * b - 1) for a, b in pts]
         graphs.append(
             dict(
@@ -38,7 +41,27 @@ def grid(ir, view, frame, graphs, label):
     def pos(a, b, dx=0, dy=0):
         return [x + a * w + dx, y + (1 - b) * h + dy]
 
-    if plan["coordinate"] == "ternary":
+    if plan["coordinate"] == "radar":
+        from math import radians
+
+        axes = plan["axes"]
+        rays = [radians(plan.get("origin_deg", 90)) + tau * i / len(axes) for i in range(len(axes))]
+        for j in range(1, 6):
+            draw(
+                [(0.5 + 0.1 * j * cos(t), 0.5 + 0.1 * j * sin(t)) for t in rays + rays[:1]],
+                outline=j == 5,
+            )
+        for i, (axis, t) in enumerate(zip(axes, rays, strict=True)):
+            a, b = 0.5 + 0.5 * cos(t), 0.5 + 0.5 * sin(t)
+            draw([(0.5, 0.5), (a, b)])
+            outer = axis["scale_max" if axis["direction"] == "higher_is_better" else "scale_min"]
+            label(
+                f"spoke{i}",
+                f"{axis['name']} {outer:g} {axis['unit']}",
+                pos(a, b, 6 * cos(t), -4 * sin(t)),
+                size=7,
+            )
+    elif plan["coordinate"] == "ternary":
         vertices = [(0, 0), (1, 0), (0.5, 1)]
         draw(vertices + vertices[:1], outline=True)
         for i in range(3):
@@ -77,8 +100,15 @@ def grid(ir, view, frame, graphs, label):
         ticks = [v for v in linear_ticks([0, radius]) if 0 < v < radius] + [radius]
         points = [
             (a, b)
-            for d in ir["datasets"].values()
-            for a, b in zip(*(d["columns"][k]["values"] for k in "xy"), strict=True)
+            for layer in view["layers"]
+            for a, b in zip(
+                *(
+                    ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"][k]]["values"]
+                    for k in "xy"
+                ),
+                strict=True,
+            )
+            if a is not None and b is not None
         ]
 
         # Choose a gap between spokes that clears the data trace at the tick positions.

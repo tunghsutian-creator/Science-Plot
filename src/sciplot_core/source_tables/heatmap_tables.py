@@ -43,7 +43,10 @@ def project_heatmap_grid(
     When source rows are known, an integer row beside a null Z is an explicit
     null observation; a null source row is an unobserved grid combination.
     """
-    axes = {"x": _centers(x_values, "x", regular=not profile_rows), "y": _centers(y_values, "y")}
+    axes = {
+        "x": _centers(x_values, "x", regular=False),
+        "y": _centers(y_values, "y", regular=False),
+    }
     if profile_rows and (
         any(z is None for z in columns.get("z", ()))
         or axes["y"] != list(range(1, len(axes["y"]) + 1))

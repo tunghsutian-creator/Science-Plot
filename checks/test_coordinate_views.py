@@ -1,0 +1,241 @@
+"""Scientific domains and physical alignment for non-Cartesian and field views."""
+
+from math import exp, sin, radians
+from pathlib import Path
+import pytest
+from sciplot_core.current import publication, figure
+from sciplot_core.plot_backends.key_layout import Ink
+from sciplot_core.plot_grammar.scalar_grids import mask_runs
+from test_view_graph import synthetic, make, render
+
+
+def table(root, key, header, rows):
+    file = Path(root) / (key + ".csv")
+    file.write_text(header + "\n" + "".join(",".join(map(str, r)) + "\n" for r in rows))
+    return str(file)
+
+
+def field(root):
+    def z(x, y):
+        return exp(-((x - 8) ** 2 + (y - 6) ** 2) / 19) + 0.7 * exp(
+            -((x - 17) ** 2 + (y - 10) ** 2) / 9
+        )
+
+    xs, ys = range(24), range(16)
+    data = table(
+        root, "grid", "Length (mm),Height (mm),Power (W)", [(x, y, z(x, y)) for x in xs for y in ys]
+    )
+    top = table(root, "top", "Length (mm),Total (W)", [(x, sum(z(x, y) for y in ys)) for x in xs])
+    right = table(
+        root, "right", "Total (W),Height (mm)", [(sum(z(x, y) for x in xs), y) for y in ys]
+    )
+    b = {
+        k: dict(source=f, x=0, y=1)
+        for k, f in zip(["field", "top", "right"], [data, top, right], strict=True)
+    }
+    b["field"]["z"] = 2
+    common = dict(rule_id="ordinary_xy", marks="line")
+    return dict(
+        name="Fig1a",
+        panel_size="165x120",
+        bindings=b,
+        grid=dict(row_weights=[1, 2.2], column_weights=[2.5, 1]),
+        views=[
+            dict(
+                id="field",
+                rule_id="heatmap",
+                bindings=["field"],
+                color_scale_id="power",
+                placement=dict(row=1, column=0),
+            ),
+            dict(
+                common,
+                id="top",
+                bindings=["top"],
+                limits=dict(x=[-0.5, 23.5]),
+                placement=dict(row=0, column=0),
+                axis_layout=dict(x=dict(label_visible=False, tick_labels_visible=False)),
+            ),
+            dict(
+                common,
+                id="right",
+                bindings=["right"],
+                limits=dict(y=[-0.5, 15.5]),
+                placement=dict(row=1, column=1),
+                axis_layout=dict(y=dict(label_visible=False, tick_labels_visible=False)),
+            ),
+        ],
+        share_scales=[
+            dict(axis="x", views=["field", "top"], align=True),
+            dict(axis="y", views=["field", "right"], align=True),
+        ],
+    )
+
+
+def coordinate(root, kind):
+    req = synthetic(root)["hidden"]
+    stats = req["views"].pop()
+    main = dict(id="main", layers=[])
+    req["views"] = [main, stats]
+    req["panel_size"] = "180x145" if kind == "ternary" else "175x90"
+    req["shared_legend"]["location"] = "top-left"
+    if kind == "ternary":
+        stats["placement"].update(anchor="top-right", size_mm=[32, 21], margins_mm=[12, 2, 1, 2])
+        main["coordinate"] = dict(kind=kind, labels=["A", "B", "C"])
+    else:
+        stats["placement"] = dict(row=0, column=1)
+        req["grid"] = dict(column_weights=[1.6, 1])
+        req["shared_legend"].update(anchor_view="bar", location="top-left", columns=2)
+        stats["limits"]["y"] = [0, 13]
+    for j, k in enumerate(("a", "b")):
+        if kind == "ternary":
+            header = "A,B,C"
+            rows = [
+                (65 - i * 5 - 15 * j, 10 + i * 2 + 22 * j, 25 + i * 3 - 7 * j) for i in range(9)
+            ]
+            mapping = dict(a=0, b=1, c=2)
+            marks = ["line", "point"]
+        if kind == "polar":
+            header = "Angle,Intensity"
+            rows = [(i, 4 + 1.6 * sin(radians(i * 3 + j * 80)) + 1.1 * j) for i in range(0, 361, 5)]
+            main["coordinate"] = dict(kind=kind, unit="deg", radius=8)
+            marks = ["line"]
+            mapping = dict(theta=0, r=1)
+        if kind == "radar":
+            header = "Spoke,Score"
+            main["coordinate"] = dict(
+                kind=kind,
+                axes=[
+                    dict(
+                        name=name,
+                        unit="%",
+                        scale_min=0,
+                        scale_max=100,
+                        direction="higher_is_better",
+                    )
+                    for name in ("Yield", "Life", "Flow", "Purity", "Impact", "Flex")
+                ],
+            )
+            rows = list(
+                enumerate(([77, 52, 82, 63, 74, 55] if j == 0 else [48, 88, 56, 81, 46, 80]), 1)
+            )
+            marks = [dict(type="polygon", style=dict(fill_opacity=0.35)), "point"]
+            mapping = dict(spoke=0, value=1)
+        req["bindings"][k] = dict(source=table(root, k, header, rows), sample_id=k.upper())
+        main["layers"].append(dict(binding_id=k, mappings=mapping, marks=marks))
+    return req
+
+
+@pytest.mark.parametrize("kind", ["field", "ternary", "polar", "radar"])
+def test_native_views(tmp_path, kind):
+    req = field(tmp_path) if kind == "field" else coordinate(tmp_path, kind)
+    _, fig = make(req)
+    ir = figure.compile_plot(fig)
+    boxes = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+    if kind == "field":
+        from sciplot_core.plot_backends.native_primitives import native_datasets
+        from sciplot_core.plot_backends.figure_plan import drawing_plan
+
+        arrays = native_datasets(ir)
+        curves = [
+            n["settings"] for n in drawing_plan(ir) if n["type"] == "xy" and n.get("role") == "mark"
+        ]
+        assert len(curves) == 2 and all(m[k] in arrays for m in curves for k in ("xData", "yData"))
+        assert boxes["view:top"][::2] == boxes["view:field"][::2]
+        assert boxes["view:right"][1::2] == boxes["view:field"][1::2]
+    else:
+        box = boxes["view:main"]
+        x, y, w, h = box
+        assert w / h == pytest.approx(2 / 3**0.5 if kind == "ternary" else 1)
+        view = next(v for v in ir["views"] if v["id"] == "view:main")
+        ink = Ink(ir, view, box)
+        assert ink.gaps([x + 1, y + 1, 2, 2])[1] > 1
+        assert ink.gaps([x + w / 2, y + h / 2, 1, 1])[1] <= 0
+    with publication.worker() as worker:
+        qa = worker.measure(ir)
+        assert not qa["hard"], qa["hard"][:2]
+        report, svg, pdf = render(fig, worker)
+    assert report["scientific_audit"] == "passed" and svg and pdf
+
+
+def test_nonuniform_mask():
+    grid = dict(x_values=[0, 1, 4], y_values=[2, 6], z_values=[[0, None, 2], [None, 1, 3]])
+    assert list(mask_runs(grid)) == [(-0.5, 0, 0.5, 4), (2.5, 0, 5.5, 4), (0.5, 4, 5.5, 8)]
+
+
+def test_hole_clearance():
+    from sciplot_core.plot_layout.clearance import Clearance
+
+    rings = [[(0, 0), (9, 0), (9, 9), (0, 9)], [(2, 2), (2, 7), (7, 7), (7, 2)]]
+    ink = Clearance([0, 0, 9, 9], {}, 0, 1, 1, [], [], [(rings, 0.1)])
+    assert ink.gaps((3, 3, 1, 1))[1] == pytest.approx(0.9)
+    assert ink.gaps((1, 1, 0.1, 0.1))[1] < 0
+    assert ink.gaps((1, 3, 3, 1))[1] < 0
+    concave = [(0, 0), (9, 0), (9, 2), (2, 2), (2, 9), (0, 9)]
+    assert Clearance([0, 0, 9, 9], {}, 0, 1, 1, [], [], [([concave], 0)]).gaps((4, 4, 1, 1))[
+        1
+    ] == pytest.approx(2)
+
+
+def test_overlap_blocked(tmp_path):
+    req = coordinate(tmp_path, "ternary")
+    req["views"][-1]["placement"] = dict(
+        parent_view="main", box=[0.4, 0.45, 0.27, 0.25], margins_mm=[12, 2, 1, 2]
+    )
+    ir = figure.compile_plot(make(req)[1])
+    with publication.worker() as worker:
+        assert any(
+            i.get("other_id") == "view:main:domain" and i["deficit_mm"] > 0
+            for i in worker.measure(ir)["hard"]
+        )
+
+
+def test_empty_field(tmp_path):
+    req = field(tmp_path)
+    main = req["views"][0]
+    main["placement"] = dict(row=0, column=0)
+    req["views"] = [
+        main,
+        dict(
+            id="top",
+            rule_id="ordinary_xy",
+            marks="line",
+            bindings=["top"],
+            placement=dict(parent_view="field", anchor="top-right", size_mm=[42, 30], padding_mm=3),
+        ),
+    ]
+    for k in ("share_scales", "grid"):
+        del req[k]
+    del req["bindings"]["right"]
+    path = Path(req["bindings"]["field"]["source"])
+    path.write_text(
+        "Length (mm),Height (mm),Power (W)\n"
+        + "".join(f"{x},{y},{x + y}\n" for x in range(24) for y in range(16) if x < 12 or y < 8)
+    )
+    with publication.worker() as worker:
+        ir = figure.compile_plot(make(req)[1])
+        result = worker.measure(ir)
+        assert not result["hard"], result["hard"][:2]
+        with path.open("a") as stream:
+            stream.write("20,13,0\n")
+        ir = figure.compile_plot(make(req)[1])
+        assert any(
+            item.get("other_id", "").endswith(":scalar_grid:0")
+            for item in worker.measure(ir)["hard"]
+        )
+
+
+def test_color_scale_contract(tmp_path):
+    from copy import deepcopy
+
+    req = field(tmp_path)
+    one = dict(req["views"][0], placement=dict(row=0, column=0))
+    two = dict(deepcopy(one), id="other", placement=dict(row=0, column=1))
+    req.update(
+        views=[one, two], bindings={"field": req["bindings"]["field"]}, share_scales=[], grid={}
+    )
+    ir = figure.compile_plot(make(req)[1])
+    assert len(ir["scalar_grids"]) == 2
+    two["color_range"] = [0, 2]
+    with pytest.raises(ValueError, match="Shared color"):
+        make(req)

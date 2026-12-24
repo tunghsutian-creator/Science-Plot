@@ -106,12 +106,12 @@ def grid_extent(grid, cols, role, *, profiles):
     return min(a for a, _ in edges), max(b for _, b in edges)
 
 
-def grid_values(cols, *, profiles=False):
+def grid_values(cols, *, profiles=False, sparse=False):
     xs, ys = (cols[r]["values"] for r in ("x", "y"))
     gx, gy = sorted(set(xs)), sorted(set(ys))
     if (
         min(len(gx), len(gy)) < 2
-        or (not profiles and len(gx) * len(gy) != len(xs))
+        or (not profiles and not sparse and len(gx) * len(gy) != len(xs))
         or len(set(zip(xs, ys, strict=True))) != len(xs)
     ):
         raise ValueError("Provide exactly one value per grid coordinate, at least 2 by 2.")
@@ -129,7 +129,9 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             digest = contract_value("field.default_colors_sha256", contract)
             colors = published_palette("viridis", digest)
             palette["field_palette"] = dict(id="viridis", colors=colors, sha256=digest)
-        zs = columns["z"]["values"]
+        zs = [v for v in columns["z"]["values"] if v is not None]
+        if not zs:
+            raise ValueError("A scalar field requires observed values.")
         return [
             {
                 "id": "mark:scalar",
@@ -631,7 +633,7 @@ def build(req, doc, cache, *, link=None, component=False):
     if cats:
         rule = dict(rule, zero_y=kind == "bar")
     grid = (
-        grid_values(columns[0], profiles=rule["y"] == "category" or bool(link))
+        grid_values(columns[0], sparse=component, profiles=rule["y"] == "category" or bool(link))
         if kind == "grid"
         else {}
     )

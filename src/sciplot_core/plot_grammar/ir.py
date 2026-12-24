@@ -19,6 +19,7 @@ from .schema import (
     rendering_binding_schema,
     annotation_schema,
     axis_schema,
+    coordinate_schema,
     container_schema,
     guide_schema,
     layer_schema,
@@ -44,6 +45,7 @@ def ir_schema() -> dict[str, Any]:
             "id": IDENTIFIER,
             "panel_label": {"type": ["string", "null"], "maxLength": 16},
             "panel_label_style": style_schema("annotation", resolved=True),
+            "coordinate": coordinate_schema(),
             "container": container_schema(resolved=True),
             "axes": {"type": "array", "items": axis_schema(resolved=True)},
             "layers": {"type": "array", "minItems": 1, "items": layer_schema(resolved=True)},
@@ -350,6 +352,9 @@ def _projections(result, scales, compiled_display, compiled_scalar_grids):
     from .isolines import contour_parts
 
     contour_parts(result, check=True)
+    from .coordinate_views import project_views
+
+    project_views(result, result["datasets"], check=True)
     expected_scalar = (
         resolve_scalar_grids(result["views"], result["datasets"], result.get("rendering_contract"))
         if compiled_scalar_grids is None

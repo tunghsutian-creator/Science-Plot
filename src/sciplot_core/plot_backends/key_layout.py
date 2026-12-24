@@ -36,12 +36,20 @@ class Ink(Clearance):
 
         physical = template(ir.get("rendering_contract"))
         groups = {}
+        areas = self.areas_by_id = {}
         x, y, w, h = frame
         axis = max(a["style"]["line_width_pt"] for a in view["axes"]) * PT_MM / 2
         edge = render_value("legend.edge_padding_mm", ir.get("rendering_contract"))
         gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
         scales = {s["id"]: s for s in ir["scales"]}
         selection = None
+        if coord := view.get("coordinate"):
+            key = view["id"] + ":domain"
+            groups[key] = ([], [])
+            if coord["kind"] == "ternary":
+                areas[key] = [([[(x, y + h), (x + w, y + h), (x + w / 2, y)]], axis)]
+            else:
+                groups[key][1].append((x + w / 2, y + h / 2, x + w / 2, y + h / 2, w / 2 + axis))
         for layer in view["layers"]:
             if not layer.get("visible", True):
                 continue
@@ -50,6 +58,7 @@ class Ink(Clearance):
             for mark in layer["marks"]:
                 kind, style = mark["type"], mark["style"]
                 segments, obstacles = groups.setdefault(mark["id"], ([], []))
+                surfaces = areas.setdefault(mark["id"], [])
                 if kind == "rule":
                     if visible_mark(kind, style):
                         for line in mark_data_geometry(data, mark):
@@ -63,9 +72,19 @@ class Ink(Clearance):
                             segments.append((*segment, style["line_width_pt"] * PT_MM / 2))
                     continue
                 if kind == "scalar_grid":
-                    # A continuous field has no certified free cells for an inset.
-                    # Its own colour key is laid out outside the plotting area.
-                    obstacles.append((x, y, x + w, y + h, 0))
+                    from sciplot_core.plot_grammar.scalar_grids import mask_runs
+
+                    grid = ir["scalar_grids"][mark["id"]]
+                    for a, b, c, d in mask_runs(grid):
+                        rect = (
+                            max(x, x + w * fraction(a, sx)),
+                            max(y, y + h * (1 - fraction(d, sy))),
+                            min(x + w, x + w * fraction(c, sx)),
+                            min(y + h, y + h * (1 - fraction(b, sy))),
+                            0,
+                        )
+                        if rect[2] > rect[0] and rect[3] > rect[1]:
+                            obstacles.append(rect)
                     continue
                 if kind == "text" or not visible_mark(kind, style):
                     continue
@@ -86,7 +105,31 @@ class Ink(Clearance):
                     else style.get("line_width_pt", style.get("border_width_pt", 0)) * PT_MM / 2
                 )
                 curve = ir.get("display_curves", {}).get(mark["id"], {}).get("curve")
+
+                def page(points, sx=sx, sy=sy):
+                    return [
+                        (x + w * fraction(u, sx), y + h * (1 - fraction(v, sy))) for u, v in points
+                    ]
+
+                if kind == "polygon" and "parts" not in mark:
+                    from sciplot_core.plot_grammar.vertices import paths
+
+                    for _, rings in paths(data, True):
+                        projected = [page(ring) for ring in rings]
+                        if style["fill_opacity"]:
+                            surfaces.append((projected, radius))
+                        else:
+                            for ring in projected:
+                                segments.extend(
+                                    (*a, *b, radius) for a, b in pairwise((*ring, ring[0]))
+                                )
+                    continue
                 for part in mark_data_geometry(data, mark, display=curve):
+                    if kind == "segment":
+                        from sciplot_core.plot_grammar.vertices import arrows
+
+                        for head in arrows(*part.points, mark, (sx, sy), (w, h)):
+                            surfaces.append(([page(head)], 0))
                     if kind == "point" and part.run_index % style.get("marker_thin_factor", 1):
                         continue
                     points = [
@@ -96,6 +139,9 @@ class Ink(Clearance):
                     if kind == "errorbar":
                         half = style["cap_width_pt"] * PT_MM / 2
                         obstacles.extend((a - half, b, a + half, b, radius) for a, b in points)
+                    if part.kind == "polygon" and kind != "bar":
+                        surfaces.append(([points], radius))
+                        continue
                     if len(points) == 1 or part.kind == "polygon":
                         a, b = zip(*points, strict=True)
                         obstacles.append((min(a), min(b), max(a), max(b), radius))
@@ -111,12 +157,14 @@ class Ink(Clearance):
             gap,
             list(chain.from_iterable(g[0] for g in groups.values())),
             list(chain.from_iterable(g[1] for g in groups.values())),
+            list(chain.from_iterable(areas.values())),
         )
 
     def per_mark(self):
         """Keep object ownership through the same physical projections used by the key."""
         for identity, (segments, obstacles) in self.groups.items():
-            if segments or obstacles:
+            surfaces = self.areas_by_id.get(identity, [])
+            if segments or obstacles or surfaces:
                 yield (
                     identity,
                     Clearance(
@@ -127,6 +175,7 @@ class Ink(Clearance):
                         self.gap,
                         segments,
                         obstacles,
+                        surfaces,
                     ),
                 )
 
@@ -175,6 +224,17 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
             data = ink.gaps(origin, cells)[1]
         if node.get("outside"):
             axis = left - frame[0] - frame[2] - ink.axis
+        if "coordinate" in view and data < ink.gap - 0.001:
+            report["hard"].append(
+                dict(
+                    code="coordinate_legend_overlap",
+                    semantic_id=ident,
+                    other_id=ident + ":domain",
+                    gap_mm=data,
+                    threshold_mm=ink.gap,
+                    deficit_mm=ink.gap - data,
+                )
+            )
         audit = dict(rect_mm=rect, axis_mm=round(axis, 3), data_mm=round(data, 3))
         report.setdefault("legend_clearance", {})[ident] = audit
         if axis < ink.edge - 0.001 or data < ink.gap - 0.001:

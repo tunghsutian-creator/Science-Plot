@@ -5,8 +5,51 @@ class InsetSizeError(ValueError):
     reason_code = "layout_insufficient_plot_space"
 
 
+def fit_content(view, frame, multi):
+    from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
+
+    box = frame["plot_mm"]
+    if multi and any(
+        m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"]
+    ):
+        box[2] -= COLORBAR_RIGHT_MARGIN_MM
+    if coord := view.get("coordinate"):
+        ratio = 2 / 3**0.5 if coord["kind"] == "ternary" else 1
+        gutter = 16 if coord["kind"] == "radar" else 10
+        x, y, w, h = box
+        height = min(h - 12, (w - 2 * gutter) / ratio)
+        width = height * ratio
+        box[:] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
+    if min(box[2:]) < 4 and (
+        view.get("coordinate")
+        or any(m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"])
+    ):
+        raise InsetSizeError("Insufficient physical space for the view content and guides.")
+
+
+def align_cells(frames, views):
+    groups = {}
+    for v in views:
+        if v["id"] not in frames:
+            continue
+        box = frames[v["id"]]
+        fit_content(v, box, len(views) > 1)
+        for dim in v.get("align", []):
+            (scale,) = {layer[dim + "_scale"] for layer in v["layers"]}
+            groups.setdefault((dim, scale), []).append(box["plot_mm"])
+    for (dim, _), plots in groups.items():
+        i = "xy".index(dim)
+        lo = max(p[i] for p in plots)
+        hi = min(p[i] + p[i + 2] for p in plots)
+        if len(plots) < 2 or hi - lo < 4:
+            raise InsetSizeError("Shared axes need overlapping grid spans for alignment.")
+        for p in plots:
+            p[i], p[i + 2] = lo, hi - lo
+
+
 def insert_children(layout, views):
     frames = {p["view_id"]: p for p in layout["panels"]}
+    align_cells(frames, views)
     children = {v["id"]: v for v in views if "placement" in v}
     while children:
         count = len(children)
@@ -48,6 +91,7 @@ def insert_children(layout, views):
                 suppressed_axis_ids=[],
                 panel_label_mm=None,
             )
+            fit_content(view, frames[key], True)
             del children[key]
         if count == len(children):
             raise ValueError("Unresolved inset placement.")

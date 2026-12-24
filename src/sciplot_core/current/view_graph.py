@@ -119,10 +119,22 @@ def _component(options, bindings, profiles, doc, cache, contract):
         return statistical_view(key, bindings[key], options, contract, cache, profiles)
     if "projection" in options:
         raise ValueError("Statistical projection needs a summary and replicates.")
+    if "coordinate" in options:
+        raise ValueError("Specify coordinate mappings on primitive layers.")
     opts = {
         k: v
         for k, v in options.items()
-        if k not in {"id", "placement", "bindings", "axis_break", "limits", "ticks", "panel_label"}
+        if k
+        not in {
+            "color_scale_id",
+            "id",
+            "placement",
+            "bindings",
+            "axis_break",
+            "limits",
+            "ticks",
+            "panel_label",
+        }
     }
     if opts.get("rule_id") in ("performance_radar", "composite_plot"):
         raise ValueError(
@@ -131,6 +143,17 @@ def _component(options, bindings, profiles, doc, cache, contract):
     opts["series"] = [dict(_source_options(bindings[k], profiles), binding_id=k) for k in keys]
     opts.setdefault("legend", False)
     part = build(opts, doc, cache, component=True)
+    if "color_scale_id" in options:
+        grids = [
+            m
+            for layer in sole_view(part["spec"])["layers"]
+            for m in layer["marks"]
+            if m["type"] == "scalar_grid"
+        ]
+        if not grids:
+            raise ValueError("Only scalar fields bind a color_scale_id.")
+        for m in grids:
+            m["color_scale_id"] = _id(options["color_scale_id"])
     for src in part["sources"]:
         raw = bindings[src["binding_id"]]
         if "sample_id" in raw:
@@ -172,12 +195,19 @@ def _qualify(view, scales, name, source_map, profiles, contract):
 def _share(scales, views, groups):
     lookup = {s["id"]: s for s in scales}
     for group in groups:
-        only_keys(group, {"axis", "views"})
+        only_keys(group, {"axis", "views", "align"})
         dim = group["axis"]
         names = group["views"]
         if dim not in ("x", "y") or len(set(names)) != len(names) or len(names) < 2:
             raise ValueError("Share x or y across at least two different views.")
         owners = [views[k] for k in names]
+        if any("coordinate" in v for v in owners):
+            raise ValueError("Projected x/y are private coordinate axes.")
+        if group.get("align"):
+            for v in owners:
+                if "placement" in v:
+                    raise ValueError("Only grid cells support alignment.")
+                v.setdefault("align", []).append(dim)
         axes = [
             next(a for a in v["axes"] if lookup[a["scale_id"]]["dimension"] == dim) for v in owners
         ]
@@ -227,6 +257,8 @@ def _guide(views, profiles, policy):
             layer["legend"]["visible"] = False
             sid = layer.get("sample_id")
             if not layer.get("visible", True):
+                continue
+            if any(m["type"] == "scalar_grid" for m in layer["marks"]):
                 continue
             if sid not in profiles:
                 raise ValueError(
@@ -351,6 +383,8 @@ def assemble_views(req, doc, cache):
                 only_keys(zoom, {"view", "x", "y"})
                 if not parent or zoom["view"] != parent:
                     raise ValueError("Zoom must reuse the declared parent.")
+                if "coordinate" in views[parent]:
+                    raise ValueError("Choose an independent child for a non-Cartesian parent.")
                 part = deepcopy(parts[parent])
                 view = sole_view(part["spec"])
                 view.pop("axis_break", None)
@@ -569,6 +603,8 @@ def validate_graph(fig):
                         raise ValueError("Box projection differs from the supplied summary.")
                     check_box(record, expected)
         if not layer.get("visible", True):
+            continue
+        if any(m["type"] == "scalar_grid" for m in layer["marks"]):
             continue
         members.setdefault(sid, []).append(layer["id"])
         if sid in profiles:

@@ -34,15 +34,22 @@ def _text(value: str) -> str:
 
 
 def native_datasets(ir: dict[str, Any]) -> dict[str, list[float]]:
+    # A scalar grid has its own native 2D representation. Keep every 1D consumer,
+    # including marginals and shared data projected in a different frame.
+    scalar_only = set()
     if ir.get("scalar_grids"):
-        # The single scalar layer draws only the sealed 2D grid. Do not
-        # duplicate its original long table inside the native derivative.
-        return {}
+        layers = [layer for v in ir["views"] for layer in v["layers"]]
+        scalar_only = {layer["dataset_id"] for layer in layers} - {
+            layer["dataset_id"]
+            for layer in layers
+            if any(m["type"] != "scalar_grid" for m in layer["marks"])
+        }
     result = {
         dataset_name(identity, column): [
             float("nan") if value is None else float(value) for value in record["values"]
         ]
         for identity, dataset in ir["datasets"].items()
+        if identity not in scalar_only
         for column, record in dataset["columns"].items()
     }
     for identifier, display in ir.get("display_curves", {}).items():

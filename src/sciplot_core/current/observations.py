@@ -207,7 +207,15 @@ def graph_rows(fig):
         "Z unit",
         "Z",
     ]
-    yield headers
+    extras = sorted(
+        {
+            k
+            for ds in fig["datasets"].values()
+            for k in ds["columns"]
+            if k not in ("x", "y", "z", "y_low", "y_high")
+        }
+    )
+    yield headers + extras
     seen = set()
     for _, src in unique_bindings(fig):
         if (
@@ -247,4 +255,10 @@ def graph_rows(fig):
                 value("y_high"),
                 columns.get("z", {}).get("unit"),
                 value("z"),
+                *(
+                    src["dictionaries"][k][value(k)]
+                    if k in src.get("dictionaries", {})
+                    else value(k)
+                    for k in extras
+                ),
             ]
