@@ -7,8 +7,9 @@ from sciplot_core.current.figure import token
 
 def test_reference_sheet(tmp_path, study_home):
     root = tmp_path / "atlas"
-    showcase.build(root)
-    public = Path(__file__).resolve().parents[1] / "docs/assets"
+    figures = showcase.build(root)
+    public = tmp_path / "benchmark-assets"
+    showcase.publish(root, figures, public)
     verify.geometry(root / "exports/submission")
     verify.geometry(public, published=True)
     for folder in (root / "exports/submission", public):

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="26" viewBox="0 0 144 26" role="img" aria-label="GPL-2.0-or-later">
+  <rect x=".5" y=".5" width="143" height="25" rx="7" fill="#f5f7fa" stroke="#dfe4eb"/>
+  <g transform="translate(9 5)" fill="none" stroke="#3568c0" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1.5h7l3 3v10H3zM9.5 1.5V5H13M6 8h4m-4 3h3"/></g>
+  <text x="32" y="17.4" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#242b37">GPL-2.0-or-later</text>
+</svg>

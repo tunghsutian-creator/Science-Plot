@@ -1,73 +1,163 @@
-# SciPlot 6.0.5
+<h1 align="center">SciPlot</h1>
 
-[中文](README_CN.md) · [Interactive atlas](docs/index.html) · [Example inputs](docs/assets/atlas.zip) · [Layered SVG](docs/assets/showcase_plate.svg) · [PDF](docs/assets/showcase_plate.pdf) · [Source Data.xlsx](docs/assets/Source%20Data.xlsx)
+<p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF and traceable Source Data.</p>
 
-Build a figure at its final print size. Review proposed changes in a local workbench, then export editable artwork and the observations behind it. SciPlot runs on Apple silicon with a bundled Python, Qt and Veusz runtime.
+<p align="center"><a href="README_CN.md">中文</a> · <a href="#quick-start">Quick start</a> · <a href="#capabilities-gallery">Gallery</a> · <a href="docs/assets/atlas.zip">Example kit</a> · <a href="docs/assets/showcase_plate.svg">Layered SVG</a> · <a href="docs/assets/showcase_plate.pdf">Plate PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a></p>
 
-| Five synthetic experiments · 180 × 170 mm | Local workbench |
-|:---:|:---:|
-| ![Five-panel plate](docs/assets/showcase_plate.svg) | ![Review workspace](docs/assets/workbench-en.png) |
+<p align="center">
+  <img src="docs/assets/badge-macos.svg" alt="macOS · Apple silicon">
+  <img src="docs/assets/badge-mcp.svg" alt="MCP · MCP Apps">
+  <img src="docs/assets/badge-vectors.svg" alt="Layered SVG · PDF">
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="GPL-2.0-or-later"></a>
+</p>
 
-## Your first figure with AI
+<p align="center">
+  <a href="docs/assets/showcase_plate.png"><img width="61%" src="docs/assets/showcase_plate.png" alt="Five panels showing four synthetic composite films at final print size"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-en-dark.png">
+    <img width="37%" src="docs/assets/workbench-en-light.png" alt="Local workbench with nine panels, a pinned note and a locked spectrum">
+  </picture>
+</p>
 
-**1 · Install** on an Apple silicon Mac. Download the source snapshot and a trusted Mac archive for the same release. Run these commands inside the unpacked source directory.
+<p align="center"><sub>Composite Films · Synthetic data only · Four filler levels · 180 × 112.5 mm at print size</sub></p>
+
+## Why SciPlot?
+
+| Task | A typical AI plotting script | SciPlot |
+| :--- | :--- | :--- |
+| Fit a column | Resize the finished image and recheck the type. | Set the width in mm. Fonts and strokes keep their point sizes through assembly. |
+| Verify the figure | Compare the output with the input by eye. | Verify every point against the native output, check text collisions and reopen from frozen inputs. Style warnings stay separate. |
+| Combine views | Coordinate axes and positions by hand. | Bind data, scales and legends independently. Compose views from points, lines, segments and polygons. |
+| Review and publish | Exchange screenshots and reconcile file versions. | Pin a change, compare proposals and lock approved panels. Export figures and observations together. |
+
+## Capabilities gallery
+
+Select a panel for its layered SVG. Open the [atlas](docs/index.html) locally to inspect each drawing request.
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/tension.svg"><img width="100%" src="docs/assets/tension.png" alt="Four tensile traces and a transparent peel-force inset"></a><br>
+      <strong>Two measurements, one legend</strong> · <sub>90 × 55 mm</sub><br>
+      The inset pairs each tensile trace with the mean ± SD of 29 peel tests.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/spectra.svg"><img width="100%" src="docs/assets/spectra.png" alt="Four offset spectra on a common scale"></a><br>
+      <strong>Stacked spectra</strong> · <sub>90 × 55 mm</sub><br>
+      Four spectra keep a common intensity scale. The shaded band marks the shifting peak.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/rheology.svg"><img width="77%" src="docs/assets/rheology.png" alt="Complex viscosity against angular frequency"></a><br>
+      <strong>Frequency sweep</strong> · <sub>60 × 55 mm</sub><br>
+      Logarithmic axes show viscosity across four decades of angular frequency.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/violin.svg"><img width="77%" src="docs/assets/violin.png" alt="Violin profiles, boxes, medians and individual points"></a><br>
+      <strong>From points to distributions</strong> · <sub>60 × 55 mm</sub><br>
+      Each violin combines a density polygon, quartiles, a median and all 29 observations behind its bar.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/ternary.svg"><img width="100%" src="docs/assets/ternary.png" alt="Ternary diagram with haze inset"></a><br>
+      <strong>Ternary coordinates</strong> · <sub>90 × 55 mm</sub><br>
+      A haze measurement fits in the free corner above the three composition paths.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/scan.svg"><img width="100%" src="docs/assets/scan.png" alt="Simulated radial domains and line scan"></a><br>
+      <strong>Calibrated media</strong> · <sub>90 × 55 mm</sub><br>
+      A native 25 µm scale bar accompanies a simulated polarized micrograph and its 800-point line scan.
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>Explore the second plate · Aligned marginals and flow ribbons</summary>
+
+<p align="center">
+  <a href="docs/assets/marginals.svg"><img width="65%" src="docs/assets/marginals.png" alt="Intensity map with aligned sums and an independent color bar"></a>
+  <a href="docs/assets/ribbons.svg"><img width="32.5%" src="docs/assets/ribbons.png" alt="Five flows connecting three bins"></a>
+</p>
+
+The 120 × 55 mm heatmap shares both axes with its marginal sums and keeps a separate color bar. Five ribbons on a 60 × 55 mm panel account for all 16 units transferred between bins.
+
+</details>
+
+[Loss factor curves](docs/assets/damping.svg) · [Second plate (PDF)](docs/assets/coordinate_plate.pdf) · [Layered SVG](docs/assets/coordinate_plate.svg)
+
+## How it works
+
+1. **AI plans and proposes.** For standalone figures, `plan → draw` measures native text and clearances in mm. A study uses `propose` to stage changes for review. Check `soft_warnings` for canvas, palette, fill and raster resolution.
+2. **Review in the local workbench.** Zoom the vector view to 400%, pin a note to a mark, compare revisions side by side or with a swipe, then lock the panel.
+3. **Publish.** Place panels on a 30 mm column grid or specify journal widths. Export layered SVG, PDF and `Source Data.xlsx` by panel. The violin worksheet keeps all 116 observations and omits the density vertices.
+
+## Quick start
+
+**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-macos-arm64.zip`. From the unpacked source directory, run
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.5-macos-arm64.zip"
-export PATH="$HOME/.local/bin:$PATH"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-macos-arm64.zip"
 ```
 
-Look for `ready`. Earlier versions and local preprocessing scripts stay in place. Reinstalling the same build reuses it. For an independently verified SHA-256, supply the digest as the second argument. A mismatch stops installation. This build has no Apple notarization. Add the PATH line to your shell profile to keep the command available in new terminals.
-
-**2 · Connect your AI client.** For Codex, run the following command.
+**2 · Connect your AI client.** Replace `codex` with `claude-code`, `cursor`, `claude` (Claude Desktop) or `antigravity` as needed.
 
 ```sh
-sciplot connect --client codex
+"$HOME/.local/bin/sciplot" connect --client codex
 ```
 
-Use `claude-code`, `antigravity`, `cursor` or `claude` (Claude Desktop) in place of `codex` for those clients. Preview the configuration with `sciplot connect --print`. Restart the client and open a new session in a writable project folder.
+**3 · Copy this prompt.** Restart the client and open an empty writable folder with a file-enabled agent.
 
-**3 · Ask for a plot.** Place a two-column CSV with headers `Time` and `Signal` in that folder. Give your file-enabled agent this prompt.
+```text
+Use SciPlot to create a study called FirstPlot here.
+Make a synthetic table with Time (s) = [0, 1, 2, 3, 4, 5]
+and Signal (mV) = [0, 2, 5, 6, 6.5, 7].
+Propose Fig1a as a 60 × 55 mm line chart. Wait for my review.
+```
 
-> Use SciPlot to create a study called FirstPlot inside this folder. Keep the original CSV. Plot Signal against Time in seconds as a 60 × 55 mm line chart named Fig1a. Show me the proposal for approval.
+Review the proposal in an MCP Apps client or open the latest study with `$HOME/.local/bin/sciplot serve`.
 
-The agent calls `sciplot_study_init` with the new directory’s absolute path, prepares a table in `prepared/` and proposes the figure. Review it in an MCP Apps client or run `sciplot serve` to open the latest study. Approval publishes the panel. For sample data, try the [synthetic atlas](#advanced-automation).
+<details>
+<summary>Build, verification, PATH and workbench language</summary>
 
-## From measurements to publication
+- The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
+- Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
+- The installer preserves earlier version directories and local preprocessing scripts. A different build in the same version directory stops installation. Older project formats may require redrawing.
+- Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 
-- **Draw.** Use the 48 measurement and drawing rules or declare a multi-view figure with named data bindings. [Multi-view examples](skill/references/standalone.md#multi-view-figures) cover independent insets, shared legends and statistical evidence. Combine polygons, filled contours, lines, points, boxes and intervals. Add significance bridges, insets or broken axes. Choose Cartesian, ternary or polar coordinates. Supply derived values, the method, parameters and input layers. The plotting engine does no hypothesis testing.
-- **Review.** Arrow keys navigate. Enter opens an inline SVG. Press P and pin a comment to a curve, axis or legend. Pinch up to 400%. Compare side by side or with a wipe. Lock final panels. Revisit up to 15 snapshots from the menu.
-- **Rebuild.** Click the rebuild banner or run `sciplot rebuild . --json` after editing a prepared table. A changed measurement opens a proposal. A shared lock blocks partial updates and stale external statistics require review. Acceptance keeps outstanding comments and refreshes eligible submission files. Verify delivery separately using its pinned manifest.
-- **Compose.** Place panels at their physical sizes on a 30 mm grid. Use placeholders for external artwork. The default three rows have 2.5 mm gaps. Manual edits autosave with ⌘Z or Ctrl+Z undo. Double-click a panel to annotate it. Choose **Export Page** for SVG and PDF. AI layouts require review. Export layered SVG, PDF, TIFF and a sheet per panel. The workbook excludes display offsets, jitter and derived density vertices.
-- **Reproduce.** Choose default, enclosed, minimal or a named inherited style. The project embeds the complete style contract. Keep originals, preparation scripts and the internal trace workbook separate from submission files.
+</details>
 
-Choose **More → Language** to use English, Chinese, or the system language. For new papers, **Export for Submission** writes to `exports/submission/`, **Export Page** reuses matching submission files or writes to `exports/plates/`, and **Export Project** creates `exports/Project.zip`. Use **Show in Finder** to locate the result. Existing projects keep their original destinations. Manifest-verified delivery stays separate in `delivery/`.
+## MCP & automation
 
-## Advanced automation
+Use `sciplot mcp` for stdio. For Streamable HTTP, append `/mcp` to the local URL printed by `sciplot serve`, usually `http://127.0.0.1:47120/mcp`.
 
-Use `sciplot mcp` for stdio or the running workbench at `http://127.0.0.1:47120/mcp` for Streamable HTTP. Reproduce all five figures and the full plate from the source directory.
+<details>
+<summary>Reproduce Composite Films from the source directory</summary>
+
+Open `docs/index.html` locally to browse the figures. To rebuild them, start in the source directory with a fresh `Atlas` folder.
 
 ```sh
 mkdir Atlas && cd Atlas
 unzip ../docs/assets/atlas.zip
-sciplot study . --request '{"op":"init","title":"Atlas"}' --json
+sciplot study . --request '{"op":"init","title":"Composite Films"}' --json
 sciplot study . --request create.json --json
 sciplot serve . --no-open
 ```
 
-Open the printed loopback address, normally [127.0.0.1:47120](http://127.0.0.1:47120/). Review and accept the creation proposal. In a second terminal inside Atlas, run `sciplot study . --request compose.json --json` and review the plate. The [atlas](docs/index.html) also opens directly in a browser from an unpacked source snapshot.
+Open the printed address and review the nine panels. After acceptance, run the following commands **one at a time** from a second terminal in `Atlas`. Review and accept each proposal before continuing. They adjust the bar opacity, group the panels and assemble the two plates.
 
-## Public benchmark
+```sh
+sciplot study . --request adjust.json --json
+sciplot study . --request grid.json --json
+sciplot study . --request compose.json --json
+sciplot study . --request compose-2.json --json
+```
 
-The [12-task synthetic suite](benchmarks/sciplot_bench/README.md) passed on the first attempt, with 9/9 layered SVGs. Median creation time for eight panels improved from 3.015 s to 2.759 s with four workers (1.09×). Total suite time rose from 6.144 s to 6.467 s.
+Choose **Export for Submission** with SVG and PDF. The workbook has 17,580 rows across nine sheets. The inset and the violin sheet use the same 116 peel measurements. The simulated image and derived vertices are in the kit.
 
-| Payload | Text tokens, 4.0 → 6.0 | Full result, 4.0 → 6.0 |
-|---|---:|---:|
-| SKILL.md | 1910 → 371 | 1910 → 371 |
-| brief | 314 → 13 | 344 → 806 |
-| rules_catalog | 3995 → 11 | 4342 → 878 |
-| propose | 907 → 19 | 946 → 600 |
+</details>
 
-The full brief includes a thumbnail. See the benchmark for reproducible inputs, tokenizer and scope.
+## Documentation
 
-[Study workflow](skill/references/study.md) · [Single plots](skill/references/standalone.md) · [Native delivery](skill/references/portable.md) · [Revision transactions](skill/references/transaction.md) · [Architecture](docs/ARCHITECTURE.md) · [Tests](checks/README.md) · [License](LICENSE) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Study workflow](skill/references/study.md) · [Standalone plots](skill/references/standalone.md) · [Tests](checks/README.md) · [Benchmarks](benchmarks/sciplot_bench/README.md) · [License](LICENSE) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)

@@ -1,0 +1,119 @@
+"""Recreate the two README plates exclusively from the downloadable example kit."""
+
+from contextlib import closing
+import json
+import re
+from urllib.parse import unquote
+from math import isclose
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+from PIL import Image
+import pymupdf
+
+from sciplot_core.plot_backends.managed import Renderer
+from sciplot_core.study import handle
+
+
+ASSETS = Path(__file__).resolve().parents[1] / "docs/assets"
+PANELS = (
+    ("tension", 90, 3508),
+    ("spectra", 90, 2404),
+    ("rheology", 60, 68),
+    ("violin", 60, 116),
+    ("damping", 60, 804),
+    ("marginals", 120, 9821),
+    ("ribbons", 60, 5),
+    ("ternary", 90, 54),
+    ("scan", 90, 800),
+)
+
+
+def check_artwork(stem, name, width, height=55):
+    svg = (ASSETS / f"{name}.svg").read_bytes()
+    assert stem.with_suffix(".svg").read_bytes() == svg
+    root = ET.fromstring(svg)
+    assert (root.get("width"), root.get("height")) == (f"{width}mm", f"{height}mm")
+    ids = [node.get("id") for node in root.iter() if node.get("id")]
+    assert len(set(ids)) == len(ids)
+    assert root.findall(".//{*}text")
+    opacity = {float(node.get("fill-opacity", 1)) for node in root.iter()} - {1}
+    assert all(v <= 0.45 for v in opacity)
+    if name in ("violin", "ribbons"):
+        assert 0.34 in opacity
+    with pymupdf.open(ASSETS / f"{name}.pdf") as pdf, Image.open(ASSETS / f"{name}.png") as image:
+        assert len(pdf) == 1 and pdf[0].get_text()
+        for pt, mm in zip(pdf[0].rect[2:], (width, height), strict=True):
+            assert isclose(pt * 25.4 / 72, mm, abs_tol=0.01)
+        assert image.width >= width * 300 / 25.4
+        assert isclose(image.width / image.height, width / height, abs_tol=0.003)
+        assert (
+            pdf[0].get_pixmap(dpi=round(image.info["dpi"][0])).samples
+            == image.convert("RGB").tobytes()
+        )
+    assert stem.with_suffix(".pdf").read_bytes() == (ASSETS / f"{name}.pdf").read_bytes()
+
+
+def test_published_atlas(tmp_path, study_home):
+    with ZipFile(ASSETS / "atlas.zip") as archive:
+        for member in archive.namelist():
+            path = Path(member)
+            assert not path.is_absolute() and ".." not in path.parts
+        steps = [
+            json.loads(archive.read(name + ".json"))
+            for name in ("create", "adjust", "grid", "compose", "compose-2")
+        ]
+        archive.extractall(tmp_path)
+    specs = (ASSETS / "specs.js").read_text()
+    assert json.loads(specs.removeprefix("const requests = ").removesuffix(";\n")) == steps
+
+    with Renderer() as engine:
+        handle(tmp_path, dict(op="init", title="Composite Films"), renderer=engine)
+        for step in steps:
+            proposal = handle(tmp_path, step, renderer=engine)
+            assert proposal["layout_ok"] and not proposal["soft_warnings"]
+            handle(
+                tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]), renderer=engine
+            )
+        handle(tmp_path, dict(op="export", formats=["pdf", "svg"]), renderer=engine)
+
+    folder = tmp_path / "exports/submission"
+    names = [fig["name"] for fig in steps[0]["figures"]]
+    for key, (asset, width, _) in zip(names, PANELS, strict=True):
+        check_artwork(folder / "figures" / key, asset, width)
+    for i, asset in enumerate(("showcase_plate", "coordinate_plate"), 1):
+        check_artwork(folder / "plates" / f"Figure{i}", asset, 180, 112.5)
+
+    with (
+        closing(load_workbook(ASSETS / "Source Data.xlsx", read_only=True)) as source,
+        closing(load_workbook(folder / "Source Data.xlsx", read_only=True)) as rebuilt,
+    ):
+        assert source.sheetnames == rebuilt.sheetnames == [f"Fig {key[3:]}" for key in names]
+        for original, new, (_, _, count) in zip(source, rebuilt, PANELS, strict=True):
+            rows = list(original.values)
+            assert len(rows) == count + 1
+            assert rows == list(new.values)
+
+
+def test_english_and_chinese_assets():
+    """Both front pages must offer the same files and a real pair of localized screenshots."""
+    targets = []
+    for lang, filename, alternate in (
+        ("en", "README.md", "README_CN.md"),
+        ("zh", "README_CN.md", "README.md"),
+    ):
+        text = (ASSETS.parents[1] / filename).read_text()
+        assert f'href="{alternate}"' in text
+        assert '<source media="(prefers-color-scheme: dark)"' in text
+        assert f'srcset="docs/assets/workbench-{lang}-dark.png"' in text
+        assert f'src="docs/assets/workbench-{lang}-light.png"' in text
+        urls = re.findall(r'(?:href="|src="|srcset="|\]\()([^")]+)', text)
+        files = [unquote(url) for url in urls if not url.startswith("#")]
+        for path in files:
+            assert (ASSETS.parents[1] / path).is_file(), path
+        targets.append(
+            [p.replace(f"workbench-{lang}-", "workbench-") for p in files if p != alternate]
+        )
+    assert targets[0] == targets[1]

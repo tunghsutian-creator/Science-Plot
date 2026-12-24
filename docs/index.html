@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SciPlot 6 · The figure atlas · 6.0.5</title>
+<title>SciPlot · Composite Films</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -25,7 +25,7 @@ nav a:hover,footer a:hover{color:var(--tint)}
 #theme,.close{display:grid;place-items:center;width:38px;height:38px}
 #theme svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 [data-mode=light] .sun,[data-mode=dark] .moon{display:none}
-#cover{display:grid;grid-template-columns:45fr 55fr;gap:42px;align-items:center;min-height:640px;padding:30px 0 52px}
+#cover{display:grid;grid-template-columns:38fr 62fr;gap:42px;align-items:center;min-height:540px;padding:30px 0 52px}
 .overline{display:block;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--muted)}
 h1,h2,h3,p{margin:0}
 h1,h2,h3{letter-spacing:-.032em;line-height:1.04}
@@ -39,13 +39,13 @@ p{color:var(--muted);text-wrap:pretty}
 .pill:hover{transform:translateY(-2px)}
 .print{background:white;display:grid;place-items:center;width:100%;min-width:0;cursor:zoom-in;border-radius:20px;box-shadow:var(--lift);overflow:hidden;padding:10px}
 .print img{display:block;width:100%;max-width:100%;height:auto}
-.hero{max-width:568px;justify-self:end}
+.hero{max-width:704px;justify-self:end}
 section{padding:78px 0}
 #explore{border-top:1px solid var(--line);padding-top:54px}
 h2{font-size:clamp(36px,4.2vw,54px)}
 .row{justify-content:space-between;flex-wrap:wrap}
-#tabs{padding:5px;display:flex;flex-wrap:wrap;gap:2px}
-#tabs button{font-size:14px;font-weight:540;color:var(--muted);padding:9px 16px;border-radius:99px}
+#tabs{padding:5px;display:flex;flex-wrap:wrap;gap:2px;border-radius:22px}
+#tabs button{font-size:14px;font-weight:540;color:var(--muted);padding:9px 12px;border-radius:99px}
 #tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #stage{margin-top:32px;display:grid;grid-template-columns:minmax(0,2.2fr) minmax(260px,1fr);gap:50px;align-items:center}
 #detail{height:420px}
@@ -55,10 +55,10 @@ h3{font-size:34px;margin:12px 0 18px}
 #stage .links{margin-top:23px}
 details{margin-top:20px;font-size:14px}
 summary{color:var(--tint);font-weight:550;cursor:pointer}
-pre{padding:18px;background:var(--card);border-radius:14px;max-height:280px;overflow:auto;font-size:12px}
+#stage>div{min-width:0}pre{padding:18px;background:var(--card);border-radius:14px;max-height:280px;overflow:auto;font-size:12px}
 #bench{display:grid;grid-template-columns:1fr 1.6fr;gap:42px;align-items:center;border-top:1px solid var(--line)}
 #bench p{margin-top:22px;font-size:18px}
-#bench img{display:block;width:100%;border-radius:18px;box-shadow:var(--lift)}
+#bench img{display:block;justify-self:end;max-width:540px;width:100%;border-radius:18px;box-shadow:var(--lift)}
 footer{border-top:1px solid var(--line);padding:28px 0 42px;color:var(--muted);font-size:14px;flex-wrap:wrap}
 dialog{padding:0;border:none;border-radius:18px;max-width:96vw;max-height:95vh;background:white}
 dialog img{display:block;max-height:92vh;width:min(94vw,calc(92vh * var(--ratio)));object-fit:contain;padding:9px}
@@ -69,7 +69,7 @@ dialog{box-shadow:var(--lift)}
 @media(max-width:920px){
  #cover{min-height:0;gap:25px}h1{font-size:52px}.intro p{font-size:18px}
  #stage{gap:30px}#detail{height:340px}#detail img{max-height:316px}
- #tabs{margin-top:18px}#bench{grid-template-columns:1fr 1.3fr}
+ #tabs{border-radius:20px;margin-top:18px}#bench{grid-template-columns:1fr 1.3fr}
 }
 @media(max-width:720px){
  header,main,footer{width:calc(100% - 36px)}header{height:68px}.logo{font-size:20px}.logo svg{width:30px;height:30px}nav{gap:15px}
@@ -78,9 +78,9 @@ dialog{box-shadow:var(--lift)}
  h1{font-size:clamp(46px,12.4vw,62px);margin:11px 0 17px}
  .intro .links{justify-content:center;margin-top:21px}.pill{font-size:14px;padding:10px 17px}
  .hero{margin:auto}.print{border-radius:15px;padding:6px}
- #explore,section{padding:42px 0}#tabs{display:grid;grid-template-columns:repeat(3,1fr);width:100%;border-radius:20px;margin-top:12px}
- #tabs button{padding:9px 7px;font-size:13px}#stage{margin-top:24px;gap:22px}#detail{height:auto;min-height:206px}#detail img{max-height:360px}
- h3{font-size:30px;margin:8px 0 11px}#stage p{font-size:16px}#bench{gap:28px}
+ #explore,section{padding:42px 0}#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:20px;margin-top:12px}
+ #tabs button{padding:9px 3px;font-size:13px}#tabs button:last-child{grid-column:span 2}#stage{margin-top:24px;gap:22px}#detail{height:auto;min-height:206px}#detail img{max-height:360px}
+ #bench img{align-self:center}h3{font-size:30px;margin:8px 0 11px}#stage p{font-size:16px}#bench{gap:28px}
  footer{font-size:13px}pre{font-size:11px}
 }
 @media(max-width:390px){nav a:first-child{display:none}}
@@ -95,12 +95,12 @@ dialog{box-shadow:var(--lift)}
 <main>
 <section id="cover">
 <div class="intro">
-<span class="overline">SciPlot 6.0.5 for Apple silicon</span>
-<h1>Five figures.<span>One sheet.</span></h1>
-<p>Explore the observations, drawing instructions and editable vectors behind a <span style="white-space:nowrap">180 × 170 mm</span> plate.</p>
+<span class="overline">SciPlot · Composite Films</span>
+<h1>Four films.<span>Five views.</span></h1>
+<p>Trace four filler levels through five measurements. Explore a second plate of spatial patterns. All data and images are synthetic.</p>
 <div class="links"><a class="pill primary" href="#explore">Explore figures</a><a class="pill" href="assets/showcase_plate.pdf" download>Download PDF</a></div>
 </div>
-<button class="print hero" aria-label="Enlarge the complete plate"><img src="assets/showcase_plate.svg" alt="Five synthetic experiments at their original print sizes" width="180" height="170"></button>
+<button class="print hero" aria-label="Enlarge the complete plate"><img src="assets/showcase_plate.png" alt="Four synthetic films in five panels at their original print sizes" width="180" height="112.5"></button>
 </section>
 <section id="explore">
 <div class="row"><h2>Figure atlas</h2><div id="tabs" class="glass" role="group" aria-label="Choose a figure"></div></div>
@@ -109,41 +109,55 @@ dialog{box-shadow:var(--lift)}
 <div aria-live="polite">
 <span class="overline" id="dimensions"></span><h3 id="title"></h3><p id="summary"></p>
 <div class="links"><a class="pill" download id="svg">SVG</a><a class="pill" download id="pdf">PDF</a><a class="pill" href="assets/Source%20Data.xlsx" download>Data</a></div>
-<details><summary>View declaration</summary><pre id="code" tabindex="0"></pre></details>
+<details><summary>View drawing requests</summary><pre id="code" tabindex="0"></pre></details>
 </div></div>
 </section>
 <section id="bench">
 <div><h2>Review the work.</h2><p>Pin a comment to a curve. Check the next proposal against the original. Lock the figure when it’s ready.</p>
-<div class="links"><a class="pill primary" download href="assets/atlas.zip">Download example data</a></div></div>
-<img src="assets/workbench-en.png" width="1280" alt="Local SciPlot workbench with five synthetic panels">
+<div class="links"><a class="pill primary" download href="assets/atlas.zip">Reproduction kit</a><a class="pill" download href="assets/Source%20Data.xlsx">Source Data</a></div></div>
+<img src="assets/workbench-en-light.png" width="2160" alt="Nine panels in the workbench with a pinned note on Fig1a and Fig1b locked">
 </section>
 </main>
-<footer><span>SciPlot 6.0.5 · Synthetic data only</span><a href="https://github.com/tunghsutian-creator/Science-Plot">Source on GitHub ↗</a></footer>
+<footer><span>SciPlot · Synthetic data only</span><a href="https://github.com/tunghsutian-creator/Science-Plot">Source on GitHub ↗</a></footer>
 <dialog><img alt=""><button class="glass close" aria-label="Close">×</button></dialog>
 <script>
 const $ = s=>document.querySelector(s)
 const root=document.documentElement
-root.dataset.mode=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'
-$('#theme').onclick=()=>root.dataset.mode=root.dataset.mode==='light'?'dark':'light'
+function appearance(mode){
+ root.dataset.mode=mode
+ $('#bench img').src='assets/workbench-en-'+mode+'.png'
+}
+appearance(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
+$('#theme').onclick=()=>appearance(root.dataset.mode==='light'?'dark':'light')
+const [create,adjust,grid,...plates]=requests
 const panels=[
- ['Raincloud','raincloud','A distribution in three layers','Each group has 12 observations. The half curves use a Gaussian kernel. The bridge compares the first and last groups by an exact two-sided permutation test (p < 0.001).'],
- ['Polar','orientation','A preferred direction','The 120 angles are sampled every 3°. The radius records order on a common scale from zero to one.'],
- ['Contour','phase','A scalar field','Ten bands show order from 0 to 1 on a 26 × 21 grid. A reference ellipse outlines the first region.'],
- ['Ternary','ternary','Three components','Yield runs from 0 to 1 across 45 mixtures of eight parts each. The triangle shows percentages, while the workbook keeps each original component and yield.'],
- ['Spectra','spectra','One intensity scale','Six synthetic spectra span 25–150 °C. A constant offset separates the traces. The shaded interval tracks a moving peak.'],
- ['Plate','showcase_plate','The complete plate','Five panels fit the six-column grid at native size. Two 2.5 mm gaps separate the rows. The lettering follows reading order.']
+ ['Tension','tension','Two tests, one legend','The four stress–strain curves use the same colors as the inset. Each bar shows the mean and sample SD of 29 independent peel measurements.'],
+ ['Spectra','spectra','A shift in the spectrum','Each synthetic spectrum has 601 values. A constant offset separates the traces and a shaded interval marks the shifting peak.'],
+ ['Viscosity','rheology','Four decades of frequency','Each formulation has 17 values of complex viscosity. The logarithmic axes preserve the low-frequency plateau and the onset of shear thinning.'],
+ ['Peel','violin','Behind the error bars','These are the same 116 observations summarized in Fig. 1a. The open circles mark medians, boxes span the quartiles and the dots show every observation. Density vertices are excluded from the workbook.'],
+ ['Damping','damping','The loss peak','The loss factor is sampled at one-degree intervals from −60 to 140 °C for each filler level. The four colors match the other film panels.'],
+ ['Field','marginals','Two views of a field','The top and right curves sum the simulated intensity along each axis. Both are aligned with the field. The worksheet contains 9,821 cell values and excludes the derived sums.'],
+ ['Flows','ribbons','Transfers between bins','The three bins start with 8, 4 and 4 units and end with 3, 7 and 6. Each of the five ribbons retains its width along the path.'],
+ ['Ternary','ternary','A corner for the inset','Three paths contain 15 compositions each. The inset uses separate haze measurements and leaves the triangular domain clear.'],
+ ['Scan','scan','A calibrated line scan','A simulated crossed-polarizer image spans 100 µm. The native scale bar marks 25 µm. The curve follows all 800 samples on the middle row.'],
+ ['Plate 1','showcase_plate','Composite films','Two 90 mm panels sit above three 60 mm panels. Four colors carry the same filler levels across the five plots.'],
+ ['Plate 2','coordinate_plate','Spatial patterns','The first row pairs a 120 mm map with a 60 mm flow diagram. The second pairs a ternary diagram with a calibrated image and line scan.']
 ]
 function select(i){
  const [short,name,title,description]=panels[i]
- const figure=requests[0].figures[i]
- $('#plot').src='assets/'+name+'.svg'
+ const figure=create.figures[i]
+ const page=i-create.figures.length
+ $('#plot').src='assets/'+name+'.png'
  $('#plot').alt=title
- $('#svg').href=$('#plot').src
+ $('#svg').href='assets/'+name+'.svg'
  $('#pdf').href='assets/'+name+'.pdf'
- $('#dimensions').textContent=(figure?'Fig. 1'+String.fromCharCode(97+i)+' · '+figure.panel_size.replace('x',' × '):'Fig. 1 · 180 × 170')+' mm'
+ $('#dimensions').textContent=(figure?figure.name.replace('Fig','Fig. ')+' · '+figure.panel_size.replace('x',' × '):'Fig. '+(page+1)+' · 180 × 112.5')+' mm'
  $('#title').textContent=title
  $('#summary').textContent=description
- $('#code').textContent=JSON.stringify(figure||requests[1],null,2)
+ const edits=figure&&adjust.edits[figure.name]
+ const steps=figure?[{...create,figures:[figure]}]:[grid,plates[page]]
+ if(edits)steps.push({...adjust,edits:{[figure.name]:edits}})
+ $('#code').textContent=steps.map(step=>JSON.stringify(step,null,2)).join('\n\n')
  $('details').open=false
  for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.textContent===short)
 }

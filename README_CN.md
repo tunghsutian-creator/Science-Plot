@@ -1,74 +1,163 @@
-# SciPlot 6.0.5
+<h1 align="center">SciPlot</h1>
 
-[English](README.md) · [交互图鉴](docs/index.html) · [合成示例](docs/assets/atlas.zip) · [分层 SVG](docs/assets/showcase_plate.svg) · [整页 PDF](docs/assets/showcase_plate.pdf) · [观测数据](docs/assets/Source%20Data.xlsx)
+<p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
 
-先锁定印刷尺寸，再把数据映射到画幅。研究者在本机查看分图、标注修改位置、审定 AI 提案，最后导出可编辑矢量图和投稿数据表。
+<p align="center"><a href="README.md">English</a> · <a href="#快速上手">快速上手</a> · <a href="#能力图鉴">能力图鉴</a> · <a href="docs/assets/atlas.zip">复现包</a> · <a href="docs/assets/showcase_plate.svg">分层 SVG</a> · <a href="docs/assets/showcase_plate.pdf">整页 PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a></p>
 
-| 五张合成示范图 · 180 × 170 mm | 本机论文工作台 |
-|:---:|:---:|
-| ![五图拼版](docs/assets/showcase_plate.svg) | ![工作台](docs/assets/workbench.png) |
+<p align="center">
+  <img src="docs/assets/badge-macos.svg" alt="macOS · Apple silicon">
+  <img src="docs/assets/badge-mcp.svg" alt="MCP · MCP Apps">
+  <img src="docs/assets/badge-vectors.svg" alt="Layered SVG · PDF">
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" alt="GPL-2.0-or-later"></a>
+</p>
 
-## 让 AI 画第一张图
+<p align="center">
+  <a href="docs/assets/showcase_plate.png"><img width="61%" src="docs/assets/showcase_plate.png" alt="四组合成薄膜的五张表征图，按原始印刷尺寸拼版"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-zh-dark.png">
+    <img width="37%" src="docs/assets/workbench-zh-light.png" alt="本地工作台中的九张分图、定点批注和已锁定的谱图">
+  </picture>
+</p>
 
-**1 · 安装**　在 Apple Silicon Mac 上下载同一版本的源码和可信安装包。从解压的源码目录运行，以下示例假设安装包在下载文件夹。
+<p align="center"><sub>Composite Films · 全部使用合成数据 · 四种填料含量 · 整页 180 × 112.5 mm</sub></p>
+
+## 为什么选择 SciPlot？
+
+| 任务 | 常见的 AI 绘图脚本 | SciPlot |
+| :--- | :--- | :--- |
+| 印刷尺寸 | 缩放成图，再核对字号。 | 先定毫米尺寸，拼版时字号和线宽保持原值。 |
+| 科学核验 | 对照输入表目测成图。 | 逐点回读、检查文字碰撞，用冻结数据复现图面。风格偏离单独提示。 |
+| 视图组合 | 手动调整各图坐标与位置。 | 数据、标度和图例分别绑定，点、线、线段与多边形可自由组合。 |
+| 审图交付 | 来回发截图、核对文件版本。 | 定点批注、对比提案、锁定定稿，图件与观测数据一并导出。 |
+
+## 能力图鉴
+
+点击分图查看分层 SVG。在本地打开[图鉴](docs/index.html)，可逐图查看绘图请求。
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/tension.svg"><img width="100%" src="docs/assets/tension.png" alt="四条拉伸曲线与透明底剥离力内嵌图"></a><br>
+      <strong>两项测量，共用图例</strong> · <sub>90 × 55 mm</sub><br>
+      内嵌柱图用相同颜色标出各组 29 次剥离测试的均值 ± SD。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/spectra.svg"><img width="100%" src="docs/assets/spectra.png" alt="四条等比例纵向错位的光谱"></a><br>
+      <strong>错位叠谱</strong> · <sub>90 × 55 mm</sub><br>
+      四条谱线沿用同一强度尺度，浅色带标出峰位移动的区间。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/rheology.svg"><img width="77%" src="docs/assets/rheology.png" alt="复黏度与角频率"></a><br>
+      <strong>频率扫描</strong> · <sub>60 × 55 mm</sub><br>
+      角频率跨四个数量级，双对数坐标呈现复黏度变化。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/violin.svg"><img width="77%" src="docs/assets/violin.png" alt="小提琴轮廓、箱线、中位点和原始散点"></a><br>
+      <strong>从原始点到分布</strong> · <sub>60 × 55 mm</sub><br>
+      每组的 29 个原始值排在密度轮廓旁，内部箱线标出四分位数和中位数。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/ternary.svg"><img width="100%" src="docs/assets/ternary.png" alt="三元图与角落的雾度子图"></a><br>
+      <strong>三元坐标</strong> · <sub>90 × 55 mm</sub><br>
+      雾度统计图放在三角域右上方，避开三条组成路径及轴标。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/assets/scan.svg"><img width="100%" src="docs/assets/scan.png" alt="合成球晶形貌与线扫强度"></a><br>
+      <strong>标定媒体</strong> · <sub>90 × 55 mm</sub><br>
+      模拟偏光显微图叠加原生 25 µm 比例尺，右侧保留线扫的全部 800 个点。
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>展开第二页 · 热图与双边际分布、流向图</summary>
+
+<p align="center">
+  <a href="docs/assets/marginals.svg"><img width="65%" src="docs/assets/marginals.png" alt="双边际求和曲线与热图对齐，色条独立排布"></a>
+  <a href="docs/assets/ribbons.svg"><img width="32.5%" src="docs/assets/ribbons.png" alt="三个分组间的五条流带"></a>
+</p>
+
+120 × 55 mm 热图与两条求和曲线分别共享横纵标度，色条独立排布。60 × 55 mm 流向图用五条流带表示三个分组之间共 16 个单位的转移。
+
+</details>
+
+[损耗因子曲线](docs/assets/damping.svg) · [第二页 PDF](docs/assets/coordinate_plate.pdf) · [分层 SVG](docs/assets/coordinate_plate.svg)
+
+## 工作流程
+
+1. **AI 规划并提案。** 独立绘图走 `plan → draw`，原生测量文字和毫米净距。课题用 `propose` 提交待审变更，`soft_warnings` 单列画布、色卡、填充和光栅分辨率提示。
+2. **本地工作台审图。** 矢量灯箱可放大到 400%，用 Pin 在图元上批注，并排或卷帘对比修订，确认后锁定分图。
+3. **拼版与投稿。** 按 30 mm 列网格或期刊指定栏宽排版，导出分层 SVG、PDF 和按分图编号组织的 `Source Data.xlsx`。例如小提琴图的工作表保留 116 个观测值，排除密度轮廓顶点。
+
+## 快速上手
+
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-macos-arm64.zip`。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-6.0.5-macos-arm64.zip"
-export PATH="$HOME/.local/bin:$PATH"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-macos-arm64.zip"
 ```
 
-安装完成后会显示 `ready`。旧版本和本地预处理脚本会保留。同一构建再次安装时直接复用。可把独立核实的 SHA-256 作为第二个参数，校验失败时安装停止。此包尚未做 Apple 公证。新终端找不到命令时，将上面的 PATH 设置加入 shell 配置。
-
-**2 · 接入 AI**　选择你使用的客户端。例如，接入 Codex 只需运行一条命令。
+**2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。
 
 ```sh
-sciplot connect --client codex
+"$HOME/.local/bin/sciplot" connect --client codex
 ```
 
-将 `codex` 换成 `claude-code`、`antigravity`、`cursor` 或 `claude`（Claude Desktop）即可切换目标客户端。`sciplot connect --print` 仅预览配置。重启客户端，在可读写的项目目录打开新会话。
+**3 · 复制首条提示词**　重启客户端，在可读写的空目录打开能操作文件的 AI 会话。
 
-**3 · 交给 AI**　把一个两列 CSV 放进目录，列名为 `Time` 和 `Signal`。向有文件访问权限的 AI 发送下面这句话。
+```text
+用 SciPlot 在当前目录新建 FirstPlot 课题。
+生成合成表，Time (s) = [0, 1, 2, 3, 4, 5]，
+Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
+将 Fig1a 画成 60 × 55 mm 折线图，提交提案后等我审图。
+```
 
-> 用 SciPlot 在当前目录下新建课题 FirstPlot，保留原 CSV。用 Time（秒）作横轴，Signal 作纵轴，画一张 60 × 55 mm 折线图 Fig1a。把提案打开给我看，等我采纳。
+在支持 MCP Apps 的客户端审图，或运行 `$HOME/.local/bin/sciplot serve` 打开最近的课题。
 
-AI 用 `sciplot_study_init` 指定新目录的绝对路径，在 `prepared/` 准备绘图表，提交建图提案。支持 MCP Apps 的客户端可以直接审图。也可运行 `sciplot serve` 打开最近的课题，审定后才写入正式分图。没有自己的数据时可使用[合成图集](#进阶自动化)。
+<details>
+<summary>本地构建、校验、PATH 与工作台语言</summary>
 
-## 从原始观测到投稿
+- Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
+- 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
+- 安装器保留旧版本目录和本地预处理脚本。同一版本目录已有不同构建时会停止安装。旧工程格式可能需要重绘。
+- 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 
-- **绘图**　48 条规则含 `composite_plot`。在直角、三元或极坐标下组合数据层。支持半密度轮廓、等高色带、显著性桥和共用强度比例尺的瀑布光谱。统计检验和 KDE 由分析者完成，记录方法、参数和输入层。
-- **审定**　方向键巡图，回车打开矢量灯箱。按 P 给曲线、图例或坐标轴留批注。捏合最高放大到 400%。支持并排和卷帘对比、锁定定稿、最近 15 条历史回退。
-- **增量**　修改标准表后，点击「一键增量重建」或运行 `sciplot rebuild . --json`。仅观测值受影响的图进入提案，共享数据遇到定稿锁时整体阻止。派生结果过期需要人工复核。采纳重建保留批注，联动更新同版本且未被外部改动的投稿文件。完整交付另用清单摘要复验。
-- **拼版**　用 30 mm 网格组合原尺寸分图，外部图留占位，标准行距 2.5 mm。手动拼版自动保存，⌘Z 或 Ctrl+Z 连续撤销。双击分图可直接批注。「导出本页」提供 SVG 和 PDF。AI 提交的拼版需要审定。导出可选 SVG、PDF、TIFF 和分 Sheet 的 Source Data.xlsx。数据表保留真实观测，排除显示偏移、散点抖动与密度轮廓顶点。
+</details>
 
-更多 → 语言可选跟随系统、中文或 English。新工程投稿文件保存在 `exports/submission/`，单页优先复用当前投稿成品，缺失时输出到 `exports/plates/`，工程包为 `exports/Project.zip`。旧工程沿用 `投稿文件/`、`拼版导出/` 和 `完整工程.zip`。点「在访达中显示」直达成品。正式交付 `delivery/` 独立复验。
+## MCP 与自动化
 
-- **复现**　内置 default、enclosed、minimal 三种风格，也可从中继承自定义风格。工程固化完整样式契约。原件、处理脚本和内部追溯文件与投稿产物分开保管。
+通过 stdio 接入时运行 `sciplot mcp`。使用 Streamable HTTP 时，在 `sciplot serve` 输出的本机地址后加 `/mcp`，通常为 `http://127.0.0.1:47120/mcp`。
 
-## 进阶自动化
+<details>
+<summary>从源码目录复现 Composite Films</summary>
 
-可用 `sciplot mcp` 接入 stdio，或连接运行中工作台的 `http://127.0.0.1:47120/mcp`。命令行可复现图集里的五张图和整页拼版。从源码根目录执行以下步骤。
+在本地打开 `docs/index.html` 浏览图鉴。要重新生成图件，在源码目录新建 `Atlas` 文件夹。
 
 ```sh
 mkdir Atlas && cd Atlas
 unzip ../docs/assets/atlas.zip
-sciplot study . --request '{"op":"init","title":"Atlas"}' --json
+sciplot study . --request '{"op":"init","title":"Composite Films"}' --json
 sciplot study . --request create.json --json
 sciplot serve . --no-open
 ```
 
-打开终端给出的地址，默认是 [127.0.0.1:47120](http://127.0.0.1:47120/)。在「待审对比」核对并采纳五张合成图。在另一终端进入 Atlas，运行 `sciplot study . --request compose.json --json`，再审定拼版。下载源码后也可直接打开 `docs/index.html` 离线浏览。
+打开终端打印的地址，审阅并采纳九张分图。在另一终端进入 `Atlas`，**逐条执行**下面的命令，依次调整柱填充不透明度、分组并拼出两页。每次都先在工作台审阅并采纳，再运行下一条。
 
-## 公开基准
+```sh
+sciplot study . --request adjust.json --json
+sciplot study . --request grid.json --json
+sciplot study . --request compose.json --json
+sciplot study . --request compose-2.json --json
+```
 
-[合成基准](benchmarks/sciplot_bench/README.md) 首次通过 12/12，分层 SVG 核验 9/9。三轮中位数显示，8 图冷建从单进程 3.015 秒降到四进程 2.759 秒，约 1.09 倍。含启动、导出与核验的全套用时从 6.144 秒增至 6.467 秒。
+在**导出投稿文件**中选择 SVG 和 PDF。九张工作表共 17,580 行数据，内嵌柱图与小提琴图的工作表共用同一批 116 条剥离力数据。复现包另含模拟图像和派生顶点。
 
-| 返回项 | 纯文本 Token，4.0 → 6.0 | 完整结果 Token，4.0 → 6.0 |
-|---|---:|---:|
-| SKILL.md | 1910 → 371 | 1910 → 371 |
-| brief | 314 → 13 | 344 → 806 |
-| rules_catalog | 3995 → 11 | 4342 → 878 |
-| propose | 907 → 19 | 946 → 600 |
+</details>
 
-选中分图时完整 brief 包含应用缩略图。基准说明列出分词器、测量输入和统计口径。
+## 文档索引
 
-[工作台](skill/references/study.md) · [独立绘图](skill/references/standalone.md) · [可重开交付](skill/references/portable.md) · [批量返修](skill/references/transaction.md) · [工程架构](docs/ARCHITECTURE.md) · [测试](checks/README.md) · [许可证](LICENSE) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)
+[架构](docs/ARCHITECTURE.md) · [课题工作流](skill/references/study.md) · [独立绘图](skill/references/standalone.md) · [测试](checks/README.md) · [基准测试](benchmarks/sciplot_bench/README.md) · [许可证](LICENSE) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)

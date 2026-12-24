@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="141" height="26" viewBox="0 0 141 26" role="img" aria-label="MCP · MCP Apps">
+  <rect x=".5" y=".5" width="140" height="25" rx="7" fill="#f5f7fa" stroke="#dfe4eb"/>
+  <g transform="translate(9 5)" fill="none" stroke="#3568c0" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 3 8a3.5 3.5 0 0 0 5 5l3-3M10 11l3-3a3.5 3.5 0 0 0-5-5L5 6M6 10l4-4"/></g>
+  <text x="32" y="17.4" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#242b37">MCP · MCP Apps</text>
+</svg>
