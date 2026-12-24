@@ -50,6 +50,10 @@ def _channel(table, rule, link, role):
     if key not in catalog()["axes"] and not custom:
         raise ValueError(f"Select a controlled quantity, received {key!r}.")
     indices = [i for i, name in enumerate(table.headers) if quantity(rule, header(name)[0]) == key]
+    if key == "offset_heat_flow" and len(indices) > 1:
+        indices = [
+            i for i in indices if quantity("dsc_curve", header(table.headers[i])[0]) != "heat_flow"
+        ]
     if len(indices) != 1:
         raise ValueError(f"{table.name}: expected one {key} column, found {len(indices)}.")
     i = indices[0]
@@ -259,6 +263,14 @@ def select(table, rule, sid, link, cache):
         if "z" in link:
             columns["z"] = _channel(table, rule, link, "z")
         opts.update(columns)
+        if link["y"] == "offset_heat_flow":
+            measured = [
+                i
+                for i, h in enumerate(names)
+                if i != columns["y"] and quantity("dsc_curve", header(h)[0]) == "heat_flow"
+            ]
+            if len(measured) == 1:
+                opts["raw_y"] = measured[0]
         raw = [names, *(table.rows[n] for n in rows)]
         if bounds:
             raw = [[*names, *bounds], *[[*row, *bounds.values()] for row in raw[1:]]]

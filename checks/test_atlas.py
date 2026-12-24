@@ -19,15 +19,15 @@ from sciplot_core.study import handle
 
 ASSETS = Path(__file__).resolve().parents[1] / "docs/assets"
 PANELS = (
-    ("tension", 90, 3508),
-    ("spectra", 90, 2404),
-    ("rheology", 60, 68),
+    ("tension", 90, 6900),
+    ("spectra", 90, 4808),
+    ("rheology", 60, 136),
     ("violin", 60, 116),
-    ("damping", 60, 804),
-    ("marginals", 120, 9821),
-    ("ribbons", 60, 5),
-    ("ternary", 90, 54),
-    ("scan", 90, 800),
+    ("damping", 60, 1608),
+    ("marginals", 120, 29463),
+    ("ribbons", 60, 15),
+    ("ternary", 90, 144),
+    ("scan", 90, 1600),
 )
 
 
@@ -86,14 +86,26 @@ def test_published_atlas(tmp_path, study_home):
     for i, asset in enumerate(("showcase_plate", "coordinate_plate"), 1):
         check_artwork(folder / "plates" / f"Figure{i}", asset, 180, 112.5)
 
+    assert (ASSETS / "Source Data.xlsx").read_bytes() == (folder / "Source Data.xlsx").read_bytes()
     with (
-        closing(load_workbook(ASSETS / "Source Data.xlsx", read_only=True)) as source,
-        closing(load_workbook(folder / "Source Data.xlsx", read_only=True)) as rebuilt,
+        closing(load_workbook(ASSETS / "Source Data.xlsx")) as source,
+        closing(load_workbook(folder / "Source Data.xlsx")) as rebuilt,
     ):
         assert source.sheetnames == rebuilt.sheetnames == [f"Fig {key[3:]}" for key in names]
-        for original, new, (_, _, count) in zip(source, rebuilt, PANELS, strict=True):
+        for original, new, (kind, _, count) in zip(source, rebuilt, PANELS, strict=True):
             rows = list(original.values)
-            assert len(rows) == count + 1
+            start = 3 if kind in ("tension", "ternary") else 2
+            assert original.freeze_panes == f"A{start + 1}"
+            assert original.sheet_view.showGridLines
+            assert sum(v is not None for row in rows[start:] for v in row) == count
+            assert not any(
+                x in str(rows[:start])
+                for x in ("Binding", "Specimen", "X unit", "Y unit", "Quantity")
+            )
+            if kind == "violin":
+                assert len(rows) == 31 and rows[1] == ("0 wt%", "1 wt%", "2 wt%", "3 wt%")
+            if kind == "ribbons":
+                assert rows[1] == ("Origin", "Target", "Amount")
             assert rows == list(new.values)
 
 

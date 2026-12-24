@@ -85,9 +85,10 @@ def test_source_measurement_headers():
         datasets={"d": dict(columns=columns)},
     )
     assert list(rows(figure)) == [
-        ["Sample", "Frequency (rad s⁻¹)", "tan δ (1)"],
-        ["A", 5, 0.1],
-        ["A", 10, 0.15],
+        ["A", None],
+        ["Frequency (rad s⁻¹)", "tan δ (1)"],
+        [5, 0.1],
+        [10, 0.15],
     ]
 
 
@@ -105,10 +106,10 @@ def test_condition_column_tracks_actual_observations():
     fig = dict(sources=sources, datasets={"d": dict(columns=columns)})
     data = list(rows(fig))
     assert "Condition" not in data[0]
-    assert data[1:] == [["A", 0, 1]] * 4
+    assert data[0] == ["A", None] * 4 and data[2:] == [[0, 1] * 4]
     sources.append(dict(dataset_id="d", sample="B", link={"condition": 0}))
     data = list(rows(fig))
-    assert data[0][1] == "Condition" and data[-1] == ["B", 0, 0, 1]
+    assert data[0][-2] == "B (0)" and data[-1] == [0, 1] * 5
 
 
 def test_plate_labels_use_archived_font(tmp_path, monkeypatch):

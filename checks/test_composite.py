@@ -81,7 +81,11 @@ def test_views_and_history(paper):
             assert (left[1], right[0]) == (2.4, 2.8)
     assert handle(paper, dict(op="deliver"))["verified"] == 5
     book = load_workbook(paper / "delivery/source-data.xlsx", read_only=True)
-    assert book.sheetnames == ["Figure 1"]
+    assert book.sheetnames == ["Fig 1" + k for k in "abcde"]
+    for page in [book["Fig 1b"], book["Fig 1c"]]:
+        rows = list(page.values)
+        assert rows[0][0].startswith("Main:") and rows[0][3].startswith("View 2:")
+        assert all(row[2] is None for row in rows)
     assert any(4 in row for row in book.active.values)
     book.close()
     handle(

@@ -48,13 +48,18 @@ def create(paper, *figures):
 
 
 def rows(path):
-    book = load_workbook(path, read_only=True)
+    book = load_workbook(path)
     try:
-        return [
-            tuple(v for v in row if v is not None)
-            for row in book.active.values
-            if row[0] in ("A", "B")
-        ]
+        ws = book.active
+        result = []
+        for span in sorted(ws.merged_cells.ranges, key=lambda r: r.min_col):
+            name = ws.cell(1, span.min_col).value
+            for row in ws.iter_rows(
+                min_row=3, min_col=span.min_col, max_col=span.max_col, values_only=True
+            ):
+                if row[0] is not None:
+                    result.append((name, *row))
+        return result
     finally:
         book.close()
 
@@ -750,7 +755,7 @@ def test_sample_row_keeps_measured_identity_with_alias(paper):
     for value in (6, 7):
         source.write_text(data.replace("1,5", f"1,{value}"))
         accept(paper, run(paper, "rebuild"))
-    assert ("A", 1, 7) in rows(Path(run(paper, "export")["path"]) / "Source Data.xlsx")
+    assert ("DisplayName", 1, 7) in rows(Path(run(paper, "export")["path"]) / "Source Data.xlsx")
 
 
 def linked_study(paper, data, figures, samples, **options):
@@ -821,9 +826,10 @@ def test_submission_keeps_profile_conditions(paper):
     book = load_workbook(path, read_only=True)
     try:
         for sheet, condition in zip(book, ("dry", "wet"), strict=True):
-            header, *data_rows = sheet.values
-            assert header[:2] == ("Sample", "Condition")
-            assert [r[:2] for r in data_rows] == [(s, condition) for s in "AB" for _ in range(3)]
+            header, labels, *data_rows = sheet.values
+            assert header[::2] == tuple(f"{s} ({condition})" for s in "AB")
+            assert labels[:2] == labels[2:]
+            assert data_rows == [(i / 2, 10 * (condition == "wet") + i) * 2 for i in range(3)]
     finally:
         book.close()
     assert run(paper, "export")["reused"]
@@ -845,8 +851,8 @@ def test_mean_observations_reach_public_delivery(paper):
     book = load_workbook(paper.root / "delivery/source-data.xlsx", read_only=True)
     try:
         block = list(book.active.values)
-        assert [row[-1] for row in block if "value" in row] == [9, 10, 14, 15], block
-        assert any("Sample SD" in str(x) for row in block for x in row)
+        assert block[2:] == [(1000, v) for v in (9, 10, 14, 15)]
+        assert "SD" not in str(block) and "Mean" not in str(block)
     finally:
         book.close()
 

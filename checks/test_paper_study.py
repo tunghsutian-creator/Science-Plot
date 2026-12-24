@@ -200,23 +200,11 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
         assert "ReviewofFig1a" in page and "Rechecked/p.3" in page
         assert reviewed["current"][:12] not in page
     assert all((r["sample_id"], r["condition"]) == ("A", "dry") for r in rows)
-    assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {"Figure 1"}
-    assert out["publication"]["checked_numbers"] == 20
+    assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {"Fig 1a", "Fig 1b"}
+    assert out["publication"]["checked_numbers"] == 16
     public = load_workbook(target / "source-data.xlsx")
-    assert public.sheetnames == ["Figure 1"]
-    assert [
-        r[:3]
-        for r in public.active.values
-        if r[0] in ("A dry", "B dry") and isinstance(r[1], (int, float))
-    ] == [("A dry", 8, 1), ("B dry", 12, 1)]
-    assert [row[2] for row in public.active.values if row[1] == "value"] == [
-        7,
-        8,
-        9,
-        11,
-        12,
-        13,
-    ]
+    assert public.sheetnames == ["Fig 1a", "Fig 1b"]
+    assert list(public["Fig 1b"].values)[1:] == [("A (dry)", "B (dry)"), (7, 11), (8, 12), (9, 13)]
     public.close()
     book = load_workbook(target / "internal/trace.xlsx")
     assert book.sheetnames == ["Contents", "Trace", "Fig1b", "Fig1a"]
@@ -350,6 +338,8 @@ def test_profiles_use_all_measured_positions_and_log_each_sample(tmp_path):
     with (folder / "changes.csv").open(encoding="utf-8-sig") as f:
         assert [v["sample_id"] for v in csv.DictReader(f)] == ["A", "B"]
     assert paper.verify(path, folder)["verified"] == 1
+    assert load_workbook(folder / "source-data.xlsx").sheetnames == ["01-Main"]
+    assert "Trace" in load_workbook(folder / "internal/trace.xlsx").sheetnames
     assert service.inspect(path)["series"][0]["marks"][0]["color_range"] == [1, 81]
 
 

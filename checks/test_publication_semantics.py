@@ -184,25 +184,15 @@ def test_same_sample_keeps_series_in_workbooks(tmp_path, layout):
     assert handle(tmp_path, request)["reused"]
     assert handle(tmp_path, dict(op="deliver"))["verified"] == 1
     assert handle(tmp_path, dict(op="deliver"))["reused"]
-    expected = [
-        ("A", "25 °C", 0, 3),
-        ("A", "25 °C", 1, 4),
-        ("A", "25 °C", 2, 2),
-        ("A", "100 °C", 0, 8),
-        ("A", "100 °C", 1, 7),
-        ("A", "100 °C", 2, 13),
+    export = tmp_path / "exports/submission/Source Data.xlsx"
+    assert export.read_bytes() == (tmp_path / "delivery/source-data.xlsx").read_bytes()
+    assert list(load_workbook(export).active.values) == [
+        ("25 °C", None, "100 °C", None),
+        ("Time (s)", "Intensity") * 2,
+        (0, 3, 0, 8),
+        (1, 4, 1, 7),
+        (2, 2, 2, 13),
     ]
-    for path in ("exports/submission/Source Data.xlsx", "delivery/source-data.xlsx"):
-        book = load_workbook(tmp_path / path, read_only=True)
-        try:
-            sheet = [tuple(v for v in row if v is not None) for row in book.active.values]
-        finally:
-            book.close()
-        if layout == "ordinary_xy" and path.startswith("delivery"):
-            assert any("25 °C" in row and "100 °C" in row for row in sheet)
-        else:
-            assert [row for row in sheet if row and row[0] == "A"] == expected
-            assert ("Sample", "Series", "Time (s)", "Intensity") in sheet
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -216,7 +206,6 @@ def test_layer_labels_follow_selected_sample_rows(tmp_path, explicit):
         layers[1].update(sample_id="B")
     page = make(tmp_path, data, sample_row=1, panel_size="120x55", layers=layers)
     labels = ("Control", "B") if explicit else ("Nylon", "PET")
-    samples = ("A", "B") if explicit else labels
     words = {word[4] for word in page.get_text("words")}
     assert set(labels) <= words
     handle(tmp_path, dict(op="export", formats=["pdf"]))
@@ -224,18 +213,12 @@ def test_layer_labels_follow_selected_sample_rows(tmp_path, explicit):
     for path in ("exports/submission/Source Data.xlsx", "delivery/source-data.xlsx"):
         book = load_workbook(tmp_path / path, read_only=True)
         try:
-            rows = [
-                tuple(v for v in row if v is not None)
-                for row in book.active.values
-                if row[0] in samples
-            ]
+            rows = list(book.active.values)
         finally:
             book.close()
-        assert rows == [
-            (samples[j], i, v)
-            for j, group in enumerate([[1, 2, 4], [10, 20, 40]])
-            for i, v in enumerate(group)
-        ]
+        assert rows[0][::2] == labels
+        assert rows[1] == ("Time (s)", "Force (N)") * 2
+        assert rows[2:] == [(0, 1, 0, 10), (1, 2, 1, 20), (2, 4, 2, 40)]
 
 
 def test_sample_row_overlay_preserves_single_measured_set(tmp_path):
@@ -250,7 +233,7 @@ def test_sample_row_overlay_preserves_single_measured_set(tmp_path):
     handle(tmp_path, dict(op="export", formats=["pdf"]))
     book = load_workbook(tmp_path / "exports/submission/Source Data.xlsx", read_only=True)
     try:
-        assert list(book.active.values)[1:] == [("Nylon", 0, 1), ("Nylon", 1, 2), ("Nylon", 2, 4)]
+        assert list(book.active.values) == [("Nylon",), ("X", "Y"), (0, 1), (1, 2), (2, 4)]
     finally:
         book.close()
 
@@ -287,7 +270,7 @@ def test_numeric_sample_column(tmp_path):
     )
     handle(tmp_path, dict(op="export", formats=["pdf"]))
     rows = list(load_workbook(tmp_path / "exports/submission/Source Data.xlsx").active.values)
-    assert [r[1:] for r in rows[1:]] == [(10, 6), (20, 7), (30, 8)]
+    assert rows[2:] == [(10, 6), (20, 7), (30, 8)]
 
 
 def delivered_values(paper):
@@ -310,18 +293,18 @@ def test_duplicate_channel_headings_retain_both_experiments(tmp_path, response):
         ],
     )
     cells = delivered_values(tmp_path)
-    assert cells.count("Sample A") == cells.count("Sample B") == 3
+    assert cells.count("Sample A") == cells.count("Sample B") == 1
     assert [n for n in cells if type(n) in (float, int)] == [
+        1,
+        2,
         1,
         2,
         2,
         4,
-        3,
-        6,
-        1,
-        2,
         2,
         response,
+        3,
+        6,
         3,
         6,
     ]

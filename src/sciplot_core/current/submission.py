@@ -41,25 +41,27 @@ def resolve_region(doc, region):
     return matches[0]
 
 
-def response_header(fig, layer, title):
-    """A shared axis may denote several quantities. A workbook column denotes just one."""
-    from sciplot_core.rendering_contract.quantities import catalog, unit_suffix
+def block(fig, region=None):
+    """The default is always public. Only explicit external mappings use their own schema."""
+    if region is None or region.get("layout") == "public":
+        if region:
+            only_keys(region, {"plot_id", "panel", "sheet", "start", "layout"})
+        from . import public_data
 
-    scale = fig["spec"]["scales"][1]
-    if len(scale.get("quantity_members", ())) <= 1:
-        return title
-    quantity = layer["mapping_semantics"]["y"]
-    return catalog()["axes"][quantity][0] + unit_suffix(scale["unit"])
+        yield from public_data.sheet(fig).rows()
+    else:
+        yield from reference_rows(fig, region)
 
 
-def block(fig, region=None, *, observations_only=False):
+def reference_rows(fig, region=None):
+    """Private trace and legacy reference workbooks have an independent mapping contract."""
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
 
     if "bindings" in fig:
-        from .observations import graph_rows
+        from .observations import trace_graph_rows
 
-        yield from graph_rows(fig)
+        yield from trace_graph_rows(fig)
         return
     if "composition" in fig:
         from .observations import composite_rows
@@ -68,9 +70,7 @@ def block(fig, region=None, *, observations_only=False):
         return
     region = region or {}
     view = sole_view(fig["spec"])
-    from .observations import measured_sources
-
-    sources = measured_sources(fig) if observations_only else fig["sources"]
+    sources = fig["sources"]
     src = sources[0]
     if "radar_values" in src:
         yield ["Material", *[f"{a['name']} ({a['unit']})" for a in src["link"]["axes"]]]
@@ -193,12 +193,7 @@ def block(fig, region=None, *, observations_only=False):
             else:
                 raise ValueError("Keep sample and condition unambiguous in paired headers.")
             titles.extend([title, None])
-            headings.extend(
-                [
-                    labels[0],
-                    response_header(fig, layer, labels[1]) if observations_only else labels[1],
-                ]
-            )
+            headings.extend(labels)
             columns.extend([cols[k]["values"] for k in ("x", "y")])
         yield titles
         yield headings
@@ -349,7 +344,7 @@ def audit(path, workbook, mapping):
 def sheet_rows(code, fig):
     yield [code, fig["name"]]
     if "bindings" in fig:
-        yield from block(fig)
+        yield from reference_rows(fig)
         return
     src = fig["sources"][0]
     if (
@@ -361,7 +356,7 @@ def sheet_rows(code, fig):
             and all(set(d["columns"]) == {"x", "y"} for d in fig["datasets"].values())
         )
     ):
-        yield from block(fig)
+        yield from reference_rows(fig)
         if "mean_evidence" in src:
             yield [
                 "Sample ID",
@@ -403,6 +398,17 @@ def sheet_rows(code, fig):
                 yield [category, *[stats[k] for k in fields]]
 
 
+def _row_ranges(rows):
+    from itertools import groupby
+
+    ranges = []
+    for _, part in groupby(enumerate(rows), lambda pair: pair[1] - pair[0]):
+        values = [v + 1 for _, v in part]
+        start, last = values[0], values[-1]
+        ranges.append(str(start) if start == last else f"{start}-{last}")
+    return ", ".join(ranges) or None
+
+
 def trace_rows(panels):
     from .samples import panel_entries
 
@@ -425,6 +431,9 @@ def trace_rows(panels):
         "Latest checked table",
         "Latest checked SHA-256",
         "Row mask",
+        "Binding ID",
+        "Specimen ID",
+        "Source rows (1-based)",
     ]
     for code, panel in panels.items():
         for source in panel.figure["sources"]:
@@ -453,6 +462,10 @@ def trace_rows(panels):
             upstream = row.get("review_with", {}).get("plot_id")
             name = row.get("link", {}).get("table")
             snapshot = panel.tables.get(name, {})
+            ds = panel.figure["datasets"][row["dataset_id"]]
+            ref = ds["provenance"]["sources"][0]
+            src = next(s for s in panel.figure["sources"] if s["dataset_id"] == row["dataset_id"])
+            positions = src.get("statistic_rows", {}).get("value", ref["rows"])
             yield [
                 code,
                 row["sample_id"],
@@ -471,6 +484,9 @@ def trace_rows(panels):
                 snapshot.get("file"),
                 snapshot.get("sha256"),
                 row.get("link", {}).get("row_mask"),
+                src.get("binding_id"),
+                src.get("specimen_id"),
+                _row_ranges(positions),
             ]
 
 
@@ -497,7 +513,7 @@ def book_rows(panels):
 
 def _measured_rows(fig):
     if "bindings" in fig:
-        return sum(1 for _ in block(fig)) - 1
+        return sum(1 for _ in reference_rows(fig)) - 1
     return sum(len(d["columns"]["x"]["values"]) for d in fig["datasets"].values())
 
 
@@ -508,7 +524,7 @@ def write_book(path, panels):
     from openpyxl.utils import get_column_letter
 
     book = Workbook(write_only=True)
-    trace_width = 17
+    trace_width = 20
     for title, rows in book_rows(panels):
         sheet = book.create_sheet(title)
         directory = title in ("Contents", "Trace")
@@ -554,10 +570,12 @@ def write_book(path, panels):
         if directory:
             last = get_column_letter(trace_width) if title == "Trace" else "D"
             sheet.auto_filter.ref = f"A1:{last}{n}"
-    book.save(path)
+    from .workbook import save
+
+    save(book, path)
 
 
-def verify_book(path, panels):
+def verify_book(path, panels, *, legacy=False):
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
 
@@ -570,7 +588,8 @@ def verify_book(path, panels):
             for i, (row, actual) in enumerate(zip_longest(rows, book[name].values), 1):
                 if row is None or actual is None:
                     raise ValueError(f"Unexpected row count in {name} at row {i}.")
-                for j, (a, b) in enumerate(zip_longest(row, actual), 1):
+                expected = row[:17] if legacy and name == "Trace" else row
+                for j, (a, b) in enumerate(zip_longest(expected, actual), 1):
                     if not equal(a, b):
                         raise ValueError(f"Workbook mismatch at {name}!{get_column_letter(j)}{i}.")
                     if a is not None:

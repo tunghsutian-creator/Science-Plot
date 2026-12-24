@@ -425,12 +425,13 @@ def verify_document(out, *, cold=False, preview=None):
             assert targets and len(targets) == len(set(targets))
             rows = list(source_data.rows(fig))
             if i == 1:
-                assert len(rows) == 88
+                assert len(rows) == 31 and rows[1] == ["Reference", "Cycle 1", "Cycle 2"]
+                assert sum(map(len, rows[2:])) == 87
                 assert {
                     m["type"] for v in ir["views"] for layer in v["layers"] for m in layer["marks"]
                 } == {"line", "point", "polygon"}
             if i == 2:
-                assert rows[1:] and len(rows) == 4
+                assert rows[2:] == [[1, 4], [2, 2], [3, 4]]
                 assert fig["bindings"]["band0"]["input"]["derived"]["params"]["source"] == 9
                 assert all(t in "".join(page.itertext()) for t in ("A", "B", "Q", "P"))
             if i == 3:
@@ -575,7 +576,7 @@ def test_workbench_matrix(tmp_path, study_home):
     study(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
     doc, _ = Study(tmp_path).document()
     assert doc["figures"][1]["bindings"]["band1"]["input"]["derived"]["params"]["source"] == "A"
-    assert [sum(1 for _ in submission.block(fig)) - 1 for fig in doc["figures"]] == [
+    assert [sum(1 for _ in submission.reference_rows(fig)) - 1 for fig in doc["figures"]] == [
         87,
         3,
         424,
@@ -585,7 +586,24 @@ def test_workbench_matrix(tmp_path, study_home):
         50,
         50,
     ]
+    export = study(tmp_path, dict(op="export", formats=["pdf"]))
     result = study(tmp_path, dict(op="deliver"))
+    public = Path(export["path"]) / "Source Data.xlsx"
+    assert public.read_bytes() == (Path(result["delivery"]) / journal.PUBLIC).read_bytes()
+    data = load_workbook(public)
+    try:
+        assert len(data.worksheets) == 8
+        assert data["Fig 5a"]["A3"].value == "Angle (°)"
+        assert data["Fig 6a"]["A3"].value == "Yield (%)"
+        for page in data:
+            start = page[page.freeze_panes].row
+            for col in page.columns:
+                if all(cell.value is None for cell in col[start - 1 :]):
+                    assert all(cell.value is None for cell in col)
+                    assert page.column_dimensions[col[0].column_letter].width == 3
+            assert all(cell.data_type != "f" and not cell.hyperlink for row in page for cell in row)
+    finally:
+        data.close()
     assert result["verified"] == 8 and study(tmp_path, dict(op="deliver"))["reused"]
     book = load_workbook(Path(result["delivery"]) / journal.INTERNAL, read_only=True)
     try:

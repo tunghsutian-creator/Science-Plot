@@ -160,8 +160,38 @@ def test_matrix(name, tmp_path, monkeypatch):
         len(v["layers"]) for v in ir["views"]
     )
     before = list(source_data.rows(fig))
-    assert len(before) == 1 + 14 + 5 * ("sensor" in req["bindings"]) + 6 * (
-        "stats" in req["bindings"]
+    from sciplot_core.current import submission, observations
+    from openpyxl import load_workbook
+
+    out = tmp_path / "Source Data.xlsx"
+    source_data.write(out, source_data.sheets({fig["name"]: fig}, {fig["name"]: "Fig 1a"}))
+    book = load_workbook(out)
+    assert list(book.active.values) == list(map(tuple, before))
+    book.close()
+
+    assert before == list(submission.block(fig)) == list(observations.graph_rows(fig))
+    multi = "stats" in req["bindings"]
+    assert len(before) == 9 + multi
+    assert before[int(multi)][:4] == ["Control", None, "Treated", None]
+    assert before[int(multi) + 1][:4] == ["Time (s)", "Signal (V)"] * 2
+    assert before[int(multi) + 2][:4] == [0, 62, 0, 68]
+    if multi:
+        assert before[0][0] == "Main: Signal (V) vs Time (s)"
+        assert before[0][-2] == "Inset: Strength (MPa)"
+        assert before[2][-2:] == ["Control", "Treated"]
+        assert [r[-2:] for r in before[3:6]] == [[3, 5], [4, 7], [5, 9]]
+        assert all(r[-3] is None for r in before)
+        assert all(r[-2:] == [None, None] for r in before[6:])
+    if name == "double":
+        assert before[0][5] == "Inset: Signal (V) vs Time (s)"
+        assert before[7][5:7] == [4, 5]
+    assert (
+        sum(isinstance(v, (int, float)) for r in before for v in r)
+        == 28 + 10 * ("sensor" in req["bindings"]) + 6 * multi
+    )
+    assert (
+        len(list(observations.trace_graph_rows(fig)))
+        == 1 + 14 + 5 * ("sensor" in req["bindings"]) + 6 * multi
     )
     with publication.worker() as worker:
         report, svg, pdf = render(fig, worker)
@@ -195,7 +225,10 @@ def test_projection(tmp_path):
     assert figure.token(a)["scientific_hash"] == figure.token(b)["scientific_hash"]
     assert figure.token(a)["presentation_hash"] != figure.token(b)["presentation_hash"]
     assert list(source_data.rows(a)) == list(source_data.rows(b))
-    assert [r[2] for r in list(source_data.rows(a))[-6:]] == ["A1", "A2", "A3", "B1", "B2", "B3"]
+    from sciplot_core.current.observations import trace_graph_rows
+
+    assert "A1" not in str(list(source_data.rows(a)))
+    assert [r[2] for r in list(trace_graph_rows(a))[-6:]] == ["A1", "A2", "A3", "B1", "B2", "B3"]
 
 
 def test_rebind(tmp_path):
@@ -286,7 +319,7 @@ def test_study_graph(tmp_path):
         handle(tmp_path, dict(op="context"))["context"]["panel_pins"]["Fig1a"][0]["target"]
         == "view-zoom--series-A"
     )
-    assert len(list(source_data.rows(after))) == 21
+    assert list(source_data.rows(after))[3] == [0, 63, 0, 68, None, 3, 5]
 
 
 def test_isolated_projections(tmp_path):

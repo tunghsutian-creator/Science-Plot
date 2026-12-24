@@ -1,32 +1,8 @@
-"""Specimen-level publication tables. The audited internal workbook remains separate."""
+"""Public source data, with workbook order and titles resolved by the study."""
 
 import re
-from itertools import chain
-from openpyxl import Workbook
-from openpyxl.cell import WriteOnlyCell
-from openpyxl.utils import get_column_letter
-
-from sciplot_core.current.observations import (
-    grid_row,
-    measured_sources,
-    needs_series,
-    sample_fields,
-)
-from sciplot_core.current.submission import block
-from sciplot_core.rendering_contract.quantities import catalog, normalize_label
+from sciplot_core.current import project, public_data, workbook
 from . import composer, plates
-
-
-def schema(figures):
-    version = "observed-columns-v4"
-    for fig in figures:
-        if needs_series(fig["sources"]):
-            return "observed-series-v6"
-        for src in fig["sources"]:
-            link = src.get("link", {})
-            if "row_samples" in link and (link.get("condition") or link.get("component")):
-                version = "profile-conditions-v5"
-    return version
 
 
 def numbers(grid, plan):
@@ -54,138 +30,21 @@ def numbers(grid, plan):
     return mapping
 
 
-def signature(figures, mapping):
-    """Only scientific columns, observation metadata and sheet order affect the workbook."""
-    from sciplot_core.current import project
-
-    version = schema(figures.values())
-
-    def inputs(fig):
-        cols = {k: v["columns"] for k, v in fig["datasets"].items()}
-        axes = [a for v in fig["spec"]["views"] for a in v["axes"]]
-        extra = fig.get("composition", {})
-        if "composition" in fig:
-            regions = [
-                [source["table_selection"], source["column_indices"]]
-                for d in fig["datasets"].values()
-                for source in d["provenance"]["sources"]
-            ]
-            cols = ["observations-v2", cols, regions]
-        return [
-            version,
-            cols,
-            fig["sources"],
-            extra.get("dependencies"),
-            fig.get("statistics"),
-            axes[1]["label"] if "waterfall" in extra else None,
-        ]
-
-    return project.digest([(title, inputs(figures[n])) for n, title in mapping.items()])
+def sheets(figures, mapping):
+    return {title: public_data.sheet(figures[name]) for name, title in mapping.items()}
 
 
-def observations(fig, src, series):
-    cols = fig["datasets"][src["dataset_id"]]["columns"]
-    labels = {k: normalize_label(col["label"], unit=col["unit"]) for k, col in cols.items()}
-    quantity = catalog()["axes"].get(src.get("y_quantity"))
-    if quantity and not cols["y"]["unit"] and not quantity[1]:
-        labels["y"] = f"{quantity[0]} (1)"
-    reserved = {"Sample", "Condition", "Component"}
-    if series:
-        reserved.add("Series")
-    headings = {
-        k: title
-        if title not in reserved and list(labels.values()).count(title) == 1
-        else f"{k} · {title}"
-        for k, title in labels.items()
-    }
-    keys = sample_fields(src)
-    if series:
-        keys["Series"] = src["sample"]
-    if profiles := src.get("link", {}).get("row_samples"):
-        for i, name in enumerate(profiles, 1):
-            row = grid_row(cols, i)
-            for x, z in zip(row["x"]["values"], row["z"]["values"], strict=True):
-                yield {**keys, "Sample": name, headings["x"]: x, headings["z"]: z}
-        return
-    if "statistics" in src:
-        for record in src["statistics"].values():
-            for value in record["values"]:
-                yield {**keys, "Sample": record["sample_id"], headings["y"]: value}
-        return
-    if "mean_evidence" in src:
-        for value in src["mean_evidence"]["values"]:
-            yield {**keys, headings["x"]: cols["x"]["values"][0], headings["y"]: value}
-        return
-    for i in range(len(cols["y"]["values"])):
-        row = keys.copy()
-        if "categories" in src:
-            cat = (
-                src["categories"][int(cols["x"]["values"][i]) - 1]
-                if len(src["categories"]) > 1
-                else src["categories"][0]
-            )
-            row["Sample"] = src.get("category_ids", {}).get(cat, cat)
-        else:
-            row[headings["x"]] = cols["x"]["values"][i]
-        for k in ("y", "y_low", "y_high", "z"):
-            if k in cols:
-                col = cols[k]
-                row[headings[k]] = col["values"][i]
-        yield row
+def signature(layouts):
+    """Hash exactly the same tables later passed to write()."""
+    return project.digest(
+        [workbook.SCHEMA, [(title, layout.signature()) for title, layout in layouts.items()]]
+    )
 
 
 def rows(fig):
-    if "bindings" in fig:
-        from sciplot_core.current.observations import graph_rows
-
-        yield from graph_rows(fig)
-        return
-    if "composition" in fig:
-        from sciplot_core.current.observations import composite_rows
-
-        yield from composite_rows(fig)
-        return
-    if "radar_values" in fig["sources"][0]:
-        yield from block(fig)
-        return
-
-    # A bound source has one schema and constant condition/component metadata.
-    # Peek one record per source; each observation is then consumed exactly once.
-    streams = []
-    fields = {}
-    sources = measured_sources(fig)
-    series = needs_series(sources)
-    for src in sources:
-        stream = observations(fig, src, series)
-        first = next(stream, None)
-        if first:
-            streams.append(chain((first,), stream))
-            fields.update(first)
-    order = {"Sample": 0, "Condition": 1, "Component": 2, "Series": 3}
-    columns = sorted(fields, key=lambda key: order.get(key, len(order)))
-    yield columns
-    for row in chain.from_iterable(streams):
-        yield [row.get(k) for k in columns]
+    yield from public_data.sheet(fig).rows()
 
 
-def write(path, doc, mapping):
-    book = Workbook(write_only=True)
-    panels = {f["name"]: f for f in doc["figures"]}
-    for name, title in mapping.items():
-        sheet = book.create_sheet(title)
-        data = rows(panels[name])
-        titles = next(data)
-        for i, label in enumerate(titles, 1):
-            sheet.column_dimensions[get_column_letter(i)].width = max(14, len(label) + 3)
-
-        def literal(value, page=sheet):
-            if not isinstance(value, str):
-                return value
-            cell = WriteOnlyCell(page, value=value)
-            cell.data_type = "s"
-            return cell
-
-        sheet.append([literal(v) for v in titles])
-        for row in data:
-            sheet.append([literal(v) for v in row])
-    book.save(path)
+def write(path, layouts):
+    workbook.write(path, layouts)
+    workbook.verify(path, layouts)

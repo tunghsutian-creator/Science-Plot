@@ -6,7 +6,7 @@ import io
 from pathlib import Path
 
 from .delivery_index import _text
-from . import project, delivery_index, submission
+from . import project, delivery_index, submission, journal, public_data, workbook as public_book
 from .linked import preflight
 from .figure import token
 from .samples import entries
@@ -79,6 +79,17 @@ def change_log(doc, figures):
 
 def _sheets(doc, gen, figures, current):
     return {current[f["plot_id"]]["stem"][:31]: Panel.capture(doc, gen, f) for f in figures}
+
+
+def _public_sheets(sheets):
+    result = {}
+    for code, panel in sheets.items():
+        match = journal.MAIN.fullmatch(panel.figure["name"])
+        name = f"Fig {match[1]}{(match[2] or '').lower()}" if match else code
+        if name in result:
+            raise ValueError("Ambiguous public sheet title.")
+        result[name] = public_data.sheet(panel.figure)
+    return result
 
 
 def deliver(
@@ -160,8 +171,14 @@ def deliver(
         if workbook:
             excel = stage / "source-data.xlsx"
             sheets = _sheets(doc, gen, figures, current)
-            submission.write_book(excel, sheets)
-            submission.verify_book(excel, sheets)
+            trace = stage / journal.INTERNAL
+            trace.parent.mkdir()
+            submission.write_book(trace, sheets)
+            submission.verify_book(trace, sheets)
+            layouts = _public_sheets(sheets)
+            public_book.write(excel, layouts)
+            public_book.verify(excel, layouts)
+            receipt.update(trace_sha256=file_sha256(trace), workbook_schema=public_book.SCHEMA)
             receipt["workbook_sha256"] = file_sha256(excel)
         raw = project.encode(receipt)
         (stage / "manifest.json").write_bytes(raw)
@@ -254,15 +271,24 @@ def verify(path, delivery, manifest_sha256=None):
         ):
             issues.append({"file": "source-data.xlsx", "issue": "missing_or_altered"})
         elif not issues:
-            submission.verify_book(
-                excel,
-                _sheets(
-                    doc,
-                    gen,
-                    [project.select(doc, p["token"]["plot_id"]) for p in panels],
-                    current,
-                ),
+            sheets = _sheets(
+                doc, gen, [project.select(doc, p["token"]["plot_id"]) for p in panels], current
             )
+            if receipt.get("workbook_schema") != public_book.SCHEMA:
+                raise ValueError("Submission workbook format changed. Export the paper again.")
+            expected.add("internal")
+            trace = root / journal.INTERNAL
+            if (
+                trace.parent.is_symlink()
+                or trace.is_symlink()
+                or not trace.is_file()
+                or file_sha256(trace) != receipt.get("trace_sha256")
+                or set(trace.parent.iterdir()) != {trace}
+            ):
+                issues.append({"file": journal.INTERNAL, "issue": "missing_or_altered"})
+            else:
+                submission.verify_book(trace, sheets)
+                public_book.verify(excel, _public_sheets(sheets))
     if "changes_sha256" in receipt:
         expected.add("changes.csv")
         log = root / "changes.csv"

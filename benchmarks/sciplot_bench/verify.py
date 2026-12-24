@@ -77,17 +77,19 @@ def source_data(folder, prepared):
                 headers = next(rows)
                 raw = [list(map(float, row)) for row in rows]
             data = iter(page.values)
+            groups = next(data)
             titles = next(data)
-            if name == "spectra":
-                raw = [
-                    [f"{key[1:]} °C", row[0], row[i]]
-                    for i, key in enumerate(headers[1:], 1)
-                    for row in raw
-                ]
-                assert titles == ("Sample", "Wavenumber (cm⁻¹)", "Intensity")
+            if name == "response":
+                assert groups == ("Response",)
+                assert titles == tuple(str(i) for i in range(1, 5))
+                values = [[y for x, y in raw if x == i] for i in range(1, 5)]
+                raw = [list(row) for row in zip(*values, strict=True)]
+            elif name == "spectra":
+                assert list(groups[::2]) == [f"{k[1:]} °C" for k in headers[1:]]
+                assert titles == ("Wavenumber (cm⁻¹)", "Intensity") * (len(headers) - 1)
+                raw = [[v for y in row[1:] for v in (row[0], y)] for row in raw]
             else:
-                data = (row[1:] for row in data)
-                assert all(k in title for k, title in zip(headers, titles[1:], strict=True))
+                assert all(k in title for k, title in zip(headers, titles, strict=True))
             for expected, record in zip(raw, data, strict=True):
                 assert list(record) == expected
     finally:

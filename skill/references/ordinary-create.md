@@ -31,7 +31,7 @@ sciplot task create --request suite.json --json
 ]}
 ```
 
-冲击箱线图使用 impact_metric，传入每个样品的实测点，另给 boxes 对象，键为样品名，值是含 whisker_low、q1、median、q3、whisker_high、mean 的外部统计结果。只有柱状汇总表时明确 marks 为 bar。热图使用 heatmap 并指定 x、y、z，每个规则网格位置恰好一行。FTIR 多系列默认堆叠。叠谱在左右两侧选择行内标签位置，`legend=true` 改用图例。普通 DSC 和偏移 DSC 均可用 `endotherm` 指定 up 或 down。稳态剪切黏度选 `steady_shear_viscosity`，剪切速率和黏度均为对数轴。
+冲击箱线图使用 impact_metric，传入每个样品的实测点，另给 boxes 对象，键为样品名，值是含 whisker_low、q1、median、q3、whisker_high、mean 的外部统计结果。只有柱状汇总表时明确 marks 为 bar。热图使用 heatmap 并指定 x、y、z，每个规则网格位置恰好一行。FTIR 多系列默认堆叠。叠谱在左右两侧选择行内标签位置，`legend=true` 改用图例。普通 DSC 和偏移 DSC 均可用 `endotherm` 指定 up 或 down。偏移 DSC 的公开导出须同时保留未平移、未变号的实测热流。独立曲线和多视图绑定用 `raw_y` 指定同表的 `Heat flow (W/g)` 列，`y` 仍指定显示列。关联长表用 `Offset heat flow (W/g)` 与 `Heat flow (W/g)` 两列。程序核对单位、行对应关系及恒定平移或反号关系。只有显示值时不能恢复零点与符号，须回到原扫描，切勿猜测偏移量。稳态剪切黏度选 `steady_shear_viscosity`，剪切速率和黏度均为对数轴。
 
 ## 画幅、区间和参考线
 

@@ -101,7 +101,7 @@ def test_atomic_submission(tmp_path):
     run(op="accept", proposal_id=p["proposal_id"])
     assert old != page.read_bytes()
     book = load_workbook(folder / "Source Data.xlsx", read_only=True)
-    assert 7 in list(book.active.values)[2]
+    assert 7 in list(book.active.values)[3]
     book.close()
     path.write_text(source)
     q = run(op="rebuild")
@@ -143,7 +143,7 @@ def test_rebuild_tracks_submission_during_review(tmp_path, first_export):
     ).read_bytes()
     assert not (root / "figures/Fig1a.svg").exists()
     book = load_workbook(root / "Source Data.xlsx", read_only=True)
-    assert 7 in list(book.active.values)[2]
+    assert 7 in list(book.active.values)[3]
     book.close()
     assert handle(tmp_path, dict(op="export", formats=["pdf"]))["reused"]
 
@@ -436,7 +436,8 @@ def test_fitted_line_requires_explicit_recheck(tmp_path):
     assert run("rebuild")["status"] == "current"
     run("export", formats=["pdf"])
     data = load_workbook(tmp_path / "exports/submission/Source Data.xlsx").active
-    assert list(data.values)[1:] == [("A", 0, 0), ("A", 1, 1), ("A", 2, 12)]
+    assert data["A1"].value == "A"
+    assert list(data.values)[2:] == [(0, 0), (1, 1), (2, 12)]
     run("deliver")
     data = load_workbook(tmp_path / "delivery/source-data.xlsx").active
     assert 12 in {c.value for row in data for c in row}

@@ -156,11 +156,11 @@ def test_projection(project, mode):
     _, _, w, h = ir["layout"]["panels"][0]["plot_mm"]
     assert w / h == pytest.approx(2 / 3**0.5 if mode == "ternary" else 1)
     rows = list(rows(f))
-    assert rows[1][1:] == ([1, 1, 8, 2] if mode == "ternary" else [1, 1])
+    assert rows[2] == ([1, 1, 8, 2] if mode == "ternary" else [1, 1])
     if mode == "polar":
-        assert len(rows) == 4 and "90°" in text
+        assert len(rows) == 5 and "90°" in text
     else:
-        assert len(rows) == 4 and "100" in text
+        assert len(rows) == 5 and "100" in text
         import csv
         from io import StringIO
         from sciplot_core.current.delivery_index import table
@@ -201,7 +201,7 @@ def test_vector_style_replay(project):
             ),
         ],
     )
-    assert len(list(rows(original))) == 4
+    assert len(list(rows(original))) == 5
     for theme in ("enclosed", "minimal", "Ink", "default"):
         q = handle(project, dict(op="propose", kind="revise", theme=theme))
         handle(project, dict(op="accept", proposal_id=q["proposal_id"]))

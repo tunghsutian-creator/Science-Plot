@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from io import BytesIO
 
-from sciplot_core.current import publication, project
+from sciplot_core.current import publication, project, workbook
 from . import composer, ensure_current, lineage, plate_labels, plates, previews, source_data
 from .state import install, read
 
@@ -259,7 +259,8 @@ class Publication:
         self.outputs = {}
         self.receipts = state["renders"]
         self.stems = {n: "figures/" + v.replace(" ", "") for n, v in self.mapping.items()}
-        self.keys = {BOOK: source_data.signature(self.figures, self.mapping)}
+        self.sheets = source_data.sheets(self.figures, self.mapping)
+        self.keys = {BOOK: source_data.signature(self.sheets)}
         for name, stem in self.stems.items():
             self.keys[stem] = panel_key(self.receipts[name])
         for code, items in self.plan.items():
@@ -392,7 +393,7 @@ class Publication:
                     self.outputs[stem + ".tiff"] = buf.getvalue()
         if BOOK in self.missing:
             buf = BytesIO()
-            source_data.write(buf, self.doc, self.mapping)
+            source_data.write(buf, self.sheets)
             self.outputs[BOOK] = buf.getvalue()
 
     def changes(self, gen, files):
@@ -512,7 +513,7 @@ def publish(study, req, renderer):
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
         tables = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
-        key = project.digest([gen, grid, tables, source_data.schema(doc["figures"])])
+        key = project.digest([gen, grid, tables, workbook.SCHEMA])
         if old_archive and key == state.get("archive_key"):
             return dict(
                 path=str(target),

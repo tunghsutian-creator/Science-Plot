@@ -161,7 +161,7 @@ def ensure_current(study, state, doc):
 
 
 def deliver(study, req):
-    from sciplot_core.current import journal
+    from sciplot_core.current import workbook
 
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
@@ -174,7 +174,7 @@ def deliver(study, req):
         and not dest.is_dir()
     ):
         raise ValueError("Select a delivery directory under the study root.")
-    workbook_schema = journal.schema(doc["figures"])
+    workbook_schema = workbook.SCHEMA
     old = state.get("delivery", {})
     baseline = {}
     if old.get("delivery") == str(dest) and dest.is_dir():

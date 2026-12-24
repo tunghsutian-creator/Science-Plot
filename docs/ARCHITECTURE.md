@@ -12,7 +12,8 @@
 | 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、生成含样式和轴策略的 FigureSpec。保存所选数据与来源摘要 |
 | 论文数据关系 | current/linked.py、link_options.py、records.py、paper_style.py、samples.py | 具名表的快照、样品条件、量、输入行和面板关联。矩形曲线表与长表共用 measurements 和 FigureSpec |
 | 复核与差异 | current/observations.py、external_stats.py、revision.py | 无写入的数值比较供换表、计划和校样复用。外部统计按标识和上游测量摘要关联 |
-| 交稿 | current/delivery_index.py、manuscript.py、submission.py、journal.py、proof.py | 计划和交付使用同一面板快照。submission 负责原表核对和内部追踪，journal 按正文图号投影入图数据，投稿表和校样共用交付 PDF 的预览渲染 |
+| 交稿 | current/delivery_index.py、manuscript.py、submission.py、journal.py、proof.py | 计划和交付使用同一面板快照。submission 负责外部核表和内部追踪，journal 按正文分图选择工作表，proof 渲染校样预览 |
+| 公开源数据 | study/source_data.py、current/observations.py、current/public_data.py、current/workbook.py | 每个分图一页。observations 直接读取绘图时保存的观测通道和显示名，public_data 组织样品列和视图块，workbook 统一写入、回读 Excel。工作台用同一份表格布局计算摘要和写文件，局部与整稿交付复用这条路径。新增观测通道无需修改 Excel 模块 |
 | 工程操作 | `current/service.py` | 创建、追加、打开、单图操作与投影。仅供本机 CLI 使用 |
 | 编辑事务 | `current/changes.py` | 单项与组合请求共用预演、输入快照、变更汇总、冲突检查及一次保存 |
 | 输出提交 | `current/publication.py` | 单图、选图和整稿共用暂存、渲染会话、最终输入检查和交付安装 |

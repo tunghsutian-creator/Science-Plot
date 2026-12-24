@@ -53,7 +53,14 @@ def rebind(edit, study, f, src, change):
             raise ValueError(f"{path} changed sample_row. Rebind the input explicitly.")
     if categories != src.get("categories", []):
         raise ValueError(f"{path} changed sample order. Rebind the input explicitly.")
-    if values == old:
+    raw = {}
+    if "raw_y" in src:
+        from sciplot_core.current.prepare import raw_heat_flow
+
+        raw = raw_heat_flow(
+            table, src["raw_y_header"], rows["data_start_row"], values, indices, src["y_quantity"]
+        )
+    if values == old and raw.get("raw_y") == src.get("raw_y"):
         return False
     if "y_low" in values and any(
         not lo <= y <= hi
@@ -68,6 +75,7 @@ def rebind(edit, study, f, src, change):
         and not dependency["observed"]
     ):
         raise StatisticsPending(f["name"], path)
+    src.update(raw)
     ds["columns"] = values
     ref.update(
         sha256=table.sha256,

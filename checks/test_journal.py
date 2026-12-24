@@ -5,6 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 from openpyxl import load_workbook
+from openpyxl.styles import Alignment
 
 from sciplot_core.current import journal, manuscript, service
 
@@ -12,8 +13,9 @@ from sciplot_core.current import journal, manuscript, service
 def test_identity_without_renumbering_or_silent_omissions():
     plan = journal.scope(["Fig10", "Figure_2d", "S3b", "fig2-B", "FigS8a"])
     assert plan["sheets"] == {
-        "Figure 2": ["fig2-B", "Figure_2d"],
-        "Figure 10": ["Fig10"],
+        "Fig 2b": ["fig2-B"],
+        "Fig 2d": ["Figure_2d"],
+        "Fig 10": ["Fig10"],
     }
     assert plan["excluded_si"] == ["S3b", "FigS8a"]
     assert journal.scope(["S1", "trace_only"])["file"] is None
@@ -45,62 +47,73 @@ def study(tmp_path):
     return path
 
 
-def test_one_sheet_only_plotted_values_and_matching_embedded_panels(tmp_path):
+def test_panel_sheets_only_observed_values_and_protected_layout(tmp_path):
     path = study(tmp_path)
     root = tmp_path / "release"
     result = manuscript.run(path, output_dir=root)
     state = json.loads((root / "manifest.json").read_bytes())
     assert result["publication"]["checked_numbers"] == 12
     assert result["publication"]["excluded_si"] == ["S4a"]
-    assert result["publication"]["embedded_images"] == 2
+    assert result["publication"]["embedded_images"] == 0 and state["embedded"] == {}
     assert (root / result["trace_file"]).is_file()
     file = root / journal.PUBLIC
     book = load_workbook(file)
-    assert book.sheetnames == ["Figure 2"]
-    ws = book.active
-    assert len(ws._images) == 2
-    assert ws["A1"].value.startswith("b ") and ws["C1"].value.startswith("d ")
-    assert ws["A1"].hyperlink.location == "'Figure 2'!A4"
-    assert ws["A4"].hyperlink.location == "'Figure 2'!A1"
-    assert [row[:2] for row in ws.values if isinstance(row[0], (int, float))] == [
-        (1, 8),
-        (2, 15),
-        (4, 21),
-        (0, 0),
-        (1, 8),
-        (2, 6),
-    ]
-    assert not any(
-        k in str(row) for row in ws.values for k in ("Gap", "Torque", "private.csv", "S4a")
+    assert book.sheetnames == ["Fig 2b", "Fig 2d"]
+    assert all(
+        not ws._images and ws.freeze_panes == "A3" and ws.sheet_view.showGridLines for ws in book
     )
-    args = root, manuscript.inputs(path)[0], state["publication"], state["embedded"]
-    ws["B7"] = 999
-    original = file.read_bytes()
-    book.save(file)
+    assert list(book.active.values)[2:] == [(1, 8), (2, 15), (4, 21)]
+    assert list(book["Fig 2d"].values)[2:] == [(0, 0), (1, 8), (2, 6)]
+    assert not any(
+        k in str(row)
+        for ws in book
+        for row in ws.values
+        for k in ("Gap", "Torque", "private.csv", "S4a", "Binding", "Specimen")
+    )
+    assert all(
+        c.font.name == "Arial" and c.font.sz == 10 and c.font.bold == (c.row < 3)
+        for ws in book
+        for row in ws
+        for c in row
+        if c.value is not None
+    )
     book.close()
-    with pytest.raises(ValueError, match="Figure 2!B7"):
-        journal.verify(*args)
-    # Even with a valid drawing and unchanged numeric cells, a previous picture must not slip through.
+    args = root, manuscript.inputs(path)[0], state["publication"], state["embedded"]
+    original = file.read_bytes()
     from io import BytesIO
 
+    for edit, match in [
+        (lambda w: setattr(w["B4"], "value", 999), "Fig 2b!B4"),
+        (lambda w: setattr(w["B4"], "value", "=1+1"), "formula"),
+        (lambda w: setattr(w["B4"], "hyperlink", "https://example.org"), "external link"),
+        (lambda w: w.unmerge_cells("A1:B1"), "layout"),
+        (lambda w: setattr(w, "freeze_panes", None), "layout"),
+        (lambda w: setattr(w.sheet_view, "showGridLines", False), "layout"),
+        (lambda w: setattr(w["A2"], "alignment", Alignment(horizontal="left")), "style"),
+        (lambda w: setattr(w.column_dimensions["B"], "hidden", True), "Hidden"),
+    ]:
+        book = load_workbook(BytesIO(original))
+        edit(book.active)
+        book.save(file)
+        book.close()
+        with pytest.raises(ValueError, match=match):
+            journal.verify(*args)
     with ZipFile(BytesIO(original)) as old, ZipFile(file, "w") as new:
         for key in old.namelist():
-            new.writestr(
-                key,
-                old.read("xl/media/image2.png" if key == "xl/media/image1.png" else key),
-            )
-    with pytest.raises(ValueError, match="misplaced Fig2b"):
+            new.writestr(key, old.read(key))
+        new.writestr("xl/externalLinks/externalLink1.xml", b"")
+    with pytest.raises(ValueError, match="external link"):
         journal.verify(*args)
 
 
-def test_no_delivery_on_missing_image(tmp_path, monkeypatch):
+def test_no_delivery_on_failed_public_write(tmp_path, monkeypatch):
     path = study(tmp_path)
 
     def fail(*args):
-        raise ValueError("Cannot embed")
+        raise ValueError("Cannot write public workbook")
 
-    monkeypatch.setattr(journal, "_image", fail)
-    with pytest.raises(ValueError, match="Cannot embed"):
+    monkeypatch.setattr(journal.workbook, "write", fail)
+    with pytest.raises(ValueError, match="Cannot write public"):
         manuscript.run(path, output_dir=tmp_path / "bad")
     assert not (tmp_path / "bad").exists()
 
@@ -145,18 +158,16 @@ def test_numeric_map_and_asymmetric_interval_keep_actual_units(tmp_path):
         == 18
     )
     book = load_workbook(target / journal.PUBLIC)
-    assert book.sheetnames == ["Figure 2", "Figure 10"]
-    assert "Power" in book["Figure 10"]["A1"].value
-    assert [r[:3] for r in list(book["Figure 10"].values)[-4:]] == [
+    assert book.sheetnames == ["Fig 2b", "Fig 10"]
+    assert "Power" in book["Fig 10"]["C2"].value
+    assert [r[:3] for r in list(book["Fig 10"].values)[-4:]] == [
         (0, 0, 1),
         (0, 1, 2),
         (1, 0, 3),
         (1, 1, 4),
     ]
-    assert [r[:4] for r in list(book["Figure 2"].values)[-2:]] == [
-        ("A", 10, 6, 19),
-        ("B", 20, 18, 25),
-    ]
+    assert list(book["Fig 2b"].values)[0] == ("A", None, None, "B", None, None)
+    assert list(book["Fig 2b"].values)[2:] == [(10, 6, 19, 20, 18, 25)]
     book.close()
 
     request = tmp_path / "si.json"

@@ -75,7 +75,8 @@ def test_radar_evidence(tmp_path, size):
         assert spans and all(abs(s["size"] - 6) < 0.05 for s in spans)
         assert all(doc[0].rect.contains(s["bbox"]) for s in spans)
     wb = load_workbook(output / "source-data.xlsx")
-    assert list(wb.active.values)[-1][:4] == ("Foam type B", 2, None, None)
+    assert list(wb.active.values)[-1] == (6, 3, 8, 2)
+    assert list(wb.active.values)[1] == ("Mass (g)", "Force (N)", "Depth (mm)", "Mass (g)")
     wb.active.cell(wb.active.max_row, 2, 9)
     wb.save(output / "source-data.xlsx")
     wb.close()
@@ -151,8 +152,14 @@ def test_components_bounds_and_replicates(tmp_path):
     manuscript.run(file, output_dir=out)
     wb = load_workbook(out / "source-data.xlsx")
     rows = list(wb.active.values)
-    assert sum(r[1] == "value" for r in rows) == 24
-    assert ("A U", 4, 2, 5) in [r[:4] for r in rows]
+    assert rows[1][8] == "A (U)" and rows[3][8:11] == (4, 2, 5)
+    for page in ("Fig 1b", "Fig 1c"):
+        assert list(wb[page].values)[1:] == [
+            ("A (dry)", "A (wet)", "B (dry)", "B (wet)"),
+            (1,) * 4,
+            (2,) * 4,
+            (3,) * 4,
+        ]
     wb.close()
 
 

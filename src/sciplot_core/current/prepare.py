@@ -15,6 +15,7 @@ COLUMNS = {
     "sheet",
     "x",
     "y",
+    "raw_y",
     "z",
     "low",
     "high",
@@ -253,6 +254,39 @@ def extra_columns(headers, opts, grid):
     return cols
 
 
+def raw_heat_flow(table, selector, start, values, cols, quantity_key):
+    """Archive a measured channel, with the display curve serving only as a check."""
+    from math import isclose
+    from .tables import number
+
+    idx = index_for(table.headers, selector)
+    title, unit = header(table.headers[idx])
+    if (
+        quantity_key != "offset_heat_flow"
+        or idx in cols.values()
+        or "y_low" in values
+        or quantity("dsc_curve", title) != "heat_flow"
+        or not unit
+        or canonical_unit(unit) != values["y"]["unit"]
+    ):
+        raise ValueError(
+            "Bind raw_y to a separate unshifted Heat flow column with matching units for DSC."
+        )
+    shown = values["y"]["values"]
+    raw = [number(table.rows[i][idx], i, idx) for i in range(start, start + len(shown))]
+    if not any(
+        all(
+            isclose(y - shown[0], sign * (x - raw[0]), rel_tol=1e-9, abs_tol=1e-10)
+            for x, y in zip(raw, shown, strict=True)
+        )
+        for sign in (1, -1)
+    ):
+        raise ValueError(
+            "The DSC raw_y channel does not match the plotted curve up to sign and offset."
+        )
+    return {"raw_y": raw, "raw_y_column": idx, "raw_y_header": table.headers[idx]}
+
+
 def measurements(request, name, rule, cache, *, independent=None, layers=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
@@ -371,6 +405,8 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 values["x"]["values"] = [i + 1] * len(rows)
         else:
             categories = labels
+        if "raw_y" in opts:
+            details = {**details, **raw_heat_flow(table, opts["raw_y"], start, values, cols, y)}
         sid = opts.get("binding_id", f"source:{i}")
         if not isinstance(sid, str) or not sid or sid in data:
             raise ValueError("Supply a unique binding ID for each input.")

@@ -98,6 +98,13 @@ def _facts(dataset, row):
     }
 
 
+def summary_raw_change(old, src, unit):
+    from itertools import zip_longest
+
+    pairs = zip_longest(old.get("raw_y", []), src["raw_y"])
+    return summarize(("raw_y", i, a, b, unit) for i, (a, b) in enumerate(pairs, 1) if a != b)
+
+
 def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     only_keys(prepared, (COLUMNS - {"sample_id", "label"}) | {"script", "box"})
     if not {"source", "x", "y"} <= prepared.keys():
@@ -204,6 +211,12 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
         same = cells(a) == cells(b)
     else:
         same = all(a[k]["values"] == b[k]["values"] for k in a)
+    if "raw_y" in old and "raw_y" not in src:
+        raise ValueError("Keep the unshifted DSC raw_y channel when replacing measurements.")
+    if old.get("raw_y") != src.get("raw_y"):
+        # A changed scan can look identical once translated for display.
+        raw_delta = summary_raw_change(old, src, b["y"]["unit"])
+        category_change.setdefault("delta", {}).update(raw_delta)
     if "model_span" in old.get("link", {}):
         layer = next(x for x in all_layers(fig["spec"]) if x["dataset_id"] == sid)
         span = old["link"]["model_span"]
@@ -242,6 +255,8 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
                     scale["domain"] = [lo, hi]
                     scale["domain_rule"]["minimum"]["value"] = lo
                     scale["domain_rule"]["maximum"]["value"] = hi
+    if "raw_y" in src:
+        old.update({k: src[k] for k in ("raw_y", "raw_y_header", "raw_y_column")})
     if "radar_values" in old:
         old.update(radar_values=src["radar_values"], axis_columns=src["axis_columns"])
     new["id"] = origin["source_id"] = sid

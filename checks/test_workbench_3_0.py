@@ -932,9 +932,11 @@ def test_compose_review_rollback(paper):
     export = Path(result["path"])
     book = load_workbook(export / "Source Data.xlsx")
     assert book.sheetnames == ["Fig 1d", "Fig 1e", "Fig 1f"]
-    assert all(not page.merged_cells and not page._images for page in book)
-    assert [r[-1] for r in list(book["Fig 1f"].values)[1:]] == [7, 8, 9, 11, 12, 13]
-    assert "MPa" in book["Fig 1f"]["B1"].value
+    assert all(
+        page.merged_cells and not page._images and page.freeze_panes == "A3" for page in book
+    )
+    assert list(book["Fig 1f"].values)[1:] == [("A", "B"), (7, 11), (8, 12), (9, 13)]
+    assert "MPa" in book["Fig 1f"]["A1"].value
     op(paper, "export", formats=["svg", "tiff"])
     assert not list(export.rglob("*.pdf"))
     with Image.open(export / "plates/Figure1.tiff") as image:

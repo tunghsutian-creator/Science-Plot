@@ -23,12 +23,12 @@ sciplot manuscript --request Paper.sciplot --expected-generation NEW_GEN --verif
 ## 投稿表与内部核对表
 
 - 将正文面板命名为 `Fig2a`、`Fig2c`，无子图的整图可用 `Fig3`。补图用 `S7a`、`S10`。工程里名字不适合投稿时，在下方 `panels` 映射中明确指定代号。不要给没画的图补号。同一图号不可混用整图和子图，也不能重复同一个字母。
-- 对外只取 `source-data.xlsx`。每个已选正文图号单独一页，按图号和子图字母排序。顶部是按本次交付的单图 PDF 内嵌的预览，点击标题跳到对应的数据区，再点击数据区标题返回。默认用响应量作为标题，也可在清单顶层提供 `titles`，只给已选正文图设置简短的说明。说明由提交者核对，不用它改量名、单位或样品。
-- 曲线按样品和条件给出实际 X/Y，异长留空。热图按样品给出位置和色值，数值网格保留 X/Y/Z。均值和误差柱保留均值与样本标准差，显式区间保留上下界。箱线图给出构成箱体的个体测量。统计摘要始终附上支撑它的独立测量值。show_values 只控制散点显示。投稿观测表排除拟合输出、仪器附加列、数据路径和内部追踪字段。
-- 交付及 `--verify` 返回 `publication.sheets`、`embedded_images`、`checked_numbers`、`excluded_si` 和 `unmapped`。以这些字段确认实际范围。正文和无法识别的代号混在一起时会停止。全部是补图或非正文代号时仅产出内部表，`publication.file` 为 null。未选面板、拼图和照片不会自动补入。核验会逐格比对数字和标题，检查图片摘要、位置和双向跳转。
-- `internal/trace.xlsx` 供自己核对，包含选中的正文和补图。Contents、Trace 可点击跳转。Trace 可按样品、条件、工作表、来源和复核上游筛选。Row mask 记录共享表上明确选用的行标记。Series source 是该系列当初取数的文件，Latest checked table 是最近一次核过的整表。只更新一个样品后其他系列可能来自较早的文件，入图值保持一致。表内含样品名和源文件名，分享前检查隐私。
+- 对外只取 `source-data.xlsx`。每个已选正文分图单独一页，按图号和子图字母排序，例如 `Fig 2a` 与 `Fig 2b`。图像预览见 `proof.pdf`。可在清单顶层用 `titles` 给已选正文分图指定简短标题。
+- 每个样品按实际观测通道分列。普通曲线保留 X、Y，三元数据保留 A、B、C，数值网格保留 X、Y、Z，实测区间的上下界紧随对应观测。第一行写图例名，第二行写带单位的量名。短列自然留空。分类统计、箱线图和小提琴图按样品和条件分列，只保留原始重复值。`show_values` 只影响绘图。主图和内嵌图按独立观测分块，块间隔一列。多块共用一行块标题，所有数据从同一行开始。默认保留网格线，冻结全部表头。表头加粗、居中、加底细线。重复放大、拟合、基线、显示偏移、抖动和派生轮廓不进入公开表。
+- `publication.sheets` 给出实际范围，`checked_numbers` 是公开表核验的数值个数，`embedded_images` 为 0。`excluded_si` 与 `unmapped` 列出未收入正文表的代号。正文和无法识别的代号混在一起时会停止。全部为补图或非正文代号时仅产出内部表，`publication.file` 为 null。核验逐格比对标题和观测，检查合并、字体、冻结行、空白和链接。
+- `internal/trace.xlsx` 供自己核对，包含选中的正文和补图。Contents、Trace 可点击跳转。Trace 可按样品、条件、工作表、来源和复核上游筛选。来源行号从 1 开始计，绑定标识和试样标识仅用于内审。Row mask 记录共享表上明确选用的行标记。Series source 是该系列当初取数的文件，Latest checked table 是最近一次核过的整表。只更新一个样品后其他系列可能来自较早的文件，入图值保持一致。表内含样品名和源文件名，分享前检查隐私。
 
-旧版整稿包（格式 2）的 `source-data.xlsx` 和局部 `deliver` 的工作簿仅供核对，不能当成上述投稿表。旧整稿包可以按原摘要验证，也可用作本次 `--since` 的基准。不要把内部包整体发给期刊。
+旧版整稿包（格式 2）的工作簿只供内审。新版局部 `deliver` 也把公开观测与 `internal/trace.xlsx` 分开。旧版带缩略图的投稿工作簿需重新导出，原交付目录可留作比较基准。
 
 ## 选择范围、TIFF 和外部核表
 
@@ -43,6 +43,8 @@ sciplot manuscript --request Paper.sciplot --expected-generation NEW_GEN --verif
   {"file":"Other.sciplot","project_id":"OTHER_ID","panels":{"S2b":"plot:ID"}}
 ]}
 ```
+
+核对新版公开表时，普通分图用 `{"sheet":"Fig 1c","start":"A1","panel":"Fig1c","layout":"public"}` 映射整个观测区。带自定义页标题时从下一行开始。完整交付的样式和附加证据区由 `--verify` 核验。原有外部表按原布局显式映射。
 
 只核表时保存含 `regions` 的对象为 `regions.json`，执行 `sciplot check-workbook Paper.sciplot --workbook submission.xlsx --request regions.json --json`。工作簿只读，不执行公式。检查明确映射的数据矩形和末尾空行。整稿响应的 `references` 分开列出 `compared` 和 `not_mapped`。核表计数包含非空标题。一旦映射不符，先核对单元格和输入，再重新交付。不要为了通过校验覆盖旧表。若新数据理应与原投稿表不同，请使用另存的已核对新版或明确按新数据出包，并如实说明未对照旧表的范围。
 
