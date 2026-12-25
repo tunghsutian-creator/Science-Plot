@@ -3,7 +3,6 @@
 import re
 from io import BytesIO
 from pathlib import Path
-from . import measurements
 from sciplot_core.current import project, public_data, workbook
 from . import composer, plates
 
@@ -33,15 +32,8 @@ def numbers(grid, plan):
     return mapping
 
 
-def sheets(figures, mapping, *, study=None, state=None):
-    cache = {}
-    result = {}
-    for name, title in mapping.items():
-        fig = figures[name]
-        if study is not None:
-            fig = measurements.observed(study, state, fig, cache)
-        result[title] = public_data.sheet(fig)
-    return result
+def sheets(figures, mapping):
+    return {title: public_data.sheet(figures[name]) for name, title in mapping.items()}
 
 
 def download(study, expected=None, grid_hash=None):
@@ -54,7 +46,7 @@ def download(study, expected=None, grid_hash=None):
         raise project.Conflict("论文已更新，请重新导出。")
     ensure_current(study, state, doc)
     mapping = numbers(grid, plates.planned(grid))
-    tables = sheets(previews.panels(doc), mapping, study=study, state=state)
+    tables = sheets(previews.panels(doc), mapping)
     out = BytesIO()
     write(out, tables)
     latest, _, _, current = study.snapshot(readonly=True)

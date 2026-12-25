@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot</h1>
+<h1 align="center">SciPlot 7.0.0</h1>
 
 <p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF and traceable Source Data.</p>
 

@@ -47,32 +47,6 @@ def load(study, key):
     return record
 
 
-def historical_candidate(study, row):
-    if "edits" not in row or row["generation"] == row["base_generation"]:
-        return False
-    path = study.path(
-        proposal_dir(study, row["proposal_id"]) / "candidate.sciplot", ".sciplot", exists=False
-    )
-    if not path.is_file():
-        return False
-    with path.open("rb") as stream:
-        return stream.read(len(project.MAGIC)) in project.PREVIOUS
-
-
-def repreview(study, key, generation, renderer):
-    """Replay only explicit edit intent as a new review. Never adopt a legacy rendering."""
-    with study.locked():
-        old = load(study, key)
-        if (
-            old["status"] != "pending"
-            or old["kind"] != "adjust"
-            or not historical_candidate(study, old)
-        ):
-            raise project.Conflict("请选择待审的历史调整提案。")
-    req = {k: old[k] for k in ("edits", "title", "note", "agent")}
-    return propose(study, dict(req, kind="adjust", base_generation=generation), renderer)
-
-
 def listing(study, *, pending=False):
     rows = [
         load(study, d.name)
@@ -412,9 +386,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     elif not rebuild:
         draw(study, doc, gen, req, grid, paths, state)
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
-    for fig in doc["figures"]:
-        if fig["name"] in affected:
-            fig.pop("archived_render", None)
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
@@ -569,7 +540,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 before_size=panel_size(prev) if prev else None,
                 after_size=panel_size(f),
                 changes=difference(prev, f),
-                archived_before=bool(prev and prev.get("archived_render")),
                 before_png=before if prev else None,
                 before_sha256=before_hash if prev else None,
                 after_png=after,
@@ -849,7 +819,6 @@ def accept(study, key, renderer=None, *, restore=False):
     for other in pending:
         if (
             "edits" not in other
-            or historical_candidate(study, other)
             or other["base_generation"] != accepted["base_generation"]
             or other["base_generation"] == result["generation"]
             or set(other["edits"]).intersection(accepted["panels"])

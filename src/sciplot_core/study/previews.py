@@ -8,7 +8,6 @@ from threading import RLock
 from xml.etree.ElementTree import ParseError
 
 from sciplot_core.current import figure, project
-from sciplot_core.current.migration import archived
 from sciplot_core.current.contracts import validate_saved_units
 from sciplot_core.current.dialogue import _panel_slug
 from sciplot_core.current.panel import panel_size
@@ -21,15 +20,9 @@ SEAL_PREFIX = b"\n<!--sciplot:"
 
 
 def check_receipt(fig, receipt):
-    """Legacy receipts predate figure bindings. Verify their compiled IR on first use."""
+    """Verify the current binding against the accepted snapshot and PDF."""
     validate_saved_units(fig)
-    original = archived(fig)
-    if original and "binding" not in receipt:
-        # Pre-binding receipts attest only to the on-disk files, never new artwork.
-        if receipt.get("publication_qa") == receipt.get("scientific_audit") == "passed":
-            return
-        raise project.Conflict(f"{fig['name']} 缺少已核验的历史图。")
-    identity = original or project.digest(fig)
+    identity = project.digest(fig)
     key = identity, receipt["ir_hash"]
     if "binding" in receipt:
         valid = receipt["binding"] == project.digest([*key, receipt["pdf_sha256"]])
@@ -90,7 +83,7 @@ def cached(study, doc, fig, entry, repair):
         return None
     raw = path.read_bytes()
     if sha(raw) != entry["pdf_sha256"]:
-        if not repair or archived(fig):
+        if not repair:
             raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请备份改稿后再同步。")
         return None
     cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
@@ -108,17 +101,12 @@ def cached(study, doc, fig, entry, repair):
 
 def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, repair=False):
     if entry and not (vector or tiff):
-        try:
+        if entry.get("binding") == project.digest(
+            [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
+        ):
             check_receipt(fig, entry)
-        except project.Conflict:
-            # Explicit rebinds can change the source identity before the preview is rebuilt.
-            if archived(fig):
-                raise
-        else:
             if hit := cached(study, doc, fig, entry, repair):
                 return hit
-    if archived(fig):
-        raise project.Conflict(f"{fig['name']} 的原图缺失，请恢复历史 PDF 或通过提案比较新图。")
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, media, print_review
 
@@ -239,7 +227,7 @@ def preview(study, renderer, name, expected=None):
         fig = panels(doc)[name]
         if receipt:
             check_receipt(fig, receipt)
-        if archived(fig) or study.view:
+        if study.view:
             if receipt and (hit := cached(study, doc, fig, receipt, False)):
                 return hit[1]
             raise project.Conflict(f"{name} 缺少已核验的历史预览，请恢复原始 PDF。")
@@ -293,17 +281,9 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
     outputs = {}
     with pdf_path(study, doc, fig).open("rb") as pdf:
         fcntl.flock(pdf, fcntl.LOCK_EX)
-        if vector and (
-            cached_svg := read_vector(
-                study, path, receipt, persist=not study.view and not archived(fig)
-            )
-        ):
+        if vector and (cached_svg := read_vector(study, path, receipt, persist=not study.view)):
             outputs["svg"] = cached_svg
         create = vector and "svg" not in outputs
-        if (create or tiff) and archived(fig):
-            raise project.Conflict(
-                f"{fig['name']} 没有已核验的该格式原图，请使用原 PDF 或通过提案审阅新版绘图。"
-            )
         if create or tiff:
             with TemporaryDirectory(dir=None if study.view else study.meta) as temp:
                 stage = Path(temp)
@@ -343,9 +323,7 @@ def svg(study, renderer, name, expected=None, *, viewer=False):
         fig = panels(doc)[name]
         check_receipt(fig, receipt)
         path = vector_path(study, receipt)
-        result = read_vector(
-            study, path, receipt, persist=not (viewer or study.view or archived(fig))
-        )
+        result = read_vector(study, path, receipt, persist=not (viewer or study.view))
         # Looking at any panel is read-only. Only an explicit export can create artwork.
         if result or viewer:
             return result

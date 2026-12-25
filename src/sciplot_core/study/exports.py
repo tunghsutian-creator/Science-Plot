@@ -303,7 +303,7 @@ class Publication:
         self.outputs = {}
         self.receipts = state["renders"]
         self.stems = {n: "figures/" + v.replace(" ", "") for n, v in self.mapping.items()}
-        self.sheets = source_data.sheets(self.figures, self.mapping, study=study, state=state)
+        self.sheets = source_data.sheets(self.figures, self.mapping)
         self.keys = {BOOK: source_data.signature(self.sheets)}
         for name, stem in self.stems.items():
             self.keys[stem] = panel_key(self.receipts[name])

@@ -507,6 +507,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                     {
                         "baseline": "line",
                         "fit": "line",
+                        "fit_component": "line",
                         "masked": "point",
                         "flagged": "point",
                     }.get(record.get("series_role"), kind),
@@ -516,13 +517,15 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                     slots=len(cats),
                     position=i + 1,
                 ),
-                "role": "fit" if record.get("series_role") == "fit" else "measurement",
+                "role": "fit"
+                if record.get("series_role") in ("fit", "fit_component")
+                else "measurement",
                 "label": label,
                 "legend": {"visible": not bool(grid), "label": "" if grid else label},
             }
         )
         role = record.get("series_role")
-        if role in ("masked", "flagged", "baseline", "fit"):
+        if role in ("masked", "flagged", "baseline", "fit", "fit_component"):
             mark = layers[-1]["marks"][0]
             if role in ("masked", "flagged"):
                 layers[-1]["legend"]["visible"] = False
@@ -596,12 +599,12 @@ def _match_fits(spec, layers, records):
     measured = {
         r["sample_id"]: i
         for i, r in enumerate(records)
-        if "sample_id" in r and r.get("series_role") != "fit"
+        if "sample_id" in r and r.get("series_role") not in ("fit", "fit_component")
     }
     inputs = {record["binding_id"]: record for record in records}
     for layer in layers:
         src = inputs[layer["binding_id"]]
-        if src.get("series_role") == "fit" and src.get("sample_id") in measured:
+        if src.get("series_role") in ("fit", "fit_component") and src.get("sample_id") in measured:
             style = resolved_style_defaults(
                 "line",
                 measured[src["sample_id"]],

@@ -92,7 +92,6 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`
   const faults=info.layout_issues||[]
   const checks=[]
-  if(info.archived_before)checks.push(t('历史图与本次编辑后的新图使用不同版本的绘图规则，请核对外观再采纳。'))
   if(faults.some(code=>/collision|overlap/.test(code)))checks.push(t('请核对图文间距'))
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
   return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
@@ -141,8 +140,7 @@ export function review(p,reviews,mode,feedback,spec) {
     })).join('')}
     <div class="footer"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
       <div class="row controls"><button class="reject" data-action="reject">${icon('cross')}${t('驳回')}</button>
-      ${p.historical_candidate?`<button class="primary" data-action="repreview">${t('按当前规则生成新提案')}</button>`:
-      `<button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button>`}</div></div>
+      <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button></div></div>
   </section>`
 }
 

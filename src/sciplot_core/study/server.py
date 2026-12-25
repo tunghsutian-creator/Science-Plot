@@ -407,10 +407,6 @@ class Handler(BaseHTTPRequestHandler):
                     op="propose", kind="grid", agent="SciPlot", title="调整图组", grid=data["grid"]
                 )
                 req.update({k: data[k] for k in ("base_generation", "base_grid_hash") if k in data})
-            case ["api", "proposal", key, "repreview"]:
-                return proposals.repreview(
-                    study, key, data["base_generation"], self.server.renderer
-                )
             case ["api", "proposal", key, op] if op in ("accept", "reject"):
                 req = dict(
                     op=op,

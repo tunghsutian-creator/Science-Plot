@@ -348,11 +348,13 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             )
         role = opts.get("series_role", "data")
         if (
-            role not in ("data", "fit", "baseline", "flagged", "masked")
+            role not in ("data", "fit", "fit_component", "baseline", "flagged", "masked")
             or role != "data"
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
-            raise ValueError("Use data or a prepared XY fit, baseline, masked or flagged series.")
+            raise ValueError(
+                "Use data or a prepared XY fit, fit_component, baseline, masked or flagged series."
+            )
         values, region, labels = dataset(
             table,
             cols,
@@ -365,7 +367,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 role in ("masked", "flagged")
                 or (
                     table.selection
-                    and role not in ("fit", "baseline")
+                    and role not in ("fit", "fit_component", "baseline")
                     and rule.get("marks") == "point"
                     and request.get("marks", "point") == "point"
                 )

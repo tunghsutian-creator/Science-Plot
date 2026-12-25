@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot</h1>
+<h1 align="center">SciPlot 7.0.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
 

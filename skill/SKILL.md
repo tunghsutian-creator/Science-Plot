@@ -3,7 +3,7 @@ name: sciplot-materials-analysis
 description: Use the local SciPlot CLI to draw and revise scientific figures, query local study records and archive task results.
 ---
 
-# SciPlot 6.0
+# SciPlot 7.0.0
 
 本机 `scripts/sciplot doctor --json` 须 ready。先读课题 AGENTS.md。全局 `sciplot mcp` 跟随活动论文，`sciplot connect --print` 查看配置。优先用以下工具。
 

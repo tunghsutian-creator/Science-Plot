@@ -27,6 +27,8 @@ ftir_output/
 /tests/fixtures/rendering_profiles/
 /docs/*
 !/docs/ARCHITECTURE.md
+!/docs/rfcs/
+!/docs/rfcs/*.md
 !/docs/THIRD_PARTY_NOTICES.md
 !/docs/licenses/
 /docs/licenses/*

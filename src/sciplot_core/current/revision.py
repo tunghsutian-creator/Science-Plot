@@ -26,9 +26,12 @@ def check_fits(fig, changed, reviewed):
     """Explicit dependency graphs handle composites. Pair ordinary fits by specimen."""
     if "composition" in fig:
         return
-    measured = [s for s in fig["sources"] if s.get("series_role") != "fit"]
+    measured = [s for s in fig["sources"] if s.get("series_role") not in ("fit", "fit_component")]
     for model in fig["sources"]:
-        if model.get("series_role") != "fit" or model["dataset_id"] in reviewed:
+        if (
+            model.get("series_role") not in ("fit", "fit_component")
+            or model["dataset_id"] in reviewed
+        ):
             continue
         linked = [s for s in measured if s.get("sample_id") == model.get("sample_id")]
         if model["dataset_id"] in changed or any(
@@ -446,7 +449,9 @@ def refresh(edit, request):
         reviewed = set()
         for source in fig["sources"]:
             table = source.get("link", {}).get("table")
-            if source.get("series_role") == "fit" and pending.get(table, {}).get("review"):
+            if source.get("series_role") in ("fit", "fit_component") and pending.get(table, {}).get(
+                "review"
+            ):
                 fit_tables.add(table)
                 reviewed.add(source["dataset_id"])
         if fig["plot_id"] in changed:

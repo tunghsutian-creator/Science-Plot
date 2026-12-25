@@ -94,7 +94,11 @@ def grid_row(cols, slot):
 
 def measured_sources(fig):
     """A fitted series is a model output, never another experimental replicate."""
-    sources = [s for s in fig["sources"] if s.get("series_role") not in ("fit", "baseline")]
+    sources = [
+        s
+        for s in fig["sources"]
+        if s.get("series_role") not in ("fit", "fit_component", "baseline")
+    ]
     if not sources:
         raise ValueError("Supply measured inputs for a source data table.")
     return sources
@@ -225,7 +229,7 @@ def is_observation(fig, src):
     if (
         "media" in src
         or src.get("statistic_role") == "summary"
-        or src.get("series_role") in ("fit", "baseline")
+        or src.get("series_role") in ("fit", "fit_component", "baseline")
     ):
         return False
     if "bindings" in fig:
@@ -471,40 +475,6 @@ def _composite(fig):
             yield facet, items
 
 
-def _fitted_peaks(fig):
-    """Recognize untagged DSC components only if they reconstruct the declared model."""
-    if fig.get("rule_id") != "dsc_curve":
-        return set()
-    sources = fig["sources"]
-
-    def keys(role):
-        return [s["dataset_id"] for s in sources if s.get("series_role") == role]
-
-    fit, baseline = keys("fit"), keys("baseline")
-    peaks = [
-        s["dataset_id"]
-        for s in sources
-        if str(s.get("link", {}).get("condition") or "").casefold().endswith(" peak")
-    ]
-    if (
-        len(fit) != 1
-        or len(baseline) != 1
-        or not peaks
-        or not any(s.get("link", {}).get("condition") == "Measured" for s in sources)
-        or len({s.get("sample_id") for s in sources}) != 1
-    ):
-        return set()
-    model, *parts = [fig["datasets"][k]["columns"] for k in [*fit, *baseline, *peaks]]
-    if any(part["x"]["values"] != model["x"]["values"] for part in parts):
-        return set()
-    vectors = [part["y"]["values"] for part in [model, *parts]]
-    if all(
-        isclose(total, sum(terms), abs_tol=1e-10) for total, *terms in zip(*vectors, strict=True)
-    ):
-        return set(peaks)
-    return set()
-
-
 def views(fig):
     """Yield independent views of original observations, before any display projection."""
     seen = set()
@@ -513,7 +483,6 @@ def views(fig):
         return
     sources = fig["sources"]
     graph = "bindings" in fig
-    fitted = _fitted_peaks(fig)
     distributions = {
         key
         for binding in fig.get("bindings", {}).values()
@@ -537,7 +506,7 @@ def views(fig):
             else ((s, {}) for s in sources if not graph)
         )
         for src, layer in pairs:
-            if src["dataset_id"] in fitted or not is_observation(fig, src):
+            if not is_observation(fig, src):
                 continue
             if graph:
                 ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]

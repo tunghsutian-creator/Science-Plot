@@ -196,7 +196,7 @@ def receipt(root, digest):
     if not digest:
         raise ValueError("Provide the saved manifest SHA-256.")
     state, _ = read_manifest(root, digest)
-    if state["format"] not in {"sciplot-manuscript-2", "sciplot-manuscript-3"}:
+    if state["format"] != "sciplot-manuscript-3":
         raise ValueError(
             "Select a current manuscript release. For an earlier package, create a fresh baseline first."
         )
@@ -236,12 +236,6 @@ def verify_data(root, state, panels, reports, tiff, publication):
                 issues.append(dict(panel=code, file=name, issue="source_mismatch"))
     if issues:
         raise DeliveryError(issues)
-    if state["format"] == "sciplot-manuscript-2":
-        return dict(
-            **submission.verify_book(root / "source-data.xlsx", panels, legacy=True),
-            trace_file="source-data.xlsx",
-            publication=None,
-        )
     if publication != state["publication"]:
         raise ValueError("Publication headings or main panel selection changed.")
     trace = submission.verify_book(root / journal.INTERNAL, panels)

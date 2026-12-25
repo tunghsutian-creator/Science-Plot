@@ -1,7 +1,6 @@
 """Bounded pre-accept snapshots, committed under the same lease as Paper.sciplot."""
 
 from sciplot_core.current import project
-from pathlib import Path
 from .composer import positions
 from .state import now, read
 
@@ -42,26 +41,10 @@ def snapshot(study, state, proposal, base):
     )
     rows.insert(0, entry)
     expired = [project.digest(r) for r in rows[LIMIT:]]
-    # Keep original before-images for migrated figures. A historical view must never repaint them.
-    from . import proposals
-
-    originals = {}
-    historical = {f["name"] for f in base["figures"] if "archived_render" in f}
-    for name, info in proposal["panels"].items():
-        if name in historical and info.get("before_png"):
-            slug = Path(info["before_png"]).stem
-            raw = proposals.artifact(study, proposal, name, "before")
-            if info["before_sha256"] != state["renders"][name]["png_sha256"]:
-                raise project.Conflict("Historical preview changed during review.")
-            originals[study.meta / "cache" / f"hist-{project.digest(entry)}-{slug}.png"] = raw
     return {
-        **originals,
         folder / (project.digest(entry) + ".sciplot"): study.file.read_bytes(),
         folder / "index.json": rows[:LIMIT],
         **{folder / (key + ".sciplot"): None for key in expired},
-        **{
-            png: None for key in expired for png in (study.meta / "cache").glob(f"hist-{key}-*.png")
-        },
     }
 
 

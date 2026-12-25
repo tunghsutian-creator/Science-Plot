@@ -16,12 +16,7 @@ from uuid import uuid4
 from sciplot_core.foundation.strict_json import decode_json
 
 MAGIC = b"SciPlot\x00v3\n"
-PREVIOUS = (b"SciPlot\x00v1\n", b"SciPlot\x00v2\n")
 MAX_BYTES = 256 * 1024 * 1024
-
-
-class Upgraded(dict):
-    """Transient indication that saving this decoded document requires a backup."""
 
 
 class Conflict(ValueError):
@@ -78,11 +73,6 @@ def _archive(project):
     figures = []
     for original in project["figures"]:
         fig = original
-        if "archived_render" in fig:
-            from .migration import archived
-
-            if not archived(fig):
-                fig = {k: v for k, v in fig.items() if k != "archived_render"}
         spec = fig["spec"]
         binding = spec.get("rendering_contract", {})
         if "snapshot" in binding:
@@ -133,10 +123,8 @@ def referenced_scripts(figures):
 
 
 def unpack(blob):
-    if not blob.startswith((MAGIC, *PREVIOUS)):
-        if blob.startswith(b"SciPlot\x00"):
-            raise ValueError("未知的 SciPlot 工程格式，请使用支持该格式的版本打开。")
-        raise ValueError("Unsupported project. Create a current .sciplot from prepared data.")
+    if not blob.startswith(MAGIC):
+        raise ValueError("Unsupported project version. Recreate the study with SciPlot 7.0.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
     reader = zlib.decompressobj()
@@ -163,13 +151,6 @@ def unpack(blob):
         raise ValueError("Invalid project payload.")
     if not isinstance(project["project_id"], str) or len(project["project_id"]) != 32:
         raise ValueError("Missing project identity.")
-    from .migration import normalize
-
-    try:
-        if normalize(project, previous=blob.startswith(PREVIOUS)):
-            project = Upgraded(project)
-    except (KeyError, TypeError, AttributeError, IndexError) as exc:
-        raise ValueError("Invalid archived figure or rendering parameters.") from exc
     required = {
         "plot_id",
         "revision",
@@ -189,7 +170,6 @@ def unpack(blob):
             not isinstance(fig, dict)
             or set(fig)
             - {
-                "archived_render",
                 "style_origin",
                 "recipe_origin",
                 "fixed_width_mm",
@@ -250,11 +230,6 @@ def unpack(blob):
 
     for fig in project["figures"]:
         spec = fig["spec"]
-        if "archived_render" in fig:
-            from .migration import archived
-
-            if not archived(fig):
-                raise ValueError("Invalid archived figure identity.")
         if {"bindings", "sample_contract", "statistics"} & fig.keys():
             if not {"bindings", "sample_contract", "statistics"} <= fig.keys():
                 raise ValueError("Incomplete graph snapshot.")
@@ -343,10 +318,6 @@ def save(path, project, expected=None, *, install=None):
                         generation=current,
                         state="already_current" if generation == current else "stale",
                     )
-                if isinstance(original, Upgraded):
-                    from .backup import preserve
-
-                    preserve(path, prior)
                 # Keep a dependent PDF swap in the same CAS lease. Its owner
                 # restores the previous export if the project rename fails.
                 with install() if install else nullcontext():

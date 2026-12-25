@@ -24,9 +24,13 @@ def test_snapshot_is_self_contained(identity):
         styles.require_binding(dict(binding, sample_fills=False))
 
 
-@pytest.mark.parametrize("header", project.PREVIOUS)
+@pytest.mark.parametrize(
+    "header", [b"SciPlot\x00v1\n", b"SciPlot\x00v2\n", b"SciPlot\x00v4\n", b"invalid"]
+)
 def test_truncated_historical_envelope_is_rejected(header):
-    with pytest.raises(ValueError, match="checksum"):
+    with pytest.raises(
+        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 7\.0\."
+    ):
         project.unpack(header)
 
 

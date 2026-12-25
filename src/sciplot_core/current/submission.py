@@ -575,7 +575,7 @@ def write_book(path, panels):
     save(book, path)
 
 
-def verify_book(path, panels, *, legacy=False):
+def verify_book(path, panels):
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
 
@@ -588,8 +588,7 @@ def verify_book(path, panels, *, legacy=False):
             for i, (row, actual) in enumerate(zip_longest(rows, book[name].values), 1):
                 if row is None or actual is None:
                     raise ValueError(f"Unexpected row count in {name} at row {i}.")
-                expected = row[:17] if legacy and name == "Trace" else row
-                for j, (a, b) in enumerate(zip_longest(expected, actual), 1):
+                for j, (a, b) in enumerate(zip_longest(row, actual), 1):
                     if not equal(a, b):
                         raise ValueError(f"Workbook mismatch at {name}!{get_column_letter(j)}{i}.")
                     if a is not None:

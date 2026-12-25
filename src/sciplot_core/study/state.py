@@ -238,27 +238,6 @@ class Study:
 
     def commit(self, files, *, retire=(), generation=None):
         """Save a user edit under the existing directory lease, with a single undo log."""
-        if self.file.exists():
-            original, before = self.view_document()
-            if isinstance(original, project.Upgraded):
-                from sciplot_core.current.backup import preserve
-
-                raw = project.read_bytes(self.file)
-                if project.unpack(raw)[1] != before:
-                    raise project.Conflict("Paper changed during upgrade.")
-                if self.file not in files:
-                    files[self.file], generation = project.pack(original)
-                if files[self.file] is not None:
-                    upgraded, generation = project.unpack(files[self.file])
-                    if (
-                        isinstance(upgraded, project.Upgraded)
-                        or upgraded["project_id"] != original["project_id"]
-                    ):
-                        raise project.Conflict(
-                            "Review the old proposal with current plotting rules before saving."
-                        )
-                files.setdefault(self.state, read(self.state))
-                preserve(self.file, raw, self.state)
         install(self.meta, files, retire=retire, generation=generation)
         return generation
 
@@ -345,8 +324,7 @@ class Study:
                     if self.view and req.keys() <= {"op", "base_generation", *focus}:
                         self.view.selection = generation, {k: ctx[k] for k in focus}
                     elif not self.view and req.keys() <= {"op", "base_generation", *focus}:
-                        if not any("archived_render" in f for f in doc["figures"]):
-                            install(self.meta, files)
+                        install(self.meta, files)
                     else:
                         self.commit(files)
                         if self.view and self.context in files:

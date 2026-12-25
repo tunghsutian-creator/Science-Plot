@@ -507,13 +507,6 @@ document.addEventListener('click',e => {
       return () => choose(p.proposal_id)
     })
   }
-  if(action==='repreview'){
-    const key=active().proposal_id
-    return perform(button,async()=>{
-      const result=await api(`proposal/${key}/repreview`,{base_generation:state.generation})
-      return ()=>choose(result.proposal_id)
-    })
-  }
   if (action==='accept' || action==='reject') {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value, page=navigation

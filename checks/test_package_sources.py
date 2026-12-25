@@ -82,16 +82,18 @@ def test_only_tracked_files_enter_the_snapshot(package):
 
 def test_archive_and_wheel_require_the_same_rendering_snapshots(package):
     mac, stage, sources, _ = package
-    folder = Path("src") / mac.STYLE_DIR
+    from build_candidate import STYLE_DIR, STYLE_FILES
+
+    folder = Path("src") / STYLE_DIR
     (stage / folder).mkdir(parents=True)
-    current = {folder / name for name in mac.STYLE_FILES}
+    current = {folder / name for name in STYLE_FILES}
     old = folder / "retired.json"
     for resource in current | {old}:
         (stage / resource).write_text("{}")
     inventory = set(sources) | current
     with pytest.raises(ValueError, match="Untracked package source"):
         mac.source_snapshot(stage, inventory=inventory)
-    assert set(mac.source_snapshot(stage, inventory=inventory | {old})) == inventory
+    assert set(mac.source_snapshot(stage, inventory=inventory | {old})) == inventory | {old}
 
 
 def test_compiler_is_independent_of_host_caches(package, tmp_path, monkeypatch):

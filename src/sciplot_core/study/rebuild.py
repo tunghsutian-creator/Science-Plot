@@ -70,7 +70,7 @@ def rebind(edit, study, f, src, change):
     dependency = f.get("composition", {}).get("dependencies", {}).get(src["dataset_id"])
     if (
         src.keys() & {"statistics", "boxes", "box_review", "mean_evidence", "radar_values"}
-        or src.get("series_role") == "fit"
+        or src.get("series_role") in ("fit", "fit_component")
         or dependency
         and not dependency["observed"]
     ):

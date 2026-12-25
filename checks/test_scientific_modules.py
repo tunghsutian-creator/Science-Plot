@@ -458,3 +458,35 @@ def test_vgp_arc_length_and_sparse_markers(tmp_path, count):
     else:
         assert 3 < len(a) < count and a[1] != b[1]
         assert all(indices[0] == 0 and indices[-1] == count - 1 for indices in (a, b))
+
+
+def test_fit_component_is_explicit_and_independent_of_label(tmp_path):
+    from sciplot_core.current.observations import measured_sources, views
+
+    roles = {
+        "Measured": "data",
+        "Real peak": "data",
+        "Fit": "fit",
+        "Baseline": "baseline",
+        "Component I": "fit_component",
+    }
+    data = "Sample,Condition,Temperature (°C),Heat flow (W/g)\n" + "".join(
+        f"A,{c},10,{n}\nA,{c},20,{2 * n}\n" for c in roles for n in [2 if c == "Fit" else 1]
+    )
+    groups = [dict(table="p", samples=["A"], condition=c, series_role=r) for c, r in roles.items()]
+    style = dict(
+        STYLES["A"],
+        conditions=dict(
+            zip(roles, ["#333333", "#776611", "#dc4545", "#999999", "#335599"], strict=True)
+        ),
+    )
+    _, (fig,) = make(
+        tmp_path,
+        {"p": data},
+        [dict(name="Model", groups=groups, rule_id="dsc_curve")],
+        {"A": style},
+    )
+    layer = fig["spec"]["views"][0]["layers"][-1]
+    assert layer["role"] == "fit" and layer["marks"][0]["style"]["line_style"] == "dashed"
+    assert len(list(measured_sources(fig))) == 2
+    assert sum(len(items) for _, items in views(fig)) == 2
