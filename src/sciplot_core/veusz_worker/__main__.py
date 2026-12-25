@@ -9,6 +9,23 @@ from sciplot_core.studio_core.runtime import load_renderer
 from .managed import render_panel_pdf, measure_panel
 
 
+def dispatch(job, folder):
+    op = job.get("op", "render")
+    if op == "measure":
+        return measure_panel(folder / "current.json")
+    if op == "render":
+        return render_panel_pdf(
+            folder / "current.json",
+            folder / "figure.pdf",
+            tiff_300=folder / "figure.tiff" if job["tiff"] else None,
+            watch=job.get("watch"),
+            svg=job.get("svg"),
+        )
+    from .pdf_ops import perform
+
+    return perform(folder, job)
+
+
 def main():
     load_renderer()
     from PyQt6.QtWidgets import QApplication
@@ -19,22 +36,17 @@ def main():
             job = decode_json(line)
             folder = Path(job["directory"])
             try:
-                result = (
-                    measure_panel(folder / "current.json")
-                    if job.get("measure")
-                    else render_panel_pdf(
-                        folder / "current.json",
-                        folder / "figure.pdf",
-                        tiff_300=folder / "figure.tiff" if job["tiff"] else None,
-                        watch=job.get("watch"),
-                        svg=job.get("svg"),
-                    )
-                )
+                result = dispatch(job, folder)
                 status = b"+"
             except NativeCategoryOmission as exc:
                 result = dict(
                     kind=exc.reason_code, axis=exc.axis, missing=exc.missing, ir_hash=exc.ir_hash
                 )
+                status = b"-"
+            except ValueError as exc:
+                if job.get("op", "render") in ("render", "measure"):
+                    raise
+                result = dict(error=str(exc))
                 status = b"-"
             with (folder / "receipt.json").open("xb") as stream:
                 stream.write(encode_json_line(result))

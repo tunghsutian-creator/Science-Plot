@@ -165,9 +165,6 @@ class Sidecar(ThreadingHTTPServer):
     daemon_threads = False
 
     def __init__(self, path, port=0):
-        from PyQt6.QtWidgets import QApplication
-
-        self.app = QApplication.instance() or QApplication([])
         self.transition = threading.RLock()
         self.study_epoch = uuid4().hex
         self.study, self.title = checked_study(path)
@@ -234,8 +231,7 @@ class Sidecar(ThreadingHTTPServer):
     def server_close(self):
         self.stopped.set()
         super().server_close()
-        with previews.paint_lock:
-            self.renderer.close()
+        self.renderer.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -346,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 if "viewport" in query:
                     (region,) = query["viewport"]
                     viewport = [int(n) for n in region.split(",")]
-                    return self.send(200, exports.pdf_view(raw, viewport), "image/png")
+                    return self.send(200, self.server.renderer.pdf_view(raw, viewport), "image/png")
                 return self.send(200, raw, "application/pdf")
         self.send_error(404)
 

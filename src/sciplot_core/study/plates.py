@@ -112,7 +112,7 @@ def svg(items, panels, spec):
     return ET.tostring(page, encoding="utf-8", xml_declaration=True)
 
 
-def pdf(items, panels, spec):
+def pdf(items, panels, spec, renderer=None):
     def dictionary(**fields):
         return DictionaryObject({NameObject("/" + k): v for k, v in fields.items()})
 
@@ -167,7 +167,9 @@ def pdf(items, panels, spec):
         labels.append((label, *plate_labels.position(spec, x, y)))
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
-    overlay = form_object("Labels", plate_labels.layer(spec, labels, width(items) * PT, top))
+    overlay = form_object(
+        "Labels", plate_labels.layer(spec, labels, width(items) * PT, top, renderer)
+    )
     layer("labels", [f"1 0 0 1 0 {top - float(overlay.top):.6f} cm /Labels Do"])
     groups = ArrayObject(props.values())
     writer.root_object[NameObject("/OCProperties")] = dictionary(

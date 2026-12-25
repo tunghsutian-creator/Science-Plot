@@ -11,7 +11,8 @@ import json
 from select import select
 import subprocess
 import sys
-from tempfile import TemporaryFile
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
 
 from sciplot_core import __version__
 from sciplot_core.foundation.file_hashing import file_sha256
@@ -81,6 +82,7 @@ class _RenderCache:
 
 
 _CACHE = _RenderCache()
+_TILES = _RenderCache(16 * 1024 * 1024)
 
 
 def _restore(payload, ir, workspace, tiff):
@@ -156,6 +158,7 @@ class Renderer:
             self.log.close()
             raise
         self.starts += 1
+        self._jobs = 0
 
     def _failure(self, detail):
         self.log.seek(max(0, self.log.tell() - 1600))
@@ -220,8 +223,6 @@ class Renderer:
             else:
                 self.cache_hits += 1
             self.panels += 1
-            if (self.panels - self.cache_hits) % self.limit == 0 and payload is None:
-                self.close()
             return result
         except BaseException:
             # Reap the private worker before removing the interrupted panel directory.
@@ -235,8 +236,6 @@ class Renderer:
 
     def measure(self, ir):
         """Submit one isolated native measurement. Never populate the export cache."""
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
 
         with self.lease, TemporaryDirectory() as folder:
             workspace = Path(folder)
@@ -252,28 +251,23 @@ class Renderer:
                 ):
                     raise RenderError("Native measurement does not match the input IR.")
                 self.panels += 1
-                if (self.panels - self.cache_hits) % self.limit == 0:
-                    self.close()
                 return result["publication_qa"]
             except BaseException:
                 self._stop(abort=True)
                 raise
 
     def _paint(self, ir, workspace, tiff, watch, svg, *, measure=False):
+        return self._exchange(
+            workspace,
+            dict(op="measure" if measure else "render", tiff=tiff, watch=watch, svg=svg),
+            ir,
+        )
+
+    def _exchange(self, workspace, job, ir=None):
         self.prepare()
         proc = self.process
         try:
-            proc.stdin.write(
-                encode_json_line(
-                    {
-                        "directory": str(workspace),
-                        "tiff": tiff,
-                        "watch": watch,
-                        "svg": svg,
-                        "measure": measure,
-                    }
-                )
-            )
+            proc.stdin.write(encode_json_line(dict(job, directory=str(workspace))))
             proc.stdin.flush()
         except BrokenPipeError as exc:
             raise self._failure("Native renderer stopped.") from exc
@@ -283,7 +277,12 @@ class Renderer:
         if status not in (b"+", b"-"):
             raise self._failure("Native export failed.")
         result = json.loads((workspace / "receipt.json").read_bytes())
+        self._jobs += 1
+        if self._jobs >= self.limit:
+            self.close()
         if status == b"-":
+            if ir is None:
+                raise RenderError(result["error"])
             if (
                 result.get("kind") != NativeCategoryOmission.reason_code
                 or result.get("ir_hash") != ir["ir_hash"]
@@ -295,6 +294,63 @@ class Renderer:
                 raise RenderError("Native failure receipt does not match the plot.")
             raise NativeCategoryOmission(result["axis"], result["missing"], ir["ir_hash"])
         return result
+
+    def pdf_job(self, op, inputs=(), **options):
+        """Use numbered private slots. Only the digest of the manifest goes over stdin."""
+        with self.lease, TemporaryDirectory() as folder:
+            root = Path(folder)
+            hashes = []
+            for index, raw in enumerate(inputs):
+                hashes.append(sha256(raw).hexdigest())
+                (root / f"{index}.pdf").write_bytes(raw)
+            manifest = encode_json_line(dict(op=op, options=options, inputs=hashes))
+            (root / "request.json").write_bytes(manifest)
+            seal = sha256(manifest).hexdigest()
+            try:
+                result = self._exchange(root, dict(op=op, sha256=seal))
+                path = root / "output"
+                if path.is_symlink() or result["request"] != seal:
+                    raise RenderError("Unexpected PDF worker receipt.")
+                data = path.read_bytes()
+                if not data or sha256(data).hexdigest() != result["sha256"]:
+                    raise RenderError("PDF worker output changed.")
+                return data, result["info"]
+            except BaseException:
+                self._stop(abort=True)
+                raise
+
+    def pdf_view(self, pdf_bytes, viewport):
+        if (
+            not isinstance(viewport, (tuple, list))
+            or len(viewport) != 6
+            or any(type(n) is not int for n in viewport)
+        ):
+            raise ValueError("Invalid PDF viewport.")
+        key = sha256(pdf_bytes).digest(), tuple(viewport)
+        with _TILES.flight(key):
+            hit = _TILES.get(key)
+            if hit:
+                return hit[0]
+            raw, _ = self.pdf_job("pdf_png", [pdf_bytes], viewport=viewport)
+            _TILES.put(key, (raw,))
+            return raw
+
+    def panel_png(self, pdf_bytes, width_mm, height_mm):
+        return self.pdf_job(
+            "pdf_png",
+            [pdf_bytes],
+            width_px=round(width_mm * 10),
+            height_px=round(height_mm * 10),
+            exact=True,
+        )[0]
+
+    def pdf_tiff(self, pdf_bytes, width_mm, height_mm):
+        return self.pdf_job("pdf_tiff", [pdf_bytes], width=width_mm, height=height_mm)[0]
+
+    def plate_labels_pdf(self, spec, labels, width_pt, height_pt):
+        return self.pdf_job(
+            "plate_labels", spec=spec, labels=labels, width=width_pt, height=height_pt
+        )[0]
 
     @staticmethod
     def _validate(result, ir, workspace, tiff, svg=None):

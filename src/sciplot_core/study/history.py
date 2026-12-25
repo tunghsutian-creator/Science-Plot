@@ -90,14 +90,13 @@ def preview(study, key, name, renderer):
     fig = previews.panels(doc)[name]
     slug = _panel_slug(fig, doc)
     path = study.path(f".sciplot/cache/hist-{key}-{slug}.png", ".sciplot", exists=False)
-    with previews.paint_lock:
-        if path.exists():
-            return path.read_bytes()
-        _, image, _ = previews.render(study, doc, fig, renderer)
-        with study.locked():
-            if (study.meta / "history" / (key + ".sciplot")).is_file():
-                install(study.meta, {path: image})
-        return image
+    if path.exists():
+        return path.read_bytes()
+    _, image, _ = previews.render(study, doc, fig, renderer)
+    with study.locked():
+        if not path.exists() and (study.meta / "history" / (key + ".sciplot")).is_file():
+            install(study.meta, {path: image})
+    return image
 
 
 def diff(study, key, name):

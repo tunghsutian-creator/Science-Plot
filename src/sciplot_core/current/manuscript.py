@@ -553,9 +553,9 @@ def run(
                         "table",
                     ]
                 )
-                proof(stage, records, base, review, references=reports)
+                proof(stage, records, base, review, references=reports, renderer=renderer)
         else:
-            proof(stage, records, None, references=reports)
+            proof(stage, records, None, references=reports, renderer=renderer)
         state = dict(
             format="sciplot-manuscript-3",
             workbook_schema=workbook.SCHEMA,

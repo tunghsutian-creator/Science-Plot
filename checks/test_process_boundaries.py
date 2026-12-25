@@ -1,0 +1,84 @@
+"""Exercise real protocol callbacks in a fresh interpreter, isolated from test Qt imports."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+
+@pytest.mark.parametrize("mode", ["serve", "mcp"])
+def test_control_process_has_no_qt(tmp_path, study_home, mode):
+    from test_workbench_3_0 import op, seed
+
+    entry = seed(tmp_path)
+    op(tmp_path, "accept", proposal_id=entry["proposal_id"])
+    subprocess.run([sys.executable, "-B", __file__, mode, str(tmp_path)], check=True, timeout=100)
+
+
+def exercise(mode, path):
+    from sciplot_core.study import mcp
+    from sciplot_core.plot_backends.managed import Renderer
+    from test_study_workbench import request, running
+
+    assert "PyQt6" not in sys.modules
+    if mode == "serve":
+        with running(path) as server:
+
+            def fetch(job):
+                route, data = job
+                with request(server, route, data) as response:
+                    assert response.status == 200
+                    raw = response.read()
+                    if "viewport" in route:
+                        assert raw.startswith(b"\x89PNG")
+                        return raw
+                    return json.loads(raw)
+
+            state = fetch(("state", None))
+            base = dict(
+                base_generation=state["generation"], base_grid_hash=state["grid_hash"], group="Fig1"
+            )
+            base["base_grid_hash"] = fetch(
+                ("plate", dict(**base, cells=[dict(kind="panel", panel="Fig1a", col=0, row=0)]))
+            )["grid_hash"]
+            jobs = [
+                ("state", None),
+                ("plate/export", base),
+                ("export", dict(formats=["pdf", "tiff"])),
+            ] + [(f"pdf/Fig1a.pdf?viewport=2400,2200,{i},0,600,550", None) for i in (0, 50, 200, 0)]
+            with ThreadPoolExecutor(6) as pool:
+                results = list(pool.map(fetch, jobs))
+            assert results[-1] == results[-4]
+            assert (Path(results[2]["path"]) / "plates/Figure1.tiff").is_file()
+    else:
+        with Renderer() as worker:
+
+            def tile(x):
+                return mcp.call(
+                    path,
+                    worker,
+                    dict(
+                        name="sciplot_app",
+                        arguments=dict(
+                            paper=str(path),
+                            action="pdf_view",
+                            panel="Fig1a",
+                            viewport=[1200, 1100, x, 0, 200, 200],
+                        ),
+                    ),
+                )
+
+            with ThreadPoolExecutor(4) as pool:
+                results = list(pool.map(tile, [0, 40, 80, 0]))
+            assert all(not r.get("isError") and "data:image/png" in str(r) for r in results), (
+                results
+            )
+            assert results[0] == results[-1]
+    assert "PyQt6" not in sys.modules
+
+
+if __name__ == "__main__":
+    exercise(sys.argv[1], Path(sys.argv[2]))

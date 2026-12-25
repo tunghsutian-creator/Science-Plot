@@ -179,7 +179,7 @@ def action(study, worker, args):
         return vector(study, worker, args["panel"], args.get("vector_cursor"), expected)
     if op == "pdf_view":
         data = exports.panel_pdf(study, args["panel"], expected)
-        raw = exports.pdf_view(data, args["viewport"])
+        raw = worker.pdf_view(data, args["viewport"])
         return dict(src="data:image/png;base64," + b64encode(raw).decode())
     if op == "image":
         name = args["panel"]

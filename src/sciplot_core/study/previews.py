@@ -15,7 +15,7 @@ from sciplot_core.studio_core.svg_markers import upgrade
 from .state import install, read
 from sciplot_core.plot_backends.managed import RendererPool
 
-paint_lock = RLock()
+_receipt_lock = RLock()
 SEAL_PREFIX = b"\n<!--sciplot:"
 
 
@@ -31,7 +31,7 @@ def check_receipt(fig, receipt):
     else:
         valid = figure.compile_plot(fig)["ir_hash"] == key[1]
         if valid:
-            with paint_lock:
+            with _receipt_lock:
                 if len(_verified) >= 512:
                     _verified.clear()
                 _verified.add(key)
@@ -57,27 +57,12 @@ def pdf_path(study, doc, fig):
     return study.path("figures/" + _panel_slug(fig, doc) + ".pdf", "figures", exists=False)
 
 
-def png(root, slug, fig):
-    from PyQt6.QtWidgets import QApplication
-    from sciplot_core.current.proof import panel_image
-
-    _app = QApplication.instance() or QApplication([])
+def png(renderer, raw, fig):
     width, height = map(float, panel_size(fig).split("x"))
-    image = panel_image(root, slug, round(width * 10), round(height * 10), exact=True)
-    return encode_png(image)
+    return renderer.panel_png(raw, width, height)
 
 
-def encode_png(image):
-    from PyQt6.QtCore import QBuffer, QIODevice
-
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not image.save(buffer, "PNG"):
-        raise ValueError("Cannot encode panel preview.")
-    return bytes(buffer.data())
-
-
-def cached(study, doc, fig, entry, repair):
+def cached(study, renderer, doc, fig, entry, repair):
     path = pdf_path(study, doc, fig)
     if not path.is_file():
         return None
@@ -89,8 +74,7 @@ def cached(study, doc, fig, entry, repair):
     cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
     image = cache.read_bytes() if cache.is_file() and not cache.is_symlink() else b""
     if sha(image) != entry["png_sha256"]:
-        with paint_lock:
-            image = png(study.root, path.stem, fig)
+        image = png(renderer, raw, fig)
         if sha(image) != entry["png_sha256"]:
             raise ValueError("Check the PDF before regenerating its preview.")
         if repair:
@@ -105,7 +89,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
             [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
         ):
             check_receipt(fig, entry)
-            if hit := cached(study, doc, fig, entry, repair):
+            if hit := cached(study, renderer, doc, fig, entry, repair):
                 return hit
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, media, print_review
@@ -136,8 +120,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
             (target / "figure.tiff").replace(tiff)
         if vector:
             (target / "figure.svg").replace(vector)
-        with paint_lock:
-            image = png(root, "figure", fig)
+        image = png(renderer, raw, fig)
     from sciplot_core.plot_grammar.current_view import crossing_warnings
 
     evidence = dict(
@@ -169,16 +152,8 @@ def sync(study, renderer):
 
 
 def batch(renderer, names, task):
-    from PyQt6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication([])
-    pool = RendererPool(renderer.workers)
-    try:
-        with renderer.batch_lock:
-            return pool.map(names, task, parent=renderer)
-    finally:
-        # Keep the application alive until all per-thread PDF readers are gone.
-        del app
+    with renderer.batch_lock:
+        return RendererPool(renderer.workers).map(names, task, parent=renderer)
 
 
 def ensure(study, renderer, name=None, *, repair=False, expected=None):
@@ -228,7 +203,7 @@ def preview(study, renderer, name, expected=None):
         if receipt:
             check_receipt(fig, receipt)
         if study.view:
-            if receipt and (hit := cached(study, doc, fig, receipt, False)):
+            if receipt and (hit := cached(study, renderer, doc, fig, receipt, False)):
                 return hit[1]
             raise project.Conflict(f"{name} 缺少已核验的历史预览，请恢复原始 PDF。")
         if receipt:
