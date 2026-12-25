@@ -13,7 +13,7 @@ def peak_layers(views: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {
         layer["id"]: layer
         for view in views
-        if "display_stack" not in view
+        if "display_stack" not in view and "waterfall" not in view
         for layer in view["layers"]
         if layer.get("visible", True)
         and layer["role"] == "measurement"
@@ -28,7 +28,7 @@ def resolve_display_curves(
 ) -> dict[str, Any]:
     result = {}
     for view in views:
-        if "display_stack" in view:
+        if "display_stack" in view or "waterfall" in view:
             result.update(_stacked_curves(view, datasets))
     return result
 
@@ -60,25 +60,39 @@ def _stacked_curves(view: dict[str, Any], datasets: dict[str, dict[str, Any]]) -
 
     records = []
     for layer in view["layers"]:
-        if layer["role"] == "guide":
+        if layer["role"] == "guide" or ("waterfall" in view and not layer.get("visible", True)):
             continue
         columns = datasets[layer["dataset_id"]]["columns"]
         x_column, y_column = (layer["mappings"][channel] for channel in ("x", "y"))
         records.append(
             (layer, x_column, y_column, columns[x_column]["values"], columns[y_column]["values"])
         )
-    responses = stack_display_responses(
-        [
-            tuple(
-                float("nan") if xv is None or yv is None else yv
-                for xv, yv in zip(x, y, strict=True)
-            )
-            for _, _, _, x, y in records
+    if "waterfall" in view:
+        wf = view["waterfall"]
+        values = [v for *_, ys in records for v in ys if v is not None]
+        if len(records) < 2 or not values or max(values) <= min(values):
+            raise ValueError("Waterfall needs two visible curves and a positive intensity span.")
+        step = (max(values) - min(values)) * wf.get("offset_fraction", 0.85)
+        responses = [
+            [
+                None if v is None else v + step * (len(records) - i - 1 if wf.get("reverse") else i)
+                for v in ys
+            ]
+            for i, (*_, ys) in enumerate(records)
         ]
-    )
+    else:
+        responses = stack_display_responses(
+            [
+                tuple(
+                    float("nan") if xv is None or yv is None else yv
+                    for xv, yv in zip(x, y, strict=True)
+                )
+                for _, _, _, x, y in records
+            ]
+        )
     group_hash = canonical_json_sha256(
         {
-            "policy": view["display_stack"],
+            "policy": view.get("waterfall", view.get("display_stack")),
             "members": [
                 {"layer_id": layer["id"], "dataset_id": layer["dataset_id"], "x": x, "y": y}
                 for layer, _, _, x, y in records

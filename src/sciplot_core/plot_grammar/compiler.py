@@ -323,6 +323,11 @@ def _project_views(spec, scales, scopes, resolver):
             "id": view["id"],
             "panel_label": view["panel_label"],
             **({"media": view["media"]} if "media" in view else {}),
+            **{
+                k: view[k]
+                for k in ("decorations", "waterfall", "contour", "closed_lines", "highlights")
+                if k in view
+            },
             **({"coordinate": view["coordinate"]} if "coordinate" in view else {}),
             "container": resolve_container(view, resolver.binding),
             "panel_label_style": resolver.resolve(
@@ -372,7 +377,7 @@ def _project_views(spec, scales, scopes, resolver):
                     index=series_index,
                 )
             result["layers"].append(resolved)
-        if spec.get("publication_spacing") and "composite" not in spec:
+        if spec.get("publication_spacing"):
             _curve_depth(result["layers"])
         views.append(result)
     return views, flat_axes
@@ -419,7 +424,6 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
             first,
             any(g["visible"] for g in composite),
             contract_value("canvas.width_mm", resolver.binding),
-            spec.get("composite"),
         )
     if "spokes" in first:
         resolver.resolve("radar:outline", "line", scopes, {})
@@ -683,7 +687,6 @@ def _compile_projected(
         },
         "datasets": datasets,
         **({"resources": spec["resources"]} if "resources" in spec else {}),
-        **({"composite": spec["composite"]} if "composite" in spec else {}),
         "scales": [
             {key: deepcopy(value) for key, value in scale.items() if key != "domain_rule"}
             for scale in spec["scales"]

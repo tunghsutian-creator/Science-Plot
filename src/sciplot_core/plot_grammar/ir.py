@@ -22,6 +22,7 @@ from .schema import (
     media_schema,
     RESOURCES,
     coordinate_schema,
+    primitives,
     container_schema,
     guide_schema,
     layer_schema,
@@ -49,6 +50,8 @@ def ir_schema() -> dict[str, Any]:
             "panel_label_style": style_schema("annotation", resolved=True),
             "media": media_schema(),
             "coordinate": coordinate_schema(),
+            **primitives(),
+            "color_key": {"type": "object"},
             "container": container_schema(resolved=True),
             "axes": {"type": "array", "items": axis_schema(resolved=True)},
             "layers": {"type": "array", "minItems": 1, "items": layer_schema(resolved=True)},
@@ -90,9 +93,7 @@ def ir_schema() -> dict[str, Any]:
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
         "style_provenance": {"type": "object"},
-        "composite": {"type": "object"},
     }
-    fields["color_key"] = {"type": "object"}
     fields["display_curves"] = {
         "type": "object",
         "propertyNames": IDENTIFIER,
@@ -137,9 +138,7 @@ def ir_schema() -> dict[str, Any]:
                 "rendering_contract",
                 "composition_policy",
                 "style_provenance",
-                "composite",
                 "display_curves",
-                "color_key",
                 "scalar_grids",
             }
         ],
@@ -239,7 +238,7 @@ def _axis_binding(axis, view, scales, bound, result):
 
 def _view_layers(view, scales, layers, ids, result):
     ids.append(view["id"])
-    if "display_stack" in view:
+    if "display_stack" in view or "waterfall" in view:
         validate_stack_view(view, scales)
     bound = set()
     for layer in view["layers"]:

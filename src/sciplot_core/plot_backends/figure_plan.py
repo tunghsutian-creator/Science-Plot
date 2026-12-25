@@ -445,7 +445,13 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             # Box observations sit over the fill, unlike background replicates.
             for mark in marks if any(m["type"] == "boxplot" for m in marks) else reversed(marks):
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
-        if "coordinate" in view or "composite" in ir or "break_axis" in panel:
+        if {
+            "coordinate",
+            "decorations",
+            "waterfall",
+            "color_key",
+            "highlights",
+        } & view.keys() or "break_axis" in panel:
             from .composite import ornaments
 
             ornaments(ir, view, panel, graph_nodes, page_foreground)

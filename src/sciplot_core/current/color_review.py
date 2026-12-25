@@ -103,7 +103,7 @@ def review(fig, doc):
                     if field.endswith("color")
                 }
                 if channels:
-                    if layer["dataset_id"] != fig.get("composition", {}).get("field"):
+                    if layer["dataset_id"] != view.get("contour", {}).get("binding_id"):
                         soft.extend(
                             palette.check(
                                 view, layer, mark, style, resolver.trace[mark["id"]], channels, src

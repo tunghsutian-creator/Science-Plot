@@ -77,14 +77,6 @@ def matches(cols, i, record):
 def pending(doc):
     issues = []
     for f in doc["figures"]:
-        for key, rule in f.get("composition", {}).get("dependencies", {}).items():
-            if any(
-                project.digest(f["datasets"][sid]["columns"]) != expected
-                for sid, expected in rule["inputs"].items()
-            ):
-                issues.append(
-                    dict(name=f["name"], plot_id=f["plot_id"], method=rule["method"], layer=key)
-                )
         for src in f["sources"]:
             for category, r in src.get("statistics", src.get("box_review", {})).items():
                 i = src["categories"].index(category)

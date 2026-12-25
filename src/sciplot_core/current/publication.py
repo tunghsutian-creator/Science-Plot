@@ -135,7 +135,7 @@ def panel_data(panel, evidence):
         "script": fig["script"],
         "datasets": fig["datasets"],
         **{k: fig[k] for k in ("bindings", "sample_contract", "statistics") if k in fig},
-        **{k: state[k] for k in ("panel_size", "reference_lines", "composition") if k in state},
+        **{k: state[k] for k in ("panel_size", "reference_lines") if k in state},
         "series": state["series"],
         "axes": state["axes"],
     }

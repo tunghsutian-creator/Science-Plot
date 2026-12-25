@@ -18,7 +18,7 @@ from . import project, preferences
 from .panel import (
     candidate_widths,
     panel_size,
-    render_data,
+    references,
     set_references,
     set_size,
     set_presentation,
@@ -242,48 +242,52 @@ def fit(fig, *, auto_columns=False):
             f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
         )
     for view in fitted["views"]:
-        view["layers"] = [item for item in view["layers"] if not item["id"].startswith("aux:")]
-    fitted.pop("composite", None)
+        view["layers"] = [
+            item
+            for item in view["layers"]
+            if not item["id"].startswith(("aux:", "layer:reference:"))
+        ]
     fig["spec"] = fitted
     return warnings
 
 
 def token(figure):
+    # Sample and specimen identity are already sealed in the scientific source.
+    spec = figure["spec"]
+    visible = dict(
+        spec,
+        views=[
+            dict(
+                v,
+                layers=[
+                    {
+                        k: value
+                        for k, value in layer.items()
+                        if k not in ("sample_id", "specimen_id")
+                    }
+                    for layer in v["layers"]
+                ],
+            )
+            for v in spec["views"]
+        ],
+    )
     return {
         "plot_id": figure["plot_id"],
         "revision": figure["revision"],
         "authority": "managed",
         "scientific_hash": project.digest(
             [
+                figure["rule_id"],
                 figure["datasets"],
                 figure["sources"],
                 figure["statistics"],
                 figure["bindings"],
                 figure["script"],
-            ]
-            if "bindings" in figure
-            else [
-                figure["rule_id"],
-                figure["datasets"],
-                figure["sources"],
-                figure["script"],
-                [
-                    [scale["dimension"], scale["quantity"], scale["unit"]]
-                    for scale in figure["spec"]["scales"]
-                ],
+                [[s["dimension"], s["quantity"], s["unit"]] for s in figure["spec"]["scales"]],
             ]
         ),
         "presentation_hash": project.digest(
-            [figure["spec"], figure["sample_contract"], figure.get("fixed_width_mm")]
-            if "bindings" in figure
-            else [
-                figure["spec"],
-                figure.get("reference_lines", []),
-                figure.get("fixed_width_mm"),
-                *([figure["composition"]] if "composition" in figure else []),
-            ]
-            if "composition" in figure or "reference_lines" in figure or "fixed_width_mm" in figure
-            else figure["spec"]
+            [visible, figure["sample_contract"], figure.get("fixed_width_mm")]
         ),
     }
 
@@ -339,7 +343,6 @@ def summary(fig, *, full=False):
         )
     return {
         **{k: fig[k] for k in ("recipe_origin", "style_origin") if k in fig},
-        **({"composition": fig["composition"]} if "composition" in fig else {}),
         "name": fig["name"],
         "rule_id": fig["rule_id"],
         **identity,
@@ -352,13 +355,13 @@ def summary(fig, *, full=False):
         "width_mm": spec["layout"]["width_mm"],
         "height_mm": spec["layout"].get("height_mm", 55.0),
         "panel_size": panel_size(fig),
-        **({"reference_lines": fig["reference_lines"]} if "reference_lines" in fig else {}),
+        **({"reference_lines": refs} if (refs := references(fig)) else {}),
         **(
             {k: fig[k] for k in ("bindings", "sample_contract", "statistics") if k in fig}
             if full
             else {}
         ),
-        **({"figure_spec": spec, "datasets": render_data(fig)} if full else {}),
+        **({"figure_spec": spec, "datasets": fig["datasets"]} if full else {}),
     }
 
 
@@ -623,9 +626,10 @@ def build(req, doc, cache, *, link=None, component=False):
     contract = active(doc, cache)
     name, rule = rule_for(req.get("rule_id"))
     if name == "composite_plot":
-        from .composite import build_composite
+        from .composite import desugar_composite
+        from .view_graph import assemble_views
 
-        return build_composite(req, doc, cache, contract, rule)
+        return assemble_views(desugar_composite(req), doc, cache)
     req, floor = _drawing_request(req, name, rule, link)
     data, records, coords, cats = measurements(req, name, rule, cache)
     kind = _mark_kind(req, rule, link, cats)
@@ -677,6 +681,8 @@ def build(req, doc, cache, *, link=None, component=False):
 
 
 def _finish_figure(fig, req, doc, link, origin):
+    from .view_graph import bind_series
+
     set_presentation(sole_view(fig["spec"]), req)
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
@@ -686,6 +692,7 @@ def _finish_figure(fig, req, doc, link, origin):
         from .paper_style import style_panel
 
         style_panel(fig, doc["paper"]["samples"], link)
+    bind_series(fig, doc)
     if "panel_size" in req:
         set_size(fig, req["panel_size"])
     try:

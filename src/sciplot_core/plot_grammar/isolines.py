@@ -207,26 +207,30 @@ def field(cols, options):
 
 def contour_parts(ir, *, check=False):
     """Only data vertices enter the IR. Check each sealed part against the source mesh."""
-    field_id = ir.get("composite", {}).get("field")
-    key = None
     for view in ir["views"]:
+        options = view.get("contour")
+        key = None
         for layer in view["layers"]:
             parts = {}
-            if field_id and layer["dataset_id"] == field_id:
-                opt = ir["composite"]["paths"][field_id]
-                fills, lines, key = field(ir["datasets"][field_id]["columns"], opt)
+            if options and options["binding_id"] == layer["binding_id"]:
+                source = ir["datasets"][layer["dataset_id"]]["columns"]
+                cols = {k: source[layer["mappings"][k]] for k in "xy"}
+                fills, lines, key = field(dict(cols, z=source["z"]), options)
+                key.update(view_id=view["id"])
                 parts["line"] = [dict(points=list(map(list, line))) for line in lines]
                 parts["polygon"] = [
                     dict(points=list(map(list, ring)), color=color)
                     for ring, color in reversed(fills)
                 ]
-            for m in layer["marks"]:
-                expect = parts.get(m["type"])
-                if check and m.get("parts") != expect:
+            for mark in layer["marks"]:
+                expected = parts.get(mark["type"])
+                if check and mark.get("parts") != expected:
                     raise ValueError("Contour projection differs from its source mesh.")
-                if not check and expect is not None:
-                    m["parts"] = expect
-    if check and ir.get("color_key") != key:
-        raise ValueError("Color key differs from its scalar field.")
-    if not check and key:
-        ir["color_key"] = key
+                if not check and expected is not None:
+                    mark["parts"] = expected
+        if options and key is None:
+            raise ValueError("Contour binding must belong to this view.")
+        if check and view.get("color_key") != key:
+            raise ValueError("Color key differs from its scalar field.")
+        if not check and key:
+            view["color_key"] = key

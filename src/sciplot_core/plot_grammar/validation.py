@@ -349,7 +349,7 @@ def _domain_rules(spec: dict[str, Any], *, pending_domains: bool) -> None:
                     )
     scales = {scale["id"]: scale for scale in spec["scales"]}
     for view in spec["views"]:
-        if "display_stack" in view:
+        if "display_stack" in view or "waterfall" in view:
             from .display import validate_stack_view
 
             _check(

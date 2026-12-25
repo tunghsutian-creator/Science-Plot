@@ -268,6 +268,19 @@ def solve_layout(
         heights = _allocate(
             height - margin["top"] - margin["bottom"] - (rows - 1) * y_gap, layout["row_weights"]
         )
+    # Shared stacks weight drawable spans, leaving axis gutters in physical units.
+    for sizes, edges, weights, dimension in (
+        (widths, horizontal, layout["column_weights"], "y"),
+        (heights, vertical, layout["row_weights"], "x"),
+    ):
+        if (
+            len(sizes) > 1
+            and len(layout["cells"]) == len(sizes)
+            and all(dimension in by_id[c["view_id"]].get("align", []) for c in layout["cells"])
+        ):
+            fixed = [sum(e.values()) for e in edges]
+            spans = _allocate(sum(sizes) - sum(fixed), weights)
+            sizes[:] = [n + g for n, g in zip(spans, fixed, strict=True)]
     panels = []
     for cell in layout["cells"]:
         row, column, view_id = cell["row"], cell["column"], cell["view_id"]

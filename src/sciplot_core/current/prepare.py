@@ -481,3 +481,95 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             }
         )
     return data, records, shared, categories
+
+
+def refresh_series(f, src, change, cache):
+    """Use the exact stored column names, units and row policies; never infer new channels."""
+    from . import project
+    from sciplot_core.plot_grammar.views import layers as all_layers
+
+    ds = f["datasets"][src["dataset_id"]]
+    ref = ds["provenance"]["sources"][0]
+    rows = ref["table_selection"]
+    path = src["file"]
+    table = snapshot(change["source"], rows["sheet"], cache)
+    if table.sha256 != change["sha256"]:
+        raise project.Conflict(f"{path}: table changed during rebuild.")
+    old = ds["columns"]
+    indices = {}
+    for key, column in old.items():
+        matches = [i for i, name in enumerate(table.headers) if name == column["label"]]
+        if len(matches) != 1:
+            raise ValueError(
+                f"{path}: missing or ambiguous column {column['label']}. Rebind it explicitly."
+            )
+        indices[key] = matches[0]
+    if (unit_row := rows.get("unit_row")) is not None:
+        for key, col in indices.items():
+            value = str(table.rows[unit_row][col] or "").strip()
+            if canonical_unit(value) != old[key]["unit"]:
+                raise ValueError(f"{path} changed unit_row. Rebind the input explicitly.")
+    values, region, categories = dataset(
+        table,
+        indices,
+        {k: c["unit"] for k, c in old.items()},
+        start=rows["data_start_row"],
+        sample_row=rows.get("sample_row"),
+        unit_row=rows.get("unit_row"),
+        categorical="categories" in src,
+        grouped="boxes" in src,
+        single_point=len(old["x"]["values"]) == 1,
+    )
+    if rows.get("sample_row") is not None:
+        identity = rows.get("sample_value", src.get("sample_id", src["sample"]))
+        if region["sample_value"] != identity:
+            raise ValueError(f"{path} changed sample_row. Rebind the input explicitly.")
+    if categories != src.get("categories", []):
+        raise ValueError(f"{path} changed sample order. Rebind the input explicitly.")
+    raw = {}
+    if "raw_y" in src:
+        from sciplot_core.current.prepare import raw_heat_flow
+
+        raw = raw_heat_flow(
+            table, src["raw_y_header"], rows["data_start_row"], values, indices, src["y_quantity"]
+        )
+    if values == old and raw.get("raw_y") == src.get("raw_y"):
+        return False
+    if "y_low" in values and any(
+        not lo <= y <= hi
+        for lo, y, hi in zip(*(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True)
+    ):
+        raise ValueError("Intervals must enclose each observation.")
+    if src.keys() & {
+        "statistics",
+        "boxes",
+        "box_review",
+        "mean_evidence",
+        "radar_values",
+    } or src.get("series_role") in ("fit", "fit_component"):
+        from .geometry import StatisticsPending
+
+        key = src["binding_id"]
+        raise StatisticsPending(
+            f, key, dict(method=src.get("series_role", "external summary")), [key]
+        )
+    src.update(raw)
+    ds["columns"] = values
+    ref.update(
+        sha256=table.sha256,
+        table_selection=region,
+        column_indices=indices,
+        rows=list(range(region["data_start_row"], region["data_end_row"])),
+    )
+    if "z" in values:
+        from sciplot_core.current.figure import grid_values
+
+        mark = next(
+            layer for layer in all_layers(f["spec"]) if layer["dataset_id"] == src["dataset_id"]
+        )["marks"][0]
+        if grid_values(values) != mark["grid"]:
+            raise ValueError("Changing the scalar mesh requires an explicit revision.")
+        if mark.get("automatic_color_range"):
+            z = values["z"]["values"]
+            mark["color_range"] = [min(z), max(z)]
+    return True

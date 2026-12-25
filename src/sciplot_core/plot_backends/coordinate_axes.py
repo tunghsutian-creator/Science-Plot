@@ -10,7 +10,7 @@ from .figure_marks import graph_path, number_unit, scale_name
 def grid(ir, view, frame, graphs, label):
     x, y, w, h = frame
     opt = view.get("coordinate")
-    plan = dict(opt, coordinate=opt["kind"], polar=opt) if opt else ir["composite"]
+    plan = dict(opt, coordinate=opt["kind"], polar=opt)
     if opt and opt["kind"] == "polar":
         plan["radial_title"] = view["axes"][1]["label"]
     style = view["axes"][0]["style"]

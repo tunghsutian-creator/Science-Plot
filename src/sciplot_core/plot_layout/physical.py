@@ -37,22 +37,6 @@ def regions(frame, canvas, margins, first, with_key, column, plan=None):
             top=cy - half,
             bottom=height - cy - half,
         )
-    if plan and "coordinate" in plan:
-        from math import sqrt
-
-        ratio = 2 / sqrt(3) if plan["coordinate"] == "ternary" else 1
-        side_room = 15 if "field" in plan else 0
-        available = width - side_room
-        h = min(height - 17, (available - 18) / ratio)
-        w = h * ratio
-        left = (available - w) / 2
-        top = (height - h) / 2
-        return dict(left=left, right=width - left - w, top=top, bottom=height - h - top), None
-    if plan:
-        if "field" in plan:
-            margins["right"] += 15
-        if plan.get("waterfall", {}).get("labels", "inline") == "right":
-            margins["right"] += 16
     return margins, side
 
 
@@ -76,9 +60,7 @@ def projection(spec, properties, *, view, plot_size=None):
     layout, margins = resolved_layout_input(spec)
     key = any(g["visible"] for g in spec["guides"])
     first = layers[0]
-    margins, _ = regions(
-        frame, layout, margins, first, key, value("canvas.width_mm"), spec.get("composite")
-    )
+    margins, _ = regions(frame, layout, margins, first, key, value("canvas.width_mm"), None)
     from .decorations import extra_title_mm
 
     for axis in view["axes"]:
@@ -159,9 +141,7 @@ def projection(spec, properties, *, view, plot_size=None):
         )
         for j in (2 * i, 2 * i + 1):
             pad[j] = max(pad[j], half_axis + gap + pt * ink)
-    bridges = [
-        d for d in spec.get("composite", {}).get("decorations", []) if d["type"] == "bracket"
-    ]
+    bridges = [d for d in view.get("decorations", []) if d["type"] == "bracket"]
     for bridge in bridges:
         pad[3] = max(pad[3], bridge.get("tip_mm", 1.1) + 3.8)
     result = {

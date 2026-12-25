@@ -151,6 +151,9 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None):
     existing = {
         s["link"]["table"]: s["link"] for f in doc["figures"] for s in f["sources"] if "link" in s
     }
+    existing.update(
+        {s["paper_table"]: {} for f in doc["figures"] for s in f["sources"] if "paper_table" in s}
+    )
     if refreshing and not supplied.keys() <= existing.keys():
         raise ValueError(f"Unknown paper tables: {sorted(supplied.keys() - existing.keys())}")
     saved = doc["paper"].setdefault("tables", {})

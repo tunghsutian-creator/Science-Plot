@@ -271,7 +271,10 @@ def test_new_process_handoff_and_exact_resize(paper):
             [120, 55], abs=0.001
         )
     assert (
-        project.read(paper / "Paper.sciplot")[0]["figures"][1]["reference_lines"][0]["value"] == 1.5
+        project.read(paper / "Paper.sciplot")[0]["figures"][1]["spec"]["views"][0]["decorations"][
+            0
+        ]["value"]
+        == 1.5
     )
 
 

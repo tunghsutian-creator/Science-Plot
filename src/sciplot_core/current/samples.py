@@ -189,12 +189,20 @@ def restyle(edit, request):
     profiles({"samples": styles})
     plots = []
     for fig in doc["figures"]:
-        if not any(
+        old = token(fig)
+        if any(
             "link" in s and any(key in seen for _, key, _ in identities(s)) for s in fig["sources"]
         ):
+            style_panel(fig, styles, restyle=True)
+            from .view_graph import bind_series
+
+            bind_series(fig, doc)
+        elif fig.get("sample_contract"):
+            from .view_graph import restyle_profiles
+
+            restyle_profiles(fig, doc, seen)
+        else:
             continue
-        old = token(fig)
-        style_panel(fig, styles, restyle=True)
         if token(fig) == old:
             continue
         warnings = fit(fig)
@@ -233,6 +241,11 @@ def rebind(edit, request):
         edits.append({**entry, "new_sample_id": value})
         changed[pid] = fig
     for fig in changed.values():
+        if fig["rule_id"] == "multi_view":
+            raise ValueError("Use replace to change a named graph's identities.")
+        from .view_graph import bind_series
+
+        bind_series(fig, doc)
         for src in fig["sources"]:
             counts = Counter(key for _, key, _ in identities(src))
             if any(n > 1 for n in counts.values()):

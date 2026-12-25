@@ -220,5 +220,11 @@ def export(document, ir, names, path):
     finally:
         painter.end()
     path.write_bytes(
-        _document(output.getvalue(), layers, mm, ordered=len(ir["views"]) > 1 or "composite" in ir)
+        _document(
+            output.getvalue(),
+            layers,
+            mm,
+            ordered=len(ir["views"]) > 1
+            or any(v.get("decorations") or v.get("contour") for v in ir["views"]),
+        )
     )

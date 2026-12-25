@@ -107,72 +107,91 @@ def set_references(fig, lines):
     if not isinstance(lines, list):
         raise ValueError("Supply reference_lines as a list.")
     view = sole_view(fig["spec"])
-    layers = data_layers(view)
-    references = []
-    for i, line in enumerate(lines):
+    other = [d for d in view.get("decorations", []) if d["type"] != "rule"]
+    for line in lines:
         if not isinstance(line, dict) or set(line) - {"axis", "value", *_LINE}:
             raise ValueError(
                 "Supply axis, value and optional line_style, line_color and line_width_pt."
             )
-        axis, value = line.get("axis"), line.get("value")
-        if axis not in ("x", "y") or type(value) not in (int, float) or not isfinite(value):
+        value = line.get("value")
+        if (
+            line.get("axis") not in ("x", "y")
+            or type(value) not in (int, float)
+            or not isfinite(value)
+        ):
             raise ValueError("Each reference needs axis x or y and a finite coordinate.")
-        style = {key: line.get(key, default) for key, default in _LINE.items()}
-        references.append(dict(axis=axis, value=value, **style))
-        layers.append(
-            dict(
-                id=f"layer:reference:{i}",
-                dataset_id=f"reference:{i}",
-                binding_id=f"reference:{i}",
-                role="guide",
-                label=f"{axis} = {value}",
-                legend=dict(visible=False, label=""),
-                mappings=dict(x="x", y="y"),
-                mapping_semantics=dict(layers[0]["mapping_semantics"]),
-                x_scale="scale:x",
-                y_scale="scale:y",
-                style={},
-                z_order=len(layers),
-                marks=[
-                    dict(
-                        id=f"reference:{i}:rule",
-                        type="rule",
-                        style=style,
-                        orientation="vertical" if axis == "x" else "horizontal",
-                    )
-                ],
-            )
-        )
-    view["layers"] = layers
-    if references:
-        fig["reference_lines"] = references
+        other.append(dict(_LINE, type="rule", **line))
+    if other:
+        view["decorations"] = other
     else:
-        fig.pop("reference_lines", None)
+        view.pop("decorations", None)
 
 
-def render_data(fig):
-    """Create one row per guide only at the render boundary, never in source tables."""
-    lines = fig.get("reference_lines", [])
-    if not lines:
-        return fig["datasets"]
+def references(fig):
+    return [
+        {k: v for k, v in item.items() if k != "type"}
+        for view in fig["spec"]["views"]
+        for item in view.get("decorations", [])
+        if item["type"] == "rule"
+    ]
+
+
+def render_rules(fig):
+    """Materialize transient guide layers for the native painter and ink audit."""
+    from copy import deepcopy
+
+    spec = fig["spec"]
+    if not references(fig):
+        return spec, fig["datasets"]
+    spec = deepcopy(spec)
     datasets = dict(fig["datasets"])
-    for i, line in enumerate(lines):
-        key = f"reference:{i}"
-        # The rule spans its other dimension. A positive sentinel satisfies
-        # the paired-coordinate contract even on a logarithmic scale.
-        row = {"x": 1.0, "y": 1.0, line["axis"]: line["value"]}
-        columns = {
-            s["dimension"]: dict(label="Reference", unit=s["unit"], values=[row[s["dimension"]]])
-            for s in fig["spec"]["scales"]
-        }
-        origin = dict(
-            source_id=key,
-            sha256=project.digest(row),
-            rows=[1],
-            column_indices=dict(x=0, y=1),
-            table_selection=dict(sheet=None, header_rows=[0], data_start_row=1, data_end_row=2),
-        )
-        datasets[key] = dict(
-            id=key, columns=columns, provenance=dict(sources=[origin], transforms=[])
-        )
-    return datasets
+    scales = {s["id"]: s for s in spec["scales"]}
+    for view in spec["views"]:
+        layers = view["layers"]
+        base = layers[0]
+        for i, line in enumerate(view.get("decorations", [])):
+            if line["type"] != "rule":
+                continue
+            axis, value = line["axis"], line["value"]
+            key = f"reference:{view['id']}:{i}"
+            style = {k: line.get(k, v) for k, v in _LINE.items()}
+            layers.append(
+                dict(
+                    id=f"layer:{key}",
+                    dataset_id=key,
+                    binding_id=key,
+                    role="guide",
+                    label=f"{axis} = {value}",
+                    legend=dict(visible=False, label=""),
+                    mappings=dict(x="x", y="y"),
+                    mapping_semantics=dict(base["mapping_semantics"]),
+                    x_scale=base["x_scale"],
+                    y_scale=base["y_scale"],
+                    style={},
+                    z_order=max(entry["z_order"] for entry in layers) + 1,
+                    marks=[
+                        dict(
+                            id=f"{key}:rule",
+                            type="rule",
+                            style=style,
+                            orientation="vertical" if axis == "x" else "horizontal",
+                        )
+                    ],
+                )
+            )
+            row = {"x": 1.0, "y": 1.0, axis: value}
+            cols = {
+                k: dict(label="Reference", unit=scales[base[k + "_scale"]]["unit"], values=[row[k]])
+                for k in "xy"
+            }
+            origin = dict(
+                source_id=key,
+                sha256=project.digest(row),
+                rows=[1],
+                column_indices=dict(x=0, y=1),
+                table_selection=dict(sheet=None, header_rows=[0], data_start_row=1, data_end_row=2),
+            )
+            datasets[key] = dict(
+                id=key, columns=cols, provenance=dict(sources=[origin], transforms=[])
+            )
+    return spec, datasets

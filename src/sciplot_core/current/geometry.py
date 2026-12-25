@@ -24,7 +24,12 @@ def bind(key, raw, mapping, cache):
             "columns",
             "x_quantity",
             "y_quantity",
+            "raw_y",
             "space",
+            "series_role",
+            "x_unit",
+            "y_unit",
+            "z_unit",
         },
     )
     table = snapshot(raw["source"], raw.get("sheet"), cache)
@@ -49,12 +54,33 @@ def bind(key, raw, mapping, cache):
         or not {"x", "y"} <= indices.keys()
     ):
         raise ValueError("Declare distinct coordinate columns.")
-    only_keys(indices, {"x", "y", "x_end", "y_end", "group_id", "ring_id", "order", "text", "c"})
+    only_keys(
+        indices,
+        {
+            "x",
+            "y",
+            "x_end",
+            "y_end",
+            "group_id",
+            "ring_id",
+            "order",
+            "text",
+            "c",
+            "z",
+            "upper",
+            "y_low",
+            "y_high",
+        },
+    )
     columns = {}
     labels = {}
     for role, j in indices.items():
         name = table.headers[j]
         unit = canonical_unit(header(name)[1] or "")
+        if (declared := raw.get(role + "_unit")) is not None:
+            if unit and unit != canonical_unit(declared):
+                raise ValueError("Unit differs from the selected column.")
+            unit = canonical_unit(declared)
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
         if role in ("group_id", "ring_id", "text"):
@@ -80,9 +106,13 @@ def bind(key, raw, mapping, cache):
     )
     for field in ("statistic_id", "statistic_role", "sample_id"):
         del src[field]
-    for field in ("sample_id", "specimen_id"):
+    for field in ("sample_id", "specimen_id", "series_role"):
         if field in raw:
             src[field] = raw[field]
+    if "raw_y" in raw:
+        from .prepare import raw_heat_flow
+
+        src.update(raw_heat_flow(table, raw["raw_y"], 1, columns, indices, quantity))
     src["dictionaries"] = labels
     src["space"] = raw.get("space", "data")
     if src["space"] not in ("layout", "data"):
@@ -95,6 +125,49 @@ def marks(entry, src, columns, contract):
     for opt in entry["marks"]:
         mark = dict(type=opt) if isinstance(opt, str) else dict(opt)
         kind = mark["type"]
+        if kind == "contour":
+            only_keys(mark, {"type", "levels", "color_range", "triangles", "z_label"})
+            if "z" not in columns or any(v is None for v in columns["z"]["values"]):
+                raise ValueError("Bind the measured z field for each contour vertex.")
+            result.extend(
+                [
+                    dict(type="polygon", style=dict(border_width_pt=0)),
+                    dict(
+                        type="line",
+                        style=dict(line_color="#25252b", line_width_pt=0.4, line_style="solid"),
+                    ),
+                ]
+            )
+            continue
+        if kind in {"bar", "box", "band", "errorbar"}:
+            from .figure import marks as series_marks
+
+            only_keys(mark, {"type", "boxes"} if kind == "box" else {"type"})
+            if kind in {"band", "errorbar"}:
+                if not {"y_low", "y_high"} <= columns.keys() or any(
+                    not lo <= v <= hi
+                    for lo, v, hi in zip(
+                        *(columns[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+                    )
+                ):
+                    raise ValueError("Intervals must enclose the observations.")
+                result.append(
+                    dict(type=kind, style=dict(border_width_pt=0) if kind == "band" else {})
+                )
+            else:
+                if kind == "box":
+                    n = len(mark["boxes"])
+                    if set(columns["x"]["values"]) != set(range(1, n + 1)) or set(
+                        mark["boxes"]
+                    ) != {str(i + 1) for i in range(n)}:
+                        raise ValueError("Use consecutive box positions starting at 1.")
+                    mark["boxes"] = {str(i + 1): mark["boxes"][str(i + 1)] for i in range(n)}
+                result.extend(
+                    series_marks(
+                        "layer:" + entry["binding_id"], mark, kind, columns, {}, contract=contract
+                    )
+                )
+            continue
         only_keys(
             mark,
             {"type", "style"}
@@ -145,6 +218,8 @@ def component(options, bindings, contract, cache):
         },
     )
     data, sources, layers, coords = {}, [], [], {}
+    field = None
+    cats = []
     for entry in options["layers"]:
         key = entry["binding_id"]
         raw = bindings[key]
@@ -161,11 +236,29 @@ def component(options, bindings, contract, cache):
                 quantity=q,
                 unit=unit,
                 scale=options.get(axis + "_scale", "linear"),
-                label=options.get(axis + "_label", q + unit_suffix(unit)),
+                label=options.get(
+                    axis + "_label",
+                    coords[axis]["label"]
+                    if axis in coords
+                    else (header(col["label"])[0] if q in ("abscissa", "ordinate") else q)
+                    + unit_suffix(unit),
+                ),
                 direction=options.get(axis + "_direction", "ascending"),
             )
             if coords.setdefault(axis, c) != c:
                 raise ValueError("Geometry layers require matching quantities and units.")
+        for opt in entry["marks"]:
+            if isinstance(opt, dict) and opt["type"] == "contour":
+                if field or (
+                    options.get("coordinate", {}).get("kind") == "ternary"
+                    and not opt.get("triangles")
+                ):
+                    raise ValueError(
+                        "Use one contour per view and explicit triangles on ternary fields."
+                    )
+                field = dict(binding_id=key, **{k: v for k, v in opt.items() if k != "type"})
+            elif isinstance(opt, dict) and opt["type"] == "box":
+                cats = [str(i + 1) for i in range(len(opt["boxes"]))]
         label = raw.get("label", src["sample"])
         links = {}
         if target := entry.get("overlay_of"):
@@ -185,7 +278,7 @@ def component(options, bindings, contract, cache):
                 x_scale="scale:x",
                 y_scale="scale:y",
                 mapping_semantics={a: v["quantity"] for a, v in coords.items()},
-                mappings={a: a for a in cols if a not in {"text", "c"}},
+                mappings={a: a for a in cols if a not in {"text", "c", "upper", "z"}},
                 marks=marks(entry, src, cols, contract),
                 style={},
                 z_order=entry.get("z_order", len(layers)),
@@ -197,7 +290,7 @@ def component(options, bindings, contract, cache):
             )
         )
     pairs = [
-        axis_pair(k, c, [d["columns"] for d in data.values()], {}, [], {})
+        axis_pair(k, c, [d["columns"] for d in data.values()], {}, cats, {})
         for k, c in coords.items()
     ]
     spec = single_view_figure(
@@ -208,6 +301,8 @@ def component(options, bindings, contract, cache):
         binding=contract,
     )
     (view,) = spec["views"]
+    if field:
+        view["contour"] = field
     set_presentation(view, options)
     coord = options.get("coordinate", {"kind": "cartesian"})
     if coord != {"kind": "cartesian"}:
@@ -230,6 +325,20 @@ def component(options, bindings, contract, cache):
             raise ValueError(
                 "A segment needs Cartesian endpoints. Project a bound line for this coordinate system."
             )
+        coord = dict(coord)
+        if kind == "ternary":
+            coord.setdefault(
+                "labels",
+                [next(iter(data.values()))["columns"][k]["label"] for k in ("x", "y", "c")],
+            )
+        if kind == "polar":
+            coord.setdefault("unit", "deg")
+            coord.setdefault(
+                "radius",
+                max(
+                    v for ds in data.values() for v in ds["columns"]["y"]["values"] if v is not None
+                ),
+            )
         view["coordinate"] = coord
         view["container"]["frame_sides"] = dict.fromkeys(("top", "bottom", "left", "right"), False)
         for axis in view["axes"]:
@@ -250,44 +359,105 @@ def component(options, bindings, contract, cache):
     return dict(spec=spec, sources=sources, datasets=data, rule_id="geometry")
 
 
-def lineage(fig, freeze=()):
+class StatisticsPending(ValueError):
+    reason_code = "statistics_pending"
+
+    def __init__(self, fig, key, meta, changed):
+        self.issues = [
+            dict(
+                panel=fig["name"],
+                name=fig["name"],
+                plot_id=fig["plot_id"],
+                binding_id=key,
+                method=meta["method"],
+                upstream_bindings=changed,
+            )
+        ]
+        super().__init__(f"Stale derived geometry {key}. Review the result against {changed}.")
+
+
+def dependencies(fig):
+    for key, binding in fig["bindings"].items():
+        if "derived" in binding["input"]:
+            yield key, binding["input"], None
+    for view in fig["spec"]["views"]:
+        for i, item in enumerate(view.get("decorations", [])):
+            if "derived" in item:
+                yield f"{view['id']}:decoration:{i}", item, view
+
+
+def lineage(fig, freeze=None, *, reviews=None):
+    """Bind results to inputs in dependency order. Recheck the closure on every read."""
+    from .view_graph import binding_key
+
     bindings = fig["bindings"]
-    sources = {s["dataset_id"]: s for s in fig["sources"]}
-    pending = {key for key, m in bindings.items() if "derived" in m["input"]}
+    groups = {key: [] for key in bindings}
+    for src in fig["sources"]:
+        key = binding_key(src["binding_id"])
+        if key not in groups:
+            raise ValueError("Missing graph source.")
+        groups[key].append([fig["datasets"][src["dataset_id"]], src])
+    pending = {key: (owner, view) for key, owner, view in dependencies(fig)}
+    if reviews and reviews.keys() - pending.keys():
+        raise ValueError("Identify an existing derived binding or decoration.")
     while pending:
         for key in sorted(pending):
-            meta = bindings[key]["input"]["derived"]
+            owner, view = pending[key]
+            meta = owner["derived"]
+            if reviews and key in reviews:
+                update = reviews[key]
+                only_keys(update, {"inputs", "method", "params"})
+                if update.get("inputs", meta["inputs"]) != meta["inputs"] or not update:
+                    raise ValueError("Confirm the same upstream binding IDs.")
+                meta.update(update)
             only_keys(
                 meta, {"inputs", "method", "params", "input_hashes", "result_hash", "script_sha256"}
             )
-            ids = meta["inputs"]
+            ids = meta.get("inputs")
             if (
-                not ids
+                not isinstance(ids, list)
+                or not ids
                 or len(ids) != len(set(ids))
                 or not set(ids) <= bindings.keys()
+                or not isinstance(meta.get("method"), str)
                 or not meta["method"].strip()
                 or not isinstance(meta.get("params", {}), dict)
             ):
                 raise ValueError("Unknown or duplicate evidence, method or parameters.")
-            if set(ids) & pending:
+            if set(ids) & pending.keys():
                 continue
             if not fig.get("script") and "script_sha256" in meta:
                 raise ValueError("Archive the derived script before referencing it.")
+            output = (
+                groups[key] if view is None else {k: v for k, v in owner.items() if k != "derived"}
+            )
             facts = dict(
                 input_hashes={
-                    k: digest([fig["datasets"][k], sources[k], bindings[k]["input"].get("derived")])
-                    for k in ids
+                    k: digest([groups[k], bindings[k]["input"].get("derived")]) for k in ids
                 },
-                result_hash=digest([fig["datasets"][key], sources[key]]),
+                result_hash=digest(output),
             )
             if fig.get("script"):
                 facts["script_sha256"] = fig["script"]
-            for field, val in facts.items():
-                if key in freeze:
-                    meta.setdefault(field, val)
-                if meta.get(field) != val:
-                    raise ValueError(f"Stale derived geometry {key}: {field} differs.")
-            pending.remove(key)
+            if freeze is not None and (
+                key in freeze
+                or (view is not None and reviews is None)
+                or reviews
+                and key in reviews
+            ):
+                for field, value in facts.items():
+                    if reviews is None:
+                        meta.setdefault(field, value)
+                    else:
+                        meta[field] = value
+            if any(meta.get(k) != v for k, v in facts.items()):
+                changed = [
+                    k
+                    for k, v in facts["input_hashes"].items()
+                    if meta.get("input_hashes", {}).get(k) != v
+                ]
+                raise StatisticsPending(fig, key, meta, changed)
+            pending.pop(key)
             break
         else:
             raise ValueError("Cyclic derived evidence.")

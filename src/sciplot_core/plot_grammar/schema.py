@@ -602,6 +602,84 @@ def placement_schema():
     )
 
 
+def primitives():
+    derived = closed(
+        dict(
+            inputs={"type": "array", "items": IDENTIFIER, "minItems": 1, "uniqueItems": True},
+            method=TEXT,
+            params={"type": "object"},
+            input_hashes={"type": "object"},
+            result_hash=DIGEST,
+            script_sha256=DIGEST,
+        ),
+        ["inputs", "method"],
+    )
+    axis = {"enum": ["x", "y"]}
+    return dict(
+        waterfall=closed(
+            dict(labels={"enum": ["right", "inline"]}, offset_fraction=POSITIVE, reverse=BOOL), []
+        ),
+        contour=closed(
+            dict(
+                binding_id=IDENTIFIER,
+                levels={"type": "array", "items": NUMBER},
+                color_range=PAIR,
+                z_label=TEXT,
+                triangles={
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 0},
+                        "minItems": 3,
+                        "maxItems": 3,
+                    },
+                },
+            ),
+            ["binding_id"],
+        ),
+        highlights={
+            "type": "array",
+            "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": PAIR},
+        },
+        closed_lines={"type": "array", "items": IDENTIFIER},
+        decorations={
+            "type": "array",
+            "items": {
+                "oneOf": [
+                    closed(
+                        dict(
+                            type={"const": "bracket"},
+                            x1=NUMBER,
+                            x2=NUMBER,
+                            y=NUMBER,
+                            text=TEXT,
+                            tip_mm=POSITIVE,
+                            derived=derived,
+                        ),
+                        ["type", "x1", "x2", "y", "text"],
+                    ),
+                    closed(
+                        dict(
+                            type={"const": "rule"},
+                            axis=axis,
+                            value=NUMBER,
+                            line_style={"enum": ["solid", "dashed", "dotted", "dash-dot"]},
+                            line_color=COLOR,
+                            line_width_pt=POSITIVE,
+                        ),
+                        ["type", "axis", "value"],
+                    ),
+                    closed(dict(type={"const": "region"}, axis=axis, range=PAIR)),
+                    closed(
+                        dict(type={"const": "annotation"}, at=PAIR, arrow_to=PAIR, text=TEXT),
+                        ["type", "at", "text"],
+                    ),
+                ]
+            },
+        },
+    )
+
+
 def figure_spec_schema() -> dict[str, Any]:
     view = closed(
         {
@@ -623,6 +701,7 @@ def figure_spec_schema() -> dict[str, Any]:
         rule_id=IDENTIFIER,
         axis_break=break_schema(),
         zoom_of=IDENTIFIER,
+        **primitives(),
     )
     theme = closed(
         {"project": scope_schema(), "figure": scope_schema(), "background_color": COLOR},
@@ -643,7 +722,6 @@ def figure_spec_schema() -> dict[str, Any]:
         "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
     }
     fields["resources"] = RESOURCES
-    fields["composite"] = {"type": "object"}
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
     fields["domain_semantics"] = {"enum": list(CURRENT_VIEW_VERSIONS)}
@@ -655,7 +733,6 @@ def figure_spec_schema() -> dict[str, Any]:
             if key
             not in {
                 "resources",
-                "composite",
                 "composition_policy",
                 "axis_layout_policy",
                 "publication_spacing",

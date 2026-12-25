@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from sciplot_core.rendering_contract.registry import contract_value, render_value
 from sciplot_core.rendering_contract.projection import specimen_style, tint
-from .panel import render_data
+from .panel import render_rules
 
 
 def slots(records, links, columns, cats, kind):
@@ -49,20 +49,28 @@ def style_parts(link, color, contract):
 
 
 def drawing(fig, *, fitting=False):
-    spec, data = fig["spec"], render_data(fig)
+    spec, data = render_rules(fig)
     if any("coordinate" in v for v in spec["views"]):
         from sciplot_core.plot_grammar.coordinate_views import project_views
 
         spec, data = deepcopy(spec), deepcopy(data)
         project_views(spec, data)
-    if "composition" in fig:
-        from .composite import projection
-
-        spec, data = projection(spec, data, fig["composition"])
-    if "stack" in fig.get("composition", {}):
-        from .composite import facet_axis, project_positions
-
-        return spec, project_positions(data, facet_axis(fig))
+    if any("upper" in ds["columns"] for ds in data.values()):
+        data = deepcopy(data)
+        for ds in data.values():
+            cols = ds["columns"]
+            if "upper" not in cols:
+                continue
+            high = cols["upper"]
+            low = cols["y"]
+            if high["unit"] != low["unit"] or any(
+                a > b for a, b in zip(low["values"], high["values"], strict=True)
+            ):
+                raise ValueError("Polygon envelope must have ordered bounds in the same unit.")
+            values = low["values"] + high["values"][::-1]
+            for col in cols.values():
+                col["values"] = col["values"] + col["values"][::-1]
+            low["values"] = values
     sources = fig["sources"]
     if not any(
         any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect"))

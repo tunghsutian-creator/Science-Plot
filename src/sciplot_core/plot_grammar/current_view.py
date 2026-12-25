@@ -20,7 +20,7 @@ def _geometries(
 ) -> dict[str, list[Geometry]]:
     scales = {scale["id"]: scale for scale in spec["scales"]}
     result = {}
-    if spec.get("composite", {}).get("field"):
+    if any("contour" in v for v in spec["views"]):
         from .isolines import contour_parts
         from copy import deepcopy
 
@@ -81,7 +81,9 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         if dimension == "y":
             values.extend(
                 d["y"]
-                for d in spec.get("composite", {}).get("decorations", [])
+                for view in spec["views"]
+                if any(layer["y_scale"] == scale["id"] for layer in view["layers"])
+                for d in view.get("decorations", [])
                 if d["type"] == "bracket"
             )
         rule = scale["domain_rule"]

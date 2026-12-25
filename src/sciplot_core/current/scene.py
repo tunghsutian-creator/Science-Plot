@@ -7,7 +7,7 @@ from . import project
 from .linked import preflight
 from .snapshot import open_source, source_guards
 from .service import STYLES
-from .panel import panel_size
+from .panel import panel_size, references
 
 SHORT = {
     "min": "minimum",
@@ -214,11 +214,7 @@ class Panel:
                         for a in target["axes"]
                     }
                 else:
-                    value = (
-                        panel_size(self.fig)
-                        if field == "size"
-                        else self.fig.get("reference_lines", [])
-                    )
+                    value = panel_size(self.fig) if field == "size" else references(self.fig)
             elif prop in STYLES:
                 if not styled:
                     styled = {v["id"]: v for v in all_layers(compile_plot(self.fig))}

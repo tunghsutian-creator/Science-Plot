@@ -495,9 +495,7 @@ def measure_views(ir, report, observations, ink):
         parent = panels[a].get("parent_view")
         if parent != panels[b].get("parent_view"):
             continue
-        if not parent and (
-            "stack" in ir.get("composite", {}) or _seam(ir["layout"], panels[a], panels[b])
-        ):
+        if not parent and (_seam(ir["layout"], panels[a], panels[b])):
             # Adjacent facets intentionally share an axis. Text is still audited.
             continue
         gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))

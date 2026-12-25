@@ -51,7 +51,9 @@ def register(study, req):
 
 
 def table_key(src):
-    return src.get("link", {}).get("table", src.get("relative_path", "prepared/" + src["file"]))
+    return src.get("paper_table") or src.get("link", {}).get(
+        "table", src.get("relative_path", "prepared/" + src["file"])
+    )
 
 
 def tables(doc, paths):
@@ -62,7 +64,7 @@ def tables(doc, paths):
             key = table_key(src)
             origin = f["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
             named = doc.get("paper", {}).get("tables", {})
-            if "link" not in src and key in named:
+            if "link" not in src and "paper_table" not in src and key in named:
                 raise ValueError("A table ID collides with an independent prepared path.")
             path = src.get("relative_path") or paths.get(key, "prepared/" + src["file"])
             digest = named.get(key, {}).get("sha256", origin["sha256"])

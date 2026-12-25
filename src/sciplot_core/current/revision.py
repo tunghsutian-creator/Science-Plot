@@ -24,12 +24,11 @@ class FitReviewRequired(ValueError):
 
 def check_fits(fig, changed, reviewed):
     """Explicit dependency graphs handle composites. Pair ordinary fits by specimen."""
-    if "composition" in fig:
-        return
     measured = [s for s in fig["sources"] if s.get("series_role") not in ("fit", "fit_component")]
     for model in fig["sources"]:
         if (
-            model.get("series_role") not in ("fit", "fit_component")
+            "derived" in fig.get("bindings", {}).get(model["binding_id"], {}).get("input", {})
+            or model.get("series_role") not in ("fit", "fit_component")
             or model["dataset_id"] in reviewed
         ):
             continue
@@ -111,42 +110,51 @@ def summary_raw_change(old, src, unit):
 
 
 def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
-    if "bindings" not in fig:
-        only_keys(prepared, (COLUMNS - {"sample_id", "label"}) | {"script", "box"})
-        if not {"source", "x", "y"} <= prepared.keys():
-            raise ValueError("Specify the prepared source and both columns explicitly.")
-    elif "source" not in prepared:
+    from .view_graph import rebind
+
+    if fig["rule_id"] != "multi_view":
+        return rebind(
+            fig, doc, prepared, cache, selection=(hit, sample_id), incremental=allow_equal
+        )
+    if "source" not in prepared:
         raise ValueError("Specify the prepared source.")
     sid = hit["dataset_id"]
     old = next(s for s in fig["sources"] if s["dataset_id"] == sid)
     original = fig["datasets"][sid]
-    if "bindings" in fig:
-        if "statistic_role" in old:
-            raise ValueError("Replace joint statistics by binding ID with both tables.")
-        from .view_graph import rebind
+    if "statistic_role" in old:
+        raise ValueError("Replace joint statistics by binding ID with both tables.")
+    patch = {k: v for k, v in prepared.items() if k != "script"}
+    rebind(
+        fig,
+        doc,
+        dict(
+            bindings={old["binding_id"]: patch},
+            **({"script": prepared["script"]} if "script" in prepared else {}),
+        ),
+        cache,
+    )
+    new = fig["datasets"][sid]
+    if original == new:
+        if allow_equal:
+            return None
+        raise ValueError("No measurement changed for this target.")
+    return dict(
+        hit,
+        before=_facts(original, None),
+        after=_facts(new, None),
+        new_file=next(s["file"] for s in fig["sources"] if s["dataset_id"] == sid),
+        new_script=fig["script"],
+    )
 
-        patch = {k: v for k, v in prepared.items() if k != "script"}
-        rebind(
-            fig,
-            doc,
-            dict(
-                bindings={old["binding_id"]: patch},
-                **({"script": prepared["script"]} if "script" in prepared else {}),
-            ),
-            cache,
-        )
-        new = fig["datasets"][sid]
-        if original == new:
-            if allow_equal:
-                return None
-            raise ValueError("No measurement changed for this target.")
-        return dict(
-            hit,
-            before=_facts(original, None),
-            after=_facts(new, None),
-            new_file=next(s["file"] for s in fig["sources"] if s["dataset_id"] == sid),
-            new_script=fig["script"],
-        )
+
+def replace_selected(doc, fig, hit, prepared, sample_id, cache, *, allow_equal):
+    if "link" not in hit:
+        only_keys(prepared, (COLUMNS - {"sample_id", "label"}) | {"script", "box"})
+        if not {"source", "x", "y"} <= prepared.keys():
+            raise ValueError("Specify the prepared source and both columns explicitly.")
+    sid = hit["dataset_id"]
+    old = next(s for s in fig["sources"] if s["dataset_id"] == sid)
+    original = fig["datasets"][sid]
     name, rule = rule_for(fig["rule_id"])
     opts = dict(prepared)
     if "boxes" in old and "link" not in old:
@@ -269,6 +277,9 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
         old.update(radar_values=src["radar_values"], axis_columns=src["axis_columns"])
     new["id"] = origin["source_id"] = sid
     fig["datasets"][sid] = new
+    fig["bindings"][old["binding_id"]]["input"]["columns"] = {
+        k: v["label"] for k, v in new["columns"].items()
+    }
     old["file"] = src["file"]
     old.pop("relative_path", None)
     if "relative_path" in src:
@@ -339,7 +350,7 @@ def review(edit, request, changed, details, extra):
                 "change_kinds": change_kinds(old, new),
                 "warnings": warnings,
                 "domains": {
-                    s["id"] if "bindings" in fig else s["dimension"]: s["domain"]
+                    s["id"] if fig["rule_id"] == "multi_view" else s["dimension"]: s["domain"]
                     for s in fig["spec"]["scales"]
                 },
             }
@@ -405,6 +416,34 @@ def refresh(edit, request):
         if v["source"].sha256 != previous.get(k, {}).get("sha256")
     ]
     targets = entries(doc)
+    from .view_graph import binding_key, rebind
+
+    for graph in doc["figures"]:
+        selected = [s for s in graph["sources"] if s.get("paper_table") in pending]
+        if not selected:
+            continue
+        patches = {}
+        for source in selected:
+            key = binding_key(source["binding_id"])
+            name = source["paper_table"]
+            patch = dict(source=pending[name]["source"], sha256=tables[name]["source"].sha256)
+            if role := source.get("statistic_role"):
+                patches.setdefault(key, {})[role] = patch
+            else:
+                patches[key] = patch
+        old = token(graph)
+        rebind(graph, doc, dict(bindings=patches), cache, incremental=True)
+        if old != token(graph):
+            changed[graph["plot_id"]] = old
+            details.extend(
+                dict(
+                    plot_id=graph["plot_id"],
+                    dataset_id=s["dataset_id"],
+                    name=graph["name"],
+                    table=s["paper_table"],
+                )
+                for s in selected
+            )
     for hit in targets:
         link = hit.get("link")
         if not link or link["table"] not in pending:

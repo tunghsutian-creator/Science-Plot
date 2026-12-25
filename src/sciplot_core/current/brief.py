@@ -82,7 +82,7 @@ def _kind(kinds):
 
 def brief(fig, request, doc):
     """Use per-panel build options. Column indices are zero-based in the input table."""
-    if "bindings" in fig:
+    if fig["rule_id"] == "multi_view":
         return dict(
             rule=fig["rule_id"],
             marks="views",

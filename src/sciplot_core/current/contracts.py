@@ -130,7 +130,9 @@ def _check_saved_heading(rule, label, unit):
 def validate_saved_units(fig):
     """An older receipt proves which file was painted, not the inferred slash unit."""
     for key, dataset in fig["datasets"].items():
-        rule = fig.get("bindings", {}).get(key.split(":")[0], {}).get("rule_id", fig["rule_id"])
+        from .view_graph import binding_key
+
+        rule = fig.get("bindings", {}).get(binding_key(key), {}).get("rule_id", fig["rule_id"])
         for column in dataset["columns"].values():
             if column["unit"] and "/" in column["label"]:
                 _check_saved_heading(rule, column["label"], column["unit"])
@@ -276,7 +278,7 @@ def validate_labels(fig):
             spec["rendering_contract"],
         )
     if fig["rule_id"] == "performance_radar" and (
-        fig.get("reference_lines")
+        any(v.get("decorations") for v in spec["views"])
         or any(
             sc["domain"] != [-bound, bound]
             or sc["transform"] != "linear"
@@ -289,14 +291,6 @@ def validate_labels(fig):
         )
     ):
         raise ValueError("Radar geometry is fixed by its declared performance axes.")
-    units = {}
-    if "stack" in fig.get("composition", {}):
-        from .composite import facet_axis
-
-        role = facet_axis(fig)
-        for facet in fig["composition"]["stack"]["facets"]:
-            for n in facet["layers"]:
-                units[(n, role)] = facet["unit"]
     owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
     seen = set()
     for layer, source in bound_layers(fig):
@@ -307,13 +301,13 @@ def validate_labels(fig):
         for role in ("x", "y"):
             scale = scales[layer[role + "_scale"]]
             quantity_key = layer["mapping_semantics"][role]
-            if cols[role]["unit"] != units.get(
-                (key, role), scale["unit"]
-            ) or quantity_key not in scale.get("quantity_members", [scale["quantity"]]):
+            if cols[role]["unit"] != scale["unit"] or quantity_key not in scale.get(
+                "quantity_members", [scale["quantity"]]
+            ):
                 raise ValueError("Series quantity or unit differs from the axis.")
         if source["y_quantity"] != layer["mapping_semantics"]["y"]:
             raise ValueError("Response differs from its prepared source.")
-        if "z" in cols or "bindings" in fig:
+        if "z" in cols or fig["rule_id"] == "multi_view":
             continue
         label = _identity(layer["label"])
         if (

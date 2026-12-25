@@ -5,7 +5,6 @@ from itertools import zip_longest
 from math import isclose, isfinite
 from statistics import mean, stdev
 
-from sciplot_core.plot_grammar.views import sole_view
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label, unit_suffix
 
 
@@ -157,74 +156,6 @@ def channels(data, src):
     return result
 
 
-def composite_records(fig):
-    """One measurement block per bound observation set, independent of display projections."""
-    from .project import digest
-
-    plan = fig["composition"]
-    records = {}
-    bindings = {}
-    for source in measured_sources(fig):
-        key = source["dataset_id"]
-        if not plan.get("dependencies", {}).get(key, {}).get("observed", True):
-            continue
-        ds = fig["datasets"][key]
-        path = source.get("relative_path", source["file"])
-        # Dataset ids distinguish drawing layers, not experiments.
-        ref = ds["provenance"]["sources"][0]
-        # A scatter overlay can be a strict subset of a field, e.g. ABC over ABCZ.
-        selection = ref["table_selection"]
-        # A refresh may update only an overlay. The same observation can have
-        # different file digests and column positions, but keeps its named axes.
-        identity = (
-            path,
-            source.get("table_id"),
-            digest(selection),
-            source.get("sample_id"),
-            tuple(
-                (k, c["label"], c["unit"])
-                for k in ("x", "y", "c")
-                if (c := ds["columns"].get(k)) is not None
-            ),
-        )
-        # Repeated headings within one table still identify distinct measurement columns.
-        # Across revisions a column can move, so keep the ordinal among equal headings.
-        positions = tuple(ref["column_indices"].get(k) for k in ("x", "y", "c"))
-        peers = bindings.setdefault((identity, ref["sha256"]), {})
-        identity = identity, peers.setdefault(positions, len(peers))
-        cols = channels(ds, source)
-        names = {k: normalize_label(c["label"], unit=c["unit"]) for k, c in cols.items()}
-        if "waterfall" in plan:
-            names["y"] = sole_view(fig["spec"])["axes"][1]["label"]
-        names = {k: f"{k} · {v}" if v == "Sample" else v for k, v in names.items()}
-        if len(set(names.values())) != len(names):
-            raise ValueError("Use distinguishable measurement headings.")
-        fields = records.setdefault(identity, (source, {}))[1]
-        for k, col in cols.items():
-            values = col["values"]
-            if fields.setdefault(names[k], values) != values:
-                raise ValueError("Conflicting observations in a shared measurement column.")
-    if not records:
-        raise ValueError("Supply measured inputs for a source data table.")
-    return list(records.values())
-
-
-def composite_rows(fig):
-    """Long-form trace for internal audit and user-specified reference mappings."""
-    records = composite_records(fig)
-    headers = list(dict.fromkeys(k for _, channels in records for k in channels))
-    series = needs_series(src for src, _ in records)
-    if series and "Series" in headers:
-        raise ValueError("Use distinct headings for series labels and measured columns.")
-    yield (["Sample", "Series"] if series else ["Sample"]) + headers
-    for src, channels in records:
-        keys = [src.get("sample_id", src["sample"])]
-        if series:
-            keys.append(src["sample"])
-        for i in range(len(next(iter(channels.values())))):
-            yield keys + [channels[n][i] if n in channels else None for n in headers]
-
-
 def is_observation(fig, src):
     if (
         "media" in src
@@ -233,7 +164,9 @@ def is_observation(fig, src):
     ):
         return False
     if "bindings" in fig:
-        raw = fig["bindings"][src["binding_id"].partition(":")[0]]["input"]
+        from .view_graph import binding_key
+
+        raw = fig["bindings"][binding_key(src["binding_id"])]["input"]
         return "derived" not in raw and raw.get("space") != "layout"
     return True
 
@@ -355,6 +288,17 @@ def _data(fig, view, layer, src, distributions):
         )
         return
     labels = _headings(fig, view, layer, src, cols)
+    if (
+        "categories" not in src
+        and "statistic_id" not in src
+        and any(m["type"] == "boxplot" for m in layer.get("marks", []))
+    ):
+        positions = defaultdict(list)
+        for slot, y in zip(cols["x"]["values"], cols["y"]["values"], strict=True):
+            positions[int(slot) - 1].append(y)
+        for i, values in positions.items():
+            yield "group", view["axes"][0]["tick_labels"][i], {labels["y"]: values}
+        return
     if "row_samples" in link:
         names = view["axes"][1]["tick_labels"]
         for slot, name in enumerate(names, 1):
@@ -435,54 +379,11 @@ def _combine(fig, parts):
     return [p[1:] for p in parts if p]
 
 
-def _composite(fig):
-    """Handle original box replicates and independent facets before visual projection."""
-    plan = fig["composition"]
-    view = fig["spec"]["views"][0]
-    layers = {layer["dataset_id"]: layer for layer in view["layers"] if layer["role"] != "guide"}
-    records = composite_records(fig)
-    stack = plan.get("stack", {})
-    for facet in stack.get("facets", [{}]):
-        items = []
-        for src, channels in records:
-            fields = channels
-            if facet and src["binding_id"] not in facet["layers"]:
-                continue
-            key = src["dataset_id"]
-            layer = layers[key]
-            name = _name(fig, src, layer)
-            cols = fig["datasets"][key]["columns"]
-            if any(m["type"] == "boxplot" for m in layer["marks"]):
-                slots = defaultdict(list)
-                for position, y in zip(cols["x"]["values"], cols["y"]["values"], strict=True):
-                    slots[int(position) - 1].append(y)
-                for pos, values in slots.items():
-                    tick = view["axes"][0]["tick_labels"][pos]
-                    items.append(("group", tick, {view["axes"][1]["label"]: values}))
-                continue
-            if plan.get("coordinate") == "polar" and not cols["x"]["unit"]:
-                x = next(iter(fields))
-                symbol = "°" if plan["polar"].get("unit", "deg") == "deg" else "rad"
-                fields = {k + unit_suffix(symbol) if k == x else k: v for k, v in fields.items()}
-            if facet:
-                axis = 1 if stack["share"] == "x" else 0
-                titles = list(fields)
-                titles[axis] = facet["label"]
-                if len(set(titles)) == len(titles):
-                    fields = dict(zip(titles, fields.values(), strict=True))
-            items.append(("series", name, fields))
-        if items:
-            yield facet, items
-
-
 def views(fig):
     """Yield independent views of original observations, before any display projection."""
     seen = set()
-    if "composition" in fig:
-        yield from _composite(fig)
-        return
     sources = fig["sources"]
-    graph = "bindings" in fig
+    graph = fig.get("rule_id") == "multi_view"
     distributions = {
         key
         for binding in fig.get("bindings", {}).values()
@@ -510,6 +411,20 @@ def views(fig):
                 continue
             if graph:
                 ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
+                if (
+                    view.get("contour")
+                    and (owner := view["contour"]["binding_id"]) != src["binding_id"]
+                ):
+                    base = fig["datasets"][owner]["provenance"]["sources"][0]
+                    if (
+                        all(base[k] == ref[k] for k in ("sha256", "rows", "table_selection"))
+                        and ref["column_indices"].items() <= base["column_indices"].items()
+                        and all(
+                            by_id[owner].get(k) == src.get(k)
+                            for k in ("sample_id", "specimen_id", "relative_path", "file")
+                        )
+                    ):
+                        continue
                 identity = (origin_key(src, ref), tuple(ref["rows"]))
                 if identity in seen:
                     continue
@@ -563,7 +478,8 @@ def trace_graph_rows(fig):
         key = src["binding_id"]
         ds = fig["datasets"][src["dataset_id"]]
         record = fig["statistics"].get(src.get("statistic_id"), {})
-        columns = ds["columns"]
+        context = record or src.get("link", {})
+        columns = channels(ds, src) if src["y_quantity"] == "offset_heat_flow" else ds["columns"]
         ref = ds["provenance"]["sources"][0]
         origin = origin_key(src, ref)
         for index, row in enumerate(ref["rows"]):
@@ -577,11 +493,11 @@ def trace_graph_rows(fig):
                 return cols[role]["values"][i] if role in cols else None
 
             yield [
-                key.split(":")[0],
+                key if key.startswith("source:") else key.split(":")[0],
                 src.get("sample_id", src["sample"]),
                 specimen,
-                record.get("condition"),
-                record.get("component"),
+                context.get("condition"),
+                context.get("component"),
                 src["y_quantity"],
                 None if record else (columns["x"]["unit"] or None),
                 None if record else value("x"),

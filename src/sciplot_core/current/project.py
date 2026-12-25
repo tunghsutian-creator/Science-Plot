@@ -152,6 +152,9 @@ def unpack(blob):
     if not isinstance(project["project_id"], str) or len(project["project_id"]) != 32:
         raise ValueError("Missing project identity.")
     required = {
+        "bindings",
+        "statistics",
+        "sample_contract",
         "plot_id",
         "revision",
         "rule_id",
@@ -173,11 +176,6 @@ def unpack(blob):
                 "style_origin",
                 "recipe_origin",
                 "fixed_width_mm",
-                "reference_lines",
-                "composition",
-                "bindings",
-                "statistics",
-                "sample_contract",
             }
             != required
             or not isinstance(fig["plot_id"], str)
@@ -230,12 +228,9 @@ def unpack(blob):
 
     for fig in project["figures"]:
         spec = fig["spec"]
-        if {"bindings", "sample_contract", "statistics"} & fig.keys():
-            if not {"bindings", "sample_contract", "statistics"} <= fig.keys():
-                raise ValueError("Incomplete graph snapshot.")
-            from .contracts import validate_labels
+        from .view_graph import validate_graph
 
-            validate_labels(fig)
+        validate_graph(fig)
         layout = spec["layout"]
         width, height = canvas_dimensions(
             {k: layout[k] for k in ("width_mm", "height_mm")}, spec["rendering_contract"]

@@ -52,6 +52,7 @@ def _contract(req, doc, binding):
         if fill and not re.fullmatch(r"#[0-9A-Fa-f]{6}", fill):
             raise ValueError("Expected a hexadecimal bar fill.")
         result[key] = dict(
+            **({"marker": profile["marker"]} if "marker" in profile else {}),
             color=color.lower(),
             legend_label=item.get("legend_label", label),
             category_label=item.get("category_label", label),
@@ -70,7 +71,10 @@ def _style(kind, profile, contract):
     if kind in ("segment", "line"):
         return {"line_color": base}
     if kind == "point":
-        return {"marker_color": base}
+        return {
+            "marker_color": base,
+            **({"marker": profile["marker"]} if "marker" in profile else {}),
+        }
     if kind == "polygon":
         return dict(border_color=base, fill_color=base)
     if kind in ("bar", "boxplot"):
@@ -80,7 +84,7 @@ def _style(kind, profile, contract):
 
 
 def _source_options(raw, profiles):
-    only_keys(raw, COLUMNS | {"specimen_id"})
+    only_keys(raw, COLUMNS | {"specimen_id", "derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
     if raw.get("sample_id") in profiles:
         result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
@@ -333,6 +337,34 @@ def _portable(options):
     return options
 
 
+def resolve_tables(bindings, doc, cache):
+    """Resolve a declared ID with the same verified snapshot used by linked series."""
+    resolved = deepcopy(bindings)
+    names = {}
+    for key, raw in resolved.items():
+        for role in ("summary", "replicates") if "summary" in raw else (None,):
+            options = raw[role] if role else raw
+            if "table" not in options:
+                continue
+            name = options.pop("table")
+            saved = doc.get("paper", {}).get("tables", {}).get(name)
+            if not saved or "source" in options or name not in cache.get("paper_tables", {}):
+                raise ValueError(f"Declare table {name} in paper.tables and omit binding.source.")
+            config = cache["paper_tables"][name]
+            if options.get("sha256", saved["sha256"]) != saved["sha256"] or options.get(
+                "sheet", saved.get("sheet")
+            ) != saved.get("sheet"):
+                raise ValueError("Use the checked digest and sheet of the paper table.")
+            options.update(
+                source=config["source"] if isinstance(config, dict) else config,
+                sha256=saved["sha256"],
+            )
+            if "sheet" in saved:
+                options["sheet"] = saved["sheet"]
+            names[key, role] = name
+    return resolved, names
+
+
 def assemble_views(req, doc, cache):
     from .figure import fit
 
@@ -361,7 +393,7 @@ def assemble_views(req, doc, cache):
     if not isinstance(req.get("views"), list) or not isinstance(req.get("bindings", {}), dict):
         raise ValueError("Declare a view list and named bindings.")
     contract = themes.active(doc, cache)
-    bindings = dict(req.get("bindings", {}))
+    bindings, named = resolve_tables(req.get("bindings", {}), doc, cache)
     from .media import freeze
 
     resources = {}
@@ -370,13 +402,16 @@ def assemble_views(req, doc, cache):
             raise ValueError("Use distinct asset and table IDs.")
         bindings[_id(key)] = freeze(key, raw, cache, resources)
     for key in bindings:
-        _id(key)
+        if not re.fullmatch(r"source:\d+", key):
+            _id(key)
     profiles = _contract(req, doc, contract)
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
     queue = []
     for raw in req["views"]:
         item = dict(raw)
+        if item.get("coordinate") and ("decorations" in item or "waterfall" in item):
+            raise ValueError("Decorations and waterfall require a Cartesian view.")
         if item.get("kind") == "media_view":
             if "bindings" in item:
                 raise ValueError("Declare a media view by asset_id.")
@@ -421,10 +456,13 @@ def assemble_views(req, doc, cache):
             parent = placement.get("parent_view")
             if parent is not None and parent not in views:
                 continue
+            extensions = {
+                k: item.pop(k) for k in ("waterfall", "decorations", "closed_lines") if k in item
+            }
             if "zoom" in item:
                 only_keys(item, {"id", "zoom", "placement", "axis_layout", "container", "ticks"})
                 zoom = item["zoom"]
-                only_keys(zoom, {"view", "x", "y"})
+                only_keys(zoom, {"view", "x", "y", "highlight"})
                 if not parent or zoom["view"] != parent:
                     raise ValueError("Zoom must reuse the declared parent.")
                 if "coordinate" in views[parent] or "media" in views[parent]:
@@ -432,7 +470,10 @@ def assemble_views(req, doc, cache):
                 part = deepcopy(parts[parent])
                 view = sole_view(part["spec"])
                 view.pop("axis_break", None)
+                view.pop("decorations", None)
                 view["zoom_of"] = views[parent]["id"]
+                if zoom.get("highlight"):
+                    views[parent].setdefault("highlights", []).append([zoom["x"], zoom["y"]])
                 for a in view["axes"]:
                     a.update(label_visible=False, ticks_mode="automatic")
                     a.pop("tick_labels", None)
@@ -454,10 +495,27 @@ def assemble_views(req, doc, cache):
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
                 _window(part["spec"]["scales"], item.get("limits", {}))
+            view.update(deepcopy(extensions))
+            if "waterfall" in view:
+                if {"media", "coordinate", "display_stack"} & view.keys():
+                    raise ValueError("A waterfall requires Cartesian line layers.")
+                axis = view["axes"][1]
+                axis.update(
+                    ticks=[],
+                    ticks_mode="fixed",
+                    tick_labels_visible=False,
+                    ticks_visible=False,
+                    style=dict(axis["style"], minor_ticks_visible=False),
+                )
+                axis.pop("tick_labels", None)
             for k, dataset in part["datasets"].items():
                 if datasets.setdefault(k, dataset) != dataset:
                     raise ValueError("Conflicting projections of one data binding.")
             for source in part["sources"]:
+                if named_id := named.get(
+                    (binding_key(source["binding_id"]), source.get("statistic_role"))
+                ):
+                    source["paper_table"] = named_id
                 if sources.setdefault(source["dataset_id"], source) != source:
                     raise ValueError("Inconsistent sample identity for one binding.")
             statistics.update(part.get("statistics", {}))
@@ -466,7 +524,7 @@ def assemble_views(req, doc, cache):
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
             for axis in view["axes"]:
                 dim = axis["id"].split(":")[-1]
-                if dim in item.get("ticks", {}):
+                if dim in item.get("ticks", {}) and not (dim == "y" and "waterfall" in view):
                     axis.update(ticks=item["ticks"][dim], ticks_mode="fixed")
             if set(item.get("ticks", {})) - {"x", "y"}:
                 raise ValueError("Specify tick lists by axis x or y.")
@@ -498,6 +556,8 @@ def assemble_views(req, doc, cache):
             raise ValueError("Cyclic or unknown parent view.")
     if metadata.keys() != bindings.keys():
         raise ValueError("Reference every declared binding.")
+    for (key, role), table in named.items():
+        metadata[key].setdefault("tables", {})[role or "source"] = table
     grid = dict(req.get("grid", {}))
     groups = list(req.get("share_scales", []))
     if "stack" in req:
@@ -508,7 +568,7 @@ def assemble_views(req, doc, cache):
             raise ValueError("Stack along a shared x or y scale.")
         grid.setdefault("gap_y_mm" if dim == "x" else "gap_x_mm", 0)
         names = [c["view_id"].removeprefix("view:") for c in cells]
-        groups.append(dict(axis=dim, views=names))
+        groups.append(dict(axis=dim, views=names, align=True))
         if dim == "y":
             for i, c in enumerate(cells):
                 c.update(row=0, column=i)
@@ -601,6 +661,40 @@ def assemble_views(req, doc, cache):
                 raise
 
 
+def bind_series(fig, doc):
+    """Freeze the single-view adapter after rule and paper selection."""
+    profiles = _contract({}, doc, fig["spec"]["rendering_contract"])
+    used = set()
+    bindings = {}
+    for layer, src in bound_layers(fig):
+        for field in ("sample_id", "specimen_id"):
+            if field in src:
+                layer[field] = src[field]
+        link = src.get("link", {})
+        used.update(link.get("row_samples", []))
+        if "sample_id" in src:
+            used.add(src["sample_id"])
+        raw = dict(
+            columns={
+                k: v["label"] for k, v in fig["datasets"][src["dataset_id"]]["columns"].items()
+            }
+        )
+        if "table" in link:
+            raw.update(table=link["table"])
+        bindings[src["binding_id"]] = dict(rule_id=fig["rule_id"], input=raw)
+    fig.update(
+        bindings=bindings,
+        statistics={},
+        sample_contract={k: profiles[k] for k in used & profiles.keys()},
+    )
+    if not any("link" in s for s in fig["sources"]):
+        restyle_profiles(fig, doc, used)
+
+
+def binding_key(key):
+    return key if key.startswith("source:") else key.partition(":")[0]
+
+
 def validate_graph(fig):
     from .geometry import lineage
 
@@ -649,7 +743,7 @@ def validate_graph(fig):
         sid = source.get("sample_id")
         if (
             source["dataset_id"] != key
-            or key.partition(":")[0] not in fig["bindings"]
+            or binding_key(key) not in fig["bindings"]
             or any(source.get(k) != layer.get(k) for k in ("sample_id", "specimen_id"))
         ):
             raise ValueError("Detached sample or specimen binding.")
@@ -659,7 +753,7 @@ def validate_graph(fig):
             record = records[source["statistic_id"]]
             for mark in layer["marks"]:
                 if mark["type"] == "boxplot":
-                    expected = fig["bindings"][key.partition(":")[0]]["input"]["boxes"][sid]
+                    expected = fig["bindings"][binding_key(key)]["input"]["boxes"][sid]
                     if mark["summary"] != expected:
                         raise ValueError("Box projection differs from the supplied summary.")
                     check_box(record, expected)
@@ -668,12 +762,12 @@ def validate_graph(fig):
         if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
             continue
         members.setdefault(sid, []).append(layer["id"])
-        if sid in profiles:
+        if sid in profiles and "link" not in source:
             for mark in layer["marks"]:
                 style = _style(mark["type"], profiles[sid], spec["rendering_contract"])
                 if any(mark["style"].get(k) != v for k, v in style.items()):
                     raise ValueError(f"Sample {sid} color differs from its figure contract.")
-    if {key.partition(":")[0] for key in sources} != fig["bindings"].keys():
+    if {binding_key(key) for key in sources} != fig["bindings"].keys():
         raise ValueError("Each declared binding must have an input source.")
     if sources.keys() != fig["datasets"].keys():
         raise ValueError("Every data binding must have an owner.")
@@ -729,14 +823,34 @@ def validate_graph(fig):
                 )
 
 
-def rebind(fig, doc, options, cache):
+def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
     """Re-read each changed binding once and keep its references in every view."""
-    only_keys(options, {"bindings", "script"})
+    if selection:
+        from .revision import replace_selected
+
+        hit, sample = selection
+        return replace_selected(doc, fig, hit, options, sample, cache, allow_equal=incremental)
+    if "bindings" not in options:
+        from .service import replace_series
+
+        return replace_series(fig, doc, options, cache)
+    only_keys(options, {"bindings", "script", "derived"})
     changes = options["bindings"]
     if not changes or set(changes) - fig["bindings"].keys():
         raise ValueError("Identify existing bindings for replacement.")
     candidate = deepcopy(fig)
     sources = {s["binding_id"]: s for s in candidate["sources"]}
+    if fig["rule_id"] != "multi_view":
+        from .prepare import refresh_series
+
+        if not incremental:
+            raise ValueError("Use the series selectors or a selected sample for this rule.")
+        for key, patch in changes.items():
+            refresh_series(candidate, sources[key], patch, cache)
+        validate_graph(candidate)
+        fig.update(candidate)
+        return
+    effective = set()
     bound_boxes = {}
     for layer, source in bound_layers(candidate):
         if source.get("statistic_role") == "replicates":
@@ -762,6 +876,9 @@ def rebind(fig, doc, options, cache):
                 raw["boxes"] = deepcopy(patch["boxes"])
         else:
             raw.update(patch)
+        if "derived" in patch and "derived" in meta["input"]:
+            if patch["derived"].get("inputs") != meta["input"]["derived"]["inputs"]:
+                raise ValueError("Use replace to change evidence inputs.")
         if meta["rule_id"] == "geometry":
             from .geometry import bind
 
@@ -785,8 +902,37 @@ def rebind(fig, doc, options, cache):
                 cache,
                 fig["spec"]["rendering_contract"],
             )
-        if {s for s in sources if s.split(":")[0] == key} != part["datasets"].keys():
+        if {s for s in sources if binding_key(s) == key} != part["datasets"].keys():
             raise ValueError("Changing group coverage requires a new declaration.")
+        if (
+            incremental
+            and all(
+                candidate["datasets"][ds_id]["columns"] == new_data["columns"]
+                and candidate["datasets"][ds_id]["provenance"]["sources"][0]["rows"]
+                == new_data["provenance"]["sources"][0]["rows"]
+                for ds_id, new_data in part["datasets"].items()
+            )
+            and all(
+                all(
+                    src.get(field) == sources[src["binding_id"]].get(field)
+                    for field in (
+                        "sample_id",
+                        "specimen_id",
+                        "raw_y",
+                        "dictionaries",
+                        "categories",
+                        "series_role",
+                    )
+                )
+                for src in part["sources"]
+            )
+            and all(
+                record == candidate["statistics"][group]
+                for group, record in part.get("statistics", {}).items()
+            )
+        ):
+            continue
+        effective.add(key)
         for src in part["sources"]:
             k = src["binding_id"]
             if any(
@@ -848,6 +994,37 @@ def rebind(fig, doc, options, cache):
         candidate["script"] = archive_script(doc, options["script"], cache)
     from .geometry import lineage
 
-    lineage(candidate, changes)
+    lineage(candidate, effective, reviews=options.get("derived", {}))
     validate_graph(candidate)
     fig.update(candidate)
+
+
+def restyle_profiles(fig, doc, changed):
+    spec = fig["spec"]
+    contract = spec["rendering_contract"]
+    fresh = _contract({}, doc, contract)
+    profiles = fig["sample_contract"]
+    used = {s.get("sample_id") for s in fig["sources"]}
+    targets = {
+        k for k in changed & profiles.keys() & used if profiles[k]["origin"] == "paper.samples"
+    }
+    labels = {}
+    for sid in targets:
+        old = profiles[sid]
+        labels[old["category_label"]] = fresh[sid]["category_label"]
+        profiles[sid] = fresh[sid]
+    for layer, src in bound_layers(fig):
+        sid = src.get("sample_id")
+        if sid not in targets:
+            continue
+        style = profiles[sid]
+        layer["label"] = layer["legend"]["label"] = style["legend_label"]
+        for mark in layer["marks"]:
+            mark["style"].update(_style(mark["type"], style, contract))
+        for guide in spec["guides"]:
+            if layer["id"] in guide.get("labels", {}):
+                guide["labels"][layer["id"]] = style["legend_label"]
+    for view in spec["views"]:
+        for axis in view["axes"]:
+            if "tick_labels" in axis:
+                axis["tick_labels"] = [labels.get(x, x) for x in axis["tick_labels"]]

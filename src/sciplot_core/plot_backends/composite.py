@@ -8,9 +8,6 @@ from .native_primitives import native_name
 def ornaments(ir, view, panel, graphs, foreground):
     from .figure_plan import page_label
 
-    plan = ir.get("composite", {"decorations": []})
-    if "parent_view" in panel and "break_axis" not in panel and "coordinate" not in view:
-        return
     frame = panel["plot_mm"]
     x, y, w, h = frame
     layout = ir["layout"]
@@ -21,12 +18,14 @@ def ornaments(ir, view, panel, graphs, foreground):
     def point(pt):
         return x + w * fraction(pt[0], scales[0]), y + h * (1 - fraction(pt[1], scales[1]))
 
-    def stroke(name, a, b, *, dash=False, arrow=False, pen=0.85):
+    def stroke(name, a, b, *, dash=False, arrow=False, pen=0.85, override=None):
         style = dict(
             line_color="#56565A" if dash else "#161616",
             line_width_pt=0.6 if dash or arrow else pen,
             line_style="dashed" if dash else "solid",
         )
+        if override:
+            style.update({k: override[k] for k in style if k in override})
         foreground.append(
             dict(
                 type="line",
@@ -63,11 +62,12 @@ def ornaments(ir, view, panel, graphs, foreground):
         }
         graphs.append(dict(type="rect", path=parent + "/" + name, settings=settings))
 
-    inset = plan.get("inset")
-    if inset and inset.get("highlight", True):
-        x1, x2 = [fraction(t, scales[0]) for t in inset["x"]]
-        y1, y2 = [fraction(t, scales[1]) for t in inset["y"]]
-        rect("zoom", x1, 1 - y2, x2, 1 - y1, True)
+    for i, (xs, ys) in enumerate(view.get("highlights", [])):
+        x1, x2 = sorted(fraction(t, scales[0]) for t in xs)
+        y1, y2 = sorted(fraction(t, scales[1]) for t in ys)
+        if not 0 <= x1 < x2 <= 1 or not 0 <= y1 < y2 <= 1:
+            raise ValueError("The inset must zoom into the main axes.")
+        rect(f"zoom{i}", x1, 1 - y2, x2, 1 - y1, True)
     if "break_axis" in panel:
         i = "xy".index(panel["break_axis"])
         ax = view["axes"][i]
@@ -92,7 +92,7 @@ def ornaments(ir, view, panel, graphs, foreground):
         style = dict(view["axes"][0]["style"], align_h=align, align_v="center", font_size_pt=size)
         foreground.append(
             page_label(
-                view["id"] + ":" + name if "coordinate" in view else name,
+                view["id"] + ":" + name,
                 text,
                 pos,
                 style,
@@ -103,25 +103,33 @@ def ornaments(ir, view, panel, graphs, foreground):
             )
         )
 
-    if "coordinate" in plan or "coordinate" in view:
+    if "coordinate" in view:
         from .coordinate_axes import grid
 
         grid(ir, view, frame, graphs, label)
-    if "waterfall" in plan:
-        right = plan["waterfall"].get("labels", "inline") == "right"
+    if "waterfall" in view:
+        right = view["waterfall"].get("labels", "inline") == "right"
         for i, layer in enumerate(view["layers"]):
-            cols = ir["datasets"][layer["dataset_id"]]["columns"]
-            px, py = point([cols[k]["values"][-1] for k in "xy"])
+            if not layer.get("visible", True) or layer["role"] == "guide":
+                continue
+            curve = ir["display_curves"][layer["marks"][0]["id"]]["curve"]
+            px, py = point(
+                next(
+                    (a, b)
+                    for a, b in reversed(list(zip(curve["x"], curve["y"], strict=True)))
+                    if None not in (a, b)
+                )
+            )
             label(
                 f"trace-{i}",
                 layer["label"],
                 [x + w + 1 if right else px - 1, py if right else py - 1.8],
                 "left" if right else "right",
             )
-    if "color_key" in ir:
-        key = ir["color_key"]
+    if "color_key" in view:
+        key = view["color_key"]
         levels = key["limits"]
-        key_x = x + w + (7.2 if plan.get("coordinate") == "ternary" else 4)
+        key_x = x + w + (7.2 if view.get("coordinate", {}).get("kind") == "ternary" else 4)
 
         def level_y(z):
             return y + h * (levels[-1] - z) / (levels[-1] - levels[0])
@@ -131,7 +139,8 @@ def ornaments(ir, view, panel, graphs, foreground):
             foreground.append(
                 dict(
                     type="rect",
-                    path=f"/page1/swatch{i}",
+                    path="/page1/" + native_name("swatch", view["id"] + str(i)),
+                    view_id=view["id"],
                     role="colorbar",
                     settings={
                         "positioning": "relative",
@@ -157,7 +166,7 @@ def ornaments(ir, view, panel, graphs, foreground):
             last = pos
             label(f"scale-{i}", labels[i], [key_x + 2.4, pos], "left")
         label("scale-title", key["title"], [key_x + 2, y - 2.8])
-    for j, d in enumerate(plan["decorations"]):
+    for j, d in enumerate(view.get("decorations", [])):
         name = f"guide{j}"
         if d["type"] == "bracket":
             left, base = point([d["x1"], d["y"]])
@@ -201,12 +210,3 @@ def ornaments(ir, view, panel, graphs, foreground):
             lo, hi = max(0, lo), min(1, hi)
             if lo < hi:
                 rect(name, *([0, 1 - hi, 1, 1 - lo] if i else [lo, 0, hi, 1]), False)
-        else:
-            t = fraction(d["value"], scales[i])
-            if 0 <= t <= 1:
-                a, b = (
-                    [(x, y + h * (1 - t)), (x + w, y + h * (1 - t))]
-                    if i
-                    else [(x + w * t, y), (x + w * t, y + h)]
-                )
-                stroke(name, a, b, dash=True)

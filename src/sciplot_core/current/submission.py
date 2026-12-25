@@ -1,7 +1,6 @@
 """Workbook projections from saved numbers; read-only comparisons of explicit regions."""
 
 from sciplot_core.plot_grammar.views import sole_view
-from sciplot_core.plot_grammar.views import unique_bindings
 from itertools import chain, zip_longest
 from math import isclose
 from pathlib import Path
@@ -58,15 +57,10 @@ def reference_rows(fig, region=None):
     from sciplot_core.rendering_contract.quantities import canonical_unit, header
     from .contracts import quantity
 
-    if "bindings" in fig:
+    if fig["rule_id"] == "multi_view":
         from .observations import trace_graph_rows
 
         yield from trace_graph_rows(fig)
-        return
-    if "composition" in fig:
-        from .observations import composite_rows
-
-        yield from composite_rows(fig)
         return
     region = region or {}
     view = sole_view(fig["spec"])
@@ -343,59 +337,9 @@ def audit(path, workbook, mapping):
 
 def sheet_rows(code, fig):
     yield [code, fig["name"]]
-    if "bindings" in fig:
-        yield from reference_rows(fig)
-        return
-    src = fig["sources"][0]
-    if (
-        src.get("link", {}).get("row_samples")
-        or "statistics" in src
-        or "mean_evidence" in src
-        or (
-            "categories" not in src
-            and all(set(d["columns"]) == {"x", "y"} for d in fig["datasets"].values())
-        )
-    ):
-        yield from reference_rows(fig)
-        if "mean_evidence" in src:
-            yield [
-                "Sample ID",
-                "Condition",
-                "Statistic",
-                sole_view(fig["spec"])["axes"][1]["label"],
-            ]
-            for s in fig["sources"]:
-                stats = s["mean_evidence"]
-                for field, values in (
-                    ("mean", [stats["mean"]]),
-                    ("sample SD", [stats["sd"]]),
-                    ("individual", stats["values"]),
-                ):
-                    for value in values:
-                        yield [stats["sample_id"], stats["condition"], field, value]
-        return
-    from .samples import identities
+    from .observations import trace_graph_rows
 
-    for layer, s in unique_bindings(fig):
-        cols = fig["datasets"][s["dataset_id"]]["columns"]
-        keys = [k for k in ("x", "y", "y_low", "y_high", "z", "c", "upper", "group") if k in cols]
-        yield [layer["label"], s["y_quantity"]]
-        yield [
-            "Sample ID",
-            "Category",
-            *[f"{k} ({cols[k]['unit']})" if cols[k]["unit"] else k for k in keys],
-        ]
-        ids = list(identities(s))
-        for row in zip(*(cols[k]["values"] for k in keys), strict=True):
-            category, sid, _ = ids[
-                int(row[1] if "z" in cols else row[0]) - 1 if len(ids) > 1 else 0
-            ]
-            yield [sid, category, *row]
-        if "boxes" in s:
-            fields = ["whisker_low", "q1", "median", "q3", "whisker_high", "mean"]
-            yield ["Category", *fields]
-            for category, stats in s["boxes"].items():
-                yield [category, *[stats[k] for k in fields]]
+    yield from trace_graph_rows(fig)
 
 
 def _row_ranges(rows):
@@ -512,9 +456,9 @@ def book_rows(panels):
 
 
 def _measured_rows(fig):
-    if "bindings" in fig:
-        return sum(1 for _ in reference_rows(fig)) - 1
-    return sum(len(d["columns"]["x"]["values"]) for d in fig["datasets"].values())
+    from .observations import trace_graph_rows
+
+    return sum(1 for _ in trace_graph_rows(fig)) - 1
 
 
 def write_book(path, panels):

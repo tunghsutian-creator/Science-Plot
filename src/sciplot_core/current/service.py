@@ -117,6 +117,7 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None):
             ):
                 raise ValueError("Switch the whole paper with revise.")
             doc["paper"]["theme"] = canonical(config["theme"])
+        cache["paper_tables"] = tables
         tables = register(doc, tables, cache, verified=verified)
 
     for number, definition in enumerate(figures, 1):
@@ -157,7 +158,12 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None):
             review.error(exc)
     if review and review.issues:
         return added, [], cache
-    if set(tables) != {s["link"]["table"] for f in added for s in f["sources"] if "link" in s}:
+    if set(tables) != {
+        s["link"]["table"] if "link" in s else s["paper_table"]
+        for f in added
+        for s in f["sources"]
+        if "link" in s or "paper_table" in s
+    }:
         raise ValueError("Reference each declared table.")
     doc["figures"].extend(added)
     from .records import coverage
@@ -337,10 +343,12 @@ def edit_target(fig, change):
 
 def replace_measurements(fig, doc, options, cache):
     """An explicit, reviewed data change keeps the artist and every display override."""
-    if "bindings" in fig:
-        from .view_graph import rebind
+    from .view_graph import rebind
 
-        return rebind(fig, doc, options, cache)
+    return rebind(fig, doc, options, cache)
+
+
+def replace_series(fig, doc, options, cache):
     only_keys(options, COLUMNS | {"series", "script", "boxes"})
     name, rule = rule_for(fig["rule_id"])
     data, records, axes, cats = measurements(options, name, rule, cache)
@@ -389,6 +397,9 @@ def replace_measurements(fig, doc, options, cache):
         datasets=data,
         script=archive_script(doc, options.get("script"), cache),
     )
+    from .view_graph import bind_series
+
+    bind_series(fig, doc)
 
 
 def intent(path, request):

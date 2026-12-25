@@ -21,6 +21,12 @@ def fit_content(view, frame, multi):
         # ordinary right margin when there is no secondary axis there.
         right = frame["cell_mm"][0] + frame["cell_mm"][2] - box[0] - box[2]
         box[2] -= max(0, COLORBAR_RIGHT_MARGIN_MM - right)
+    if "contour" in view:
+        box[2] -= 15
+    if view.get("waterfall", {}).get("labels") == "right":
+        box[2] -= 16
+    if min(box[2:]) <= 0:
+        raise InsetSizeError("Insufficient space for the view guides.")
     if media := view.get("media"):
         from math import isclose
 

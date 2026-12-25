@@ -17,7 +17,7 @@ from sciplot_core.current import (
     publication,
     service,
 )
-from sciplot_core.current.panel import panel_size
+from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
@@ -117,6 +117,13 @@ def draw(study, doc, gen, req, grid, paths, state):
         if body.get("script"):
             body["script"] = str(study.path(body["script"], "scripts"))
         inputs(study, body["figures"])
+        for figure_req in body["figures"]:
+            for binding in figure_req.get("bindings", {}).values():
+                for entry in [binding, binding.get("summary", {}), binding.get("replicates", {})]:
+                    name = entry.get("table")
+                    if name in paths and name in doc.get("paper", {}).get("tables", {}):
+                        config = body.setdefault("paper", config)
+                        config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
         for key, table in config.get("tables", {}).items():
             inputs(study, table)
             path = Path(table["source"]).relative_to(study.root).as_posix()
@@ -219,7 +226,7 @@ def properties(fig):
     result = {
         "panel.size": panel_size(fig),
         "panel.theme": style_name(fig["spec"]["rendering_contract"]),
-        "panel.reference_lines": fig.get("reference_lines", []),
+        "panel.reference_lines": references(fig),
     }
     for name, axis in panel.axes.items():
         scale = panel.scales[name]

@@ -77,7 +77,7 @@ def test_views_and_history(paper):
             assert a["plot_mm"][5 - i] / b["plot_mm"][5 - i] == pytest.approx(7 / 3)
         if n > 2:
             k = n - 3
-            left, right = sorted([ir["scales"][j]["domain"] for j in (k, 2 + k)])
+            left, right = sorted(s["domain"] for s in ir["scales"] if s["dimension"] == "xy"[k])
             assert (left[1], right[0]) == (2.4, 2.8)
     assert handle(paper, dict(op="deliver"))["verified"] == 5
     book = load_workbook(paper / "delivery/source-data.xlsx", read_only=True)
@@ -122,14 +122,18 @@ def test_waterfall_preserves_layer_order_after_reopening(paper, count, reverse):
             )
         ],
     )
-    _, projected = figure.drawing(fig)
+    ir = figure.compile_plot(fig)
+    projected = ir["display_curves"]
     span = 6 + (count - 1) * 0.002
     for i, src in enumerate(fig["sources"]):
         key = src["dataset_id"]
         raw = fig["datasets"][key]["columns"]["y"]["values"][0]
         assert raw == pytest.approx(i * 0.002)
         offset = count - 1 - i if reverse else i
-        assert projected[key]["columns"]["y"]["values"][0] == pytest.approx(raw + offset * span)
+        assert ir["datasets"][key]["columns"]["y"]["values"][0] == raw
+        assert next(r for r in projected.values() if r["source_dataset_id"] == key)["curve"]["y"][
+            0
+        ] == pytest.approx(raw + offset * span)
     assert handle(paper, dict(op="deliver"))["verified"] == 1
 
 

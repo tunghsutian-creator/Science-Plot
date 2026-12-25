@@ -288,7 +288,7 @@ def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
                 height_mm=fig["height_mm"],
                 **preview,
             )
-            if "bindings" in fig:
+            if fig["rule_id"] == "multi_view":
                 row["views"] = fact["views"]
                 row["measurement"] = dict(report["measurement"], stage="verified_export")
             if watch:

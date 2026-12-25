@@ -167,7 +167,7 @@ def test_explicit_touching_cells_and_promoted_text():
 
 
 def test_scientific_names_and_local_paths():
-    for title in ("Blend /PA6/GF", "Rate (/s/mm)", "σ/σ₀"):
+    for title in ("Blend /PET/GF", "Rate (/s/mm)", "σ/σ₀"):
         workbook._label(title)
     for title in (
         "/Users/alice/raw.csv",

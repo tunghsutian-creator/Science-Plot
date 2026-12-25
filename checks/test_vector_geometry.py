@@ -51,7 +51,7 @@ def test_contours(project):
             dict(type="annotation", at=[1, 1], text="Phase"),
         ],
     )
-    assert f["composition"]["field"] == "source:0"
+    assert f["spec"]["views"][0]["contour"]["binding_id"] == "source:0"
     assert "Phase" in "".join(svg.itertext())
     faces = [
         m
@@ -82,7 +82,7 @@ def test_bridges(project):
     )
     assert "***" in text
     assert compile_plot(f)["scales"][1]["domain"][1] > 3
-    assert "decoration:0" in f["composition"]["dependencies"]
+    assert f["spec"]["views"][0]["decorations"][0]["derived"]["inputs"] == ["source:0"]
 
 
 def test_waterfall(project):
@@ -93,7 +93,9 @@ def test_waterfall(project):
     )
     assert "hot" in text
     assert f["datasets"]["source:1"]["columns"]["y"]["values"] == [3, 4, 3]
-    assert compile_plot(f)["datasets"]["source:1"]["columns"]["y"]["values"][0] > 3
+    ir = compile_plot(f)
+    assert ir["datasets"]["source:1"]["columns"]["y"]["values"][0] == 3
+    assert list(ir["display_curves"].values())[1]["curve"]["y"][0] > 3
 
 
 def test_missing_and_saddles():
