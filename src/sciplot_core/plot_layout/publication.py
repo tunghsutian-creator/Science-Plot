@@ -363,6 +363,19 @@ def _plot_edges(view):
     return result
 
 
+def _seam(layout, first, second):
+    a, b = first["cell_mm"], second["cell_mm"]
+    for i, dim in enumerate("xy"):
+        if layout.get("gap_" + dim + "_mm") != 0:
+            continue
+        j = 1 - i
+        if min(a[j] + a[j + 2], b[j] + b[j + 2]) <= max(a[j], b[j]):
+            continue
+        if min(abs(a[i] + a[i + 2] - b[i]), abs(b[i] + b[i + 2] - a[i])) < 1e-7:
+            return True
+    return False
+
+
 def measure_views(ir, report, observations, ink):
     """Compare complete measured envelopes against their true owners and peer ink."""
     from itertools import combinations
@@ -482,7 +495,9 @@ def measure_views(ir, report, observations, ink):
         parent = panels[a].get("parent_view")
         if parent != panels[b].get("parent_view"):
             continue
-        if not parent and "stack" in ir.get("composite", {}):
+        if not parent and (
+            "stack" in ir.get("composite", {}) or _seam(ir["layout"], panels[a], panels[b])
+        ):
             # Adjacent facets intentionally share an axis. Text is still audited.
             continue
         gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
@@ -490,9 +505,13 @@ def measure_views(ir, report, observations, ink):
             a, b, "sibling" if parent else "cell", _rectangle_gap(envelopes[a], envelopes[b]), gap
         )
     if len(panels) > 1:
+        keep = []
         for issue in report["soft"]:
-            if issue["code"] in {"text_collision", "legend_clearance"}:
-                report["hard"].append(issue)
+            target = (
+                report["hard"] if issue["code"] in {"text_collision", "legend_clearance"} else keep
+            )
+            target.append(issue)
+        report["soft"] = keep
     report["checks"].append("measured_view_clearance")
     report["status"] = "failed" if report["hard"] else "passed"
     report["measurement"] = dict(

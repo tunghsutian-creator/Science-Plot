@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from itertools import pairwise
-from math import isfinite
+from math import atan2, isfinite
 
 from sciplot_core.policy.visual_identity import VIRIDIS
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
@@ -114,7 +114,22 @@ def trace(edges, closed):
             chain = [first]
             while adjacency[chain[-1]]:
                 prev = chain[-1]
-                curr = next(iter(adjacency[prev]))
+                # Mesh centres carry the cell mean. At an exact saddle keep
+                # the high side on the left and split touching components.
+                choices = adjacency[prev]
+                if len(choices) > 1 and len(chain) > 1:
+                    origin = chain[-2]
+
+                    def turn(point, origin=origin, prev=prev):
+                        dx, dy = prev[0] - origin[0], prev[1] - origin[1]
+                        return atan2(
+                            side(origin, prev, point),
+                            dx * (point[0] - prev[0]) + dy * (point[1] - prev[1]),
+                        )
+
+                    curr = max(choices, key=turn)
+                else:
+                    curr = next(iter(choices))
                 del adjacency[prev][curr]
                 if not closed:
                     del adjacency[curr][prev]
@@ -124,6 +139,30 @@ def trace(edges, closed):
             if closed and chain[-1] != first:
                 raise ValueError("Non-manifold contour boundary.")
             yield chain
+
+
+def islands(rings):
+    from .vertices import area, odd_even
+    from .mark_geometry import _in_polygon
+
+    shells = []
+    holes = []
+    for chain in rings:
+        ring = tuple(chain[:-1])
+        signed = area(ring)
+        if signed > 0:
+            shells.append((signed, [ring]))
+        elif signed < 0:
+            holes.append(ring)
+        else:
+            raise ValueError("Degenerate contour ring.")
+    for hole in holes:
+        candidates = [s for s in shells if _in_polygon(hole[0], s[1][0])]
+        if not candidates:
+            raise ValueError("Orphan contour hole.")
+        min(candidates, key=lambda s: s[0])[1].append(hole)
+    for _, group in shells:
+        yield odd_even(group)
 
 
 def field(cols, options):
@@ -153,15 +192,7 @@ def field(cols, options):
     fills, lines = [], []
     for z, color in zip(limits[:-1], colors, strict=True):
         edges, segments = boundaries(faces, z)
-        rings = list(trace(edges, True))
-        # Disconnected islands paint independently. Only holes require an even-odd path.
-        if any(sum(x * v - y * u for (x, y), (u, v) in pairwise(ring)) < 0 for ring in rings):
-            polygon = []
-            for ring in rings:
-                polygon.extend(ring + [polygon[0]] if polygon else ring)
-            fills.append((polygon, color))
-        else:
-            fills.extend((ring, color) for ring in rings)
+        fills.extend((ring, color) for ring in islands(trace(edges, True)))
         lines.extend(trace(segments, False))
     z = cols["z"]
     title = options.get("z_label", z["label"])

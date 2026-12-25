@@ -473,6 +473,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         TemporaryDirectory(dir=study.meta) as tmp,
         publication.worker(renderer) as worker,
     ):
+        from sciplot_core.current.measurement import resolve_automatic
+
+        for fig in doc["figures"]:
+            if fig["name"] in affected and req["kind"] != "rollback":
+                resolve_automatic(fig, worker)
         folder = Path(tmp) / "review"
         folder.mkdir()
         if affected:

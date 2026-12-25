@@ -36,10 +36,15 @@ def intersects(a, b, c, d):
     )
 
 
+def area(ring):
+    return fsum(side(ring[0], a, b) for a, b in pairwise(ring)) if ring else 0
+
+
 def validate(rings):
     """First ring is the exterior. Islands have their own group. No touching holes."""
     from .mark_geometry import _in_polygon
 
+    rings.sort(key=lambda ring: -abs(area(ring)))
     edges = []
     for j, ring in enumerate(rings):
         if (
@@ -140,8 +145,12 @@ def part_keys(data, mark):
             yield (g, None)
         if "ring_id" in data and mark["style"]["border_width_pt"]:
             for g, parts in rings:
-                for ring in parts:
-                    yield g, ring
+
+                def magnitude(indices):
+                    return abs(area([(data["x"][i], data["y"][i]) for i in indices]))
+
+                for key, _ in sorted(parts.items(), key=lambda item: -magnitude(item[1])):
+                    yield g, key
     elif kind == "line":
         from .mark_geometry import _runs
 

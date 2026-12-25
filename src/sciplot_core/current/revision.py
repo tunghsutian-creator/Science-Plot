@@ -87,7 +87,7 @@ def _category_change(fig, old, src, hit, a, b):
 def _facts(dataset, row):
     return {
         "sha256": dataset["provenance"]["sources"][0]["sha256"],
-        "points": len(dataset["columns"]["x"]["values"]),
+        "points": len(next(iter(dataset["columns"].values()))["values"]),
         "columns": {k: c["label"] for k, c in dataset["columns"].items()},
         **(
             {"selected": {k: c["values"][row] for k, c in dataset["columns"].items() if k != "x"}}
@@ -95,8 +95,10 @@ def _facts(dataset, row):
             else {}
         ),
         "ranges": {
-            role: [min(col["values"]), max(col["values"])]
+            role: [min(values), max(values)]
             for role, col in dataset["columns"].items()
+            if role not in ("text", "group_id", "ring_id")
+            and (values := [v for v in col["values"] if type(v) in (int, float)])
         },
     }
 
@@ -109,9 +111,12 @@ def summary_raw_change(old, src, unit):
 
 
 def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
-    only_keys(prepared, (COLUMNS - {"sample_id", "label"}) | {"script", "box"})
-    if not {"source", "x", "y"} <= prepared.keys():
-        raise ValueError("Specify the prepared source and both columns explicitly.")
+    if "bindings" not in fig:
+        only_keys(prepared, (COLUMNS - {"sample_id", "label"}) | {"script", "box"})
+        if not {"source", "x", "y"} <= prepared.keys():
+            raise ValueError("Specify the prepared source and both columns explicitly.")
+    elif "source" not in prepared:
+        raise ValueError("Specify the prepared source.")
     sid = hit["dataset_id"]
     old = next(s for s in fig["sources"] if s["dataset_id"] == sid)
     original = fig["datasets"][sid]

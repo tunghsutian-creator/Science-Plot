@@ -77,6 +77,8 @@ def resolved_layout_schema(*, allow_empty: bool = False) -> dict[str, Any]:
         {
             "width_mm": POSITIVE,
             "height_mm": POSITIVE,
+            "gap_x_mm": NONNEGATIVE,
+            "gap_y_mm": NONNEGATIVE,
             "panels": {"type": "array", "minItems": 0 if allow_empty else 1, "items": panel},
             "figure_guide_bounds_mm": {"oneOf": [RECT, {"type": "null"}]},
         }

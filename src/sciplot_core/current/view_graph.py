@@ -506,6 +506,7 @@ def assemble_views(req, doc, cache):
         dim = stack.get("share", "x")
         if dim not in ("x", "y"):
             raise ValueError("Stack along a shared x or y scale.")
+        grid.setdefault("gap_y_mm" if dim == "x" else "gap_x_mm", 0)
         names = [c["view_id"].removeprefix("view:") for c in cells]
         groups.append(dict(axis=dim, views=names))
         if dim == "y":
@@ -740,9 +741,15 @@ def rebind(fig, doc, options, cache):
     for layer, source in bound_layers(candidate):
         if source.get("statistic_role") == "replicates":
             bound_boxes.setdefault(source["statistic_id"], []).append(layer)
-    for key, patch in changes.items():
+    for key, change in changes.items():
+        patch = change
         meta = candidate["bindings"][key]
         raw = deepcopy(meta["input"])
+        if meta["rule_id"] == "geometry" and "mappings" in patch:
+            if "columns" in patch:
+                raise ValueError("Supply columns or mappings once.")
+            patch = dict(patch)
+            patch["columns"] = patch.pop("mappings")
         if "summary" in raw:
             only_keys(patch, {"summary", "replicates", "boxes"})
             for role in ("summary", "replicates"):

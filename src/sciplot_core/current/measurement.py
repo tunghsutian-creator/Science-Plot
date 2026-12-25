@@ -49,6 +49,19 @@ def _probe(fig, worker):
     )
 
 
+def resolve_automatic(fig, worker):
+    if len(candidates(fig["spec"])) < 2:
+        return
+    report = _probe(fig, worker)
+    failures = report["attempts"][report["selected"]]["failures"]
+    if failures:
+        error = ValueError(f"{fig['name']}: no automatic inset position passed native clearance.")
+        error.reason_code = "native_layout_failed"
+        error.issues = [dict(failure, panel=fig["name"]) for failure in failures]
+        error.pairs = report.get("pairs", [])
+        raise error
+
+
 def receipt(stamp, indices, results):
     return stamp + "." + "".join(map(str, indices)) + "." + project.digest(results)[:24]
 

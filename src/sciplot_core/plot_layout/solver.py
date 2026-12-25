@@ -364,6 +364,8 @@ def solve_layout(
         "width_mm": width,
         "height_mm": height,
         "panels": panels,
+        "gap_x_mm": x_gap,
+        "gap_y_mm": y_gap,
         "figure_guide_bounds_mm": guide_bounds,
     }
     validate_wire(

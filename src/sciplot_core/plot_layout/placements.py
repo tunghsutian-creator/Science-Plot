@@ -148,21 +148,28 @@ CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
 
 
 def candidates(spec):
-    """Four deterministic rounds for the complete graph, independent of its size."""
-    offsets = {}
-    counters = {}
+    """Explore complete, collision-free sibling permutations within eight native probes."""
+    groups = {}
     for view in spec["views"]:
         rule = view.get("placement", {})
-        if rule.get("anchor") != "auto":
-            continue
-        parent = rule["parent_view"]
-        offsets[view["id"]] = counters.get(parent, 0)
-        counters[parent] = offsets[view["id"]] + 1
-        if counters[parent] > len(CORNERS):
-            raise ValueError("At most four automatic corners per parent. Use explicit inset boxes.")
+        if rule.get("anchor") == "auto":
+            groups.setdefault(rule["parent_view"], []).append(view["id"])
+    largest = max(map(len, groups.values()), default=0)
+    if largest > 4:
+        raise ValueError("At most four automatic corners per parent. Use explicit inset boxes.")
+    rounds = [
+        (0, 3, 1, 2),
+        (1, 2, 0, 3),
+        (2, 0, 3, 1),
+        (3, 1, 2, 0),
+        (3, 0, 2, 1),
+        (2, 1, 3, 0),
+        (0, 1, 2, 3),
+        (3, 2, 1, 0),
+    ]
     return [
-        {key: CORNERS[(i + offset) % len(CORNERS)] for key, offset in offsets.items()}
-        for i in range(len(CORNERS) if offsets else 1)
+        {key: CORNERS[order[j]] for siblings in groups.values() for j, key in enumerate(siblings)}
+        for order in rounds[: (8 if largest > 1 else 4 if largest else 1)]
     ]
 
 

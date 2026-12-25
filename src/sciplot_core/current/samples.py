@@ -136,7 +136,7 @@ def inventory(path, sample_id=None):
             if any(k in affected for k in group)
         ],
         statistics_pending=[
-            s for s in pending(doc) if sample_id is None or s["sample_id"] == sample_id
+            s for s in pending(doc) if sample_id is None or s.get("sample_id") == sample_id
         ],
     )
     if sample_id is None:

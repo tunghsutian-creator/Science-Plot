@@ -22,6 +22,36 @@ class Geometry:
     mark_id: str | None = None
     run_index: int = 0
     stroke_radius: float = 0.0
+    rings: tuple[tuple[Point, ...], ...] = ()
+
+    def __post_init__(self):
+        # Native nodes retain only the flattened odd-even operands. Recover rings
+        # for physical ink checks after projection, including guide placement.
+        if (
+            self.kind == "polygon"
+            and not self.rings
+            and self.points
+            and self.points.count(self.points[0]) >= 3
+        ):
+            borders = split_rings(self.points)
+            if borders:
+                object.__setattr__(self, "rings", borders)
+
+
+def split_rings(points):
+    anchor = points[0]
+    end = points.index(anchor, 1)
+    rings = [points[:end]]
+    while end + 1 < len(points):
+        begin = end + 1
+        try:
+            end = points.index(anchor, begin)
+        except ValueError:
+            return ()
+        if end - begin < 4 or points[end - 1] != points[begin]:
+            return ()
+        rings.append(points[begin : end - 1])
+    return tuple(rings)
 
 
 def _runs(rows: Any) -> Iterator[list[Any]]:
@@ -84,6 +114,12 @@ def polygon_borders(
     if mark["type"] == "bar" and mark["style"].get("baseline_border_visible") is False:
         # A single open contour includes every segment of both outer arcs.
         return ((*points[1:], points[0]),)
+    if (
+        mark["type"] == "polygon"
+        and points.count(points[0]) >= 3
+        and (rings := split_rings(points))
+    ):
+        return tuple((*ring, ring[0]) for ring in rings)
     return ((*points, points[0]),)
 
 
@@ -155,7 +191,14 @@ def mark_data_geometry(
 
         for _, rings in paths(data, kind == "polygon"):
             if kind == "polygon":
-                result.append(Geometry("polygon", odd_even(rings), mark["id"]))
+                result.append(
+                    Geometry(
+                        "polygon",
+                        odd_even(rings),
+                        mark["id"],
+                        rings=tuple(rings) if len(rings) > 1 else (),
+                    )
+                )
             else:
                 result.extend(
                     Geometry("path", tuple(run), mark["id"])
@@ -298,6 +341,13 @@ def geometry_intersects_box(item: Geometry, box: list[float], *, include_fill: b
     """Test a point/path/filled polygon against [min_x, min_y, max_x, max_y]."""
     x0, y0, x1, y1 = box
     points = item.points
+    if item.rings:
+        return any(
+            geometry_intersects_box(
+                Geometry("path", (*ring, ring[0]), stroke_radius=item.stroke_radius), box
+            )
+            for ring in item.rings
+        ) or (include_fill and sum(_in_polygon((x0, y0), ring) for ring in item.rings) % 2 == 1)
     if any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in points):
         return True
     if radius := item.stroke_radius:

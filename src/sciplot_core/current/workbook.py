@@ -19,9 +19,10 @@ SCHEMA = "public-observations-wide-v2"
 
 
 _PRIVATE = re.compile(
-    r"file\s*:|(?:[a-z]:|~)/|//[^/ ]+/|/(?:users|volumes|home|private|tmp|var|mnt|root|opt)/"
-    r"|(?:^|[\s(])(?:\.{1,2}/|/[^\s/]+/)"
-    r"|(?:^|/)(?:internal/|trace\.xlsx|paper\.sciplot|figure\.data\.json)",
+    r"file\s*:|(?:[a-z]:|~)/|//[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    r"|/(?:users|volumes|home|private|tmp|var|mnt|root|opt|etc|library|applications|system)/"
+    r"|(?:^|[\s(])\.\.?/[A-Za-z0-9_.-]+"
+    r"|(?:^|/)(?:internal/|trace\.xlsx|paper\.sciplot|study\.json|figure\.data\.json)",
     re.I,
 )
 UNFINISHED = re.compile(
