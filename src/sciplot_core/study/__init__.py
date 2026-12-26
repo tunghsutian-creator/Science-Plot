@@ -127,6 +127,12 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
     if sidebar:
         from .rebuild import signature
 
+        from . import preferences
+
+        try:
+            result["preferences"] = preferences.summary(doc)
+        except (ValueError, OSError) as exc:
+            result["preferences"] = {"error": str(exc)}
         key = signature(state, gen, drift) if drift else None
         result.update(
             rebuild_key=key,
@@ -178,8 +184,12 @@ def handle(path, request, *, renderer=None):
     return operate(Study(path), request, renderer)
 
 
-def operate(study, request, renderer=None):
+def operate(study, request, renderer=None, *, interactive=False):
     op = request.get("op", "brief")
+    if op == "panel_recipe":
+        from . import recipes
+
+        return recipes.public(study, request["panel"], request.get("source_paper"))
     if op == "table_inspect":
         from .table_inspect import inspect_table
 
@@ -187,6 +197,10 @@ def operate(study, request, renderer=None):
     if op == "init":
         return study.init(request.get("title"))
     if op in ("brief", "status"):
+        if request.get("scope") == "preferences":
+            from .preferences import summary
+
+            return summary(study.snapshot(readonly=True)[2])
         return brief(study)
     if op == "rebuild":
         from .rebuild import rebuild
@@ -220,7 +234,11 @@ def operate(study, request, renderer=None):
             return dict(proposals=proposals.listing(study))
     if op == "accept":
         return proposals.accept(
-            study, request["proposal_id"], renderer, restore=request.get("restore_missing") is True
+            study,
+            request["proposal_id"],
+            renderer,
+            restore=request.get("restore_missing") is True,
+            interactive=interactive,
         )
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))

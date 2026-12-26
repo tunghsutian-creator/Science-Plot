@@ -21,7 +21,7 @@ from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import adjust, composer, gc, history, invariance, lineage, previews, lifecycle
+from . import preferences, adjust, composer, gc, history, invariance, lineage, previews, lifecycle
 from .state import install, now, read
 
 
@@ -83,6 +83,7 @@ def inputs(study, data):
 def proposal_fields(kind, body, existing=None):
     """Give the same correction for a malformed proposal in both transports."""
     fields = {
+        "preference": "preference",
         "create": "figures",
         "replace": "figures",
         "adjust": "edits",
@@ -97,10 +98,10 @@ def proposal_fields(kind, body, existing=None):
     if not key:
         if kind != "revise":
             raise ValueError(
-                "Choose create, adjust, revise, replace, remove, rename, grid or compose."
+                "Choose create, adjust, revise, replace, remove, rename, grid, compose or preference."
             )
         return
-    mapping = key in {"edits", "renames"}
+    mapping = key in {"edits", "renames", "preference"}
     if (
         not isinstance(body, dict)
         or not isinstance(body.get(key), dict if mapping else list)
@@ -151,6 +152,10 @@ def draw(study, doc, gen, req, grid, paths, state):
     proposal_fields(kind, body, existing)
     if kind in {"replace", "rename", "remove"}:
         names = lifecycle.select(kind, body, existing, state, grid)
+    if kind == "preference":
+        if set(body) - {"preference"}:
+            raise ValueError("Use only preference in a preference proposal.")
+        return preferences.proposal(doc, body["preference"])
     if kind == "remove":
         lifecycle.remove(doc, grid, names, state)
     elif kind == "rename":
@@ -160,7 +165,20 @@ def draw(study, doc, gen, req, grid, paths, state):
             raise ValueError("Replace preserves group order. Use grid to change the group.")
         if "journal" in body:
             body.setdefault("paper", {})["journal"] = body.pop("journal")
+        from . import recipes
+
+        clones = recipes.expand(study, doc, body)
         config = body.get("paper", {})
+        defaults = preferences.creation(doc, config) if len(clones) < len(body["figures"]) else None
+
+        def author(fig, definition):
+            if fig["name"] in clones:
+                recipes.overlay(fig, *clones[fig["name"]])
+            else:
+                defaults(fig, definition)
+
+        if config:
+            body["paper"] = config
         for key, table in config.get("tables", {}).items():
             if isinstance(table, str):
                 config["tables"][key] = {"source": table}
@@ -198,7 +216,7 @@ def draw(study, doc, gen, req, grid, paths, state):
         if replacing:
             doc["figures"] = [f for name, f in existing.items() if name not in names]
         added, _, _ = service.assemble(
-            doc, body, body["figures"], verified=verified, replacing=replacing
+            doc, body, body["figures"], verified=verified, replacing=replacing, author=author
         )
         # Only promote a checked version when the new binding actually consumed it.
         promoted = {}
@@ -491,7 +509,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
     check_locks(state, set(affected).union(reviews), grid)
-    if doc == base and grid == state["grid"]:
+    if doc == base and grid == state["grid"] and req["kind"] != "preference":
         raise ValueError("No change to review.")
     tables = lineage.tables(doc, paths)
     added = {
@@ -528,6 +546,20 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if req["kind"] == "preference":
+        record["preference"] = authorized
+    if req["kind"] in ("create", "replace"):
+        for panel in doc["figures"]:
+            views = panel.get("recipe_origin", {}).get("review_annotations")
+            if panel["name"] in affected and views:
+                record["warnings"].append(
+                    dict(
+                        code="recipe_annotations",
+                        panel=panel["name"],
+                        views=views,
+                        message="Provide new annotations in view overrides. The source panel's evidence was not copied.",
+                    )
+                )
     if moves:
         record["renames"] = moves
     if req["kind"] == "replace":
@@ -854,11 +886,13 @@ def prepare_panel_files(study, state, base, doc, changed, files):
             raise project.Conflict(f"Missing PDF: {name}")
 
 
-def decide(study, key, *, accept, reason="", renderer=None, restore=False):
+def decide(study, key, *, accept, reason="", renderer=None, restore=False, interactive=False):
     files = {}
     if accept:
         with study.locked():
             obj = load(study, key)
+            if obj["kind"] == "preference" and not interactive:
+                raise ValueError("Only a human review in the Workbench can accept preferences.")
             snapshot = read(study.state)
             base = check_base(study, snapshot, obj)
             if obj["status"] != "pending":
@@ -866,6 +900,10 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
         doc, files, previous = stage_accept(
             study, snapshot, base, obj, proposal_dir(study, key), renderer, restore
         )
+        if not interactive and doc.get("paper", {}).get("preferences") != base.get("paper", {}).get(
+            "preferences"
+        ):
+            raise ValueError("Confirm changes to plotting preferences in the Workbench.")
     with study.locked():
         folder = proposal_dir(study, key)
         current = load(study, key)
@@ -896,7 +934,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             prepare_panel_files(study, state, base, doc, obj["panels"], files)
-            if obj["base_generation"]:
+            if obj["base_generation"] and not (obj["kind"] == "preference" and doc == base):
                 files.update(history.snapshot(study, state, obj, base))
             if moves := obj.get("renames"):
                 lifecycle.context(ctx, moves)
@@ -950,7 +988,8 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                     parent.mkdir(parents=True, exist_ok=True)
             generation = obj["generation"] if accept else study.view_document()[1]
             if accept:
-                generation = study.commit(files, retire=[folder], generation=generation)
+                with preferences.publication(obj):
+                    generation = study.commit(files, retire=[folder], generation=generation)
             else:
                 install(study.meta, files, retire=[folder], generation=generation)
     return obj, dict(
@@ -961,8 +1000,10 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
     )
 
 
-def accept(study, key, renderer=None, *, restore=False):
-    accepted, result = decide(study, key, accept=True, renderer=renderer, restore=restore)
+def accept(study, key, renderer=None, *, restore=False, interactive=False):
+    accepted, result = decide(
+        study, key, accept=True, renderer=renderer, restore=restore, interactive=interactive
+    )
     # Do not hold the publication lease while redrawing unrelated candidates.
     result["renewed"] = []
     result["renewal_conflicts"] = []

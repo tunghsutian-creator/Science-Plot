@@ -23,6 +23,26 @@ export function historyView(preview,{name,id,info}) {
     })}</section>`
 }
 
+function preferenceMenu(state){
+  const {preferences}=state
+  if(!preferences)return ''
+  if(preferences.error)return '<p role="status">'+t('无法读取绘图偏好')+'</p>'
+  const actions=['personal','paper'].map(level=>{
+    const settings=preferences[level]
+    const active=['defaults','domains','rules'].some(group=>Object.keys(settings[group]).length)
+    if(!active&&!settings.can_undo)return ''
+    const label=level==='personal'?t('个人偏好'):t('课题偏好')
+    const button=(key,text)=>'<button data-preference="'+key+'" data-level="'+level+'">'+text+'</button>'
+    return '<div class="row between preset"><span>'+label+'</span><div class="row">'+
+      (settings.can_undo?button('undo',t('撤销')):'')+(active?button('reset',t('重置')):'')+'</div></div>'
+  }).join('')
+  if(!actions)return ''
+  const fields=Object.entries(preferences.origins).map(([panel,views])=>
+    '<p><b>'+html(panel)+'</b></p>'+Object.entries(views).map(([name,settings])=>
+      Object.entries(settings).map(([key,source])=>'<p>'+html(name+' · '+key+' ← '+source)+'</p>').join('')).join('')).join('')
+  return actions+(fields?'<details><summary>'+t('查看分图偏好来源')+'</summary>'+fields+'</details>':'')
+}
+
 export function menu(state) {
   return `<div class="menu-section">
     <button id="source-data" class="save">${t('单独导出 Source Data.xlsx')}</button>
@@ -36,6 +56,7 @@ export function menu(state) {
     <div class="select"><select id="style-preset" aria-label="${t('切换出版风格')}" title="${t('预览全稿风格')}">
     ${state.styles.map(style=>`<option value="${html(style)}" ${style===state.theme?'selected':''}>${html(({default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比')})[style]??style)}</option>`).join('')}
     </select>${icon('down')}</div></div>
+  ${preferenceMenu(state)}
   <div class="row between preset"><span>${t('语言')}</span>
     <div class="select">${languagePicker()}${icon('down')}</div></div>
   ${state.history.length ? `<button data-tab="history">${icon('history')}${t('历史回退')}</button>`:''}`

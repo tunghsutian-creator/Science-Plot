@@ -754,10 +754,12 @@ def bind_views(req, doc, cache):
     return fig, groups
 
 
-def assemble_views(req, doc, cache):
+def assemble_views(req, doc, cache, *, before_fit=None):
     from .figure import fit
 
     fig, groups = bind_views(req, doc, cache)
+    if before_fit:
+        before_fit(fig, req)
     spec = fig["spec"]
     from sciplot_core.plot_layout.placements import candidates, resolve
 

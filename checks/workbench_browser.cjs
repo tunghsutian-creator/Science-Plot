@@ -1223,6 +1223,41 @@ async function panelLifecycle(){
   }
 }
 
+async function preferenceReview(){
+  const root=path.join(tmp,'Preferences'), p=await page()
+  setup(root,'Preferences','Y')
+  await start(root)
+  try {
+    const saved=fs.readFileSync(root+'/Paper.sciplot')
+    const file=path.join(tmp,'.sciplot','preferences.json')
+    const setting={level:'personal',set:{line_width_pt:1.25}}
+    const entry=await call('study_propose',{kind:'preference',preference:setting})
+    assert.equal(entry.structuredContent.preference.level,'personal')
+    assert(!fs.existsSync(file))
+    await p.goto(url)
+    await p.click('[data-tab=reviews]')
+    assert.match(await p.locator('.preference-review').innerText(),/line_width_pt.*1\.25/)
+    await p.click('[data-action=accept]')
+    await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
+    assert.equal(JSON.parse(fs.readFileSync(file)).defaults.line_width_pt,1.25)
+    for(const action of ['reset','undo']){
+      await p.click('#more')
+      await p.click('[data-level=personal][data-preference='+action+']')
+      await p.waitForSelector('.preference-review')
+      await p.click('[data-action=accept]')
+      await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
+      assert.equal(JSON.parse(fs.readFileSync(file)).defaults.line_width_pt,action==='undo'?1.25:undefined)
+    }
+    assert.deepEqual(fs.readFileSync(root+'/Paper.sciplot'),saved)
+    const recipe=await call('panel_recipe',{panel:'Fig1a'})
+    assert.equal(recipe.structuredContent.views.length,1)
+    assert(!JSON.stringify(recipe.structuredContent).includes('in.csv'))
+  }finally{
+    await p.close()
+    await stop()
+  }
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
@@ -1248,8 +1283,10 @@ async function check(){
   await wb.click('[data-tab=reviews]')
   await checkSides(wb)
   await wb.close()
+  await stop()
+  await preferenceReview()
   assert.deepEqual(errors,[])
-  console.log('PASS: read-only PDF zoom and pan, sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
+  console.log('PASS: preference review, reset, undo, recipe discovery, read-only PDF zoom and pan, sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }
 check().catch(e=>{console.error(e,errors);process.exitCode=1}).finally(async()=>{
   await browser?.close()

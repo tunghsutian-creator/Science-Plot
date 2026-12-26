@@ -203,6 +203,8 @@ def bind_declaration(fig, definition=None):
         layout=deepcopy(spec["layout"]),
         theme=deepcopy(spec["theme"]),
     )
+    if "preference_origin" in initial:
+        result["preference_origin"] = deepcopy(initial["preference_origin"])
     if "journal" in spec:
         result["journal"] = spec["journal"]
     for view in views:

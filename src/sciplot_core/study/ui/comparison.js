@@ -108,12 +108,31 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
 
 export { comparison, aligned }
 
+function preferenceChange(pref) {
+  if (!pref) return ''
+  const flatten=store=>{
+    const rows={...store.defaults}
+    for(const group of ['domains','rules'])for(const [id,fields] of Object.entries(store[group])){
+      for(const [key,value] of Object.entries(fields))rows[id+' · '+key]=value
+    }
+    return rows
+  }
+  const from=flatten(pref.before), to=flatten(pref.after)
+  const rows=Array.from(new Set([...Object.keys(from),...Object.keys(to)]))
+    .filter(k=>from[k]!==to[k]).map(k=>'<p><b>'+html(k)+'</b> · '+html(String(from[k]??t('默认')))+' → '+html(String(to[k]??t('默认')))+'</p>')
+  const scope=pref.level==='personal'?t('个人偏好'):t('课题偏好')
+  const apply=pref.apply_to.length?t('同时更新分图')+' · '+pref.apply_to.join(', '):t('已保存的分图保持不变')
+  return '<section class="card preference-review"><h3>'+scope+'</h3>'+rows.join('')+'<p>'+html(apply)+'</p></section>'
+}
+
 export function reviewMessages(p){
   const status=p.stale?`<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>`:''
   const moves=Object.entries(p.renames||{})
   const renamed=moves.length?'<div class="card renames">'+moves.map(([a,b])=>'<p>'+html(a)+' → '+html(b)+'</p>').join('')+'</div>':''
   const messages=new Set(p.warnings.filter(w=>['prepared_changed','statistics_pending','returned_to_tray'].includes(w.code)).map(w=>w.code==='returned_to_tray'?w.panel+' '+t('尺寸已变，已移回待排托盘。'):w.message))
-  return status+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
+  const omitted=p.warnings.filter(w=>w.code==='recipe_annotations').map(w=>
+    '<p class="warning">'+html(w.panel+' · '+w.views.join(', ')+' · '+t('请核对新数据并重新提供标注'))+'</p>').join('')
+  return status+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 

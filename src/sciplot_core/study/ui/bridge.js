@@ -170,7 +170,7 @@ async function renderApp(ticket) {
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
       body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,left:baseLabel(r),before,after})
-    }else if(!r.plates.length&&!r.before_grid){
+    }else if(!r.plates.length&&!r.before_grid&&!r.preference){
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
     }
@@ -181,6 +181,10 @@ async function renderApp(ticket) {
     }
     if(r.plates.length)await paintBoard(content,imageFor,r)
     if(ticket!==epoch)return
+    if(r.preference){
+      content.insertAdjacentHTML('beforeend','<p>'+t('请在本机工作台核对并采纳偏好')+'</p>')
+      return
+    }
     content.insertAdjacentHTML('beforeend',`<div class="footer">
       <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>
       <button value="accept" class="primary" ${r.stale?'disabled':''}>${names.length>1?t('采纳整组'):t('采纳')}</button></div></div>`)

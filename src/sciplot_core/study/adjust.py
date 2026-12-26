@@ -157,6 +157,17 @@ def assign(ast, target, obj, fields):
             axis_change(ast, obj, key, value)
         elif target.startswith("layer:"):
             style(obj, key, value)
+            field = {
+                "line_width_pt": "line_width_pt",
+                "style.line.width_pt": "line_width_pt",
+                "line.width_pt": "line_width_pt",
+                "style.errorbar.color": "errorbar.color",
+                "errorbar.color": "errorbar.color",
+            }.get(key)
+            if field:
+                ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
+                    field
+                ] = "panel"
         elif target.startswith("view:") and first in {
             "placement",
             "container",
@@ -164,6 +175,11 @@ def assign(ast, target, obj, fields):
             "waterfall",
             "aspect",
         }:
+            if first in ("waterfall", "container") and (
+                not rest or rest in ("offset_fraction", "frame_sides")
+            ):
+                field = "offset_fraction" if first == "waterfall" else "frame_closed"
+                ast.setdefault("preference_origin", {}).setdefault(obj["id"], {})[field] = "panel"
             if first == "placement" and (
                 key == "placement.box_mm" or isinstance(value, dict) and "box_mm" in value
             ):

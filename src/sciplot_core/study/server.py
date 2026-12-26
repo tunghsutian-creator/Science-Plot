@@ -389,6 +389,17 @@ class Handler(BaseHTTPRequestHandler):
                 return composer.save(study, data)
             case ["api", "rebuild"]:
                 req = dict(op="rebuild")
+            case ["api", "preferences"]:
+                if data.get("action") not in ("reset", "undo"):
+                    raise ValueError("Use reset or undo.")
+                req = dict(
+                    op="propose",
+                    kind="preference",
+                    title="绘图偏好",
+                    agent="SciPlot",
+                    base_generation=data["base_generation"],
+                    preference=dict(level=data["level"], action=data["action"]),
+                )
             case ["api", "theme"]:
                 req = dict(
                     op="propose",
@@ -430,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = dict(data, op="deliver")
             case _:
                 raise ValueError("Unknown workbench action.")
-        return operate(study, req, renderer=self.server.renderer)
+        return operate(study, req, renderer=self.server.renderer, interactive=True)
 
     def mcp(self):
         from . import mcp

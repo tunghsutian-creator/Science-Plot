@@ -1,4 +1,15 @@
 const english={
+  "请核对新数据并重新提供标注":"Check the new data and supply fresh annotations",
+  "个人偏好":"Personal preferences",
+  "课题偏好":"Paper preferences",
+  "请在本机工作台核对并采纳偏好":"Review and accept preferences in the local Workbench.",
+  "无法读取绘图偏好":"Could not read plotting preferences",
+  "同时更新分图":"Also update panels",
+  "已保存的分图保持不变":"Saved panels stay unchanged",
+  "查看分图偏好来源":"Show panel preference sources",
+  "绘图偏好":"Plotting preferences",
+  "重置":"Reset",
+
   "主图数据一致":"Main data preserved",
   "其他坐标范围与刻度一致":"Other domains and ticks preserved",
   "其他图层一致":"Other layers preserved",
@@ -287,4 +298,4 @@ export function failure(data){
   }[code] || 'Unable to complete this action. Try again.'
   return Error([panel,action,message].filter(Boolean).join(' · '),{cause:data})
 }
-export const reviewTitle=row=>row.rebuild?t('更新标准表'):row.title
+export const reviewTitle=row=>row.kind==='preference'&&['preference','绘图偏好'].includes(row.title)?t('绘图偏好'):row.rebuild?t('更新标准表'):row.title

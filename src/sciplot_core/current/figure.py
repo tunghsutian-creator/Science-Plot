@@ -631,11 +631,11 @@ def _match_fits(spec, layers, records):
 
 
 @domains.scoped("doc", local=True)
-def build(req, doc, cache, *, link=None):
+def build(req, doc, cache, *, link=None, before_fit=None):
     from .declaration import normalize_panel
     from .view_graph import assemble_views
 
-    fig = assemble_views(normalize_panel(req, dict(links=link)), doc, cache)
+    fig = assemble_views(normalize_panel(req, dict(links=link)), doc, cache, before_fit=before_fit)
     domains.freeze(doc, fig)
     return fig
 

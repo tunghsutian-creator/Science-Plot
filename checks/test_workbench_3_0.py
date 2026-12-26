@@ -330,6 +330,7 @@ def test_mcp_stdio_tools(paper):
         "sciplot_open_workbench",
         "sciplot_panel_crop",
         "sciplot_panel_inspect",
+        "sciplot_panel_recipe",
         "sciplot_rules_catalog",
         "sciplot_study_brief",
         "sciplot_study_impact",

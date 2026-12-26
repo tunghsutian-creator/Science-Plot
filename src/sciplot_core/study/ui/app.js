@@ -435,6 +435,11 @@ document.addEventListener('click',e => {
   const button = e.target.closest('button')
   if (!button || !state || button.disabled || viewer.contains(button)) return
   const {action,tab:target,mode:next,panel:name,undo} = button.dataset
+  if(button.dataset.preference)return perform(button,async()=>{
+    $('#options').hidePopover()
+    const p=await api('preferences',{level:button.dataset.level,action:button.dataset.preference,base_generation:state.generation})
+    return ()=>choose(p.proposal_id)
+  })
   if(button.id==='source-data')return perform(button,async()=>{
     const result=await fetch(`/api/source-data.xlsx?epoch=${state.study_epoch}&v=${state.generation}&grid=${state.grid_hash}`)
     if(!result.ok)throw Error((await result.json()).message)

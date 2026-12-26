@@ -80,7 +80,9 @@ def inspect(path, plot_id=None, *, full=False, index=False):
 
 
 @domains.scoped("doc", local=True)
-def assemble(doc, request, figures, origin=None, review=None, *, verified=None, replacing=None):
+def assemble(
+    doc, request, figures, origin=None, review=None, *, verified=None, replacing=None, author=None
+):
     """Prepare one project in memory. Save or draw only after validation."""
     from .planning import Review
 
@@ -111,8 +113,8 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
                 **config,
             }
         styles = profiles(config)
-        tables = config["tables"]
-        if not isinstance(tables, dict) or not tables:
+        tables = config.get("tables", {})
+        if not isinstance(tables, dict) or ("tables" in config and not tables):
             raise ValueError("Supply named source tables.")
         if "paper" in doc and (
             styles != doc["paper"]["samples"] or config.get("units", {}) != doc["paper"]["units"]
@@ -125,8 +127,9 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
             ):
                 raise ValueError("Switch the whole paper with revise.")
             doc["paper"]["theme"] = canonical(config["theme"])
-        cache["paper_tables"] = tables
-        tables = register(doc, tables, cache, verified=verified)
+        if tables:
+            cache["paper_tables"] = tables
+            tables = register(doc, tables, cache, verified=verified)
 
     if "journal" in request.get("paper", {}):
         doc["paper"]["journal"] = request["paper"]["journal"]
@@ -152,7 +155,7 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
                         for issue in validator.issues
                     )
                 )
-            figure = build(item, doc, cache, link=link)
+            figure = build(item, doc, cache, link=link, before_fit=author)
             if replacing is not None:
                 old = replacing[figure["name"]]
                 figure.update(plot_id=old["plot_id"], revision=old["revision"] + 1)

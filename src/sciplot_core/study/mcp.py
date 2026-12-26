@@ -21,6 +21,7 @@ def tool(name, description, properties=None, required=()):
         "rules_catalog",
         "study_list",
         "panel_inspect",
+        "panel_recipe",
         "table_inspect",
         "study_impact",
     }:
@@ -48,7 +49,7 @@ TOOLS = [
     tool(
         "study_brief",
         "Read focus, notes, pins, locks and drift. Use full for the paper.",
-        dict(scope=dict(enum=["focus", "full", "registry"])),
+        dict(scope=dict(enum=["focus", "full", "registry", "preferences"])),
     ),
     tool(
         "study_impact",
@@ -62,7 +63,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Check soft_warnings.",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Check soft_warnings.",
         dict(
             kind=dict(
                 type="string",
@@ -75,6 +76,7 @@ TOOLS = [
                     "rename",
                     "grid",
                     "compose",
+                    "preference",
                 ],
             ),
             title=STRING,
@@ -85,6 +87,7 @@ TOOLS = [
             theme=STRING,
             journal=STRING,
             figures=ROWS,
+            preference=OBJECT,
             panel=STRING,
             prepared=OBJECT,
             panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
@@ -125,6 +128,12 @@ TOOLS = [
         "panel_inspect",
         "Read axes, legend and layers. Optional watch such as {layer:main:A:[{i:0}]}.",
         dict(panel=STRING, watch=OBJECT),
+        ["panel"],
+    ),
+    tool(
+        "panel_recipe",
+        "Read an accepted panel as a data-free recipe with binding slots. Optional source_paper is an absolute v4 folder or recent title.",
+        dict(panel=STRING, source_paper=STRING),
         ["panel"],
     ),
     tool(
@@ -219,6 +228,8 @@ TOOLS.extend(
 for spec in TOOLS:
     if spec["name"] in ("sciplot_study_brief", "sciplot_study_propose", "sciplot_open_workbench"):
         spec["_meta"] = app_resource.LINK
+    if spec["name"] == "sciplot_panel_recipe":
+        spec["annotations"] = dict(readOnlyHint=True)
     if spec["name"] == "sciplot_app":
         spec["_meta"] = dict(ui=dict(visibility=["app"]))
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -268,6 +279,8 @@ def rules(args):
 
 
 def focus(study, scope):
+    if scope == "preferences":
+        return operate(study, dict(op="brief", scope=scope))
     if scope == "registry":
         with study.locked():
             state = read(study.state)
@@ -316,7 +329,9 @@ def bind_study(path, op, args, server):
         if not Path(selector).is_absolute():
             raise ValueError("Supply the absolute directory for the new study.")
         return Study(selector)
-    if op == "table_inspect" and (selector or not (server or path)):
+    if op == "recipe" and "source_paper" in args:
+        return None
+    if op in ("table_inspect", "recipe") and (selector or not (server or path)):
         return Study(recent.read_only_path(selector))
     if selector:
         return Study(recent.resolve(selector))
@@ -326,6 +341,10 @@ def bind_study(path, op, args, server):
 
 
 def invoke(study, worker, op, args, server):
+    if op == "recipe":
+        from . import recipes
+
+        return answer(recipes.public(study, **args))
     if op == "catalog":
         return answer(rules(args))
     if op == "save":
@@ -389,6 +408,7 @@ def invoke(study, worker, op, args, server):
                 "layout_issues",
                 "soft_warnings",
                 "review_panels",
+                "preference",
                 "invariance_report",
                 "renames",
                 "warnings",

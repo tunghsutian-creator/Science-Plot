@@ -40,7 +40,7 @@ def test_study_only_routes():
             if "paper" in req:
                 req["paper_config"] = req.pop("paper")
             schema.validate(req)
-    assert len(kinds) == 8 and all(f'"kind":"{k}"' in workflow for k in kinds)
+    assert len(kinds) == 9 and all(f'"kind":"{k}"' in workflow for k in kinds)
     assert "112.5" in root.read_text()
     for word in (
         "bracket",
