@@ -18,7 +18,11 @@ from PIL import Image, ImageChops, ImageStat
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "checks/data"
-APP = ROOT / "dist/mac"
+APP = (
+    Path(os.environ["SCIPLOT_TEST_COMMAND"]).resolve().parents[2]
+    if "SCIPLOT_TEST_COMMAND" in os.environ
+    else ROOT / "dist/mac"
+)
 CLI = APP / "skill/scripts/sciplot"
 CHECK = ROOT / ".tmp_verify/release"
 ENV = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR") if k in os.environ}
@@ -35,7 +39,7 @@ def run(folder, *args, request=None, ok=True):
     child = subprocess.run(
         command + ["--json"],
         cwd=folder,
-        env=ENV,
+        env=dict(ENV, HOME=str(folder)),
         timeout=40,
         text=True,
         capture_output=True,
@@ -54,9 +58,11 @@ def run(folder, *args, request=None, ok=True):
 def verify_data(case, opened, rows):
     axes = opened["axes"]
     fig = case["figure"]
-    assert opened["rule_id"] == case.get("stored_rule_id", fig["rule_id"])
+    assert opened["rule_id"] == (
+        "geometry" if fig["rule_id"] == "composite_plot" else fig["rule_id"]
+    )
     if fig["rule_id"] == "composite_plot":
-        assert opened["rule_id"] == "multi_view"
+        assert opened["rule_id"] == "geometry"
         (view,) = opened["figure_spec"]["views"]
         assert view["rule_id"] == "geometry" and view["axis_break"] == fig["axis_break"]
     assert [a["label"] for a in axes] == case["axes"], axes
@@ -135,58 +141,46 @@ def exercise(case, root):
         source = DATA / "prepared" / req["paper"]["tables"][req["table"]]["source"]
     else:
         source = DATA / "prepared" / req["source"]
-    local = folder / source.name
+
+    def op(action, **values):
+        return run(folder, "study", folder, request=dict(op=action, **values))
+
+    op("init")
+    local = folder / "prepared" / source.name
     local.write_bytes(source.read_bytes())
     with local.open(encoding="utf8") as stream:
         rows = list(csv.DictReader(stream))
-    project = folder / "日常 study.sciplot"
+    payload = dict(req, name="Fig1a")
+    paper = payload.pop("paper", None)
+    if paper:
+        for opts in paper["tables"].values():
+            opts["source"] = "prepared/" + opts["source"]
+    else:
+        payload["source"] = "prepared/" + source.name
+    project = folder / "Paper.sciplot"
     start = time.monotonic()
-    created = run(folder, "task", "create", request={**req, "project_file": project.name})
-    local.unlink()
+    entry = op("propose", kind="create", figures=[payload], **({"paper": paper} if paper else {}))
+    assert entry["layout_ok"]
+    accepted = op("accept", proposal_id=entry["proposal_id"])
     before = sha(project)
-    reopened = run(
-        folder,
-        "plot",
-        "open",
-        project,
-        "--scope",
-        "full",
-        "--plot-id",
-        created["plot_id"],
-    )
-    assert created["generation"] == reopened["generation"]
-    assert created["revision_token"] == reopened["revision_token"]
-    assert created["revision"] == 0
-    verify_data(case, reopened, rows)
+    local.unlink()
+    created = op("inspect", panel="Fig1a", full=True)
+    assert created["generation"] == accepted["generation"] and created["revision"] == 0
+    assert created["declaration"]["schema_version"] == created["figure_spec"]["schema_version"] == 4
+    verify_data(case, created, rows)
     mid = time.monotonic()
-    result = run(
-        folder,
-        "plot",
-        "export",
-        project,
-        "--output-dir",
-        "out",
-        "--tiff",
-        "--revision",
-        0,
-        "--plot-id",
-        created["plot_id"],
-        "--expected-generation",
-        created["generation"],
-    )
+    local.write_bytes(source.read_bytes())
+    exported = op("deliver", tiff=True)
+    assert exported["verified"] == 1
+    root = Path(exported["delivery"])
+    assert sha(root / "manifest.json") == exported["manifest_sha256"]
+    result = json.loads((root / "manifest.json").read_bytes())["panels"]["Fig1a"]["evidence"]
     assert result["publication_qa"] == result["scientific_audit"] == "passed"
     assert result["scientific_hash"] == created["scientific_hash"]
     assert not result["warnings"], result["warnings"]
-    assert sha(project) == before and sorted(p.name for p in folder.iterdir()) == [
-        "out",
-        project.name,
-    ]
-    assert sorted(p.name for p in (folder / "out").iterdir()) == [
-        "figure.pdf",
-        "figure.tiff",
-    ]
+    assert sha(project) == before and sha(source) == sha(local)
     for key, digest in [("pdf", "pdf_sha256"), ("tiff", "tiff_300_sha256")]:
-        assert sha(Path(result[key])) == result[digest]
+        assert sha(root / "figures" / ("Fig1a." + key)) == result[digest]
     return {
         "id": case["id"],
         "rule": req["rule_id"],
@@ -283,8 +277,8 @@ def inspect_type(page, record):
 
 
 def inspect_exports(root, record, sheets, index):
-    folder = root / record["id"] / "out"
-    with pymupdf.open(folder / "figure.pdf") as doc:
+    folder = root / record["id"] / "delivery/figures"
+    with pymupdf.open(folder / "Fig1a.pdf") as doc:
         assert len(doc) == 1
         page = doc[0]
         assert abs(page.rect.width * 25.4 / 72 - record["width"]) < 0.6
@@ -299,7 +293,7 @@ def inspect_exports(root, record, sheets, index):
         x, y = (index % 4) * 290, ((index % 12) // 4) * 252
         target.insert_text((x + 10, y + 13), record["id"], fontsize=10)
         target.show_pdf_page(pymupdf.Rect(x + 6, y + 20, x + 284, y + 247), doc, 0)
-    with Image.open(folder / "figure.tiff") as tif:
+    with Image.open(folder / "Fig1a.tiff") as tif:
         assert tif.format == "TIFF" and all(abs(dpi - 300) < 1 for dpi in tif.info["dpi"])
         assert abs(tif.width - 2 * image.width) <= 6 and abs(tif.height - 2 * image.height) <= 6
         compare = tif.convert("L").resize(image.size, Image.Resampling.LANCZOS)
@@ -313,176 +307,115 @@ def inspect_exports(root, record, sheets, index):
 def boundaries(root):
     directory = root / "concurrency"
     directory.mkdir()
-    sample = directory / "原始.tsv"
+
+    def op(action, ok=True, **values):
+        return run(directory, "study", directory, request=dict(op=action, **values), ok=ok)
+
+    op("init")
+    sample = directory / "prepared/原始.tsv"
     sample.write_text("X\tY\n0\t0\n5\t2\n10\t3\n")
-    p = directory / "R.sciplot"
-    req = {"rule_id": "tensile_curve", "source": sample.name, "x": "X", "y": "Y"}
-    first = run(
-        directory,
-        "task",
-        "create",
-        request={"project_file": p.name, "figures": [req, req]},
+    p = directory / "Paper.sciplot"
+    req = dict(rule_id="tensile_curve", source="prepared/原始.tsv", x="X", y="Y")
+
+    def accept(entry, ok=True):
+        return op("accept", ok, proposal_id=entry["proposal_id"])
+
+    (directory / "prepared/b.tsv").write_bytes(sample.read_bytes())
+    accept(
+        op(
+            "propose",
+            kind="create",
+            figures=[dict(req, name="Fig1a"), dict(req, name="Fig1b", source="prepared/b.tsv")],
+        )
     )
     before = p.read_bytes()
-    run(directory, "task", "create", request={**req, "project_file": p.name}, ok=False)
-    run(directory, "plot", "export", p, "--output-dir", "ambiguous", ok=False)
-    assert p.read_bytes() == before and not (directory / "ambiguous").exists()
-    a, b = first["figures"]
-    plans = [
-        run(
-            directory,
-            "plot",
-            "intent",
-            p,
-            request={
-                "mode": "plan",
-                "plot_id": a["plot_id"],
-                "target_id": "layer:response:0",
-                "property": "style.line.width_pt",
-                "value": w,
-                "expected_generation": first["generation"],
-            },
-        )["apply_request"]
-        for w in (0.85, 1.15)
+
+    def inspect(name="Fig1a"):
+        return op("inspect", panel=name, full=True)
+
+    a, b = inspect(), inspect("Fig1b")
+    entries = [
+        op("propose", kind="adjust", edits={"Fig1a": {"panel.size": size}})
+        for size in ("90x55", "120x55")
     ]
     assert p.read_bytes() == before
 
-    def submit(plan):
+    def race(entry):
         child = subprocess.run(
-            [str(CLI), "plot", "intent", str(p), "--request", "-", "--json"],
-            input=json.dumps(plan),
-            text=True,
-            capture_output=True,
-            env=ENV,
+            [
+                CLI,
+                "study",
+                directory,
+                "--request",
+                json.dumps(dict(op="accept", proposal_id=entry["proposal_id"])),
+                "--json",
+            ],
             cwd=directory,
-            timeout=15,
+            capture_output=True,
+            env=dict(ENV, HOME=str(directory)),
+            timeout=40,
         )
         reply = json.loads(child.stdout)
-        assert child.returncode == (0 if reply["ok"] else 1)
-        return reply
+        assert reply["ok"] or reply["reason_code"] == "project_conflict", reply
+        return reply["ok"]
 
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(submit, plans))
-    assert sorted(r["ok"] for r in results) == [False, True]
-    assert next(r for r in results if not r["ok"])["reason_code"] == "project_conflict"
-    edited = run(directory, "plot", "open", p)
-    changed, untouched = edited["figures"]
-    assert (
-        untouched == b
-        and changed["revision"] == 1
-        and changed["scientific_hash"] == a["scientific_hash"]
-    )
+        assert sum(pool.map(race, entries)) == 1
+    changed = inspect()
+    assert changed["revision"] == 1 and changed["scientific_hash"] == a["scientific_hash"]
     sample.write_text("X\tY\n0\t0\n100\t12\n200\t15\n")
-    replace = run(
-        directory,
-        "plot",
-        "intent",
-        p,
-        request={
-            "mode": "plan",
-            "plot_id": a["plot_id"],
-            "prepared": {"source": sample.name, "x": "X", "y": "Y"},
-        },
+    revised = op(
+        "propose", kind="revise", panel="Fig1a", prepared=dict(source=req["source"], x="X", y="Y")
     )
     sample.write_text("X\tY\n0\t0\n100\t12\n200\t18\n")
     saved = p.read_bytes()
-    run(directory, "plot", "intent", p, request=replace["apply_request"], ok=False)
+    accept(revised, False)
     assert p.read_bytes() == saved
     sample.write_text("X\tY\n0\t0\n100\t12\n200\t15\n")
-    updated = run(directory, "plot", "intent", p, request=replace["apply_request"])
+    accept(revised)
+    updated = inspect()
     assert updated["axes"][0]["scale"]["domain"][1] > 200
     assert updated["scientific_hash"] != changed["scientific_hash"]
     assert updated["series"][0]["marks"] == changed["series"][0]["marks"]
-    assert run(directory, "plot", "open", p)["figures"][1] == b
-    for rev in (0, 1):
-        run(
-            directory,
-            "plot",
-            "export",
-            p,
-            "--output-dir",
-            "out",
-            "--plot-id",
-            a["plot_id"],
-            "--revision",
-            rev,
-            ok=False,
-        )
-    assert not (directory / "out").exists()
-    first_export = run(
-        directory,
-        "plot",
-        "export",
-        p,
-        "--output-dir",
-        "out",
-        "--plot-id",
-        a["plot_id"],
-        "--revision",
-        2,
-    )
-    assert [item.name for item in (directory / "out").iterdir()] == ["figure.pdf"]
-    run(
-        directory,
-        "plot",
-        "export",
-        p,
-        "--output-dir",
-        "out",
-        "--plot-id",
-        b["plot_id"],
-        ok=False,
-    )
-    assert sha(directory / "out/figure.pdf") == first_export["pdf_sha256"]
-    second = run(
-        directory,
-        "plot",
-        "export",
-        p,
-        "--output-dir",
-        "out2",
-        "--plot-id",
-        a["plot_id"],
-    )
-    assert second["ir_hash"] == first_export["ir_hash"]
-    corrupt = directory / "bad.sciplot"
+    sibling = inspect("Fig1b")
+    assert dict(b, generation=sibling["generation"]) == sibling
+    op("export", False, base_generation=a["generation"])
+    old = p.read_bytes()
     for blob in (before[:-1], b'{"legacy":true}', before + b"x"):
-        corrupt.write_bytes(blob)
-        run(directory, "plot", "open", corrupt, ok=False)
-        assert corrupt.read_bytes() == blob
+        p.write_bytes(blob)
+        op("brief", False)
+        assert p.read_bytes() == blob
+    p.write_bytes(old)
     for table in (
         "X,Y\n0,1\n-1,3\n",
         "X,Y\n0.1,2\n7,NaN\n",
         "X,Y\n1,2\n3,\n",
         "X (Hz),Y\n1,2\n3,5\n",
     ):
-        (directory / "invalid.csv").write_text(table)
-        run(
-            directory,
-            "task",
-            "create",
-            request={
-                "project_file": "reject.sciplot",
-                "figures": [
-                    req,
-                    {
-                        "source": "invalid.csv",
-                        "rule_id": "rheology_frequency_sweep",
-                        "x": "X",
-                        "y": "Y",
-                        "x_unit": "rad/s",
-                    },
-                ],
-            },
-            ok=False,
+        (directory / "prepared/invalid.csv").write_text(table)
+        op(
+            "propose",
+            False,
+            kind="create",
+            figures=[
+                dict(req, name="Fig2a"),
+                dict(
+                    name="Fig2b",
+                    source="prepared/invalid.csv",
+                    rule_id="rheology_frequency_sweep",
+                    x="X",
+                    y="Y",
+                    x_unit="rad/s",
+                ),
+            ],
         )
-        assert not (directory / "reject.sciplot").exists()
-    assert not list(directory.glob(".sciplot-*"))
+        assert p.read_bytes() == old
+    assert inspect()["revision_token"] == updated["revision_token"]
     return {
         "concurrent_winners": 1,
         "unrelated_unchanged": True,
         "revision": updated["revision"],
-        "repeat_ir": second["ir_hash"],
+        "repeat_presentation": updated["presentation_hash"],
         "invalid_tables_rejected": 4,
         "rejected_corrupt_or_old": 3,
     }
@@ -495,7 +428,12 @@ def main():
     cases = json.loads((DATA / "cases.json").read_bytes())
     CHECK.mkdir(parents=True, exist_ok=True)
     (CHECK / "result.json").unlink(missing_ok=True)
-    identity = json.loads((APP / "INSTALL.json").read_bytes())
+    installed = (APP / "INSTALL.json").exists()
+    identity = (
+        json.loads((APP / "INSTALL.json").read_bytes())
+        if installed
+        else dict(version=run(CHECK, "doctor")["version"], mode="development")
+    )
     report = {"package": identity, "cases": [], "failures": []}
     with (
         TemporaryDirectory(prefix="sp-", dir=CHECK) as scratch,
@@ -511,8 +449,8 @@ def main():
                 **ENV,
                 "PYTHONPATH": str(work),
                 "SCIPLOT_SOURCE_ROOT": str(work),
-                "SCIPLOT_RUNTIME_REPO": str(work),
-                "SCIPLOT_VEUSZ_ROOT": str(work),
+                "SCIPLOT_RUNTIME_REPO": str(work if installed else APP),
+                "SCIPLOT_VEUSZ_ROOT": str(work if installed else APP / "third_party/veusz"),
             },
             capture_output=True,
             text=True,

@@ -1,0 +1,247 @@
+"""Panel authoring, binding and pure, file-independent FigureSpec lowering."""
+
+from copy import deepcopy
+from typing import Any
+
+from .contracts import rule_for
+from .prepare import COLUMNS, only_keys
+from .panel import panel_size
+
+PanelDeclaration = dict[str, Any]
+
+
+def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaration:
+    """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
+    from .composite import desugar_composite
+    from .linked import expand, profiles, register
+    from .tables import Table
+
+    req = deepcopy(raw_req)
+    if req.get("schema_version") == 4:
+        if not req.get("views"):
+            raise ValueError("Supply one or more views.")
+        return req
+    if "table" in req or "groups" in req:
+        cache = {}
+        tables = paper_context["tables"]
+        styles = paper_context["samples"]
+        if not all(
+            isinstance(item, dict) and isinstance(item.get("source"), Table)
+            for item in tables.values()
+        ):
+            styles = profiles(deepcopy(paper_context))
+            tables = register(dict(paper={}, figures=[]), tables, cache)
+        req, links = expand(req, tables, styles, cache)
+        # Keep the checked table identity, never embed file handles or absolute paths.
+        for item, link in zip(req["series"], links, strict=True):
+            item.pop("source")
+            item["table"] = link["table"]
+        paper_context = dict(paper_context, links=links)
+    if req.get("rule_id") == "composite_plot":
+        req = desugar_composite(req)
+    if "views" not in req:
+        name, rule = rule_for(req.get("rule_id"))
+        if "bindings" in req:
+            raise ValueError("Declare views for named bindings.")
+        opts = {
+            k: v
+            for k, v in req.items()
+            if k not in COLUMNS | {"name", "series", "panel_size", "min_width_mm", "script"}
+        }
+        defaults = {k: v for k, v in req.items() if k in COLUMNS}
+        items = req.get("series", [{}])
+        if not isinstance(items, list) or not items:
+            raise ValueError("Supply at least one series.")
+        bindings = {}
+        for i, entry in enumerate(items):
+            only_keys(entry, COLUMNS | ({"table"} if paper_context.get("links") else set()))
+            raw = {**defaults, **entry}
+            key = raw.pop("binding_id", f"source:{i}")
+            if key in bindings:
+                raise ValueError("Duplicate binding ID.")
+            bindings[key] = raw
+        view = dict(id="main", bindings=list(bindings), **opts)
+        view.setdefault("rule_id", name)
+        if paper_context.get("links"):
+            view["links"] = paper_context["links"]
+        if "series" not in req:
+            view["implicit_series"] = True
+        view.setdefault(
+            "legend", len(bindings) > 1 and not req.get("stack", rule.get("stack", False))
+        )
+        req = {
+            k: v for k, v in req.items() if k in {"name", "panel_size", "min_width_mm", "script"}
+        }
+        req.setdefault("name", name)
+        if name == "performance_radar":
+            req.setdefault("panel_size", "120x55")
+        req.update(bindings=bindings, views=[view])
+    if not isinstance(req.get("views"), list) or not req["views"]:
+        raise ValueError("Supply one or more views.")
+    req.setdefault("name", "Figure")
+    req.setdefault("bindings", {})
+    req.setdefault("samples", {})
+    req.setdefault("share_scales", [])
+    guides = req.setdefault("guides", {})
+    if "shared_legend" in req:
+        guides["legend"] = req.pop("shared_legend")
+    row = 0
+    for view in req["views"]:
+        pos = view.setdefault("placement", {})
+        if "parent_view" not in pos:
+            pos.setdefault("kind", "root")
+            pos.setdefault("column", 0)
+            pos.setdefault("row", row)
+            row += 1
+        else:
+            pos.setdefault("kind", "inset")
+        view.setdefault("axes", view.pop("axis_layout", {}))
+        view.setdefault("decorations", [])
+        if "layers" in view:
+            if "bindings" in view or not isinstance(view["layers"], list):
+                raise ValueError("Declare either layers or a list of binding IDs.")
+            view["bindings"] = [entry["binding_id"] for entry in view["layers"]]
+        elif "bindings" in view:
+            rule = rule_for(view.get("rule_id"))[1] if view.get("rule_id") else {}
+            kind = view.get("marks", rule.get("marks", "line"))
+            kinds = ["line", "point"] if kind == "point_line" else [kind]
+            view["layers"] = [
+                dict(id=k, binding_id=k, role="data", marks=[dict(type=t, style={}) for t in kinds])
+                for k in view["bindings"]
+            ]
+    req["schema_version"] = 4
+    return req
+
+
+def bind_declaration(fig, definition=None):
+    """Materialize validated rule defaults and measurement policies, never source files."""
+    from .view_graph import binding_key
+
+    spec = fig["spec"]
+    initial = definition or fig.get("declaration", {})
+    bindings = {}
+    for k, meta in fig["bindings"].items():
+        source = next(src for src in fig["sources"] if binding_key(src["binding_id"]) == k)
+        inputs = deepcopy(meta["input"])
+        if "summary" in inputs:
+            for role in ("summary", "replicates"):
+                src = next(
+                    s
+                    for s in fig["sources"]
+                    if binding_key(s["binding_id"]) == k and s.get("statistic_role") == role
+                )
+                if "paper_table" in src:
+                    inputs[role]["table"] = src["paper_table"]
+                else:
+                    inputs[role]["source"] = src.get("relative_path", src["file"])
+        elif source.get("link"):
+            inputs["table"] = source["link"]["table"]
+        elif source.get("paper_table"):
+            inputs["table"] = source["paper_table"]
+        else:
+            inputs["source"] = source.get("relative_path", source["file"])
+        for key in ("sample_id", "specimen_id"):
+            if key in source and "summary" not in inputs:
+                inputs[key] = source[key]
+        bindings[k] = inputs
+    views = []
+    cells = {cell["view_id"]: cell for cell in spec["composition"]["cells"]}
+    scales = {s["id"]: s for s in spec["scales"]}
+    for v in deepcopy(spec["views"]):
+        key = v["id"]
+        v["id"] = key.removeprefix("view:")
+        if key in cells:
+            v["placement"] = dict(
+                kind="root", **{k: x for k, x in cells[key].items() if k != "view_id"}
+            )
+        else:
+            p = v["placement"]
+            p["kind"] = "inset"
+            p["parent_view"] = p["parent_view"].removeprefix("view:")
+        v["bindings"] = list(
+            dict.fromkeys(binding_key(layer["binding_id"]) for layer in v["layers"])
+        )
+        v["axes"] = {scales[a["scale_id"]]["dimension"]: a for a in v["axes"]}
+        v.setdefault("decorations", [])
+        views.append(v)
+    result = dict(
+        schema_version=4,
+        name=fig["name"],
+        panel_size=panel_size(fig),
+        bindings=bindings,
+        samples=deepcopy(fig["sample_contract"]),
+        views=views,
+        share_scales=deepcopy(initial.get("share_scales", [])),
+        guide_order=[g["id"].removeprefix("guide:") for g in spec["guides"]],
+        guides={g["id"].removeprefix("guide:"): deepcopy(g) for g in spec["guides"]},
+        grid={k: deepcopy(v) for k, v in spec["composition"].items() if k != "cells"},
+        scales=deepcopy(spec["scales"]),
+        layout=deepcopy(spec["layout"]),
+        theme=deepcopy(spec["theme"]),
+    )
+    return result
+
+
+def compile_declaration(declaration: PanelDeclaration, frozen_datasets, contract):
+    """Lower a bound AST into a fresh FigureSpec. No mutable aliases or table I/O."""
+    from sciplot_core.plot_grammar.domain_values import CURRENT_VIEW_V3
+    from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
+    from .panel import canvas_dimensions
+
+    ast = deepcopy(declaration)
+    if ast.get("schema_version") != 4 or not ast.get("views"):
+        raise ValueError("Expected a nonempty PanelDeclaration v4.")
+    views = ast["views"]
+    cells = []
+    for view in views:
+        view["id"] = "view:" + view["id"]
+        view.pop("bindings")
+        view["axes"] = list(view["axes"].values())
+        placement = view["placement"]
+        if placement.pop("kind") == "root":
+            cells.append(dict(view_id=view["id"], **view.pop("placement")))
+        else:
+            placement["parent_view"] = "view:" + placement["parent_view"]
+        if not view["decorations"]:
+            view.pop("decorations")
+        for layer in view["layers"]:
+            if layer["dataset_id"] not in frozen_datasets:
+                raise ValueError("Missing frozen dataset.")
+    width, height = canvas_dimensions(ast["panel_size"], contract)
+    return dict(
+        kind="sciplot_figure_spec",
+        schema_version=4,
+        id="figure:main",
+        rendering_contract=deepcopy(contract),
+        domain_semantics=CURRENT_VIEW_V3,
+        views=views,
+        scales=ast["scales"],
+        guides=[ast["guides"][k] for k in ast["guide_order"]],
+        composition=dict(ast["grid"], cells=cells),
+        composition_policy=contract_binding(COMPOSITION_CONTRACT_ID),
+        annotations=[],
+        layout=dict(ast["layout"], width_mm=width, height_mm=height),
+        theme=ast["theme"],
+        publication_spacing=True,
+        axis_layout_policy="decorated_secondary_sides_v1",
+    )
+
+
+def refresh(fig, definition=None):
+    ast = bind_declaration(fig, definition)
+    spec = compile_declaration(ast, fig["datasets"], fig["spec"]["rendering_contract"])
+    if "resources" in fig["spec"]:
+        spec["resources"] = fig["spec"]["resources"]
+    fig.update(declaration=ast, spec=spec)
+
+
+def validate_declaration(fig):
+    ast = fig["declaration"]
+    if (
+        not isinstance(ast, dict)
+        or ast.get("schema_version") != 4
+        or not ast.get("views")
+        or ast["name"] != fig["name"]
+        or ast["bindings"].keys() != fig["bindings"].keys()
+    ):
+        raise ValueError("Invalid panel declaration.")

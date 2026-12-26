@@ -2,7 +2,7 @@
 
 ## 找到课题
 
-每篇论文用一个目录，单张图也可单独建课题。先核对根目录、AGENTS.md 和本机诊断。只读当前 v3 工程。旧版本请保留原件，在新目录用标准表重新建图。
+每篇论文用一个目录，单张图也可单独建课题。先核对根目录、AGENTS.md 和本机诊断。只读当前 v4 工程。旧版本请保留原件，在新目录用标准表重新建图。
 
 - 有 MCP 时用 `sciplot_study_list` 找课题，`sciplot_study_switch` 切换，或在工具参数 `paper` 中传绝对目录。新目录才调用 `sciplot_study_init`。
 - 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。

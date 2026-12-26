@@ -1,12 +1,16 @@
 """Scientific drawing and measurement-space publication regressions."""
 
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
 from copy import deepcopy
 
 import pymupdf
 import pytest
 from openpyxl import load_workbook
 
-from sciplot_core.current import figure, manuscript, project, service
+from sciplot_core.current import figure, project, service, publication
+from sciplot_core.study import exports
 from sciplot_core.current.scene import Panel
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_grammar.boxplots import jitter
@@ -64,7 +68,7 @@ def test_radar_evidence(tmp_path, size):
     assert sum(n["type"] == "polygon" for n in plan) == 5
     assert fig["spec"]["layout"]["width_mm"] == SIZES[size]
     output = tmp_path / "out"
-    rec = manuscript.run(file, output_dir=output)
+    rec = frozen_proof(file, output)
     with pymupdf.open(output / "figures" / "Fig1a.pdf") as doc:
         spans = [
             span
@@ -81,7 +85,7 @@ def test_radar_evidence(tmp_path, size):
     wb.save(output / "source-data.xlsx")
     wb.close()
     with pytest.raises(ValueError):
-        manuscript.run(file, verify=output, manifest_sha256=rec["manifest_sha256"])
+        exports.receipt(output, rec["manifest_sha256"])
 
 
 def test_components_bounds_and_replicates(tmp_path):
@@ -149,7 +153,7 @@ def test_components_bounds_and_replicates(tmp_path):
     assert fs[2]["spec"]["views"][0]["axes"][0]["tick_labels"] == ["A", "B"]
     assert len(figure.compile_plot(fs[3])["views"][0]["layers"]) == 10
     out = tmp_path / "out"
-    manuscript.run(file, output_dir=out)
+    frozen_proof(file, out)
     wb = load_workbook(out / "source-data.xlsx")
     rows = list(wb.active.values)
     assert rows[1][8] == "A (U)" and rows[3][8:11] == (4, 2, 5)
@@ -490,3 +494,14 @@ def test_fit_component_is_explicit_and_independent_of_label(tmp_path):
     assert layer["role"] == "fit" and layer["marks"][0]["style"]["line_style"] == "dashed"
     assert len(list(measured_sources(fig))) == 2
     assert sum(len(items) for _, items in views(fig)) == 2
+
+
+def frozen_proof(file, stage):
+    doc, gen = project.read(file)
+    renders = {}
+    with publication.worker() as worker:
+        for f in doc["figures"]:
+            with TemporaryDirectory(dir=file.parent) as tmp:
+                renders[f["name"]] = publication.render(f, Path(tmp), False, worker)
+    digest = exports.write_proof(dict(renders=renders), doc, gen, stage, False, None)
+    return dict(exports.receipt(stage, digest), manifest_sha256=digest)

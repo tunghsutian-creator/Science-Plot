@@ -459,7 +459,7 @@ def test_repeat_delivery_keeps_verified_artifacts(tmp_path):
         and times() == before
     )
     (tmp_path / "delivery/figures/Fig1a.pdf").write_bytes(b"external edit")
-    from sciplot_core.current.manuscript import DeliveryError
+    from sciplot_core.current.snapshot import DeliveryError
 
     with pytest.raises(DeliveryError):
         handle(tmp_path, {"op": "deliver"})

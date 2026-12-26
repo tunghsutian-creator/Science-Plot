@@ -9,20 +9,22 @@ from sciplot_core.delivery.install import figure_stage, install_new_delivery
 from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.plot_backends.managed import Renderer
 from . import project
-from .delivery_index import table
+from typing import NamedTuple
+import csv
+import io
+from sciplot_core.plot_grammar.views import unique_bindings
+from .samples import panel_entries
+from .contracts import validate_saved_units
+from .figure import token
 from .snapshot import writable
 from .figure import compile_plot, summary
 
 
-def destination(output_dir, baseline=None, *, portable=False):
+def destination(output_dir, baseline=None):
     if not isinstance(output_dir, (str, Path)) or not str(output_dir).strip():
         raise ValueError("Select a fresh output directory.")
     path = Path(output_dir).expanduser().absolute()
     dest = path.parent.resolve() / path.name
-    if portable and dest.suffix.lower() == ".sciplot":
-        raise ValueError(
-            "Select a directory for --publish-to. Use --project-file to create a single .sciplot."
-        )
     if dest.exists() or dest.is_symlink():
         raise FileExistsError("Select a fresh output directory.")
     if baseline and dest.is_relative_to(Path(baseline).expanduser().resolve()):
@@ -187,3 +189,86 @@ def write_panel(panel, stage, files, renderer):
     for name, raw in source_files(panel, evidence, files):
         (stage / name).write_bytes(raw)
     return evidence
+
+
+class Panel(NamedTuple):
+    """Read-only view of one selected figure at a known project generation."""
+
+    figure: dict
+    project_id: str
+    generation: str
+    tables: dict
+
+    @classmethod
+    def capture(cls, doc, gen, figure):
+        validate_saved_units(figure)
+        return cls(figure, doc["project_id"], gen, doc.get("paper", {}).get("tables", {}))
+
+    def identity(self):
+        return dict(
+            token=token(self.figure),
+            project_id=self.project_id,
+            name=self.figure["name"],
+        )
+
+
+def _text(value):
+    # Protect spreadsheet readers. Exact unescaped strings remain in the JSON.
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+
+
+def table(fig):
+    """Rows are prepared observations, including data hidden by sparse markers."""
+    out = io.StringIO(newline="")
+    writer = csv.writer(out)
+    common = ("x", "y", "y_low", "y_high", "z")
+    extra = sorted({k for ds in fig["datasets"].values() for k in ds["columns"]} - set(common))
+    roles = (*common, *extra)
+    writer.writerow(
+        [
+            "dataset",
+            "sample_id",
+            "identity_basis",
+            "condition",
+            "table",
+            "display",
+            "row",
+            "x_quantity",
+            "y_quantity",
+            "z_quantity",
+            "x_unit",
+            "y_unit",
+            "z_unit",
+            *(k + "_unit" for k in extra),
+            *roles,
+        ]
+    )
+    groups = {}
+    for entry in panel_entries(fig):
+        groups.setdefault(entry["dataset_id"], []).append(entry)
+    for layer, _ in unique_bindings(fig):
+        if layer["role"] == "media":
+            continue
+        key = layer["dataset_id"]
+        cols = fig["datasets"][key]["columns"]
+        ids = groups[key]
+        for i, x in enumerate(cols["x"]["values"]):
+            position = cols["y"]["values"][i] if "z" in cols else x
+            item = ids[int(position) - 1 if len(ids) > 1 else 0]
+            writer.writerow(
+                [
+                    key,
+                    _text(item["sample_id"]),
+                    item["match"],
+                    _text(item["condition"] or ""),
+                    _text(item.get("link", {}).get("table", "")),
+                    _text(item["display"]),
+                    i + 1,
+                    _text(layer["mapping_semantics"]["x"]),
+                    _text(layer["mapping_semantics"]["y"]),
+                    _text(item["quantity"]) if "z" in cols else "",
+                    *(_text(cols[k]["unit"]) if k in cols else "" for k in ("x", "y", "z", *extra)),
+                    *(cols[k]["values"][i] if k in cols else "" for k in roles),
+                ]
+            )
+    return out.getvalue().encode("utf-8-sig")

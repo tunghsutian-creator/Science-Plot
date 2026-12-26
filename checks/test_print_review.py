@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from sciplot_core.current import color_review, figure, project, publication, service
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current.planning import prepare as handle
 from sciplot_core.study import Study, app_resource, brief, handle as study
 from test_view_graph import make
 

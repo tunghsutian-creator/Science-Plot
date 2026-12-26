@@ -8,7 +8,7 @@ from PIL import Image
 import pymupdf
 import pytest
 from sciplot_core.current import publication, project, figure
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current.planning import prepare as handle
 from sciplot_core.foundation.media import inspect
 from test_coordinate_views import table
 from test_view_graph import make, render
@@ -214,7 +214,7 @@ def test_invalid_frame(tmp_path):
 def test_study_delivery(tmp_path):
     from pathlib import Path
     from sciplot_core.study import handle as workbench, Study
-    from sciplot_core.current import delivery_index
+    from sciplot_core.current import publication
 
     workbench(tmp_path, dict(op="init"))
     figures = []
@@ -229,16 +229,16 @@ def test_study_delivery(tmp_path):
     q = workbench(tmp_path, dict(op="propose", kind="create", figures=figures))
     workbench(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
     doc, _ = Study(tmp_path).document()
-    from sciplot_core.current import submission
+    from sciplot_core.current import workbook
 
     assert [
         s["relative_path"] for fig in doc["figures"] for s in fig["sources"] if "media" in s
     ] == ["prepared/a/map.png", "prepared/b/map.png"]
     req = figures[0]
     fig = doc["figures"][0]
-    assert len(delivery_index.table(fig).splitlines()) == 51
-    panel = delivery_index.Panel.capture(doc, project.generation(doc), fig)
-    sheets = dict(submission.book_rows({"Fig1a": panel}))
+    assert len(publication.table(fig).splitlines()) == 51
+    panel = publication.Panel.capture(doc, project.generation(doc), fig)
+    sheets = dict(workbook.book_rows({"Fig1a": panel}))
     assert sheets["Contents"][1][-1] == 50
     assert any(
         row[12] == req["assets"]["field"]["sha256"] and row[6] == 0 for row in sheets["Trace"]

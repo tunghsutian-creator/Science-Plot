@@ -6,7 +6,7 @@ from sciplot_core.plot_backends.managed import Renderer
 def differences(base, stage, code, writer=None, *, routes=None):
     from functools import partial
     from .observations import changed_cells, statistic_changes, grid_row
-    from .delivery_index import _text
+    from .publication import _text
     from sciplot_core.foundation.strict_json import decode_json
 
     a, b = (decode_json((p / "data" / (code + ".json")).read_bytes()) for p in (base, stage))

@@ -1,20 +1,20 @@
-# SciPlot 7.0.0 工程架构
+# SciPlot 8.0.0 工程架构
 
 ## 一条日常路径
 
-每个任务从 Study 开始。外部 AI 保留原始文件、可复跑的处理脚本和带单位的表格，先读课题摘要或初始化目录，再通过 MCP 或 `sciplot study` 提案。工作台和 MCP App 共享审定步骤。用户采纳后才写入课题，底层独立工程命令供引擎和回归使用。
+每个任务从 Study 开始。外部 AI 保留原始文件、可复跑的处理脚本和带单位的表格，先读课题摘要或初始化目录，再通过 MCP 或 `sciplot study` 提案。工作台和 MCP App 共享审定步骤。用户采纳后才写入课题，工程文件通过 Study 统一管理。
 
 ## 修改时应找哪里
 
 | 层 | 路径 | 责任 |
 | --- | --- | --- |
 | 图种、单位和表达 | `rendering_contract/rules.json`、`current/contracts.py` | 量名、别名、图种、单位、轴标题、方向、默认标记和允许的共轴组合 |
-| 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、生成含样式和轴策略的 FigureSpec。保存所选数据与来源摘要 |
+| 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、经 current/declaration.py 和 view_graph.py 生成规范化声明，从冻结数据编译 FigureSpec v4。保存所选数据与来源摘要 |
 | 论文数据关系 | `current/linked.py`、`link_options.py`、`records.py`、`paper_style.py`、`samples.py` | 冻结具名表、样品条件、量和行号，按样品身份将风格映射到关联图层 |
 | 复核与差异 | current/observations.py、external_stats.py、revision.py | 无写入的数值比较供换表、计划和校样复用。外部统计按标识和上游测量摘要关联 |
-| 交稿 | current/delivery_index.py、manuscript.py、submission.py、journal.py、proof.py | 计划和交付使用同一面板快照。submission 负责外部核表和内部追踪，journal 按正文分图选择工作表，proof 渲染校样预览 |
+| 交稿 | study/exports.py、current/publication.py、current/proof.py | 计划和交付使用同一面板快照。Study 校对用户审定的 PDF 摘要，核表后在同一事务内写入校样和交付回执 |
 | 公开源数据 | study/source_data.py、current/observations.py、current/public_data.py、current/workbook.py | 每个分图一页。observations 直接读取绘图时保存的观测通道和显示名，public_data 组织样品列和视图块，workbook 统一写入、回读 Excel。工作台用同一份表格布局计算摘要和写文件，局部与整稿交付复用这条路径。新增观测通道无需修改 Excel 模块 |
-| 工程操作 | `current/service.py` | 创建、追加、打开、单图操作与投影。仅供本机 CLI 使用 |
+| 工程操作 | `current/service.py` | Study 组装与校验面板所用的内部函数 |
 | 编辑事务 | `current/changes.py` | 单项与组合请求共用预演、输入快照、变更汇总、冲突检查及一次保存 |
 | 输出提交 | `current/publication.py` | 单图、选图和整稿共用暂存、渲染会话、最终输入检查和交付安装 |
 | 工程与交付 | `current/project.py`、`delivery/install.py` | 校验和、压缩、暂存、互斥、原子替换、拒绝覆盖已有目标。不了解实验类型 |
@@ -25,7 +25,7 @@
 
 ### 工程版本与确定性回放
 
-`current/project.py` 只接受当前 v3 头和第 3 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
+`current/project.py` 只接受当前 v4 头和第 4 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
 
 `current/panel.py` 处理固定尺寸和自动选宽。拼版的跨行规则见下文。
 
@@ -50,7 +50,7 @@
 
 开发端用 development/build_native.py 从仓库源码生成四个原生模块，逐一核对编译用的 QtCore、QtGui、QtXml、QtWidgets 头文件版本与包内 Qt 完全一致，再链接该包的 Qt。development/mac_runtime.py 只从指定的构建环境拾取解释器、必要模块、原生库及许可证，逐项核对动态链接。构建脚本在空 HOME 验证新包，随后在同一文件系统交换新旧候选目录。归档不含工程、测试数据或开发工具。实际命令清空外部加载路径，doctor 检查内容摘要、已加载库、运行模式和 Arial 可用性。
 
-current/snapshot.py 统一读取单文件工程与交付内的固定成员 internal/Paper.sciplot。current/manuscript.py 让未保存的内存结果、现成单工程与多工程清单共用面板身份和投影逻辑。单工程 --publish-to 在暂存目录写入普通工程，回读其版本，与图、数据及内部表一起核验，在同一份 manifest.json 记录工程身份和构建摘要。当前目录与上次交付都不会被覆盖。跨文件原地更新没有原子性承诺。只读索引不启动图形编译或 Qt。按需验证图形绑定仍使用原来的契约和校验器。
+每个 v4 工程保存 PanelDeclaration、FigureSpec、冻结数据、样品契约及统计证据。单图简写、关联表、组合图和完整视图共用同一入口。声明绑定后可离线编译，交付按同一工程摘要核验。旧工程需重新建图。
 
 ## 写入和执行边界
 
@@ -74,7 +74,7 @@ current/link_options.py 校验用于展开的选项，linked.py 负责表格与�
 
 ## 统一图模型、出版风格和 MCP Apps
 
-单视图规则、关联表和完整 `views` 都保存 `bindings`、`sample_contract`、`statistics` 与 FigureSpec v3。`current/composite.py` 只把 `composite_plot` 简写转为视图声明，箱线图及其密度层共用分类坐标。`current/view_graph.py` 负责来源和样品身份、共享标度、图例、瀑布偏移、等高线及视图装饰。显式样品 ID 优先，几何层无样品 ID 时使用声明的标签识别系列。原始测量与显示位置分开保存。Veusz 回读原生图，`veusz_worker/semantic_svg.py` 依照样品和视图组织矢量图层。
+单视图规则、关联表和完整 `views` 都保存 `bindings`、`sample_contract`、`statistics` 与 FigureSpec v4。`current/composite.py` 只把 `composite_plot` 简写转为视图声明，箱线图及其密度层共用分类坐标。`current/view_graph.py` 负责来源和样品身份、共享标度、图例、瀑布偏移、等高线及视图装饰。显式样品 ID 优先，几何层无样品 ID 时使用声明的标签识别系列。原始测量与显示位置分开保存。Veusz 回读原生图，`veusz_worker/semantic_svg.py` 依照样品和视图组织矢量图层。
 
 `rendering_contract/profiles.py` 只在选用或换版时读取用户风格。工程以内容摘要去重完整契约，读取时重新验证，当前工程重放与受管渲染进程无需访问本机风格目录。
 

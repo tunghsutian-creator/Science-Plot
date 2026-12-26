@@ -65,6 +65,7 @@ def rename(doc, grid, moves):
         raise ValueError("Map existing names to distinct, nonempty new panel names.")
     for f in doc["figures"]:
         f["name"] = moves.get(f["name"], f["name"])
+        f["declaration"]["name"] = f["name"]
         for src in f["sources"]:
             link = src.get("link", {})
             if link.get("review_panel") in moves:

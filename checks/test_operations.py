@@ -6,7 +6,7 @@ import os
 import stat
 
 import pytest
-from sciplot_core.current import manuscript, paper, project, revision, service
+from sciplot_core.current import project, revision, service, publication
 from sciplot_core.plot_backends import managed
 
 
@@ -122,7 +122,7 @@ def test_point_line_feedback_survives_handoff(tmp_path):
         value=4,
     )
     dest = tmp_path / "copy"
-    preview = plan(path, state, [op], publish_to=str(dest))
+    preview = plan(path, state, [op])
     expected = [
         dict(
             code="geometry_outside_current_domain",
@@ -131,10 +131,8 @@ def test_point_line_feedback_survives_handoff(tmp_path):
         )
     ]
     assert preview["plots"][0]["warnings"] == expected
-    result = revision.revise(path, preview["apply_request"])
-    verified = manuscript.verify_release(dest, result["manifest_sha256"])
-    assert verified["panel_feedback"] == result["panel_feedback"]
-    panel = result["panel_feedback"]["Fig1a"]
+    revision.revise(path, preview["apply_request"])
+    panel = service.export(path, dest, plot_id=state["plot_id"])
     assert panel["warnings"] == expected
     assert panel["marker_counts"]["view:main"]["eligible"] == 3
 
@@ -175,7 +173,6 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
             updates=[dict(plot_id=a, dataset_id="source:0", prepared=prepared)],
         ),
         intent(a, 0.92),
-        dict(op="remember", plot_id=a, fields=["line_width_pt"]),
         dict(op="bind", bindings=[dict(plot_id=b, dataset_id="source:0", sample_id="B")]),
     ]
     saved = project.save
@@ -213,7 +210,7 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
                 )
             ],
         )
-    assert error.value.step == 5 and not calls
+    assert error.value.step == 4 and not calls
     apply = trial["apply_request"]
     with pytest.raises(project.Conflict):
         revision.revise(file, dict(apply, steps=steps[:-1]))
@@ -228,8 +225,6 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
     assert calls == [state["generation"]]
     assert result["generation"] == done["generation"] == trial["proposed_generation"]
     assert done["plots"] == trial["plots"]
-    assert result["preferences"][0]["revision"] == 1
-    assert result["preferences"][0]["value"] == 0.92
     assert result["figures"][1]["sources"][0]["sample_id"] == "B"
     assert result["figures"][0]["datasets"]["source:0"]["columns"]["y"]["values"] == [
         0,
@@ -259,33 +254,60 @@ def test_post_install_sync_failure_reports_the_actual_state(tmp_path, monkeypatc
     assert not list(tmp_path.glob(".sciplot-*"))
 
 
-def test_pin_each_project_before_rendering(tmp_path):
-    a, b = tmp_path / "one", tmp_path / "two"
-    a.mkdir()
-    b.mkdir()
-    first, one = study(a, ["Fig1"])
-    second, two = study(b, ["Fig2"])
-    release = tmp_path / "deliver.json"
+def managed_study(root):
+    from sciplot_core.study import Study, handle
 
-    def entry(path, row):
-        return dict(
-            file=str(path),
-            project_id=row["project_id"],
-            expected_generation=row["generation"],
-        )
-
-    release.write_text(json.dumps({"projects": [entry(first, one), entry(second, two)]}))
-    assert len(manuscript.inputs(release)[0]) == 2
-    new = revision.revise(
-        second, plan(second, two, [intent(two["plot_id"], 0.96)])["apply_request"]
+    handle(root, dict(op="init"))
+    (root / "prepared/test.csv").write_text("Strain (%),Tensile stress (MPa)\n0,0\n1,8\n2,6\n")
+    fig = dict(rule_id="tensile_curve", x=0, y=1, source="prepared/test.csv")
+    pending = handle(
+        root,
+        dict(op="propose", kind="create", figures=[dict(fig, name=k) for k in ["Fig1a", "Fig1b"]]),
     )
-    for args in (
-        dict(request=release),
-        dict(request=second, expected_generation=two["generation"]),
-    ):
-        with pytest.raises(project.Conflict) as err:
-            manuscript.run(output_dir=tmp_path / "bad", **args)
-        assert err.value.generation == new["generation"] and not (tmp_path / "bad").exists()
+    handle(root, dict(op="accept", proposal_id=pending["proposal_id"]))
+    return Study(root)
+
+
+def test_only_one_current_proposal_wins(tmp_path, study_home):
+    from concurrent.futures import ThreadPoolExecutor
+    from sciplot_core.study import handle
+
+    w = managed_study(tmp_path)
+    old = w.document()[0]["figures"][1]
+    before = w.file.read_bytes()
+    entries = [
+        handle(tmp_path, dict(op="propose", kind="adjust", edits={"Fig1a": {"panel.size": size}}))
+        for size in ["90x55", "120x55"]
+    ]
+    assert before == w.file.read_bytes()
+
+    def accept(p):
+        try:
+            handle(tmp_path, dict(op="accept", proposal_id=p["proposal_id"]))
+            return True
+        except project.Conflict:
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(accept, entries)) == 1
+    assert old == w.document()[0]["figures"][1]
+    assert w.document()[0]["figures"][0]["revision"] == 1
+
+
+def test_staged_candidate_tamper_never_installs(tmp_path, study_home):
+    from sciplot_core.study import handle, proposals
+
+    w = managed_study(tmp_path)
+    before = w.file.read_bytes()
+    p = handle(
+        tmp_path, dict(op="propose", kind="adjust", edits={"Fig1b": {"panel.size": "120x55"}})
+    )
+    root = proposals.proposal_dir(w, p["proposal_id"])
+    pdf = next(root.rglob("*.pdf"))
+    pdf.write_bytes(b"tampered")
+    with pytest.raises(ValueError):
+        handle(tmp_path, dict(op="accept", proposal_id=p["proposal_id"]))
+    assert w.file.read_bytes() == before
 
 
 def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
@@ -305,20 +327,28 @@ def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
     monkeypatch.setattr(managed, "_CACHE", managed._RenderCache())
     monkeypatch.setattr(managed.Renderer, "limit", 2)
     root = tmp_path / "success"
-    result = paper.deliver(file, root, state["generation"], all_plots=True, tiff=True)
-    assert result["render"] == dict(panels=3, worker_starts=2)
-    assert paper.verify(file, root, result["manifest_sha256"])["verified"] == 3
-    assert len(list(root.glob("*/*.tiff"))) == 3
-    manuscript_dir = tmp_path / "manuscript"
-    base = manuscript.run(file, output_dir=manuscript_dir)
+
+    def publish(folder):
+        with publication.publish(folder, {file: state["generation"]}, kind="study") as (
+            _,
+            stage,
+            worker,
+        ):
+            for fig in doc["figures"]:
+                panel = publication.Panel.capture(doc, state["generation"], fig)
+                evidence = publication.write_panel(
+                    panel,
+                    stage,
+                    publication.panel_files(fig["name"], True, with_data=False, csv=False),
+                    worker,
+                )
+                assert evidence["scientific_audit"] == evidence["publication_qa"] == "passed"
+            return worker.stats()
+
+    assert publish(root) == dict(panels=3, worker_starts=2)
+    assert len(list(root.glob("*.tiff"))) == 3
     with pytest.raises(ValueError, match="outside"):
-        manuscript.run(
-            file,
-            output_dir=manuscript_dir / "nested",
-            since=manuscript_dir,
-            manifest_sha256=base["manifest_sha256"],
-        )
-    assert not (manuscript_dir / "nested").exists()
+        publication.destination(root / "nested", baseline=root)
     selected = managed.select
 
     def timeout(*args):
@@ -332,7 +362,7 @@ def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
     monkeypatch.setattr(managed, "_CACHE", managed._RenderCache())
     monkeypatch.setattr(managed, "select", timeout)
     with pytest.raises(managed.RenderError, match="timed out") as err:
-        paper.deliver(file, tmp_path / "failed", state["generation"], all_plots=True)
+        publish(tmp_path / "failed")
     assert err.value.panel == "Fig2"
     assert not (tmp_path / "failed").exists() and not list(tmp_path.glob(".sciplot-*"))
 

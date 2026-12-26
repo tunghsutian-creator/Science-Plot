@@ -7,8 +7,8 @@ from PyQt6.QtGui import QImage
 import pytest
 
 from sciplot_core.current import project, publication, width_repair
-from sciplot_core.current.dialogue import handle
-from sciplot_core.current.session import Session
+from sciplot_core.current.planning import prepare as handle
+
 
 RULE = "rheology_frequency_sweep"
 
@@ -43,14 +43,22 @@ def test_missing_rule_only_from_confirmed_plan(tmp_path):
 def test_discovery_can_use_complete_units_row_and_detect_stale_values(tmp_path):
     table = tmp_path / "two.csv"
     table.write_text("Frequency,G″\nHz,kPa\n1,3\n2,4\n")
-    s = Session("-")
-    plan = s.request(dict(op="plan", figures=[dict(source=str(table))]))
+
+    plan = handle("-", dict(op="plan", figures=[dict(source=str(table))]))
     (row,) = plan["figures"]
     assert row["bindings"][0]["unit_row"] == 1
     assert row["x"]["unit"] == "Hz" and row["y"]["unit"] == "kPa"
     table.write_text(table.read_text().replace("2,4", "2,5"))
     with pytest.raises(project.Conflict):
-        s.request(dict(op="draw", plan=plan["plan"], out=str(tmp_path / "stale")))
+        handle(
+            "-",
+            dict(
+                op="draw",
+                figures=[dict(source=str(table))],
+                plan=plan["plan"],
+                out=str(tmp_path / "stale"),
+            ),
+        )
     assert not (tmp_path / "stale").exists()
 
 
@@ -76,11 +84,11 @@ def test_first_draw_observes_only_requested_panels_and_never_rerenders(tmp_path,
         return original(*args, **kwargs)
 
     monkeypatch.setattr(publication, "render", counted)
-    s = Session("-")
-    p = s.request(dict(op="plan", figures=spec))
+
+    p = handle("-", dict(op="plan", figures=spec))
     assert not paints and "plan" in p
     dest = tmp_path / "new"
-    made = s.request(dict(op="draw", plan=p["plan"], out=str(dest)))
+    made = handle("-", dict(op="draw", figures=spec, plan=p["plan"], out=str(dest)))
     assert spec == before and len(paints) == 2 and paints[0] and not paints[1]
     a, b = made["figures"]
     assert a["ref"] != b["ref"] and "ref" not in made
@@ -90,48 +98,11 @@ def test_first_draw_observes_only_requested_panels_and_never_rerenders(tmp_path,
     assert "preview" not in b and "observed" not in b
     assert not list(dest.rglob("proof.json"))
     Path(fig["source"]).unlink()
-    for row, expected in [(a, 0.04), (b, 16)]:
-        got = s.request(dict(op="get", ref=row["ref"], watch=single["watch"]))
-        assert got["samples"]["s1"][0][2] == expected
-        assert s.request(dict(op="open", ref=row["ref"]))["ref"] == row["ref"]
-    with pytest.raises(ValueError):
-        s.request(dict(op="open", ref=a["ref"], panel="same"))
-    copy = tmp_path / "revision"
-    saved = s.request(
-        dict(
-            op="adjust",
-            ref=b["ref"],
-            edits={"*.size": 1.6},
-            out=str(copy),
-            preview={"box": "y"},
-        )
-    )
-    assert len(paints) == 3 and (copy / saved["preview"]).is_file()
-    old, _ = project.read(dest / "Paper.sciplot")
-    new, _ = project.read(copy / "Paper.sciplot")
-    assert old["figures"][0] == new["figures"][0]
-    assert old["figures"][1] != new["figures"][1]
-
-
-def test_stale_ref_cannot_select_sibling(tmp_path):
-    fig = dict(curve(tmp_path), rule_id=RULE)
-    s = Session("-")
-    dest = tmp_path / "new"
-    made = s.request(
-        dict(
-            op="draw",
-            figures=[dict(fig, name="A"), dict(fig, y=1, name="B")],
-            out=str(dest),
-        )
-    )
-    ref = made["figures"][0]["ref"]
-    assert s.request(dict(op="open", ref=ref, panel="B"))["axes"]["y"][0] == "G′ (Pa)"
-    path = dest / "Paper.sciplot"
-    doc, gen = project.read(path)
-    doc["figures"][0]["name"] = "updated"
-    project.save(path, doc, gen)
-    with pytest.raises(project.Conflict):
-        s.request(dict(op="open", ref=ref, panel="B"))
+    saved, _ = project.read(dest / "Paper.sciplot")
+    assert [f["datasets"]["source:0"]["columns"]["y"]["values"][1] for f in saved["figures"]] == [
+        0.04,
+        16,
+    ]
 
 
 def test_unresolvable_checks_block_before_paint(tmp_path, monkeypatch):
@@ -189,25 +160,3 @@ def test_automatic_width_change_uses_only_final_mark_locations(tmp_path):
     assert row["observed"]["marks"]["s1.bar"] == ["visible", "visible"]
     assert (dest / row["preview"]).is_file()
     assert row["observed"]["samples"]["s1"] == [[1, 2, 4], [3, 4, 6]]
-
-
-def test_adjust_groups_errors_and_can_continue_with_the_same_ref(tmp_path):
-    fig = dict(curve(tmp_path), rule_id=RULE)
-    session = Session("-")
-    made = session.request(dict(op="draw", figures=[fig], out=str(tmp_path / "a")))
-    dest = tmp_path / "b"
-    req = dict(op="adjust", ref=made["ref"], out=str(dest))
-    errors = {
-        "x.label": "Frequency (Hz)",
-        "y.label": "G′ (kPa)",
-        "s2.color": "red",
-        "s1.width": -1,
-    }
-    with pytest.raises(ValueError) as caught:
-        session.request(dict(req, edits=errors))
-    assert caught.value.reason_code == "invalid_edits"
-    assert [v["field"] for v in caught.value.issues] == list(errors)
-    assert caught.value.issues[1]["expected"] == "G″ (kPa)"
-    assert not dest.exists()
-    success = session.request(dict(req, edits={"s1.width": 1.2}))
-    assert success["ref"] != req["ref"] and (dest / "figure.pdf").is_file()

@@ -1,6 +1,6 @@
 # Mac 构建与日用验收
 
-在唯一开发仓库根目录中运行。7.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
+在唯一开发仓库根目录中运行。8.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
 
 构建前核对 git status。先将属于发行物的新源码和技能文件纳入 Git 索引。打包器从索引核对成员，从工作树读取字节，缺失文件、额外文件和链接均会拒绝。用独立解释器编译标准库和依赖，避免本机缓存改变包内容。
 

@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 7.0.0</h1>
+<h1 align="center">SciPlot 8.0.0</h1>
 
 <p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF and traceable Source Data.</p>
 
@@ -123,7 +123,7 @@ Review the proposal in an MCP Apps client or open the latest study with `$HOME/.
 
 - The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
 - Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
-- **Project compatibility.** SciPlot 7 reads current v3 projects only. Keep older files and the version that created them. Recreate older studies from their original tables before editing in 7.0.0. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
+- **Project compatibility.** SciPlot 8 reads current v4 projects only. Keep older files and the version that created them. Recreate older studies from their original tables before editing in 8.0.0. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
 - Download Source Data independently from the workbench menu.
 - Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 

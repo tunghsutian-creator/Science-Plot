@@ -38,7 +38,7 @@ def test_release_instructions_match_runtime():
         assert __version__ in text, page
         assert "plan → draw" not in text and "current/migration.py" not in text
         if page.startswith("README"):
-            assert "v3" in text and "study-workflow.md" in text
+            assert "v4" in text and "study-workflow.md" in text
             assert all(kind in text for kind in ("remove", "replace", "rename"))
 
 

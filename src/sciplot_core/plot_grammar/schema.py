@@ -1,4 +1,4 @@
-"""Closed FigureSpec v3 grammar. No backend object, artifact or coordinate paths."""
+"""Closed FigureSpec v4 grammar. No backend object, artifact or coordinate paths."""
 
 from typing import Any
 
@@ -709,7 +709,7 @@ def figure_spec_schema() -> dict[str, Any]:
     )
     fields = {
         "kind": {"const": "sciplot_figure_spec"},
-        "schema_version": {"const": 3},
+        "schema_version": {"const": 4},
         "id": IDENTIFIER,
         "scales": {"type": "array", "minItems": 2, "items": scale_schema()},
         "views": {"type": "array", "minItems": 1, "maxItems": 64, "items": view},

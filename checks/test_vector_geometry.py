@@ -165,7 +165,7 @@ def test_projection(project, mode):
         assert len(rows) == 5 and "100" in text
         import csv
         from io import StringIO
-        from sciplot_core.current.delivery_index import table
+        from sciplot_core.current.publication import table
 
         channels = {}
         for row in csv.DictReader(StringIO(table(f).decode("utf-8-sig"))):
@@ -233,7 +233,7 @@ def test_contour_color_range_is_display_only():
 
 
 def test_complete_csv_channels(project):
-    from sciplot_core.current.delivery_index import table
+    from sciplot_core.current.publication import table
     import csv
     from io import StringIO
 

@@ -25,11 +25,11 @@ def test_snapshot_is_self_contained(identity):
 
 
 @pytest.mark.parametrize(
-    "header", [b"SciPlot\x00v1\n", b"SciPlot\x00v2\n", b"SciPlot\x00v4\n", b"invalid"]
+    "header", [b"SciPlot\x00v1\n", b"SciPlot\x00v2\n", b"SciPlot\x00v3\n", b"invalid"]
 )
 def test_truncated_historical_envelope_is_rejected(header):
     with pytest.raises(
-        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 7\.0\."
+        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 8\.0\."
     ):
         project.unpack(header)
 
@@ -84,7 +84,7 @@ def test_reopen_without_source(tmp_path, monkeypatch, layout):
 
 def test_verified_bar_records_use_the_bound_schema(tmp_path):
     from hashlib import sha256
-    from sciplot_core.current.delivery_index import Panel
+    from sciplot_core.current.publication import Panel
 
     path, (fig,) = make(
         tmp_path,

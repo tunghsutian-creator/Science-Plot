@@ -307,7 +307,12 @@ def validate_labels(fig):
                 raise ValueError("Series quantity or unit differs from the axis.")
         if source["y_quantity"] != layer["mapping_semantics"]["y"]:
             raise ValueError("Response differs from its prepared source.")
-        if "z" in cols or fig["rule_id"] == "multi_view":
+        if (
+            "z" in cols
+            or len(spec["views"]) > 1
+            or view.get("rule_id") in ("geometry", "media")
+            or fig.get("statistics")
+        ):
             continue
         label = _identity(layer["label"])
         if (

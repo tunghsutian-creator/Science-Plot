@@ -4,7 +4,7 @@ from __future__ import annotations
 from sciplot_core.plot_grammar.views import ownership, unique_bindings
 
 from copy import deepcopy
-from .delivery_index import Panel
+from .publication import Panel
 from .panel import data_layers, set_size, set_references
 
 from . import project, external_stats
@@ -45,7 +45,6 @@ def report(path, doc, generation, figures, *, full=False):
         **({"paper": doc["paper"]} if "paper" in doc else {}),
         "preflight": preflight(doc),
         "statistics_pending": external_stats.pending(doc),
-        "preferences": doc.get("preferences", []),
         "figure_count": len(doc["figures"]),
         "figures": entries,
         **single,
@@ -56,14 +55,12 @@ def report(path, doc, generation, figures, *, full=False):
 def inspect(path, plot_id=None, *, full=False, index=False):
     from .snapshot import open_source
 
-    path, doc, gen, release = open_source(path)
-    location = {"release": release} if release else {}
+    path, doc, gen = open_source(path)
     figs = [project.select(doc, plot_id)] if plot_id else doc["figures"]
     if not index:
-        return {**report(path, doc, gen, figs, full=full), **location}
+        return report(path, doc, gen, figs, full=full)
     preflight(doc)
     return {
-        **location,
         "project_file": str(project.project_path(path)),
         "project_id": doc["project_id"],
         "generation": gen,
@@ -179,21 +176,16 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
 
 def create(request):
     """All requested panels are validated before a single compare-and-swap."""
-    from .publication import destination
     from .snapshot import open_source, writable
 
     request = dict(request)
-    publish_to = (
-        destination(request.pop("publish_to"), portable=True) if "publish_to" in request else None
-    )
-    origin, baseline, guards = None, None, {}
+    origin = None
     if "repeat" in request:
         only_keys(request, {"project_file", "repeat", "script"})
-        figures, paper, origin, preferences = repeat(request["repeat"])
+        figures, paper, origin = repeat(request["repeat"])
         request = {**request, "paper": paper, "figures": figures}
     common = {
         "repeat",
-        "style_from",
         "paper",
         "project_file",
         "append_to",
@@ -208,43 +200,24 @@ def create(request):
         figures = [opts]
     if not isinstance(figures, list) or not figures:
         raise ValueError("Provide one or more prepared figures.")
-    if ("project_file" in request) == ("append_to" in request or publish_to is not None):
+    if ("project_file" in request) == ("append_to" in request):
         raise ValueError(
-            "Supply either project_file for a new file or append_to for an existing file, or publish_to for a release."
+            "Supply either project_file for a new file or append_to for an existing file."
         )
     expected = request.get("expected_generation")
     if "append_to" in request:
-        path, doc, gen, baseline = open_source(request["append_to"])
-        guards[path] = gen
-        if not publish_to:
-            writable(path)
+        path, doc, gen = open_source(request["append_to"])
+        writable(path)
         if expected != gen:
             raise project.Conflict(
                 "Reopen the target project and supply its current expected_generation."
             )
     else:
-        path = None if publish_to else writable(project.project_path(request["project_file"]))
+        path = writable(project.project_path(request["project_file"]))
         if expected is not None or (path and path.exists()):
             raise project.Conflict("Use a new .sciplot path or append with the current generation.")
         doc = project.new()
-    if origin:
-        guards[origin["file"]] = origin["generation"]
-        if preferences:
-            doc["preferences"] = preferences
-    if "style_from" in request:
-        if "append_to" in request:
-            raise ValueError("Inherit preferences only when starting a new project.")
-        style, source, style_gen, _ = open_source(request["style_from"])
-        guards[style] = style_gen
-        if not source.get("preferences"):
-            raise ValueError("The source project has no saved drawing preferences.")
-        doc["preferences"] = source["preferences"]
     added, unused, _ = assemble(doc, request, figures, origin)
-    if publish_to:
-        from .manuscript import release
-
-        result = release(doc, project.generation(doc), publish_to, guards, baseline)
-        return dict(**result, figure_count=len(doc["figures"]), unselected_records=unused)
     generation = project.save(path, doc, expected)
     return {**report(path, doc, generation, added), "unselected_records": unused}
 
@@ -481,10 +454,10 @@ def export(
 ):
     from .publication import publish, panel_files, write_panel
 
-    from .snapshot import open_source, source_guards
+    from .snapshot import open_source
 
-    path, doc, gen, release = open_source(path)
-    guards = source_guards(path, gen, release)
+    path, doc, gen = open_source(path)
+    guards = {path: gen}
     fig = project.select(doc, plot_id)
     preflight(doc)
     external_stats.require_current(doc, [fig])

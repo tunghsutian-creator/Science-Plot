@@ -1,24 +1,9 @@
-"""A release pins an ordinary single-file project. No path supplied by a manifest is followed."""
+"""Read only the selected v4 project or a pinned Study proof manifest."""
 
 from hashlib import sha256
-from pathlib import Path
-from typing import NamedTuple
 
-from sciplot_core.foundation.file_hashing import file_sha256
 from sciplot_core.foundation.strict_json import decode_json
 from . import project
-
-
-class Snapshot(NamedTuple):
-    """An in-memory single-project result, guarded by the actual input files."""
-
-    doc: dict
-    generation: str
-    guards: dict
-
-    @property
-    def identity(self):
-        return dict(project_id=self.doc["project_id"], generation=self.generation)
 
 
 class DeliveryError(ValueError):
@@ -43,57 +28,12 @@ def read_manifest(root, digest=None):
     return state, actual
 
 
-PROJECT_FILE = "internal/Paper.sciplot"
-
-
-def _owner(path):
-    """Only recognize SciPlot's reserved pair, never infer a project from loose files."""
-    for parent in path.parents:
-        if (parent / PROJECT_FILE).is_file() and (parent / "manifest.json").is_file():
-            return parent
-    return None
-
-
 def writable(path):
     project.standalone(path)
-    if _owner(path):
-        raise ValueError("Keep a released copy intact. Select a fresh --publish-to directory.")
     return path
 
 
-def source_guards(path, generation, release):
-    guards = {path: generation}
-    if release:
-        guards[Path(release["directory"]) / "manifest.json"] = release["manifest_sha256"]
-    return guards
-
-
 def open_source(value):
-    """Resolve a loose file or the fixed private member of a portable release."""
-    path = Path(value).expanduser().absolute()
-    if path.is_dir():
-        if path.is_symlink() or path.suffix.lower() == ".sciplot":
-            raise ValueError("Select a project file or a portable release.")
-        root = path.resolve()
-        path = root / PROJECT_FILE
-    else:
-        path = project.project_path(path)
-        root = _owner(path)
-    if root is None:
-        doc, gen = project.read(path)
-        return path, doc, gen, None
-    state, digest = read_manifest(root)
-    if path != root / PROJECT_FILE or path.parent.is_symlink() or path.is_symlink():
-        raise ValueError("Use the original internal project without links.")
-    if state.get("format") != "sciplot-manuscript-3" or not isinstance(state.get("snapshot"), dict):
-        raise ValueError("This delivery has no embedded project. Open the separate .sciplot file.")
+    path = project.project_path(value)
     doc, gen = project.read(path)
-    identity = state["snapshot"]
-    if (
-        identity.get("project_id") != doc["project_id"]
-        or identity.get("generation") != gen
-        or not isinstance(state.get("files"), dict)
-        or state["files"].get(PROJECT_FILE) != file_sha256(path)
-    ):
-        raise DeliveryError([dict(file=PROJECT_FILE, issue="snapshot_mismatch")])
-    return path, doc, gen, dict(directory=str(root), manifest_sha256=digest)
+    return path, doc, gen

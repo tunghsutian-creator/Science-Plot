@@ -39,6 +39,9 @@ def _probe(fig, worker):
             break
     _, index, result = best
     resolve(fig["spec"], choices[index])
+    from .declaration import refresh
+
+    refresh(fig)
     return dict(
         stage="native_measurement",
         candidate_limit=len(choices),
@@ -112,6 +115,9 @@ def select(figures, stamp, plan):
         for fig, number in zip(figures, indices, strict=True):
             spec = fig["spec"]
             resolve(spec, candidates(spec)[int(number)])
+            from .declaration import refresh
+
+            refresh(fig)
     except (AttributeError, ValueError, IndexError) as exc:
         raise project.Conflict("The drawing or its inputs changed. Plan again.") from exc
     return [int(s) for s in indices]

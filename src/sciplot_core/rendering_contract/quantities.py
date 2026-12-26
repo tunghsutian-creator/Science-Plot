@@ -15,7 +15,7 @@ def catalog():
     data["multi_view"] = dict(
         marks="views",
         keywords="waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
-        description="One managed FigureSpec v3. Declare a measurement rule, primitive layers, or a media asset per view.",
+        description="One managed FigureSpec v4. Declare a measurement rule, primitive layers, or a media asset per view.",
         bindings="Use source or a verified paper.tables ID in table. Bind columns and sample_id/specimen_id, or pair summary + replicates.",
         views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
         waterfall="View with two or more lines. offset_fraction, labels inline/right, reverse. Offset DSC requires raw_y for export.",

@@ -3,6 +3,7 @@
 from sciplot_core.plot_grammar.views import unique_bindings, ownership
 from collections import Counter
 from sciplot_core.rendering_contract.quantities import header
+from .view_graph import series_bindings
 from . import project
 from .figure import token, change_kinds
 from .prepare import only_keys
@@ -106,7 +107,7 @@ def matches(doc, sample_id):
 def inventory(path, sample_id=None):
     from .snapshot import open_source
 
-    path, doc, gen, _ = open_source(path)
+    path, doc, gen = open_source(path)
     result = {"project_id": doc["project_id"], "generation": gen}
     from .external_stats import pending
 
@@ -241,7 +242,7 @@ def rebind(edit, request):
         edits.append({**entry, "new_sample_id": value})
         changed[pid] = fig
     for fig in changed.values():
-        if fig["rule_id"] == "multi_view":
+        if not series_bindings(fig):
             raise ValueError("Use replace to change a named graph's identities.")
         from .view_graph import bind_series
 

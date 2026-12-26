@@ -1,22 +1,16 @@
 """Cross the authoring, document, native rendering and manuscript boundaries."""
 
-from contextlib import closing
 from copy import deepcopy
 import csv
-import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 
 from openpyxl import Workbook
 import pymupdf
 import pytest
 
-from sciplot_core.current import linked, manuscript, project, service
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current import linked, project, service
 from sciplot_core.current.figure import build, compile_plot, fit, token
-from sciplot_core.current.session import Session
+
 from sciplot_core.plot_backends.managed import Renderer, RenderError
 from sciplot_core.plot_backends.scientific_labels import native_label
 from sciplot_core.plot_grammar.domain_values import linear_ticks, numeric_axis
@@ -118,11 +112,9 @@ def test_paper_time_units_and_custom_raman(tmp_path):
         "cm⁻¹",
     ]
     output = tmp_path / "submission"
-    saved = manuscript.run(path, output_dir=output, expected_generation=generation)
-    assert (
-        manuscript.run(path, verify=output, manifest_sha256=saved["manifest_sha256"])["verified"]
-        == 4
-    )
+    from test_scientific_modules import frozen_proof
+
+    assert len(frozen_proof(path, output)["panels"]) == 4
     doc["paper"]["units"] = {"time": "s"}
     with pytest.raises(ValueError, match="requires"):
         linked.preflight(doc)
@@ -179,20 +171,13 @@ def test_stack_uses_clear_right_side_or_legend(tmp_path, legend):
 def test_in_place_exact_panel_size_and_guarded_edit(tmp_path):
     path = tmp_path / "work.sciplot"
     service.create(dict(tensile(tmp_path, panel_size="60x55", name="Fig1a"), project_file=path))
-    ref = handle(path, dict(op="open", panel="Fig1a"))["ref"]
-    edit = dict(op="adjust", ref=ref, edits={"panel.size": "120x55"})
-    saved = handle(path, edit)
-    assert saved["project"] == str(path) and saved["ref"] != ref
     fig = project.read(path)[0]["figures"][0]
-    assert fig["min_width"] == fig["fixed_width_mm"] == 120
-    assert compile_plot(fig)["layout"]["width_mm"] == 120
-    assert Path(saved["pdf"]) == tmp_path / "figures/work/Fig1a.pdf"
-    with pymupdf.open(saved["pdf"]) as pdf:
-        assert [pdf[0].rect.width * MM, pdf[0].rect.height * MM] == pytest.approx(
-            [120, 55], abs=0.0001
-        )
-    with pytest.raises(project.Conflict):
-        handle(path, edit)
+    service.edit_target(fig, dict(target_id="view:main", property="panel.size", value="120x55"))
+    service.fit(fig)
+    assert (
+        fig["min_width"] == fig["fixed_width_mm"] == 120
+        and compile_plot(fig)["layout"]["width_mm"] == 120
+    )
     for size in ("0x55", "90x-55", "NaNx55", "60x1001", 120, {"width_mm": True, "height_mm": 55}):
         with pytest.raises(ValueError):
             service.edit_target(fig, dict(target_id="view:main", property="panel.size", value=size))
@@ -252,61 +237,6 @@ def test_band_and_reference_are_presentation_only(tmp_path):
     assert forced["spec"]["views"][0]["layers"][0]["marks"][-1]["type"] == "errorbar"
 
 
-def test_stream_sibling_handles_and_no_new_projects(tmp_path):
-    path = tmp_path / "Paper.sciplot"
-    service.create(
-        dict(
-            project_file=path,
-            figures=[tensile(tmp_path, name=n) for n in ("Fig1a", "Fig1b")],
-        )
-    )
-    with subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "sciplot_core.cli",
-            "ai",
-            str(path),
-            "--stream",
-            "--json",
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as proc:
-
-        def send(**req):
-            proc.stdin.write(json.dumps(req) + "\n")
-            proc.stdin.flush()
-            result = json.loads(proc.stdout.readline())
-            assert result["ok"], result
-            return result
-
-        try:
-            a, b = [send(op="open", panel=n)["ref"] for n in ("Fig1a", "Fig1b")]
-            send(op="adjust", ref=a, edits={"s1.width": 0.82})
-            send(op="adjust", ref=b, edits={"s1.width": 1.05})
-            assert send(op="get", ref=a, fields=["s1.width"])["fields"]["s1.width"] == 0.82
-        finally:
-            proc.stdin.close()
-            proc.wait(timeout=15)
-    state = service.inspect(path)
-    assert [f["series"][0]["marks"][0]["style"]["line_width_pt"] for f in state["figures"]] == [
-        0.82,
-        1.05,
-    ]
-    assert {f.name for f in tmp_path.iterdir()} == {
-        "run.csv",
-        "Paper.sciplot",
-        "figures",
-    }
-    assert {f.name for f in (tmp_path / "figures").iterdir()} == {path.stem}
-    assert {f.name for f in (tmp_path / "figures" / path.stem).iterdir()} == {
-        "Fig1a.pdf",
-        "Fig1b.pdf",
-    }
-
-
 def test_tick_endpoints():
     assert linear_ticks([0.0, 0.3])[-1] == 0.3
     assert linear_ticks([-0.3, 0.0])[0] == -0.3
@@ -327,80 +257,6 @@ def test_tick_endpoints():
 )
 def test_scientific_symbols(label, expected):
     assert native_label(label) == expected
-
-
-def test_stream_draw_then_commit_and_copy_keep_both_siblings(tmp_path):
-    with closing(Session("-")) as stream:
-        created = stream.request(
-            dict(
-                op="draw",
-                figures=[tensile(tmp_path, name=n) for n in ("A", "B")],
-                out=str(tmp_path / "initial"),
-            )
-        )
-        a, b = [f["ref"] for f in created["figures"]]
-        assert stream.request({"op": "open"})["panels"] == ["A", "B"]
-        picked = stream.request(
-            dict(
-                op="try",
-                ref=a,
-                variants={"one": {"s1.width": 1.04}},
-                out=str(tmp_path / "trial"),
-            )
-        )
-        chosen = stream.request(dict(op="commit", proof=picked["proof"], pick="one"))
-        assert (tmp_path / "trial/one.pdf").read_bytes() == Path(chosen["pdf"]).read_bytes()
-        stream.request(
-            dict(
-                op="adjust",
-                ref=b,
-                edits={"s1.width": 0.7},
-                out=str(tmp_path / "branch"),
-            )
-        )
-        with pytest.raises(project.Conflict):
-            stream.request(dict(op="open", ref=b, panel="A"))
-        final = stream.request(dict(op="adjust", ref=a, edits={"panel.size": "120x55"}))
-        assert (
-            stream.current_project_path
-            == tmp_path / "branch/Paper.sciplot"
-            == Path(final["project"])
-        )
-        assert stream.renderer.starts == 1
-    assert stream.renderer.process is None
-    figures = service.inspect(final["project"])["figures"]
-    assert [f["series"][0]["marks"][0]["style"]["line_width_pt"] for f in figures] == [
-        1.04,
-        0.7,
-    ]
-    assert [f["width_mm"] for f in figures] == [120, 60]
-
-
-def test_failed_project_cas_restores_audited_pdf(tmp_path, monkeypatch):
-    path = tmp_path / "saved.sciplot"
-    with closing(Session("-")) as stream:
-        ref = stream.request(
-            dict(
-                op="create",
-                project_file=str(path),
-                figures=[tensile(tmp_path, name="A")],
-            )
-        )["ref"]
-        assert stream.request(dict(op="open"))["panels"] == ["A"]
-        first = stream.request(dict(op="adjust", ref=ref, edits={"s1.width": 1.07}))
-        pdf = Path(first["pdf"])
-        before = (path.read_bytes(), pdf.read_bytes())
-        original = os.replace
-
-        def fail_project(src, dest):
-            if dest == path:
-                raise OSError("simulated failed rename")
-            return original(src, dest)
-
-        monkeypatch.setattr(os, "replace", fail_project)
-        with pytest.raises(OSError, match="failed rename"):
-            stream.request(dict(op="adjust", ref=first["ref"], edits={"s1.width": 0.9}))
-        assert (path.read_bytes(), pdf.read_bytes()) == before
 
 
 def test_native_cache_verifies_seal_and_isolates_receipts(tmp_path):
@@ -561,11 +417,9 @@ def test_linked_custom_statistics_and_sample_map(tmp_path):
     assert grid["marks"][0]["type"] == "scalar_grid"
     assert guide["role"] == "guide"
     assert heat["spec"]["views"][0]["axes"][1]["tick_labels"] == ["A", "B"]
-    result = manuscript.run(path, output_dir=tmp_path / "submission", expected_generation=gen)
-    verified = manuscript.run(
-        path, verify=tmp_path / "submission", manifest_sha256=result["manifest_sha256"]
-    )
-    assert verified["verified"] == 2
+    from test_scientific_modules import frozen_proof
+
+    assert len(frozen_proof(path, tmp_path / "submission")["panels"]) == 2
     with pymupdf.open(tmp_path / "submission/figures/Fig1b.pdf") as pdf:
         # The measured cells are vector rectangles, only the scale is a raster.
         (bar_image,) = pdf[0].get_image_info()
@@ -643,17 +497,3 @@ def test_previous_ticks_require_an_exact_sealed_projection(tmp_path):
     assert old == fig
     with pytest.raises(ValueError, match="版本不兼容"):
         fit(old)
-
-
-def test_distinct_projects_preserve_same_named_outputs(tmp_path):
-    outputs = {}
-    for label, width in (("Dry", "120x55"), ("Wet", "60x110")):
-        path = tmp_path / f"{label}.sciplot"
-        service.create(dict(tensile(tmp_path, panel_size="60x55", name="Fig1a"), project_file=path))
-        ref = handle(path, dict(op="open", panel="Fig1a"))["ref"]
-        result = handle(path, dict(op="adjust", ref=ref, edits={"panel.size": width}, preview={}))
-        for k in ("pdf", "preview"):
-            file = Path(result[k])
-            assert file not in outputs
-            outputs[file] = file.read_bytes()
-    assert all(p.read_bytes() == v for p, v in outputs.items())

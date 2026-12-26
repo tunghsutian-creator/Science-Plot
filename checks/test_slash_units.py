@@ -3,7 +3,8 @@
 import pytest
 
 from sciplot_core.current import project
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current.planning import prepare as handle
+from sciplot_core.current.guide import guide as consult
 from sciplot_core.current.figure import build
 from sciplot_core.rendering_contract.quantities import header
 
@@ -24,7 +25,7 @@ def test_same_binding_with_or_without_spaces(tmp_path, sep, rule, x, xunit, y, y
     a, b = x + sep + xunit, y + sep + yunit
     table = tmp_path / "table.csv"
     table.write_text(f"{a},{b}\n1,2\n2,4\n3,8\n", encoding="utf-8")
-    guide = handle("-", dict(op="guide", rule_id=rule, x=a, y=b))
+    guide = consult(dict(op="guide", rule_id=rule, x=a, y=b))
     assert guide["y"]["label"] == label
     assert "default_unit" not in guide["x"] and "default_unit" not in guide["y"]
     fig = dict(source=str(table), rule_id=rule, x=0, y=1)
@@ -93,7 +94,7 @@ def test_unresolved_units_cannot_inherit_a_rule_or_interval_unit(tmp_path, headi
 @pytest.mark.parametrize("role", ["y", "y_low", "y_high"])
 def test_saved_unit_ambiguity_blocks_render_and_reuse(tmp_path, role):
     from sciplot_core.current import figure
-    from sciplot_core.current.delivery_index import Panel
+    from sciplot_core.current.publication import Panel
     from sciplot_core.study.previews import check_receipt
 
     table = tmp_path / "bounds.csv"
@@ -136,4 +137,4 @@ def test_keep_compound_units_and_ratio_titles(text, title, unit):
 @pytest.mark.parametrize("control", ["\n", "\t", "\x00", "\u200b"])
 def test_guide_still_rejects_control_characters(control):
     with pytest.raises(ValueError, match="printable"):
-        handle("-", dict(op="guide", rule_id="tensile_curve", y=f"Stress{control}/kPa"))
+        consult(dict(op="guide", rule_id="tensile_curve", y=f"Stress{control}/kPa"))

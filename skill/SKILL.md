@@ -3,9 +3,9 @@ name: sciplot-materials-analysis
 description: Use SciPlot Study to prepare, revise, review and deliver scientific figures from local measurements.
 ---
 
-# SciPlot 7.0.0
+# SciPlot 8.0.0
 
-先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 7.0.0 ready。每个任务都走 Study，优先使用 MCP 的 `sciplot_*` 工具。没有 MCP 时用 `sciplot study <目录> --request '<JSON>' --json`。
+先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 8.0.0 ready。每个任务都走 Study，优先使用 MCP 的 `sciplot_*` 工具。没有 MCP 时用 `sciplot study <目录> --request '<JSON>' --json`。
 
 1. 已有课题先查 `sciplot_study_brief`，核对当前分图、批注、锁和漂移。新目录即使只画一张图，也先 `sciplot_study_init`，再 `sciplot_study_propose` 提交 `kind="create"`。
 2. 按需用 `sciplot_rules_catalog` 查列与单位。保留原件和脚本，核对实测值。切勿猜测、补点或靠改标签换算。

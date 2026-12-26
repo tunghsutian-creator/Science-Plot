@@ -110,7 +110,7 @@ def _window(scales, windows):
 
 
 def _component(options, bindings, profiles, doc, cache, contract):
-    from .figure import build
+    from .figure import rule_component
 
     keys = options["bindings"]
     if (
@@ -143,6 +143,8 @@ def _component(options, bindings, profiles, doc, cache, contract):
         if k
         not in {
             "color_scale_id",
+            "links",
+            "implicit_series",
             "id",
             "placement",
             "bindings",
@@ -152,13 +154,18 @@ def _component(options, bindings, profiles, doc, cache, contract):
             "panel_label",
         }
     }
-    if opts.get("rule_id") in ("performance_radar", "composite_plot"):
-        raise ValueError(
-            "Use coordinate.kind and bind the original components on primitive layers."
-        )
-    opts["series"] = [dict(_source_options(bindings[k], profiles), binding_id=k) for k in keys]
+    if options.get("implicit_series"):
+        opts.update(bindings[keys[0]])
+    else:
+        opts["series"] = [
+            dict(
+                (bindings[k] if "links" in options else _source_options(bindings[k], profiles)),
+                binding_id=k,
+            )
+            for k in keys
+        ]
     opts.setdefault("legend", False)
-    part = build(opts, doc, cache, component=True)
+    part = rule_component(opts, doc, cache, contract, options.get("links"))
     if "color_scale_id" in options:
         grids = [
             m
@@ -171,8 +178,12 @@ def _component(options, bindings, profiles, doc, cache, contract):
         for m in grids:
             m["color_scale_id"] = _id(options["color_scale_id"])
     for src in part["sources"]:
-        raw = bindings[src["binding_id"]]
-        if "sample_id" in raw:
+        raw = bindings.get(src["binding_id"], bindings[keys[0]])
+        if (
+            "sample_id" in raw
+            and "links" not in options
+            and not src["binding_id"].startswith("source:")
+        ):
             src["sample"] = raw["sample_id"]
         if "specimen_id" in raw:
             if not isinstance(raw["specimen_id"], str) or not raw["specimen_id"].strip():
@@ -197,14 +208,18 @@ def _qualify(view, scales, name, source_map, profiles, contract):
         for field in ("sample_id", "specimen_id"):
             if field in source:
                 layer[field] = source[field]
-        if "statistic_id" not in source and source.get("sample_id") in profiles:
+        if (
+            "statistic_id" not in source
+            and "link" not in source
+            and source.get("sample_id") in profiles
+        ):
             layer["label"] = layer["legend"]["label"] = profiles[source["sample_id"]][
                 "legend_label"
             ]
         for idx, mark in enumerate(layer["marks"]):
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
             sample = source.get("sample_id")
-            if sample in profiles:
+            if sample in profiles and "link" not in source:
                 mark["style"].update(_style(mark["type"], profiles[sample], contract))
 
 
@@ -369,6 +384,13 @@ def resolve_tables(bindings, doc, cache):
 def assemble_views(req, doc, cache):
     from .figure import fit
 
+    req = dict(req)
+    req.pop("schema_version")
+    guides = req.pop("guides")
+    if guides:
+        only_keys(guides, {"legend"})
+        req["shared_legend"] = guides["legend"]
+
     only_keys(
         req,
         {
@@ -411,6 +433,17 @@ def assemble_views(req, doc, cache):
     queue = []
     for raw in req["views"]:
         item = dict(raw)
+        axes = item.pop("axes")
+        if axes:
+            item["axis_layout"] = axes
+        if not item["decorations"]:
+            item.pop("decorations")
+        if "layers" in item and "bindings" in item:
+            if all(entry.get("role") == "data" for entry in item["layers"]):
+                item.pop("layers")
+            else:
+                item.pop("bindings")
+
         if item.get("coordinate") and ("decorations" in item or "waterfall" in item):
             raise ValueError("Decorations and waterfall require a Cartesian view.")
         if item.get("kind") == "media_view":
@@ -441,7 +474,7 @@ def assemble_views(req, doc, cache):
             raise ValueError("The planner owns resolved_anchor.")
         if "kind" in placement:
             hint = placement.pop("kind")
-            if hint != ("inset" if "parent_view" in placement else "cell"):
+            if hint not in (("inset",) if "parent_view" in placement else ("root", "cell")):
                 raise ValueError("Only insets have parent_view.")
             item["placement"] = placement
         queue.append(item)
@@ -486,8 +519,25 @@ def assemble_views(req, doc, cache):
                 if "bindings" not in item:
                     raise ValueError("Declare view bindings explicitly.")
                 part = _component(item, bindings, profiles, doc, cache, contract)
+                if item.get("implicit_series") and len(part["sources"]) > 1:
+                    for source in part["sources"]:
+                        bindings[source["binding_id"]] = bindings[item["bindings"][0]]
+                    item["bindings"] = list(part["datasets"])
                 for k in item["bindings"]:
                     meta = dict(rule_id=part["rule_id"], input=_portable(bindings[k]))
+                    if item.get("links"):
+                        meta["input"] = dict(
+                            table=next(
+                                src["link"]["table"]
+                                for src in part["sources"]
+                                if src["binding_id"] == k
+                            ),
+                            columns={
+                                key: col["label"]
+                                for key, col in part["datasets"][k]["columns"].items()
+                            },
+                        )
+
                     if "layers" in item:
                         entry = next(e for e in item["layers"] if e["binding_id"] == k)
                         if "mappings" in entry:
@@ -521,7 +571,27 @@ def assemble_views(req, doc, cache):
                     raise ValueError("Inconsistent sample identity for one binding.")
             statistics.update(part.get("statistics", {}))
             local = part["spec"]["scales"]
-            _qualify(view, local, name, sources, profiles, contract)
+            if (
+                name == "main"
+                and all(k.startswith("source:") for k in part["datasets"])
+                and "layers" not in item
+            ):
+                for layer in view["layers"]:
+                    for key in ("sample_id", "specimen_id"):
+                        source = sources[layer["dataset_id"]]
+                        if key in source:
+                            layer[key] = source[key]
+                        if (
+                            key == "sample_id"
+                            and source.get(key) in profiles
+                            and "link" not in source
+                        ):
+                            profile = profiles[source[key]]
+                            layer["label"] = layer["legend"]["label"] = profile["legend_label"]
+                            for mark in layer["marks"]:
+                                mark["style"].update(_style(mark["type"], profile, contract))
+            else:
+                _qualify(view, local, name, sources, profiles, contract)
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
             for axis in view["axes"]:
                 dim = axis["id"].split(":")[-1]
@@ -543,11 +613,21 @@ def assemble_views(req, doc, cache):
                         view_id=view["id"],
                     )
                 )
-            if item.get("legend"):
+            if (
+                item.get("legend")
+                or any(k.startswith("source:") for k in part["datasets"])
+                and "layers" not in item
+                and part["spec"]["guides"]
+                and "zoom" not in item
+            ):
                 if req.get("shared_legend"):
                     raise ValueError("Avoid duplicate local and shared legends.")
                 guide = view_legend(view_id=view["id"], columns=item.get("legend_columns", 1))
-                guide["id"] += ":" + name
+                if "layers" not in item and part["spec"]["guides"]:
+                    guide = deepcopy(part["spec"]["guides"][0])
+                    guide["view_id"] = view["id"]
+                if name != "main" or not all(k.startswith("source:") for k in part["datasets"]):
+                    guide["id"] += ":" + name
                 guides.append(guide)
             views[name] = view
             parts[name] = part
@@ -631,16 +711,21 @@ def assemble_views(req, doc, cache):
     file_groups = {}
     for key, src in sources.items():
         if "relative_path" not in src and key in bindings and "source" in bindings[key]:
-            path = Path(bindings[key]["source"]).expanduser().resolve()
+            from .tables import Table
+
+            source = bindings[key]["source"]
+            path = source.path if isinstance(source, Table) else Path(source).expanduser().resolve()
             src["source_group"] = file_groups.setdefault(path, key)
     fig = dict(
         name=req.get("name", "Figure"),
-        rule_id="multi_view",
+        rule_id=next(iter(views.values()))["rule_id"] if len(views) == 1 else "multi_view",
         revision=0,
         plot_id="plot:" + uuid4().hex[:24],
         script=archive_script(doc, req.get("script"), cache),
         height_mm=55.0,
-        min_width=req.get("min_width_mm", 0),
+        min_width=max(
+            req.get("min_width_mm", 0), max(p.get("min_width", 0) for p in parts.values())
+        ),
         bindings=metadata,
         sample_contract=profiles,
         statistics=statistics,
@@ -659,7 +744,8 @@ def assemble_views(req, doc, cache):
     for i, choice in enumerate(options):
         resolve(spec, choice)
         try:
-            fit(fig)
+            fit(fig, auto_columns=len(views) == 1 and "legend_columns" not in req["views"][0])
+            fig["declaration"]["share_scales"] = deepcopy(groups)
             return fig
         except ValueError as exc:
             if (
@@ -835,6 +921,18 @@ def validate_graph(fig):
                 )
 
 
+def series_bindings(fig):
+    """Only plain record series accept positional series or per-sample replacements."""
+    return (
+        len(fig["spec"]["views"]) == 1
+        and not fig["statistics"]
+        and all(
+            meta["rule_id"] not in {"geometry", "media_view"} and key.startswith("source:")
+            for key, meta in fig["bindings"].items()
+        )
+    )
+
+
 def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
     """Re-read each changed binding once and keep its references in every view."""
     if selection:
@@ -842,7 +940,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
 
         hit, sample = selection
         return replace_selected(doc, fig, hit, options, sample, cache, allow_equal=incremental)
-    if "bindings" not in options and fig["rule_id"] == "multi_view":
+    if "bindings" not in options and not series_bindings(fig):
         if len(fig["bindings"]) != 1:
             raise ValueError("Use prepared.bindings to select sources by binding ID.")
         key, meta = next(iter(fig["bindings"].items()))
@@ -866,7 +964,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         raise ValueError("Identify existing bindings for replacement.")
     candidate = deepcopy(fig)
     sources = {s["binding_id"]: s for s in candidate["sources"]}
-    if fig["rule_id"] != "multi_view":
+    if series_bindings(fig):
         from .prepare import refresh_series
 
         if not incremental:

@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 7.0.0</h1>
+<h1 align="center">SciPlot 8.0.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
 
@@ -123,7 +123,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- **工程兼容性。** SciPlot 7 只读取当前 v3 工程。请保留旧文件与原版本。要在 7.0.0 中继续编辑早期课题，请从原表重新建图。安装器保留旧版本目录和本地预处理脚本，遇到同版本不同构建会停止安装。
+- **工程兼容性。** SciPlot 8 只读取当前 v4 工程。请保留旧文件与原版本。要在 8.0.0 中继续编辑早期课题，请从原表重新建图。安装器保留旧版本目录和本地预处理脚本，遇到同版本不同构建会停止安装。
 - 可在工作台菜单单独下载源数据表。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 

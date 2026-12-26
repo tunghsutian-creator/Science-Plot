@@ -1,20 +1,17 @@
 """Small mixed studies, with no local research data or installed CLI."""
 
 import csv
-import json
 from statistics import mean, stdev
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
 from sciplot_core.current import (
-    manuscript,
-    paper,
     project,
     revision,
     samples,
     service,
-    submission,
+    workbook,
 )
 from sciplot_core.current.figure import compile_plot
 from sciplot_core.plot_backends.scalar_grid import native_tiles
@@ -144,14 +141,17 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
     state = service.create(req)
     original = path.read_bytes()
     first = tmp_path / "initial"
-    receipt = manuscript.run(path, output_dir=first)
+    from test_scientific_modules import frozen_proof
+    from sciplot_core.study import exports
+
+    receipt = frozen_proof(path, first)
     pin = dict(directory=str(first), manifest_sha256=receipt["manifest_sha256"])
     assert samples.inventory(path, "A")["tables"]["trace"]["review_panels"] == ["Fig1b"]
     src = tmp_path / "t.csv"
     src.write_text(src.read_text().replace("A,dry,3,5", "A,dry,3,6"))
     item = dict(table="trace", source=str(src))
-    with pytest.raises(paper.DeliveryError):
-        plan(path, state, item, baseline={**pin, "manifest_sha256": "0" * 64})
+    with pytest.raises(exports.DeliveryError):
+        exports.receipt(first, "0" * 64)
     other = tmp_path / "next.sciplot"
     repeated = service.create(
         dict(
@@ -164,44 +164,25 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
         )
     )
     assert [i["sample_id"] for i in repeated["statistics_pending"]] == ["A"]
-    draft = plan(path, state, item, baseline=pin)
+    draft = plan(path, state, item)
     assert path.read_bytes() == original
-    assert draft["delivery"]["affected"][0]["review_required"]
+
     assert len(draft["statistics_pending"]) == 1
     assert not draft["unaffected_plots"]
     saved = revision.revise(path, draft["apply_request"])
     with pytest.raises(ValueError, match="Review external"):
-        manuscript.run(path, output_dir=tmp_path / "invalid")
+        exports.proof_panels(*project.read(path))
     with pytest.raises(ValueError, match="linked statistics"):
         plan(path, saved, dict(**item, review=True))
     updated = apply(
         path,
         saved,
         dict(table="stats", source=str(tmp_path / "s.csv"), review=True),
-        baseline=pin,
     )
     assert not updated["statistics_pending"]
-    prediction = {p["panel"]: p["action"] for p in updated["delivery"]["affected"]}
-    assert prediction == {"Fig1a": "source", "Fig1b": "reviewed"}
     target = tmp_path / "out"
-    out = manuscript.run(
-        path, output_dir=target, since=first, manifest_sha256=pin["manifest_sha256"]
-    )
-    assert out["actions"] == prediction
-    with (target / "review.csv").open(encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    assert {r["field"] for r in rows} == {"Review of Fig1a", "y"}
-    reviewed = next(r for r in rows if r["field"] == "Review of Fig1a")
-    assert len(reviewed["previous"]) == len(reviewed["current"]) == 64
-    import pymupdf
-
-    with pymupdf.open(target / "proof.pdf") as proof:
-        page = "".join(proof[1].get_text().split())
-        assert "ReviewofFig1a" in page and "Rechecked/p.3" in page
-        assert reviewed["current"][:12] not in page
-    assert all((r["sample_id"], r["condition"]) == ("A", "dry") for r in rows)
-    assert {e["submission_sheet"] for e in updated["delivery"]["affected"]} == {"Fig 1a", "Fig 1b"}
-    assert out["publication"]["checked_numbers"] == 16
+    out = frozen_proof(path, target)
+    assert exports.receipt(first, pin["manifest_sha256"])["generation"] == state["generation"]
     public = load_workbook(target / "source-data.xlsx")
     assert public.sheetnames == ["Fig 1a", "Fig 1b"]
     assert list(public["Fig 1b"].values)[1:] == [("A (dry)", "B (dry)"), (7, 11), (8, 12), (9, 13)]
@@ -217,13 +198,11 @@ def test_baseline_review_and_repeat_use_the_actual_upstream(tmp_path):
     book.save(tmp_path / "wrong.xlsx")
     book.close()
     with pytest.raises(ValueError, match="Trace!B2"):
-        submission.verify_book(tmp_path / "wrong.xlsx", manuscript.inputs(path)[0])
+        workbook.verify_book(tmp_path / "wrong.xlsx", exports.proof_panels(*project.read(path)))
     # The project is fully reproducible without the external tables.
     for name in ["s.csv", "t.csv"]:
         (tmp_path / name).unlink()
-    assert (
-        manuscript.run(path, verify=target, manifest_sha256=out["manifest_sha256"])["verified"] == 2
-    )
+    assert len(exports.receipt(target, out["manifest_sha256"])["panels"]) == 2
 
 
 def test_one_table_grows_without_forking_or_replacing_old_panels(tmp_path):
@@ -333,12 +312,10 @@ def test_profiles_use_all_measured_positions_and_log_each_sample(tmp_path):
     assert [s["sample_id"] for s in update["changes"]] == ["A", "B"]
     assert all(set(s["delta"]) == {"z"} for s in update["changes"])
     folder = tmp_path / "proof"
-    published = paper.deliver(path, folder, update["generation"], all_plots=True, workbook=True)
-    assert published["panels"][0]["evidence"]["scientific_audit"] == "passed"
-    with (folder / "changes.csv").open(encoding="utf-8-sig") as f:
-        assert [v["sample_id"] for v in csv.DictReader(f)] == ["A", "B"]
-    assert paper.verify(path, folder)["verified"] == 1
-    assert load_workbook(folder / "source-data.xlsx").sheetnames == ["01-Main"]
+    from test_scientific_modules import frozen_proof
+
+    result = frozen_proof(path, folder)
+    assert next(iter(result["panels"].values()))["evidence"]["scientific_audit"] == "passed"
     assert "Trace" in load_workbook(folder / "internal/trace.xlsx").sheetnames
     assert service.inspect(path)["series"][0]["marks"][0]["color_range"] == [1, 81]
 
@@ -379,14 +356,14 @@ def test_explicit_box_and_worksheet_checks(tmp_path):
     file = tmp_path / "existing.xlsx"
     book.save(file)
     area = dict(panel="Bar", sheet=page.title, start="A1", layout="individual")
-    assert submission.audit(path, file, dict(regions=[area]))["checked_values"] == 14
+    assert workbook.audit(path, file, dict(regions=[area]))["checked_values"] == 14
     page["B7"] = 99
     book.save(file)
     with pytest.raises(ValueError, match="differs") as error:
-        submission.audit(path, file, dict(regions=[area]))
+        workbook.audit(path, file, dict(regions=[area]))
     assert error.value.issues[0]["cell"] == "B7"
     with pytest.raises(ValueError, match="preserve"):
-        submission.audit(
+        workbook.audit(
             path,
             file,
             dict(regions=[dict(**area, response_header="Flexural modulus (MPa)")]),
@@ -423,16 +400,16 @@ def test_workbook_tags_do_not_hide_unmapped_measurements(tmp_path):
     page.append(["Reading", 3, 5, "Reading", None, None])
     file = tmp_path / "table.xlsx"
     book.save(file)
-    assert submission.check(doc, file, [area])["excluded_rows"] == {"Copy": 1}
+    assert workbook.check(doc, file, [area])["excluded_rows"] == {"Copy": 1}
     page["A3"] = "Other"
     book.save(file)
     with pytest.raises(ValueError, match="Unmapped row type"):
-        submission.check(doc, file, [area])
+        workbook.check(doc, file, [area])
     page["A3"] = "Copy"
     page["F5"] = 1
     book.save(file)
     with pytest.raises(ValueError, match="differs") as error:
-        submission.check(doc, file, [area])
+        workbook.check(doc, file, [area])
     assert error.value.issues[0]["cell"] == "F5"
 
 
@@ -449,10 +426,12 @@ def test_multiple_projects_share_the_same_quantity_policy(tmp_path):
         )
         state = service.create({**req, "project_file": path})
         plans.append(dict(file=path.name, project_id=state["project_id"]))
-    index_file = tmp_path / "paper.json"
-    index_file.write_text(json.dumps(dict(projects=plans)))
+    from sciplot_core.current.linked import check_units
+
+    units = {}
     with pytest.raises(ValueError, match="Convert explicitly"):
-        manuscript.inputs(index_file)
+        for item in plans:
+            check_units(project.read(tmp_path / item["file"])[0]["figures"][0], units)
 
 
 def test_workbook_input_pin_and_full_category_labels(tmp_path):

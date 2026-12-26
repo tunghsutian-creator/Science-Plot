@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from sciplot_core.current import preferences, project, service
+from sciplot_core.current import project, service
 from sciplot_core.current.brief import brief
 from sciplot_core.current.figure import build, compile_plot
 
@@ -93,54 +93,6 @@ def test_group_only_actual_defaults_without_echoing_choices(tmp_path):
             need="y_quantity",
             bindings=[1, 3],
         )
-    ]
-
-
-def test_saved_explicit_and_out_of_scope_are_distinct(tmp_path):
-    src = tmp_path / "sweep.csv"
-    src.write_text("omega (rad/s),G′ (Pa),G″ (Pa)\n1,8,3\n10,12,6\n")
-    path = tmp_path / "old.sciplot"
-    req = dict(rule_id=RULE, source=str(src), x=0, y=1)
-    made = service.create(dict(req, project_file=path, line_width_pt=1.25, marker_size_pt=4))
-    plan = preferences.remember(
-        path,
-        dict(
-            mode="plan",
-            expected_generation=made["generation"],
-            plot_id=made["plot_id"],
-            fields=["line_width_pt", "marker_size_pt"],
-        ),
-    )
-    preferences.remember(path, plan["apply_request"])
-    doc, _ = project.read(path)
-    changed = dict(req, marker_size_pt=2)
-    out = brief(build(changed, doc, {}), changed, doc)
-    assert out["applied"] == {"line_width_pt": 1.25}
-    assert out["explicit"] == {"marker_size_pt": 2}
-    assert out["ignored"] == [dict(field="marker_size_pt", value=4, reason="override")]
-    other = dict(req, y=2)
-    out = brief(build(other, doc, {}), other, doc)
-    assert "applied" not in out
-    assert [v["reason"] for v in out["ignored"]] == ["scope", "scope"]
-
-
-def test_stored_padding_does_not_cross_log_and_linear_axes(tmp_path):
-    src = tmp_path / "time.csv"
-    src.write_text("time (s),norm (1)\n1,1\n10,0.7\n100,0.2\n")
-    req = dict(
-        rule_id="rheology_stress_relaxation",
-        source=str(src),
-        x=0,
-        y=1,
-        x_scale="linear",
-    )
-    key = preferences.scope(req["rule_id"], "time", ["norm"], "line")
-    doc = project.new()
-    doc["preferences"] = [dict(scope=key, field="x_padding", value=[0.1, 0.2], transform="log")]
-    out = brief(build(req, doc, {}), req, doc)
-    assert "applied" not in out
-    assert out["ignored"] == [
-        dict(field="x_padding", value=[0.1, 0.2], reason="scale", saved="log")
     ]
 
 

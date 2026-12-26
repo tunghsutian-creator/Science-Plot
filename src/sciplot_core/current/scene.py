@@ -4,8 +4,6 @@ from sciplot_core.plot_grammar.views import layers as all_layers
 from collections import Counter
 
 from . import project
-from .linked import preflight
-from .snapshot import open_source, source_guards
 from .service import STYLES
 from .panel import panel_size, references
 
@@ -307,24 +305,3 @@ class Panel:
             if extra:
                 result[alias] = extra
         return {"channels": result} if result else {}
-
-
-class Scene(Panel):
-    """Aliases are meaningful for exactly one pinned source, generation and panel."""
-
-    def __init__(self, source, *, panel=None, ref=None):
-        path, self.doc, self.gen, release = open_source(source)
-        self.path = path
-        preflight(self.doc)
-        self.guards = source_guards(path, self.gen, release)
-        figures = self.doc["figures"]
-        if ref is not None:
-            matches = [f for f in figures if reference(path, self.gen, f) == ref]
-            if len(matches) != 1:
-                raise project.Conflict("Reopen the panel. Source or generation changed.")
-        if ref is None or panel is not None:
-            matches = [f for f in figures if panel in (f["name"], f["plot_id"])]
-            if len(matches) != 1:
-                raise ValueError("Select a unique name or plot_id.")
-        (fig,) = matches
-        super().__init__(fig, reference(path, self.gen, fig))

@@ -3,42 +3,9 @@
 from sciplot_core.plot_grammar.views import unique_bindings
 from sciplot_core.rendering_contract.quantities import catalog, header, normalize_label
 from .panel import data_layers
-from . import preferences
+
 from .contracts import quantity
 from .prepare import bound_options
-
-
-def _style(result, fig, request, doc):
-    """The builder's origin list is authoritative, including inherited styles."""
-    kind = result["marks"]
-    applied = {p["field"]: p["value"] for p in fig.get("style_origin", [])}
-    explicit = {k: request[k] for k in sorted(preferences.supported(kind) & request.keys())}
-    if applied:
-        result["applied"] = applied
-    if explicit:
-        result["explicit"] = explicit
-    scope = preferences.scope(
-        fig["rule_id"],
-        result["x"]["quantity"],
-        [s["y_quantity"] for s in fig["sources"]],
-        kind,
-    )
-    for p in doc.get("preferences", []):
-        saved, field = p["scope"], p["field"]
-        if saved["rule_id"] != scope["rule_id"]:
-            continue
-        row = dict(field=field, value=p["value"])
-        if saved != scope:
-            row.update(reason="scope", saved={k: v for k, v in saved.items() if v != scope[k]})
-        elif field in applied:
-            continue
-        elif field in preferences.overridden(request):
-            row["reason"] = "override"
-        elif field in preferences.PADDING and p["transform"] != result[field[0]]["scale"]:
-            row.update(reason="scale", saved=p["transform"])
-        else:
-            row["reason"] = "not_applied"
-        result.setdefault("ignored", []).append(row)
 
 
 def _warnings(name, request, opts, layer, columns, unit_row):
@@ -82,7 +49,11 @@ def _kind(kinds):
 
 def brief(fig, request, doc):
     """Use per-panel build options. Column indices are zero-based in the input table."""
-    if fig["rule_id"] == "multi_view":
+    if (
+        len(fig["spec"]["views"]) > 1
+        or fig["rule_id"] not in catalog()["rules"]
+        or fig["statistics"]
+    ):
         return dict(
             rule=fig["rule_id"],
             marks="views",
@@ -172,5 +143,5 @@ def brief(fig, request, doc):
     for fields, numbers in warnings.items():
         where = dict(binding=numbers[0]) if len(numbers) == 1 else dict(bindings=numbers)
         result.setdefault("warnings", []).append(dict(fields, **where))
-    _style(result, fig, request, doc)
+
     return result

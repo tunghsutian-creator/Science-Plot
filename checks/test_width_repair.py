@@ -35,6 +35,8 @@ def test_native_omission_and_exact_pdf_recovery(tmp_path):
     assert result["repair"] == dict(reason="native_category_labels_omitted", from_mm=60, to_mm=90)
     assert result["scientific_hash"] == token(before)["scientific_hash"] and not result["warnings"]
     before["spec"]["layout"]["width_mm"] = before["min_width"] = 90
+    before["declaration"]["panel_size"] = "90x55"
+    before["declaration"]["layout"]["width_mm"] = 90
     assert fig == before
     fit(fig)
     assert fig == before and compile_plot(fig)["ir_hash"] == result["ir_hash"]

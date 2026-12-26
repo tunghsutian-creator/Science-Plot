@@ -1,15 +1,13 @@
 """Shared operations for the CLI, stdio tools and loopback sidecar."""
 
 from sciplot_core.plot_grammar.views import layers as all_layers
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from sciplot_core.current import feedback, figure, manuscript, project, samples
+from sciplot_core.current import feedback, figure, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
 from . import composer, history, lineage, plate_labels, preflight, previews, proposals
-from .state import Study, install, read
+from .state import Study, read
 
 
 def palette(doc, links):
@@ -161,84 +159,6 @@ def ensure_current(study, state, doc):
     return scanned
 
 
-def deliver(study, req):
-    from sciplot_core.current import workbook
-
-    state, _, doc, gen = study.snapshot()
-    ensure_current(study, state, doc)
-    dest = study.root / Path(req.get("output_dir", "delivery"))
-    if (
-        dest.parent != study.root
-        or dest.name in {".", "..", "raw", "scripts", "prepared", "figures", ".sciplot"}
-        or dest.is_symlink()
-        or dest.exists()
-        and not dest.is_dir()
-    ):
-        raise ValueError("Select a delivery directory under the study root.")
-    workbook_schema = workbook.SCHEMA
-    old = state.get("delivery", {})
-    baseline = {}
-    if old.get("delivery") == str(dest) and dest.is_dir():
-        previous = manuscript.receipt(dest, old["manifest_sha256"])
-        if (
-            old["generation"] == gen
-            and previous["tiff"] == req.get("tiff", False)
-            and old.get("workbook_schema") == workbook_schema
-        ):
-            from sciplot_core.current.contracts import validate_saved_units
-
-            for fig in doc["figures"]:
-                validate_saved_units(fig)
-            with study.locked():
-                latest = read(study.state)
-                if study.document()[1] != gen or latest.get("delivery") != old:
-                    raise project.Conflict("Delivery changed during verification.")
-                ensure_current(study, latest, doc)
-                return dict(old, reused=True)
-        if previous["panels"].keys() <= manuscript.named_panels(doc).keys():
-            baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
-    with TemporaryDirectory(dir=study.meta) as tmp:
-        stage = Path(tmp) / "export"
-        request = Path(tmp) / "selection.json"
-        request.write_bytes(
-            project.encode(
-                dict(
-                    tiff=req.get("tiff", False),
-                    projects=[
-                        dict(
-                            file=str(study.file),
-                            project_id=doc["project_id"],
-                            expected_generation=gen,
-                        )
-                    ],
-                )
-            )
-        )
-        report = manuscript.run(request, output_dir=stage, **baseline)
-        digest = report["manifest_sha256"]
-        verified = manuscript.run(request, verify=stage, manifest_sha256=digest)["verified"]
-        result = dict(
-            generation=gen,
-            verified=verified,
-            delivery=str(dest),
-            manifest_sha256=digest,
-            workbook_schema=workbook_schema,
-        )
-        with study.locked(), study.publish():
-            latest = read(study.state)
-            if study.document()[1] != gen or latest.get("delivery", {}) != old:
-                raise project.Conflict("Recheck the latest project before delivery.")
-            ensure_current(study, latest, doc)
-            if dest.is_symlink():
-                raise ValueError("Linked delivery directory.")
-            if dest.exists() and any(dest.iterdir()):
-                if old.get("delivery") != str(dest):
-                    raise ValueError("Choose an empty output directory.")
-                manuscript.receipt(dest, old["manifest_sha256"])
-            install(study.meta, {dest: stage, study.state: dict(latest, delivery=result)})
-    return result
-
-
 def handle(path, request, *, renderer=None):
     if not isinstance(request, dict):
         raise ValueError("Expected a study request object.")
@@ -296,9 +216,15 @@ def operate(study, request, renderer=None):
 
         return export(study, request, renderer)
     if op == "deliver":
+        from .exports import deliver
+
         return deliver(study, request)
     if op == "inspect":
         _, _, doc, gen = study.snapshot()
+        if request.get("full"):
+            return dict(
+                generation=gen, **figure.summary(previews.panels(doc)[request["panel"]], full=True)
+            )
         panel = Panel(previews.panels(doc)[request["panel"]])
         _, points = panel.observe(request.get("watch", {}))
         return dict(

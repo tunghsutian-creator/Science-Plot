@@ -16,7 +16,7 @@ from sciplot_core.rendering_contract import contract_value
 from sciplot_core.current import color_review
 
 from sciplot_core.current import project, publication, figure
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current.planning import prepare as handle
 from sciplot_core.study import source_data, composer, plates, plate_labels
 from test_coordinate_views import field, coordinate, table
 from test_media_views import media
@@ -548,7 +548,7 @@ def test_public_matrix(tmp_path):
 def test_workbench_matrix(tmp_path, study_home):
     """Exercise actual nested source paths, proposals and the verified submission workbook."""
     from sciplot_core.study import handle as study, Study
-    from sciplot_core.current import journal, submission
+    from sciplot_core.current import public_data, workbook
     from openpyxl import load_workbook
 
     study(tmp_path, dict(op="init"))
@@ -576,7 +576,7 @@ def test_workbench_matrix(tmp_path, study_home):
     study(tmp_path, dict(op="accept", proposal_id=q["proposal_id"]))
     doc, _ = Study(tmp_path).document()
     assert doc["figures"][1]["bindings"]["band1"]["input"]["derived"]["params"]["source"] == "A"
-    assert [sum(1 for _ in submission.reference_rows(fig)) - 1 for fig in doc["figures"]] == [
+    assert [sum(1 for _ in workbook.reference_rows(fig)) - 1 for fig in doc["figures"]] == [
         87,
         3,
         424,
@@ -589,7 +589,7 @@ def test_workbench_matrix(tmp_path, study_home):
     export = study(tmp_path, dict(op="export", formats=["pdf"]))
     result = study(tmp_path, dict(op="deliver"))
     public = Path(export["path"]) / "Source Data.xlsx"
-    assert public.read_bytes() == (Path(result["delivery"]) / journal.PUBLIC).read_bytes()
+    assert public.read_bytes() == (Path(result["delivery"]) / public_data.PUBLIC).read_bytes()
     data = load_workbook(public)
     try:
         assert len(data.worksheets) == 8
@@ -605,7 +605,7 @@ def test_workbench_matrix(tmp_path, study_home):
     finally:
         data.close()
     assert result["verified"] == 8 and study(tmp_path, dict(op="deliver"))["reused"]
-    book = load_workbook(Path(result["delivery"]) / journal.INTERNAL, read_only=True)
+    book = load_workbook(Path(result["delivery"]) / public_data.INTERNAL, read_only=True)
     try:
         media = [row for row in book["Trace"].values if str(row[3]).startswith("Media /")]
         assert {row[10] for row in media} == {

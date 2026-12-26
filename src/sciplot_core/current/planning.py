@@ -219,17 +219,10 @@ class Review:
 
 def _context(source, req):
     doc, guards, baseline = project.new(), {}, None
-    style = req.get("style_from", source)
-    if str(style) != "-" or "style_from" in req:
-        path, prefs, gen, release = open_source(style)
+    style = source
+    if str(style) != "-":
+        path, _, gen = open_source(style)
         guards[path] = gen
-        if release:
-            baseline = Path(release["directory"])
-            guards[baseline / "manifest.json"] = release["manifest_sha256"]
-        if prefs.get("preferences"):
-            doc["preferences"] = prefs["preferences"]
-        elif "style_from" in req:
-            raise ValueError("The source project has no saved drawing preferences.")
     return doc, guards, baseline
 
 
@@ -288,7 +281,7 @@ def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
                 height_mm=fig["height_mm"],
                 **preview,
             )
-            if fig["rule_id"] == "multi_view":
+            if "views" in fact:
                 row["views"] = fact["views"]
                 row["measurement"] = dict(report["measurement"], stage="verified_export")
             if watch:
@@ -332,8 +325,7 @@ def prepare(source, req, *, renderer=None):
     drawing = req["op"] == "draw"
     only_keys(
         req,
-        {"op", "figures", "paper", "style_from", "script"}
-        | ({"out", "plan"} if drawing else set()),
+        {"op", "figures", "paper", "script"} | ({"out", "plan"} if drawing else set()),
     )
     figures = req.get("figures")
     if not isinstance(figures, list) or not figures:

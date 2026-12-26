@@ -9,7 +9,7 @@ from xml.etree.ElementTree import ParseError
 
 from sciplot_core.current import figure, project
 from sciplot_core.current.contracts import validate_saved_units
-from sciplot_core.current.dialogue import _panel_slug
+import re
 from sciplot_core.current.panel import panel_size
 from sciplot_core.studio_core.svg_markers import upgrade
 from .state import install, read
@@ -303,3 +303,13 @@ def svg(study, renderer, name, expected=None, *, viewer=False):
         if result or viewer:
             return result
     return artwork(study, renderer, doc, fig, receipt, vector=True)["svg"]
+
+
+def _panel_slug(fig, doc):
+    def slug(item):
+        return re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:48] or "panel"
+
+    name = slug(fig)
+    if sum(slug(f).casefold() == name.casefold() for f in doc["figures"]) > 1:
+        name += "-" + fig["plot_id"].split(":")[-1]
+    return name

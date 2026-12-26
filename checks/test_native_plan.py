@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from sciplot_core.current import project, width_repair
-from sciplot_core.current.dialogue import handle
+from sciplot_core.current.planning import prepare as handle
 from sciplot_core.plot_backends.managed import Renderer
 from test_view_graph import synthetic
 

@@ -14,7 +14,7 @@ if (( $# == 2 )); then
     [[ "$digest" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$archive" | cut -d ' ' -f1)" == "$digest" ]] || { echo 'Archive checksum mismatch.' >&2; exit 1; }
 fi
 base="$HOME/Library/Application Support/SciPlot"
-version=7.0.0
+version=8.0.0
 target="$base/$version"
 skill="$HOME/.agents/skills/sciplot-materials-analysis"
 bin="$HOME/.local/bin"

@@ -1,9 +1,8 @@
 """Linked measurements should follow explicit identities, never position or a guessed name."""
 
-import csv
 import pytest
 
-from sciplot_core.current import service, revision, project, paper
+from sciplot_core.current import service, revision, project
 
 
 @pytest.fixture
@@ -21,7 +20,10 @@ def linked(tmp_path):
             samples=dict(A=dict(color="#3568C0", marker="square")),
             units=dict(g1="Pa"),
         ),
-        figures=[dict(**spec, y=k) for k in ["g1", "g2"]],
+        figures=[
+            dict(**spec, y=k, name="Fig1" + letter)
+            for k, letter in zip(["g1", "g2"], "ab", strict=True)
+        ],
     )
     return path, source, req
 
@@ -48,7 +50,7 @@ def test_conflicts_are_rejected_before_creation(linked, old, new):
 def test_shared_coordinate_refresh_and_review(linked, tmp_path):
     path, source, req = linked
     study = service.create(req)
-    base = paper.deliver(path, tmp_path / "base", study["generation"], all_plots=True)
+
     unchanged = path.read_bytes()
     refresh = dict(
         mode="plan",
@@ -69,23 +71,11 @@ def test_shared_coordinate_refresh_and_review(linked, tmp_path):
     assert path.read_bytes() == unchanged
     saved = revision.revise(path, revision.revise(path, refresh)["apply_request"])
     source.unlink()
-    dest = tmp_path / "out"
-    result = paper.deliver(
-        path,
-        dest,
-        saved["generation"],
-        changed=True,
-        since=tmp_path / "base",
-        baseline_sha256=base["manifest_sha256"],
-    )
-    assert len(result["panels"]) == 2
-    with (dest / "replacements.csv").open(encoding="utf-8-sig") as stream:
-        rows = list(csv.DictReader(stream))
-    assert len(rows) == 2 and all("source" in r["change"] for r in rows)
-    assert paper.verify(path, dest)["verified"] == 2
-    (dest / "replacements.csv").write_bytes(b"")
-    with pytest.raises(paper.DeliveryError):
-        paper.verify(path, dest)
+    from sciplot_core.study.exports import proof_panels
+
+    doc, gen = project.read(path)
+    assert gen == saved["generation"] and len(proof_panels(doc, gen)) == 2
+    assert all("source" in x["change_kinds"] for x in planned["plots"])
 
 
 def test_hand_edits_cannot_break_shared_profile(linked):
@@ -129,86 +119,3 @@ def test_profile_update_does_not_rewrite_data(linked):
         assert old["scientific_hash"] == new["scientific_hash"]
         assert new["series"][0]["label"] == "Blend"
         assert new["series"][0]["marks"][1]["style"]["marker"] == "diamond"
-
-
-def test_repeat_to_delivery_and_refresh(linked, tmp_path):
-    from sciplot_core.current import manuscript, preferences
-    import json
-
-    path, source, req = linked
-    req["figures"][0]["x_padding"] = [0.10, 0.20]
-    first = service.create(req)
-    ids = [s["plot_id"] for s in first["figures"]]
-    plan = preferences.remember(
-        path,
-        dict(
-            mode="plan",
-            expected_generation=first["generation"],
-            plot_id=ids[0],
-            fields=["x_padding"],
-        ),
-    )
-    saved = preferences.remember(path, plan["apply_request"])
-    new = tmp_path / "new.sciplot"
-    recipe = dict(
-        file=path,
-        panels=dict(Fig1a=ids[0], Fig1b=ids[1]),
-        tables=dict(frequency=str(source)),
-        expected_generation=first["generation"],
-    )
-
-    def create():
-        return service.create(dict(project_file=new, repeat=recipe))
-
-    with pytest.raises(project.Conflict):
-        create()
-    recipe["expected_generation"] = saved["generation"]
-    original = source.read_text()
-    source.write_text(original.replace("Pa,Pa", "MPa,Pa"))
-    with pytest.raises(ValueError, match="Pa"):
-        create()
-    assert not new.exists()
-    source.write_text(original.replace("1,14,28", "10,14,28").replace("2,19,35", "1000,19,35"))
-    result = create()
-    a, b = result["figures"]
-    assert a["recipe_origin"]["plot_id"] == ids[0] and a["plot_id"] != ids[0]
-    assert a["axes"][0]["scale"]["domain"] == pytest.approx([10**0.8, 10**3.4])
-    assert "style_origin" not in b
-    base = manuscript.run(new, output_dir=tmp_path / "base")
-    source.write_text(source.read_text().replace("19,35", "21,35"))
-    plan = revision.revise(
-        new,
-        dict(
-            mode="plan",
-            expected_generation=result["generation"],
-            refresh=[dict(table="frequency", source=str(source))],
-        ),
-    )
-    assert [v["plot_id"] for v in plan["plots"]] == [a["plot_id"]]
-    revision.revise(new, plan["apply_request"])
-    out = tmp_path / "updated"
-    result = manuscript.run(
-        new,
-        output_dir=out,
-        since=tmp_path / "base",
-        manifest_sha256=base["manifest_sha256"],
-    )
-    assert result["actions"]["Fig1b"] == "reused"
-    assert (out / "figures/Fig1b.pdf").read_bytes() == (
-        tmp_path / "base/figures/Fig1b.pdf"
-    ).read_bytes()
-    assert json.loads((out / "data/Fig1a.json").read_text())["recipe_origin"] == a["recipe_origin"]
-    assert (
-        manuscript.run(new, verify=out, manifest_sha256=result["manifest_sha256"])["verified"] == 2
-    )
-
-
-def test_match_exact_insertions_only():
-    def cols(xs):
-        return {k: dict(unit="", values=v) for k, v in [("x", xs), ("y", [2 * x for x in xs])]}
-
-    a, b = cols([5, 4, 2]), cols([6, 5, 4, 3, 2])
-    assert revision.differences(a, b)["y"]["examples"] == [[1, None, 12], [4, None, 6]]
-    assert revision.differences(b, a)["y"]["examples"] == [[1, 12, None], [4, 6, None]]
-    for x in ([6, 5, 4, 4, 2], [6, 4, 5, 2]):
-        assert revision.differences(a, cols(x))["x"]["examples"][0] == [1, 5, 6]

@@ -6,7 +6,7 @@ import pymupdf
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from sciplot_core.current import observations, submission, tables
+from sciplot_core.current import observations, workbook, tables
 from sciplot_core.study import handle
 
 pytestmark = pytest.mark.usefixtures("study_home")
@@ -108,7 +108,7 @@ def test_colorbar_units_and_precision(tmp_path):
 
 @pytest.mark.parametrize("scale", [1.0, 1e-14, 1e-24])
 def test_scale_invariant_comparison(scale):
-    assert not submission.equal(scale, 0.0)
+    assert not workbook.equal(scale, 0.0)
     with pytest.raises(ValueError, match="mean"):
         observations.validate_statistics(
             dict(values=[scale, 2 * scale, 3 * scale], mean=0.0, sd=0.0)

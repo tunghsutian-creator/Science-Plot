@@ -152,36 +152,43 @@ def test_conflicting_category_binding(study):
 
 
 @pytest.mark.parametrize("interrupt", [True, False])
-def test_publish_cannot_leave_partial_set(study, tmp_path, monkeypatch, interrupt):
-    from sciplot_core.current import paper
+def test_publish_cannot_leave_partial_set(tmp_path, monkeypatch, interrupt, study_home):
+    from test_operations import managed_study
+    from sciplot_core.study import handle
+    from sciplot_core.current import publication
 
-    path, req = study
+    w = managed_study(tmp_path)
     dest = tmp_path / "delivery"
-    render = paper.write_panel
+    render = publication.write_panel
+    pending = handle(
+        tmp_path, dict(op="propose", kind="adjust", edits={"Fig1b": {"panel.size": "120x55"}})
+    )
 
     def changed(panel, folder, *args):
-        if folder.name == "02":
+        if panel.figure["name"] == "Fig1b":
             if interrupt:
                 raise OSError("interrupted")
-            revision.revise(path, revision.revise(path, req)["apply_request"])
+            handle(tmp_path, dict(op="accept", proposal_id=pending["proposal_id"]))
         return render(panel, folder, *args)
 
-    monkeypatch.setattr(paper, "write_panel", changed)
+    monkeypatch.setattr(publication, "write_panel", changed)
     with pytest.raises(OSError if interrupt else project.Conflict):
-        paper.deliver(path, dest, req["expected_generation"], all_plots=True)
-    assert not dest.exists()
-    assert not list(tmp_path.glob(".sciplot-paper-*"))
+        handle(tmp_path, dict(op="deliver"))
+    assert not list(dest.iterdir()) and not w.snapshot()[0].get("delivery")
 
 
-def test_unrelated_change_does_not_stale_selected_figure(study, tmp_path):
-    from sciplot_core.current import paper
+def test_unrelated_changes_keep_selected_pdf_and_reject_stale_base(tmp_path, study_home):
+    from test_operations import managed_study
+    from sciplot_core.study import handle
 
-    path, req = study
-    dest = tmp_path / "delivery"
-    selected = req["updates"].pop(0)["plot_id"]
-    result = paper.deliver(path, dest, req["expected_generation"], plot_ids=[selected])
-    assert {e["plot_id"] for e in result["related_not_selected"]} == {req["updates"][0]["plot_id"]}
-    revision.revise(path, revision.revise(path, req)["apply_request"])
-    assert paper.verify(path, dest, result["manifest_sha256"])["project_generation_changed"]
-    with pytest.raises(paper.DeliveryError):
-        paper.verify(path, dest, "0" * 64)
+    w = managed_study(tmp_path)
+    before, _, doc, gen = w.snapshot()
+    original = before["renders"]["Fig1a"]
+    p = handle(
+        tmp_path, dict(op="propose", kind="adjust", edits={"Fig1b": {"panel.size": "120x55"}})
+    )
+    handle(tmp_path, dict(op="accept", proposal_id=p["proposal_id"]))
+    assert w.document()[0]["figures"][0] == doc["figures"][0]
+    assert w.snapshot()[0]["renders"]["Fig1a"] == original
+    with pytest.raises(project.Conflict):
+        handle(tmp_path, dict(op="export", base_generation=gen))

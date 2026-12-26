@@ -1,6 +1,9 @@
 """Create one publication at a time from a single pinned study revision."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from sciplot_core.current import public_data
+from sciplot_core.current.snapshot import read_manifest, DeliveryError
 from zipfile import ZipFile, ZIP_DEFLATED
 from io import BytesIO
 
@@ -559,3 +562,223 @@ def cascade(study, state, doc, obj, folder, files, renderer, restore):
         job.build(worker, candidate=dict(panels=obj["panels"], files=files, folder=folder))
     state.update(job.changes(obj["generation"], files))
     return checks
+
+
+def proof_panels(doc, gen):
+    from sciplot_core.current.linked import preflight, panel_code, check_units
+    from sciplot_core.current.external_stats import require_current
+    from sciplot_core.current.samples import identities
+    from sciplot_core.current.figure import compile_plot
+    from sciplot_core.plot_grammar.views import layers as all_layers
+    from sciplot_core.rendering_contract.quantities import canonical_unit
+    from sciplot_core.current.publication import Panel
+
+    panels, units, profiles, names, labels, seen = {}, {}, {}, {}, {}, set()
+    chosen = previews.panels(doc)
+    require_current(doc, chosen.values())
+    preflight(doc)
+    for key, value in doc.get("paper", {}).get("units", {}).items():
+        if units.setdefault(key, canonical_unit(value)) != canonical_unit(value):
+            raise ValueError(f"Conflicting paper unit declarations for {key}.")
+    for code, fig in chosen.items():
+        pid = fig["plot_id"]
+        if panel_code(code) in seen or any(v.figure["plot_id"] == pid for v in panels.values()):
+            raise ValueError("Use distinct paper panel codes and plot IDs.")
+        seen.add(code.lower())
+        for src in fig["sources"]:
+            if "link" not in src:
+                continue
+            for _, sid, _ in identities(src):
+                style = doc["paper"]["samples"][sid]
+                condition = src["link"]["condition"]
+                paint = style["conditions"][condition] if condition else style["color"]
+                label = style.get("label", sid)
+                if (
+                    names.setdefault(sid, (label, style["marker"])) != (label, style["marker"])
+                    or labels.setdefault(label, sid) != sid
+                ):
+                    raise ValueError(f"{code}: inconsistent sample identity for {sid}.")
+                display = (label, paint.lower(), style["marker"])
+                if profiles.setdefault((sid, condition), display) != display:
+                    raise ValueError(f"{code}: inconsistent linked style for {sid}.")
+        panels[code] = Panel.capture(doc, gen, fig)
+    if not panels:
+        raise ValueError("Select at least one panel.")
+    # An older independent curve can share a declared paper identity.
+    # Inspect its effective style, including position-dependent defaults.
+    for code, panel in panels.items():
+        fig = panel.figure
+        if any("link" in src for src in fig["sources"]):
+            check_units(fig, units)
+        selected = {
+            src["dataset_id"]: src["sample_id"]
+            for src in fig["sources"]
+            if "link" not in src and (src.get("sample_id"), None) in profiles
+        }
+        if not selected:
+            continue
+        for layer in all_layers(compile_plot(fig)):
+            sid = selected.get(layer["dataset_id"])
+            if not sid:
+                continue
+            _, color, marker = profiles[sid, None]
+            for mark in layer["marks"]:
+                style = mark["style"]
+                if (mark["type"] == "line" and style["line_color"].lower() != color) or (
+                    mark["type"] == "point"
+                    and (style["marker_color"].lower(), style["marker"]) != (color, marker)
+                ):
+                    raise ValueError(f"{code}: {sid} disagrees with the linked paper style.")
+
+    public_data.scope(panels)
+    return panels
+
+
+def receipt(root, digest):
+    if not digest:
+        raise ValueError("Provide the saved manifest SHA-256.")
+    state, _ = read_manifest(root, digest)
+    if state["format"] != "sciplot-study-4":
+        raise ValueError(
+            "Select a current manuscript release. For an earlier package, create a fresh baseline first."
+        )
+    actual = hashes(root)
+    actual.pop("manifest.json", None)
+    issues = [
+        dict(file=k, issue="file_mismatch")
+        for k in sorted(actual.keys() | state["files"].keys())
+        if actual.get(k) != state["files"].get(k)
+    ]
+    if issues:
+        raise DeliveryError(issues)
+    return state
+
+
+def write_proof(state, doc, gen, stage, tiff, base):
+    from sciplot_core.current.proof import proof
+    from sciplot_core.current.publication import panel_files, expected_hashes, write_panel
+    from sciplot_core.plot_backends.managed import RendererPool
+
+    panels = proof_panels(doc, gen)
+    plan = public_data.scope(panels)
+    for name in ("internal", "figures", "figures_svg", "data"):
+        (stage / name).mkdir(parents=True)
+
+    def action(code):
+        from sciplot_core.foundation.strict_json import decode_json
+
+        path = Path("data") / (code + ".json")
+        if not base or not (base / path).is_file():
+            return "added"
+
+        # A replaced view graph may have different dataset keys and axis identities.
+        def identity(root):
+            data = decode_json((root / path).read_bytes())
+            return (
+                {axis["id"] for axis in data["axes"]},
+                {(src["binding_id"], src["dataset_id"]) for src in data["sources"]},
+            )
+
+        return "source" if identity(base) == identity(stage) else "added"
+
+    def issue(worker, pair):
+        code, panel = pair
+        layout = panel_files(code, tiff, manuscript=True)
+        evidence = write_panel(panel, stage, layout, worker)
+        if evidence["pdf_sha256"] != state["renders"][code]["pdf_sha256"]:
+            raise project.Conflict("The rendered proof differs from the reviewed panel.")
+        for name, digest in expected_hashes(panel, evidence, layout).items():
+            if publication.file_sha256(stage / name) != digest:
+                raise DeliveryError([dict(file=name, issue="source_mismatch")])
+        return dict(
+            **panel.identity(),
+            render_generation=gen,
+            evidence=evidence,
+            action=action(code),
+        )
+
+    with publication.worker() as renderer:
+        records = dict(
+            zip(panels, RendererPool().map(panels.items(), issue, parent=renderer), strict=True)
+        )
+        workbook.write_book(stage / public_data.INTERNAL, panels)
+        workbook.verify_book(stage / public_data.INTERNAL, panels)
+        public_data.write(stage, panels, plan)
+        public_data.verify(stage, panels, plan, {})
+        proof(stage, records, base, renderer=renderer)
+    manifest = dict(
+        format="sciplot-study-4",
+        generation=gen,
+        tiff=tiff,
+        panels=records,
+        files=hashes(stage),
+        publication=plan,
+        workbook_schema=workbook.SCHEMA,
+    )
+    raw = project.encode(manifest)
+    (stage / "manifest.json").write_bytes(raw)
+    digest = previews.sha(raw)
+    receipt(stage, digest)
+    return digest
+
+
+def deliver(study, req):
+    from sciplot_core.current import workbook
+
+    state, _, doc, gen = study.snapshot()
+    ensure_current(study, state, doc)
+    dest = study.root / Path(req.get("output_dir", "delivery"))
+    if (
+        dest.parent != study.root
+        or dest.name in {".", "..", "raw", "scripts", "prepared", "figures", ".sciplot"}
+        or dest.is_symlink()
+        or dest.exists()
+        and not dest.is_dir()
+    ):
+        raise ValueError("Select a delivery directory under the study root.")
+    workbook_schema = workbook.SCHEMA
+    old = state.get("delivery", {})
+    baseline = {}
+    if old.get("delivery") == str(dest) and dest.is_dir():
+        previous = receipt(dest, old["manifest_sha256"])
+        if (
+            old["generation"] == gen
+            and previous["tiff"] == req.get("tiff", False)
+            and old.get("workbook_schema") == workbook_schema
+        ):
+            from sciplot_core.current.contracts import validate_saved_units
+
+            for fig in doc["figures"]:
+                validate_saved_units(fig)
+            with study.locked():
+                latest = read(study.state)
+                if study.document()[1] != gen or latest.get("delivery") != old:
+                    raise project.Conflict("Delivery changed during verification.")
+                ensure_current(study, latest, doc)
+                return dict(old, reused=True)
+        if previous["panels"].keys() <= previews.panels(doc).keys():
+            baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
+    with TemporaryDirectory(dir=study.meta) as tmp:
+        stage = Path(tmp) / "export"
+        digest = write_proof(state, doc, gen, stage, req.get("tiff", False), baseline.get("since"))
+        verified = len(doc["figures"])
+        result = dict(
+            generation=gen,
+            verified=verified,
+            delivery=str(dest),
+            manifest_sha256=digest,
+            workbook_schema=workbook_schema,
+        )
+        with study.locked(), study.publish():
+            latest = read(study.state)
+            if study.document()[1] != gen or latest.get("delivery", {}) != old:
+                raise project.Conflict("Recheck the latest project before delivery.")
+            ensure_current(study, latest, doc)
+            if dest.is_symlink():
+                raise ValueError("Linked delivery directory.")
+            if dest.exists() and any(dest.iterdir()):
+                if old.get("delivery") != str(dest):
+                    raise ValueError("Choose an empty output directory.")
+                receipt(dest, old["manifest_sha256"])
+            install(study.meta, {dest: stage, study.state: dict(latest, delivery=result)})
+    return result

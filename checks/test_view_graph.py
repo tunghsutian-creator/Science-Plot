@@ -160,7 +160,7 @@ def test_matrix(name, tmp_path, monkeypatch):
         len(v["layers"]) for v in ir["views"]
     )
     before = list(source_data.rows(fig))
-    from sciplot_core.current import submission, observations
+    from sciplot_core.current import workbook, observations
     from openpyxl import load_workbook
 
     out = tmp_path / "Source Data.xlsx"
@@ -169,7 +169,7 @@ def test_matrix(name, tmp_path, monkeypatch):
     assert list(book.active.values) == list(map(tuple, before))
     book.close()
 
-    assert before == list(submission.block(fig)) == list(observations.graph_rows(fig))
+    assert before == list(workbook.block(fig)) == list(observations.graph_rows(fig))
     multi = "stats" in req["bindings"]
     assert len(before) == 9 + multi
     assert before[int(multi)][:4] == ["Control", None, "Treated", None]

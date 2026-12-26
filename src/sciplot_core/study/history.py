@@ -89,7 +89,7 @@ def guard_inputs(study, record):
 
 
 def preview(study, key, name, renderer):
-    from sciplot_core.current.dialogue import _panel_slug
+    from .previews import _panel_slug
     from . import previews
     from .state import install
 

@@ -1,6 +1,7 @@
 """One sample, explicit targets, one guarded project write."""
 
 from sciplot_core.plot_grammar.views import layers as all_layers
+from .view_graph import series_bindings
 from . import project
 from .linked import include_sheets, pair, source_label, register
 from .observations import differences, grid_row, statistic_changes, summarize
@@ -112,7 +113,7 @@ def summary_raw_change(old, src, unit):
 def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     from .view_graph import rebind
 
-    if fig["rule_id"] != "multi_view":
+    if series_bindings(fig):
         return rebind(
             fig, doc, prepared, cache, selection=(hit, sample_id), incremental=allow_equal
         )
@@ -350,7 +351,7 @@ def review(edit, request, changed, details, extra):
                 "change_kinds": change_kinds(old, new),
                 "warnings": warnings,
                 "domains": {
-                    s["id"] if fig["rule_id"] == "multi_view" else s["dimension"]: s["domain"]
+                    s["id"] if not series_bindings(fig) else s["dimension"]: s["domain"]
                     for s in fig["spec"]["scales"]
                 },
             }

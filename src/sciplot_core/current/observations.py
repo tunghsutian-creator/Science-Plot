@@ -381,7 +381,7 @@ def _combine(fig, parts):
 
 def covered_observations(fig, ids):
     """A richer overlay can supply the same observation with its intervals or scalar."""
-    if fig.get("rule_id") != "multi_view":
+    if not fig.get("bindings"):
         return set()
     by_id = {s["dataset_id"]: s for s in fig["sources"]}
     keys = [key for key in ids if is_observation(fig, by_id[key])]
@@ -424,7 +424,7 @@ def views(fig):
     """Yield independent views of original observations, before any display projection."""
     seen = set()
     sources = fig["sources"]
-    graph = fig.get("rule_id") == "multi_view"
+    graph = bool(fig.get("bindings"))
     distributions = {
         key
         for binding in fig.get("bindings", {}).values()

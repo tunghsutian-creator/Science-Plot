@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from sciplot_core.foundation.strict_json import decode_json
 
-MAGIC = b"SciPlot\x00v3\n"
+MAGIC = b"SciPlot\x00v4\n"
 MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -124,7 +124,7 @@ def referenced_scripts(figures):
 
 def unpack(blob):
     if not blob.startswith(MAGIC):
-        raise ValueError("Unsupported project version. Recreate the study with SciPlot 7.0.")
+        raise ValueError("Unsupported project version. Recreate the study with SciPlot 8.0.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
     reader = zlib.decompressobj()
@@ -142,8 +142,7 @@ def unpack(blob):
     project = decode_json(raw)
     if (
         not isinstance(project, dict)
-        or set(project) - {"paper", "preferences", "prepared_checks"}
-        != {"project_id", "figures", "scripts"}
+        or set(project) - {"paper", "prepared_checks"} != {"project_id", "figures", "scripts"}
         or not isinstance(project["figures"], list)
         or not isinstance(project["scripts"], dict)
     ):
@@ -151,6 +150,7 @@ def unpack(blob):
     if not isinstance(project["project_id"], str) or len(project["project_id"]) != 32:
         raise ValueError("Missing project identity.")
     required = {
+        "declaration",
         "bindings",
         "statistics",
         "sample_contract",
@@ -190,7 +190,7 @@ def unpack(blob):
             or not isinstance(fig["sources"], list)
         ):
             raise ValueError("Invalid figure snapshot.")
-        if fig["spec"].get("schema_version") != 3:
+        if fig["spec"].get("schema_version") != 4:
             raise ValueError("Unknown figure schema in this project.")
         if not isinstance(fig["spec"].get("views"), list) or not all(
             isinstance(view, dict) for view in fig["spec"]["views"]
@@ -224,11 +224,12 @@ def unpack(blob):
     if project.get("paper") == {}:
         del project["paper"]
     from .panel import canvas_dimensions
+    from .view_graph import validate_graph
+    from .declaration import validate_declaration
 
     for fig in project["figures"]:
         spec = fig["spec"]
-        from .view_graph import validate_graph
-
+        validate_declaration(fig)
         validate_graph(fig)
         layout = spec["layout"]
         width, height = canvas_dimensions(

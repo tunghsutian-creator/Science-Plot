@@ -7,8 +7,8 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 import pytest
 
-from sciplot_core.current import journal, public_data, submission, workbook
-from sciplot_core.current.delivery_index import Panel
+from sciplot_core.current import public_data, workbook
+from sciplot_core.current.publication import Panel
 from sciplot_core.study import source_data
 from test_view_graph import make, synthetic
 
@@ -23,20 +23,20 @@ def test_inset_and_raw_trace_round_trip(tmp_path):
     name = fig["name"]
     mapping = {name: "Fig 1a"}
     panels = {name: Panel.capture(doc, "test", fig)}
-    plan = journal.scope(panels)
-    file = tmp_path / journal.PUBLIC
+    plan = public_data.scope(panels)
+    file = tmp_path / public_data.PUBLIC
     buf = BytesIO()
     layouts = source_data.sheets({name: fig}, mapping)
     source_data.write(buf, layouts)
-    assert journal.write(tmp_path, panels, plan) == {}
+    assert public_data.write(tmp_path, panels, plan) == {}
     assert file.read_bytes() == buf.getvalue()
     assert (
-        submission.check(
-            doc, file, [dict(panel=name, sheet="Fig 1a", start="A1", layout="public")]
-        )["checked_blocks"]
+        workbook.check(doc, file, [dict(panel=name, sheet="Fig 1a", start="A1", layout="public")])[
+            "checked_blocks"
+        ]
         == 1
     )
-    assert journal.verify(tmp_path, panels, plan, {})["checked_numbers"] == 34
+    assert public_data.verify(tmp_path, panels, plan, {})["checked_numbers"] == 34
     with ZipFile(file) as archive:
         assert all(info.date_time == (1980, 1, 1, 0, 0, 0) for info in archive.infolist())
         xml = archive.read("xl/worksheets/sheet1.xml")
@@ -61,8 +61,8 @@ def test_inset_and_raw_trace_round_trip(tmp_path):
     assert all(c.value is None for c in ws["E"])
     assert [c.value for c in ws["F"][3:]] == [3, 4, 5, None, None, None, None]
     trace = tmp_path / "trace.xlsx"
-    submission.write_book(trace, panels)
-    assert submission.verify_book(trace, panels)["checked_values"] > 0
+    workbook.write_book(trace, panels)
+    assert workbook.verify_book(trace, panels)["checked_values"] > 0
     private = load_workbook(trace)
     assert private["Trace"]["R2"].value == "a"
     assert private["Trace"]["S2"].value == "E0_21"

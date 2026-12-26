@@ -14,13 +14,12 @@ from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
 
-from . import project, preferences
+from . import project
 from .panel import (
     candidate_widths,
     panel_size,
     references,
     set_references,
-    set_size,
     set_presentation,
 )
 from sciplot_core.rendering_contract.quantities import catalog
@@ -248,6 +247,10 @@ def fit(fig, *, auto_columns=False):
             if not item["id"].startswith(("aux:", "layer:reference:"))
         ]
     fig["spec"] = fitted
+    if "bindings" in fig:
+        from .declaration import refresh
+
+        refresh(fig)
     return warnings
 
 
@@ -363,7 +366,11 @@ def summary(fig, *, full=False):
         "panel_size": panel_size(fig),
         **({"reference_lines": refs} if (refs := references(fig)) else {}),
         **(
-            {k: fig[k] for k in ("bindings", "sample_contract", "statistics") if k in fig}
+            {
+                k: fig[k]
+                for k in ("declaration", "bindings", "sample_contract", "statistics")
+                if k in fig
+            }
             if full
             else {}
         ),
@@ -450,9 +457,7 @@ def _mark_kind(req, rule, link, cats):
     return kind
 
 
-def _preferences(doc, req, name, kind, coords, records):
-    key = preferences.scope(name, coords["x"]["quantity"], [s["y_quantity"] for s in records], kind)
-    req, origin = preferences.resolve(doc, req, key, coords)
+def _drawing_options(req, name, kind, coords):
     if "marker_every" in req and kind not in {"point", "point_line"}:
         raise ValueError("Marker spacing requires a point mark.")
     if "endotherm" in req:
@@ -462,7 +467,7 @@ def _preferences(doc, req, name, kind, coords, records):
         }:
             raise ValueError("DSC endotherm must be up or down.")
         coords["y"]["label"] += "   Endo " + ("↑" if req["endotherm"] == "up" else "↓")
-    return req, origin
+    return req
 
 
 def _figure_axes(req, name, coords, columns, rule, cats, grid, link):
@@ -622,31 +627,27 @@ def _match_fits(spec, layers, records):
             layer["marks"][0]["style"]["line_color"] = style["line_color"]
 
 
-def build(req, doc, cache, *, link=None, component=False):
-    from .themes import active
+def build(req, doc, cache, *, link=None):
+    from .declaration import normalize_panel
+    from .view_graph import assemble_views
 
-    if "views" in req:
-        from .view_graph import assemble_views
+    return assemble_views(normalize_panel(req, dict(links=link)), doc, cache)
 
-        return assemble_views(req, doc, cache)
-    contract = active(doc, cache)
+
+def rule_component(req, doc, cache, contract, link=None):
+    """Produce a view's rule-bound sources, scales and marks. Never fit a panel here."""
     name, rule = rule_for(req.get("rule_id"))
-    if name == "composite_plot":
-        from .composite import desugar_composite
-        from .view_graph import assemble_views
-
-        return assemble_views(desugar_composite(req), doc, cache)
     req, floor = _drawing_request(req, name, rule, link)
     data, records, coords, cats = measurements(req, name, rule, cache)
     kind = _mark_kind(req, rule, link, cats)
-    req, origin = _preferences(doc, req, name, kind, coords, records)
+    _drawing_options(req, name, kind, coords)
     columns = [dataset["columns"] for dataset in data.values()]
     if link and cats:
         cats = sample_slots(records, link, columns, cats, kind)
     if cats:
         rule = dict(rule, zero_y=kind == "bar")
     grid = (
-        grid_values(columns[0], sparse=component, profiles=rule["y"] == "category" or bool(link))
+        grid_values(columns[0], sparse=not link, profiles=rule["y"] == "category" or bool(link))
         if kind == "grid"
         else {}
     )
@@ -680,41 +681,13 @@ def build(req, doc, cache, *, link=None, component=False):
         "min_width": floor,
         "height_mm": 55.0,
     }
-    if component:
-        set_presentation(sole_view(spec), req)
-        return fig
-    return _finish_figure(fig, req, doc, link, origin)
-
-
-def _finish_figure(fig, req, doc, link, origin):
-    from .view_graph import bind_series
-
-    set_presentation(sole_view(fig["spec"]), req)
+    set_presentation(sole_view(spec), req)
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
-    if origin:
-        fig["style_origin"] = origin
     if link is not None:
         from .paper_style import style_panel
 
         style_panel(fig, doc["paper"]["samples"], link)
-    bind_series(fig, doc)
-    if "panel_size" in req:
-        set_size(fig, req["panel_size"])
-    try:
-        fit(fig, auto_columns="legend_columns" not in req)
-    except ValueError as exc:
-        if (
-            getattr(exc, "reason_code", "") == "figure_extent_outside_range"
-            and "phase_range_deg" in req
-        ):
-            saved = any(p["field"] == "phase_range_deg" for p in origin)
-            exc.axis_policy = dict(
-                field="phase_range_deg",
-                value=req["phase_range_deg"],
-                origin="preference" if saved else "explicit",
-            )
-        raise
     return fig
 
 

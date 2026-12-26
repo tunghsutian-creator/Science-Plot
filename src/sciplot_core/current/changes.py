@@ -35,7 +35,7 @@ class Edit:
 
 
 def _step(edit, op, body):
-    from . import preferences, revision, service, samples, external_stats
+    from . import revision, service, samples, external_stats
 
     if op == "revise" and "theme" in body:
         from .themes import revise
@@ -56,10 +56,8 @@ def _step(edit, op, body):
             key, handler, extra = "refresh", revision.refresh, ()
         else:
             key, handler, extra = "updates", revision.update, ("sample_id",)
-    elif op == "remember":
-        key, handler, extra = "fields", preferences.record, ("plot_id", "reset")
     else:
-        raise ValueError("Use revise, bind, intent or remember in an edit step.")
+        raise ValueError("Use revise, bind or intent in an edit step.")
     only_keys(body, {key, *extra})
     if not isinstance(body.get(key), list) or not body[key]:
         raise ValueError(f"Supply a nonempty list of {key}.")
@@ -174,6 +172,11 @@ def prepare(op, body, doc, gen):
     else:
         result = _step(edit, op, body)
     finalize(doc)
+    from .declaration import refresh
+
+    for fig in doc["figures"]:
+        if fig["plot_id"] in edit.touched:
+            refresh(fig)
     proposed = project.generation(doc)
     if proposed == gen:
         raise ValueError("No change to save.")
@@ -186,10 +189,9 @@ def run(op, path, request):
 
     if not isinstance(request, dict) or request.get("mode") not in ("plan", "apply"):
         raise ValueError("Specify mode plan or apply.")
-    from .publication import destination
     from .snapshot import open_source, writable
 
-    path, doc, gen, attached = open_source(path)
+    path, doc, gen = open_source(path)
     plan = request["mode"] == "plan"
     if plan and {"planned_hash", "proposed_generation"} & request.keys():
         raise ValueError("Use the original request when planning again.")
@@ -202,7 +204,7 @@ def run(op, path, request):
         or request.get("expected_project_id", doc["project_id"] if plan else None)
         != doc["project_id"]
     ):
-        if not plan and "publish_to" not in request and request["proposed_generation"] == gen:
+        if not plan and request["proposed_generation"] == gen:
             raise project.Conflict(
                 "The project already matches the planned result. No write was made.",
                 generation=gen,
@@ -212,28 +214,7 @@ def run(op, path, request):
     body = {k: v for k, v in request.items() if k not in ENVELOPE}
     if op == "intent" and plan and "expected_revision" not in body:
         body["expected_revision"] = token(project.select(doc, body["plot_id"]))
-    publish_to = None
-    baseline = body.pop("baseline", None) if op == "revise" else None
-    if op == "revise" and "publish_to" in body:
-        if attached:
-            if baseline is not None and baseline != attached:
-                raise project.Conflict("The attached baseline changed. Review a fresh plan.")
-            baseline = attached
-        target = body.pop("publish_to")
-        try:
-            publish_to = destination(
-                target,
-                baseline.get("directory") if isinstance(baseline, dict) else None,
-                portable=True,
-            )
-        except FileExistsError:
-            if not plan:
-                from .manuscript import check_replay
-
-                check_replay(target, request, baseline)
-            raise
-    else:
-        writable(path)
+    writable(path)
     result, proposed = prepare(op, body, doc, gen)
     if not plan and proposed != request["proposed_generation"]:
         raise project.Conflict(
@@ -242,20 +223,6 @@ def run(op, path, request):
         )
     blocked = pending(doc)
     result.update(project_id=doc["project_id"], statistics_pending=blocked)
-    if (publish_to and plan) or (baseline is not None and not publish_to):
-        from .manuscript import preview
-
-        result["delivery"] = preview(
-            doc,
-            proposed,
-            baseline,
-            {issue["plot_id"] for issue in blocked},
-            portable=bool(publish_to),
-        )
-        if baseline is not None:
-            body["baseline"] = baseline
-        if publish_to:
-            body["publish_to"] = result["publish_to"] = str(publish_to)
     if plan:
         apply = dict(
             **body,
@@ -270,11 +237,6 @@ def run(op, path, request):
             proposed_generation=proposed,
             apply_request=dict(**apply, planned_hash=_seal(op, path, apply)),
         )
-    if publish_to:
-        from .manuscript import release
-
-        released = release(doc, proposed, publish_to, {path: gen}, baseline)
-        return {**result, **released}
     if op == "intent":
         from .service import report
 

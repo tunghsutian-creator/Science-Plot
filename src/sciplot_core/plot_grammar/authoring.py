@@ -1,4 +1,4 @@
-"""Construct fresh single-view FigureSpec v3 values for new managed figures.
+"""Construct fresh single-view FigureSpec v4 values for new managed figures.
 
 Only creation selects the current writer. Readers, exporters and replay use the
 binding and fully materialized geometry stored on their input documents.
@@ -61,7 +61,7 @@ def single_view_figure(
     cell = {"view_id": view_id, "row": 0, "column": 0, "row_span": 1, "column_span": 1}
     return {
         "kind": "sciplot_figure_spec",
-        "schema_version": 3,
+        "schema_version": 4,
         "id": figure_id,
         "rendering_contract": writer_binding() if binding is None else binding,
         "domain_semantics": domain_semantics,

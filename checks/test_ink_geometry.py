@@ -6,7 +6,7 @@ from math import sin, pi
 import pymupdf
 import pytest
 
-from sciplot_core.current import project, service, preferences, figure
+from sciplot_core.current import project, service, figure
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.policy.visual_identity import FIELD_PALETTES
@@ -37,7 +37,7 @@ def bars(root, **opts):
 
 
 @pytest.mark.parametrize("kind", ["group", "single", "stack"])
-def test_repeated_bar_preference(tmp_path, renderer, kind):
+def test_bar_width_survives_repeated_replay(tmp_path, renderer, kind):
     if kind in {"single", "stack"}:
         panel = dict(
             name="Bars",
@@ -55,7 +55,9 @@ def test_repeated_bar_preference(tmp_path, renderer, kind):
         file, fig, styles, panel = bars(tmp_path, bar_panel_fraction=0.055)
     del panel["bar_panel_fraction"]
     for i in range(3):
-        drawings = paint(renderer, tmp_path, fig).get_drawings()
+        run = tmp_path / str(i)
+        run.mkdir()
+        drawings = paint(renderer, run, fig).get_drawings()
         widths = [
             (d["rect"].width + d["width"]) * MM
             for d in drawings
@@ -64,30 +66,7 @@ def test_repeated_bar_preference(tmp_path, renderer, kind):
             and d["rect"].height > 15
         ]
         assert widths == pytest.approx([0.055 * 41.5] * (4 if kind == "group" else 2), abs=0.0001)
-        plan = preferences.remember(
-            file,
-            dict(
-                mode="plan",
-                fields=["bar_panel_fraction"],
-                plot_id=fig["plot_id"],
-                expected_generation=project.read(file)[1],
-            ),
-        )
-        assert plan["saved"][0]["value"] == 0.055
-        if i < 2:
-            preferences.remember(file, plan["apply_request"])
-            out = tmp_path / f"next{i}.sciplot"
-            table = dict(source=str(tmp_path / "p.csv"), layout="records", samples=list(styles))
-            service.create(
-                dict(
-                    style_from=file,
-                    project_file=out,
-                    paper=dict(samples=styles, tables={"p": table}),
-                    figures=[dict(panel, name=f"Next{i}")],
-                )
-            )
-            file = out
-            fig = project.read(file)[0]["figures"][-1]
+        fig = project.unpack(project.pack(project.read(file)[0])[0])[0]["figures"][0]
 
 
 def test_dark_cap_native_geometry_and_user_override(tmp_path, renderer):

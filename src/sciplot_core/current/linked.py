@@ -532,7 +532,7 @@ def repeat(request):
     only_keys(request, {"file", "expected_generation", "panels", "tables"})
     from .snapshot import open_source
 
-    path, source, generation, _ = open_source(request["file"])
+    path, source, generation = open_source(request["file"])
     if generation != request["expected_generation"]:
         raise project.Conflict("Reopen the reference project and review its current panels.")
     panels = request.get("panels")
@@ -646,14 +646,4 @@ def repeat(request):
         reviews=reviews,
     )
     paper = dict(samples=samples, units=units, tables=tables)
-    saved = [
-        p
-        for p in source.get("preferences", [])
-        if (
-            p["scope"]["rule_id"],
-            p["scope"]["x_quantity"],
-            tuple(p["scope"]["y_quantities"]),
-        )
-        in selected
-    ]
-    return specs, paper, origin, saved
+    return specs, paper, origin

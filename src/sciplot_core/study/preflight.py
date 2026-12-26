@@ -4,7 +4,7 @@ from sciplot_core.plot_grammar.views import unique_bindings
 from hashlib import sha256
 from pathlib import Path
 
-from sciplot_core.current import manuscript
+from sciplot_core.current.snapshot import read_manifest
 from .state import read
 
 
@@ -69,7 +69,7 @@ def proof(study):
         if not record:
             raise ValueError("请先生成当前版本的交付包。")
         root = Path(record["delivery"])
-        manifest, _ = manuscript.read_manifest(root, record["manifest_sha256"])
+        manifest, _ = read_manifest(root, record["manifest_sha256"])
         raw = (root / "proof.pdf").read_bytes()
         if sha256(raw).hexdigest() != manifest["files"]["proof.pdf"]:
             raise ValueError("校样 PDF 与交付清单不一致。")
@@ -80,7 +80,9 @@ def contract_errors(doc, gen, drift):
     errors = []
     if gen and not any(d["code"] == "statistics_pending" for d in drift):
         try:
-            manuscript.inputs(manuscript.Snapshot(doc, gen, {}))
+            from .exports import proof_panels
+
+            proof_panels(doc, gen)
         except ValueError as exc:
             errors.append(str(exc))
     return errors

@@ -59,4 +59,7 @@ def render(fig, workspace, renderer, watch=None):
 
     evidence = attempt(width)
     spec["layout"]["width_mm"] = fig["min_width"] = width
+    from .declaration import refresh
+
+    refresh(fig)
     return {**evidence, "repair": repair}

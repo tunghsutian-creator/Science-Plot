@@ -399,14 +399,12 @@ def test_interrupted_legacy_export(paper):
 
 
 def test_standalone_cannot_update_paper(paper):
-    from sciplot_core.current import dialogue
-
     accept(paper, create(paper, panel()))
     run(paper, "context", lock="Fig1a")
     before = paper.file.read_bytes()
-    ref = dialogue.handle(paper.file, dict(op="open", panel="Fig1a"))["ref"]
+    doc, gen = paper.document()
     with pytest.raises(project.Conflict, match="study proposal"):
-        dialogue.handle(paper.file, dict(op="adjust", ref=ref, edits={"panel.size": "120x55"}))
+        project.save(paper.file, doc, gen)
     assert paper.file.read_bytes() == before
 
 

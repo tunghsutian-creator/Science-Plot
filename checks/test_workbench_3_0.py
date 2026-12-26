@@ -483,23 +483,10 @@ def test_delivery_verify_and_native_sources(paper):
     assert {p.stem for p in (dest / "figures").glob("*.pdf")} == set(NAMES)
     for file in ("source-data.xlsx", "internal/trace.xlsx", "manifest.json"):
         assert (dest / file).stat().st_size > 0
-    verified = json.loads(
-        subprocess.check_output(
-            [
-                CLI,
-                "manuscript",
-                "--request",
-                paper / "Paper.sciplot",
-                "--verify",
-                dest,
-                "--manifest-sha256",
-                report["manifest_sha256"],
-                "--json",
-            ],
-            timeout=30,
-        )
-    )
-    assert verified["ok"] and verified["verified"] == 3
+    from sciplot_core.study.exports import receipt
+
+    verified = receipt(dest, report["manifest_sha256"])
+    assert len(verified["panels"]) == 3
     w = Study(paper)
     assert brief(w, sidebar=True)["preflight"]["review"]["current"]
     pdf = dest / "proof.pdf"
