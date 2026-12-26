@@ -56,7 +56,7 @@ def test_dense_dma_keeps_the_line(tmp_path):
     markers = physical_marker_occurrence(ir, ir["views"][0])
     assert 2 < len(markers.glyphs) < 80 and not markers.collisions
     assert len(ir["datasets"]["source:0"]["columns"]["x"]["values"]) == 500
-    assert {0, 499} <= set(markers.indices("layer:response:0:points"))
+    assert {0, 499} <= set(markers.indices("layer:main:signal:point:1"))
 
 
 def test_dynamic_ranges_do_not_depend_on_a_specific_experiment(tmp_path):
@@ -210,7 +210,7 @@ def test_safe_save_old_file_and_conflicts(tmp_path, monkeypatch):
     change = {
         "mode": "plan",
         "plot_id": state["plot_id"],
-        "target_id": "axis:x",
+        "target_id": "axis:main:x",
         "property": "label",
         "value": "T (°C)",
     }

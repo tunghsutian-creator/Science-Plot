@@ -1,0 +1,211 @@
+"""Compare actual native output, frozen evidence and resolved layouts of local edits."""
+
+from io import BytesIO
+from PIL import Image, ImageChops
+
+from sciplot_core.current import addresses, figure, project
+from .composer import positions
+
+
+def boxes(before, after, mm):
+    """Union changed pixels in nearby tiles. Measure boxes in the candidate's mm."""
+    with Image.open(BytesIO(before)) as a, Image.open(BytesIO(after)) as b:
+        if a.size != b.size:
+            return [[0, 0, *mm]]
+        diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+    if not diff.getbbox():
+        return []
+    w, h = diff.size
+    dx, dy = mm[0] / w, mm[1] / h
+    tile = max(8, round(3 / dx))
+    clusters = []
+    for y in range(0, h, tile):
+        for x in range(0, w, tile):
+            rect = diff.crop((x, y, min(w, x + tile), min(h, y + tile))).getbbox()
+            if not rect:
+                continue
+            left, top, right, bottom = rect
+            rect = [x + left, y + top, x + right, y + bottom]
+            for group in list(clusters):
+                if (
+                    rect[2] + tile < group[0]
+                    or group[2] + tile < rect[0]
+                    or rect[3] + tile < group[1]
+                    or group[3] + tile < rect[1]
+                ):
+                    continue
+                clusters.remove(group)
+                rect = [
+                    min(group[0], rect[0]),
+                    min(group[1], rect[1]),
+                    max(group[2], rect[2]),
+                    max(group[3], rect[3]),
+                ]
+            clusters.append(rect)
+    return [
+        [round(x * dx, 4), round(y * dy, 4), round((r - x) * dx, 4), round((b - y) * dy, 4)]
+        for x, y, r, b in clusters
+    ]
+
+
+def snapshot(fig):
+    ir = figure.compile_plot(fig)
+    scales = {s["id"]: s for s in ir["scales"]}
+    geometry = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+    domains = {}
+    layers = {}
+    for view in ir["views"]:
+        for axis in view["axes"]:
+            scale = scales[axis["scale_id"]]
+            domains[axis["id"]] = dict(
+                domain=scale["domain"],
+                transform=scale["transform"],
+                direction=scale["direction"],
+                ticks=axis["ticks"],
+                labels=axis.get("tick_labels"),
+            )
+        for layer in view["layers"]:
+            if layer["role"] != "guide":
+                layers[layer["id"]] = project.digest(
+                    [layer, geometry[view["id"]], [domains[a["id"]] for a in view["axes"]]]
+                )
+    return geometry, domains, layers
+
+
+def compare_data(before, after, authorized):
+    initial = before["declaration"]["bindings"]
+    candidate = after["declaration"]["bindings"]
+    if any(candidate[k] != initial[k] for k in candidate.keys() & initial.keys()):
+        raise ValueError("Frozen bindings changed. Use revise or replace.")
+    for field in ("bindings", "datasets"):
+        for key in before[field].keys() & after[field].keys():
+            if project.digest(before[field][key]) != project.digest(after[field][key]):
+                raise ValueError("Frozen data changed. Use revise or replace.")
+
+    def evidence(fig, view):
+        return {
+            entry["id"]: project.digest(fig["datasets"][entry["dataset_id"]])
+            for entry in view["layers"]
+        }
+
+    current = {v["id"]: v for v in after["spec"]["views"]}
+    data = {}
+    for view in before["spec"]["views"]:
+        key = view["id"]
+        left = evidence(before, view)
+        right = evidence(after, current[key]) if key in current else {}
+        if key not in authorized and any(
+            left[k] != right.get(k) for k in left if k not in authorized
+        ):
+            raise ValueError("Unauthorised view data changed. Use revise or replace.")
+        data[key] = dict(before=project.digest(left), after=project.digest(right))
+    return data
+
+
+def changes(old, new, path=""):
+    if old == new:
+        return
+    if isinstance(old, dict) and isinstance(new, dict):
+        for key in sorted(old.keys() | new.keys()):
+            yield from changes(old.get(key), new.get(key), f"{path}.{key}".strip("."))
+    elif (
+        path.endswith("marks")
+        and isinstance(old, list)
+        and isinstance(new, list)
+        and len(old) == len(new)
+    ):
+        for a, b in zip(old, new, strict=True):
+            yield from changes(a, b, f"{path}.{b['type']}")
+    else:
+        yield dict(property=path or "object", before=old, after=new)
+
+
+def proof(before, after, authorized, grid, new_grid, old_png, new_png):
+    data = compare_data(before, after, authorized)
+    main = data.get("view:main", next(iter(data.values())))
+    g0, a0, l0 = snapshot(before)
+    g1, a1, l1 = snapshot(after)
+    old = addresses.catalog(before["declaration"])
+    new = addresses.catalog(after["declaration"])
+    modified = []
+    drift = []
+    for target in sorted(old.keys() | new.keys()):
+        left, right = old.get(target), new.get(target)
+        if target.startswith("view:") and left and right:
+            left, right = (
+                {
+                    k: v
+                    for k, v in obj.items()
+                    if k not in {"axes", "layers", "decorations", "bindings"}
+                }
+                for obj in (left, right)
+            )
+        if (
+            target.startswith("axis:")
+            and target in a0
+            and target in a1
+            and a0[target] != a1[target]
+        ):
+            modified.append(
+                dict(target=target, property="resolved_axis", before=a0[target], after=a1[target])
+            )
+        for delta in changes(left, right):
+            modified.append(dict(target=target, **delta))
+        if target in g0 and target in g1 and g0[target] != g1[target]:
+            modified.append(
+                dict(
+                    target=target,
+                    property="plot_mm",
+                    before=g0[target],
+                    after=g1[target],
+                    delta_mm=[round(v - u, 6) for u, v in zip(g0[target], g1[target], strict=True)],
+                )
+            )
+    checks = {}
+
+    def check(name, left, right, excluded):
+        checked = [key for key in left if not excluded(key)]
+        unequal = [key for key in checked if left[key] != right.get(key)]
+        for key in unequal:
+            drift.append(dict(target=key, check=name, before=left[key], after=right.get(key)))
+        checks[name] = dict(matched=len(checked) - len(unequal), total=len(checked))
+        return not unequal
+
+    def excluded(key):
+        return key in authorized or "view:" + key.split(":")[1] in authorized
+
+    changed_views = {
+        key.split(":")[1]
+        for key in authorized
+        if key.startswith(("layer:", "axis:", "view:", "decoration:"))
+    }
+    preserved = dict(
+        main_view_data=main["before"] == main["after"],
+        untouched_axes_domains=check(
+            "domains", a0, a1, lambda k: k in authorized or "view:" + k.split(":")[1] not in g1
+        ),
+        untouched_layers=check(
+            "layers",
+            l0,
+            l1,
+            lambda k: (
+                excluded(k)
+                or any(a.startswith("axis:" + k.split(":")[1] + ":") for a in authorized)
+            ),
+        ),
+        untouched_views=check("views", g0, g1, lambda k: k in authorized or k[5:] in changed_views),
+        plate_position=positions(grid)[before["name"]] == positions(new_grid)[after["name"]],
+    )
+    if not preserved["plate_position"]:
+        raise ValueError("An adjust cannot change a plate position.")
+    mm = [after["spec"]["layout"][k] for k in ("width_mm", "height_mm")]
+    return dict(
+        authorized_targets=sorted(authorized),
+        modified=modified,
+        preserved=preserved,
+        checks=checks,
+        data_sha256=data,
+        unexpected_drift=drift,
+        highlight_boxes_mm=boxes(old_png, new_png, mm),
+        panel_mm=mm,
+    )

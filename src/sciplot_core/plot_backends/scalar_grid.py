@@ -58,7 +58,9 @@ def scalar_nodes(
     # labels can overlap the field as the printed tick strings get wider.
     colorbar.update(
         horzManual=1 + COLORBAR_GAP_MM / width,
-        vertManual=(height - bar_height) / (2 * height),
+        vertManual=(height - bar_height)
+        / height
+        * {"right": 0.5, "top-right": 0, "bottom-right": 1}[mark.get("colorbar_location", "right")],
         otherPosition=1.0,
         reflect=False,
     )
@@ -92,6 +94,7 @@ def scalar_nodes(
             cell_height,
         ],
     }
+    bars = [bar] if mark.get("colorbar_visible", True) else []
     images = [
         {
             "type": "image",
@@ -156,8 +159,8 @@ def scalar_nodes(
                         settings=dict(settings, hide=True, autoMirror=False),
                     )
                 )
-        return [bar, *axes, *images]
-    return [bar, *images]
+        return [*bars, *axes, *images]
+    return [*bars, *images]
 
 
 def facet_bounds(i, n, ir):

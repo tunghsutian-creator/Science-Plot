@@ -73,7 +73,7 @@ def test_only_unique_experiments_are_issued_a_plan(tmp_path):
 
 def test_first_draw_observes_only_requested_panels_and_never_rerenders(tmp_path, monkeypatch):
     fig = dict(curve(tmp_path), rule_id=RULE, name="same")
-    single = dict(fig, watch={"s1": [10]}, preview={"box": "watch", "width": 234})
+    single = dict(fig, watch={"layer:main:signal": [10]}, preview={"box": "watch", "width": 234})
     spec = [single, dict(fig, y=1)]
     before = deepcopy(spec)
     paints = []
@@ -92,8 +92,8 @@ def test_first_draw_observes_only_requested_panels_and_never_rerenders(tmp_path,
     assert spec == before and len(paints) == 2 and paints[0] and not paints[1]
     a, b = made["figures"]
     assert a["ref"] != b["ref"] and "ref" not in made
-    assert a["observed"]["samples"] == {"s1": [[1, 10, 0.04]]}
-    assert a["observed"]["points"]["s1"] == ["drawn"]
+    assert a["observed"]["samples"] == {"layer:main:signal": [[1, 10, 0.04]]}
+    assert a["observed"]["points"]["layer:main:signal"] == ["drawn"]
     assert QImage(str(dest / a["preview"])).width() == 234
     assert "preview" not in b and "observed" not in b
     assert not list(dest.rglob("proof.json"))
@@ -114,12 +114,12 @@ def test_unresolvable_checks_block_before_paint(tmp_path, monkeypatch):
     monkeypatch.setattr(width_repair, "render", forbidden)
     rows = [
         fig,
-        dict(fig, watch={"s1": [10, 10]}),
-        dict(fig, watch={"s1": [{"i": 5}]}),
-        dict(fig, watch={"s2": [1]}),
+        dict(fig, watch={"layer:main:signal": [10, 10]}),
+        dict(fig, watch={"layer:main:signal": [{"i": 5}]}),
+        dict(fig, watch={"layer:main:unknown": [1]}),
         dict(fig, preview={"box": "watch"}),
         dict(fig, preview={"width": 2049}),
-        dict(fig, watch={"s1": [1]}, preview={"box": "s1.errorbar"}),
+        dict(fig, watch={"layer:main:signal": [1]}, preview={"box": "layer:main:signal.errorbar"}),
     ]
     check = handle("-", dict(op="plan", figures=rows))
     assert not check["ready"] and [x["panel"] for x in check["issues"]] == list(range(2, 8))
@@ -129,14 +129,14 @@ def test_unresolvable_checks_block_before_paint(tmp_path, monkeypatch):
 
 
 def test_plan_stamp_also_pins_the_selected_ink(tmp_path):
-    first = dict(curve(tmp_path), rule_id=RULE, watch={"s1": [10]})
+    first = dict(curve(tmp_path), rule_id=RULE, watch={"layer:main:signal": [10]})
     p = handle("-", dict(op="plan", figures=[first]))
     with pytest.raises(project.Conflict):
         handle(
             "-",
             dict(
                 op="draw",
-                figures=[dict(first, watch={"s1": [1]})],
+                figures=[dict(first, watch={"layer:main:signal": [1]})],
                 plan=p["plan"],
                 out=str(tmp_path / "void"),
             ),
@@ -151,12 +151,12 @@ def test_automatic_width_change_uses_only_final_mark_locations(tmp_path):
         x=0,
         y=1,
         rule_id="tensile_strength",
-        watch={"s1": [{"i": 1}, {"i": 3}]},
-        preview={"box": "s1.bar"},
+        watch={"layer:main:signal": [{"i": 1}, {"i": 3}]},
+        preview={"box": "layer:main:signal.bar"},
     )
     dest = tmp_path / "fixed"
     (row,) = handle("-", dict(op="draw", figures=[fig], out=str(dest)))["figures"]
     assert row["repair"]["to_mm"] == 90 and row["marks"] == "bar"
-    assert row["observed"]["marks"]["s1.bar"] == ["visible", "visible"]
+    assert row["observed"]["marks"]["layer:main:signal.bar"] == ["visible", "visible"]
     assert (dest / row["preview"]).is_file()
-    assert row["observed"]["samples"]["s1"] == [[1, 2, 4], [3, 4, 6]]
+    assert row["observed"]["samples"]["layer:main:signal"] == [[1, 2, 4], [3, 4, 6]]

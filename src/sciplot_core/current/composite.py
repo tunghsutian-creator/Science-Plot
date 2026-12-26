@@ -83,7 +83,10 @@ def desugar_composite(req):
             raise ValueError(f"Unknown layer type: {kind}")
         only_keys(
             item,
-            common | set(channels) | {"type", "binding_id", "derived"} | extra.get(kind, set()),
+            common
+            | set(channels)
+            | {"type", "id", "binding_id", "derived"}
+            | extra.get(kind, set()),
         )
         key = item.get("binding_id", f"source:{len(layers)}")
         if key in bindings:
@@ -127,7 +130,9 @@ def desugar_composite(req):
             closed.append(key)
         raw["columns"] = mapping
         bindings[key] = raw
-        layers.append(dict(binding_id=key, marks=[mark]))
+        layers.append(
+            dict(binding_id=key, marks=[mark], **({"id": item["id"]} if "id" in item else {}))
+        )
     if not layers:
         raise ValueError("A composite needs data layers.")
     ids = list(bindings)

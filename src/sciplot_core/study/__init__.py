@@ -4,6 +4,7 @@ from sciplot_core.plot_grammar.views import layers as all_layers
 
 from sciplot_core.current import feedback, figure, project, samples
 from sciplot_core.current.panel import panel_size
+from sciplot_core.current.addresses import catalog
 from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
 from . import composer, history, lineage, plate_labels, preflight, previews, proposals
@@ -59,7 +60,17 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
         errors = preflight.contract_errors(doc, gen, drift) if sidebar or focus else None
     locked = state["locked_panels"]
     figures = previews.panels(doc)
+    targets = {}
+    for name, fig in figures.items():
+        objects = catalog(fig["declaration"])
+        targets[name] = list(objects)
+        for pin in ctx["panel_pins"].get(name, []):
+            target = pin.get("target", "panel")
+            pin["resolved_target"] = dict(
+                target=target, config=objects.get(target), data_at=pin.get("data_at")
+            )
     result = dict(
+        targets=targets,
         title=state["title"],
         project_file=str(study.file),
         generation=gen,
@@ -130,6 +141,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
                     panels={
                         name: dict(
                             row,
+                            invariance_report=p.get("invariance_report", {}).get(name),
                             layout_issues=feedback.layout_issues(row),
                             soft_warnings=row.get("receipt", {}).get("soft_warnings", []),
                         )
@@ -220,15 +232,28 @@ def operate(study, request, renderer=None):
 
         return deliver(study, request)
     if op == "inspect":
-        _, _, doc, gen = study.snapshot()
+        _, ctx, doc, gen = study.snapshot()
+        name = request["panel"]
+        objects = catalog(previews.panels(doc)[name]["declaration"])
+        pins = ctx.get("panel_pins", {}).get(name, [])
+        for pin in pins:
+            target = pin.get("target", "panel")
+            pin["resolved_target"] = dict(
+                target=target, config=objects.get(target), data_at=pin.get("data_at")
+            )
         if request.get("full"):
             return dict(
-                generation=gen, **figure.summary(previews.panels(doc)[request["panel"]], full=True)
+                generation=gen,
+                targets=list(objects),
+                pins=pins,
+                **figure.summary(previews.panels(doc)[request["panel"]], full=True),
             )
         panel = Panel(previews.panels(doc)[request["panel"]])
         _, points = panel.observe(request.get("watch", {}))
         return dict(
             **panel.overview(),
+            targets=list(objects),
+            pins=pins,
             generation=gen,
             watch=points,
             properties=proposals.properties(panel.fig),

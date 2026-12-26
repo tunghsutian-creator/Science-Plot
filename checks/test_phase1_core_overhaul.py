@@ -195,7 +195,7 @@ def test_band_and_reference_are_presentation_only(tmp_path):
         service.edit_target(fig, dict(target_id=target, property=prop, value=value))
         fit(fig)
 
-    change("layer:response:0", "style.line.color", "#267db9")
+    change("layer:main:signal", "style.line.color", "#267db9")
     change(
         "view:main",
         "reference_lines",
@@ -226,8 +226,8 @@ def test_band_and_reference_are_presentation_only(tmp_path):
             and [v * MM for v in d["rect"]] == pytest.approx([x, top, x, top + height], abs=0.001)
             for d in shapes
         )
-    change("layer:response:0", "style.band.color", "#ce7020")
-    change("layer:response:0", "style.line.color", "#343434")
+    change("layer:main:signal", "style.band.color", "#ce7020")
+    change("layer:main:signal", "style.line.color", "#343434")
     assert (
         compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]["fill_color"] == "#ce7020"
     )
@@ -275,7 +275,7 @@ def test_native_cache_verifies_seal_and_isolates_receipts(tmp_path):
         assert again["scientific_audit"]["status"] == "passed"
         assert Path(again["pdf"]).parent == tmp_path / "two"
         assert Path(again["pdf"]).read_bytes() == Path(first["pdf"]).read_bytes()
-        assert "watched" in render("three", ir, watch={"layer:response:0": [0]})["publication_qa"]
+        assert "watched" in render("three", ir, watch={"layer:main:signal": [0]})["publication_qa"]
         assert renderer.cache_hits == 1
         forged = deepcopy(ir)
         forged["datasets"]["source:0"]["columns"]["y"]["values"][0] = 999.0
@@ -306,7 +306,7 @@ def test_custom_linked_fit_colour_hollow_point_and_shared_axes(tmp_path):
     service.edit_target(
         fig,
         dict(
-            target_id="layer:response:0",
+            target_id=fig["spec"]["views"][0]["layers"][0]["id"],
             property="style.point.fill_color",
             value="#ffffff",
         ),
@@ -361,7 +361,7 @@ def test_legacy_binding_and_reduced_frequency_runs(tmp_path):
     fig = doc["figures"][0]
     axis = fig["spec"]["views"][0]["axes"][0]
     axis.pop("label_runs")
-    service.edit_target(fig, dict(target_id="axis:x", property="label", value="a_T ω (rad/s)"))
+    service.edit_target(fig, dict(target_id="axis:main:x", property="label", value="a_T ω (rad/s)"))
     assert axis["label_runs"][1] == dict(text="T", italic=True, subscript=True)
     linked.preflight(doc)
 

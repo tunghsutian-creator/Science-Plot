@@ -14,7 +14,7 @@
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
 若有 `target`，优先沿 SVG 的 `series-…`、`axes`、`legend`、`guides`、`inset` 或带视图前缀的标识定位。换算前先看视图边界、轴方向和对数变换。
 
-用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"s1":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
+用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
 检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
 
 ## 准备和追溯数据
@@ -38,10 +38,10 @@
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-**adjust 改显示**。核对 inspect 给出的轴、系列和图例，按图名提交尺寸、量程、字线、刻度或参考线。用 `null` 将手动轴端点恢复为自动。
+**adjust 局部编辑**。从 inspect 的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，线宽可用 `layer:main:*.line_width_pt`。插图用 add_binding 和 add_view，图层及装饰项可增删。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
 
 ```json
-{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","s1.width":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
+{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","layer:main:A.line_width_pt":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 
 **revise 改数据或全稿样品**。刷新先查影响。同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。

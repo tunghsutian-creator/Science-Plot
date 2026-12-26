@@ -18,7 +18,9 @@ def vector(stem, w, h=55):
     ids = [g.get("id") for g in root.iter() if g.get("id")]
     assert len(ids) == len(set(ids))
     if h == 55:
-        assert "axes" in ids and any(k.startswith("series-") for k in ids)
+        assert "axes" in ids and any(
+            g.get("data-target", "").startswith("layer:") for g in root.iter()
+        )
     with pymupdf.open(stem.with_suffix(".pdf")) as pdf:
         assert len(pdf) == 1 and not pdf[0].get_images()
         assert len(pdf[0].get_drawings()) > 5 and pdf[0].get_text()
@@ -47,11 +49,13 @@ def geometry(folder, published=False):
     for name, width, cell in zip(NAMES, WIDTHS, CELLS, strict=True):
         stem = folder / name if published else folder / "figures" / cell["panel"]
         panel = vector(stem, width)
-        ids = [g.get("id") for g in panel]
+        ids = [g.get("data-target", "") for g in panel.iter()]
         if name in ("phase", "ternary"):
             verify_key(panel, name)
         if name == "phase":
-            assert ids.index("series-Field") < ids.index("series-Domain")
+            assert next(i for i, k in enumerate(ids) if k.startswith("layer:main:Field")) < next(
+                i for i, k in enumerate(ids) if k.startswith("layer:main:Domain")
+            )
         if name == "raincloud":
             assert "***" in "".join(panel.itertext())
     root = vector(folder / ("showcase_plate" if published else "plates/Figure1"), 180, 170)

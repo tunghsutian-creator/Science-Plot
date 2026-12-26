@@ -202,7 +202,7 @@ def test_matrix(name, tmp_path, monkeypatch):
     assert all(pair["deficit_mm"] == 0 for pair in measurement["pairs"])
     if len(ir["views"]) > 1:
         assert measurement["minimum_mm"] >= 1.5
-        assert b"view-main--" in svg
+        assert b"main__" in svg
     target = tmp_path / "Paper.sciplot"
     project.save(target, doc)
     for path in tmp_path.glob("*.csv"):
@@ -304,7 +304,7 @@ def test_study_graph(tmp_path):
         dict(
             op="context",
             selected_panel="Fig1a",
-            add_pin=dict(x=0.2, y=0.75, text="Recheck", target="view-zoom--series-A"),
+            add_pin=dict(x=0.2, y=0.75, text="Recheck", target="layer:zoom:a"),
         ),
     )
     path = tmp_path / "prepared/curve.csv"
@@ -317,7 +317,7 @@ def test_study_graph(tmp_path):
     assert after["datasets"]["a"]["columns"]["y"]["values"][0] == 63
     assert (
         handle(tmp_path, dict(op="context"))["context"]["panel_pins"]["Fig1a"][0]["target"]
-        == "view-zoom--series-A"
+        == "layer:zoom:a"
     )
     assert list(source_data.rows(after))[3] == [0, 63, 0, 68, None, 3, 5]
 

@@ -221,7 +221,7 @@ def test_local_phase_and_invalid_ticks(tmp_path):
             dict(
                 mode="plan",
                 plot_id=fig["plot_id"],
-                target_id="axis:x",
+                target_id="axis:main:x",
                 property="ticks",
                 value=[],
             ),

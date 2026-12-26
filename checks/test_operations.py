@@ -23,7 +23,7 @@ def intent(pid, width):
     return dict(
         op="intent",
         plot_id=pid,
-        target_id="layer:response:0",
+        target_id="layer:main:A",
         property="style.line.width_pt",
         value=width,
     )
@@ -44,7 +44,7 @@ def test_preview_reports_clipped_line_without_changing_measurements(tmp_path):
         dict(
             mode="plan",
             plot_id=made["plot_id"],
-            target_id="axis:x",
+            target_id="axis:main:x",
             property="maximum",
             value=1,
         ),
@@ -71,7 +71,7 @@ def test_batch_keeps_only_last_view_per_plot(tmp_path):
         return dict(
             op="intent",
             plot_id=pid,
-            target_id="axis:x",
+            target_id="axis:main:x",
             property="maximum",
             value=value,
         )
@@ -92,8 +92,8 @@ def test_crossing_path_can_have_no_vertex_in_the_frame(tmp_path):
             mode="plan",
             plot_id=made["plot_id"],
             changes=[
-                dict(target_id="axis:x", property="minimum", value=1.1),
-                dict(target_id="axis:x", property="maximum", value=1.8),
+                dict(target_id="axis:main:x", property="minimum", value=1.1),
+                dict(target_id="axis:main:x", property="maximum", value=1.8),
             ],
         ),
     )
@@ -117,7 +117,7 @@ def test_point_line_feedback_survives_handoff(tmp_path):
     op = dict(
         op="intent",
         plot_id=state["plot_id"],
-        target_id="axis:x",
+        target_id="axis:main:x",
         property="maximum",
         value=4,
     )
@@ -126,7 +126,7 @@ def test_point_line_feedback_survives_handoff(tmp_path):
     expected = [
         dict(
             code="geometry_outside_current_domain",
-            semantic_id="layer:response:0",
+            semantic_id="layer:main:signal",
             primitive_count=1,
         )
     ]
@@ -192,7 +192,7 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
     ]
     assert all(e["revision"] == 1 for e in trial["plots"])
     effect = trial["steps"][1]["fields"][0]
-    assert effect["target_id"] == "layer:response:0"
+    assert effect["target_id"] == "layer:main:A"
     assert "line_width_pt" not in effect["before"]["marks"][0]["style"]
     assert effect["after"]["marks"][0]["style"]["line_width_pt"] == 0.92
     with pytest.raises(ValueError) as error:
@@ -205,7 +205,7 @@ def test_mixed_operations_have_a_single_compare_and_swap(tmp_path, monkeypatch):
                     op="intent",
                     plot_id=b,
                     property="label",
-                    target_id="axis:y",
+                    target_id="axis:main:y",
                     value="Tensile stress (GPa)",
                 )
             ],
@@ -318,7 +318,7 @@ def test_worker_is_bounded_and_failure_discards_staging(tmp_path, monkeypatch):
         service.edit_target(
             fig,
             dict(
-                target_id="layer:response:0",
+                target_id="layer:main:A",
                 property="style.line.width_pt",
                 value=1.1 + 0.1 * index,
             ),

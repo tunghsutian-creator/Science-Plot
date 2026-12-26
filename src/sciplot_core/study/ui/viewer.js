@@ -435,7 +435,8 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
     if(note.value!==value)note.value=value
     clear.hidden=!value
     compareNote()
-    pins.sync(name,state.context.panel_pins[name]??[])
+    const dimensions=state.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+    pins.sync(name,state.context.panel_pins[name]??[],[dimensions.width_mm,dimensions.height_mm])
     if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})
   }
   return {show,beforeRedraw:motion.beforeRedraw,

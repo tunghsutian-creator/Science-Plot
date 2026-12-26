@@ -3,7 +3,8 @@
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from copy import deepcopy
-import re
+from math import isfinite
+from sciplot_core.current.addresses import catalog
 from pathlib import Path
 from .transaction import install as install, recover
 from uuid import uuid4
@@ -46,7 +47,7 @@ def read(path):
     return decode_json(path.read_bytes())
 
 
-def edit_pins(ctx, req):
+def edit_pins(ctx, req, figures):
     actions = req.keys() & {"add_pin", "update_pin", "remove_pin", "clear_pins"}
     if not actions:
         return
@@ -64,13 +65,42 @@ def edit_pins(ctx, req):
         return
     if action in {"add_pin", "update_pin"}:
         fields = {"x", "y", "text"} if action == "add_pin" else {"id", "text"}
-        if action == "add_pin" and isinstance(data, dict) and "target" in data:
-            target = data["target"]
-            if not isinstance(target, str) or not re.fullmatch(
-                r"(?:view-[\w.-]+--)?(?:series-[\w.-]+|legend|axes|guides|inset)", target
-            ):
+        if action == "add_pin" and isinstance(data, dict):
+            ast = next(f["declaration"] for f in figures if f["name"] == name)
+            target = data.get("target", "panel")
+            if not isinstance(target, str) or target not in catalog(ast):
                 raise ValueError("Unknown SVG pin target.")
-            fields.add("target")
+            fields.update(data.keys() & {"target", "at_mm", "data_at"})
+
+            def numeric(v):
+                return type(v) in (int, float) and isfinite(v)
+
+            if "at_mm" in data:
+                coords = data["at_mm"]
+                if (
+                    not isinstance(coords, list)
+                    or len(coords) != 2
+                    or not all(numeric(x) for x in coords)
+                    or any(
+                        not numeric(data.get(k))
+                        or abs(coords[i] - data[k] * ast["layout"][size]) > 0.01
+                        for i, (k, size) in enumerate((("x", "width_mm"), ("y", "height_mm")))
+                    )
+                ):
+                    raise ValueError("Pin millimetres must match panel coordinates.")
+            if "data_at" in data:
+                point = data["data_at"]
+                if (
+                    not isinstance(point, dict)
+                    or point.keys() != {"x", "y", "view_id"}
+                    or not all(numeric(point[k]) for k in "xy")
+                    or not any(
+                        v["id"] == point["view_id"]
+                        and not {"coordinate", "media", "axis_break", "waterfall"} & v.keys()
+                        for v in ast["views"]
+                    )
+                ):
+                    raise ValueError("Expected finite Cartesian data coordinates.")
         if not isinstance(data, dict) or data.keys() != fields:
             raise ValueError(f"Expected pin fields: {sorted(fields)}")
         text = data["text"]
@@ -297,7 +327,7 @@ class Study:
                 else:
                     ctx["panel_notes"].pop(name, None)
             ctx.setdefault("panel_pins", {})
-            edit_pins(ctx, req)
+            edit_pins(ctx, req, doc["figures"])
             decisions = {d["id"]: d for d in state["decisions"]}
             for item in req.get("decisions", []):
                 key = item.get("id") or uuid4().hex

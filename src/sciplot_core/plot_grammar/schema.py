@@ -135,6 +135,8 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
         elif kind == "scalar_grid":
             fields["grid"] = scalar_centres_schema()
             fields["color_scale_id"] = IDENTIFIER
+            fields["colorbar_visible"] = BOOL
+            fields["colorbar_location"] = {"enum": ["top-right", "right", "bottom-right"]}
             fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
             fields["field_palette"] = closed(
@@ -166,6 +168,8 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "head_width_mm",
                         "field_palette",
                         "color_scale_id",
+                        "colorbar_visible",
+                        "colorbar_location",
                         "panel_fraction",
                         "auto_contrast",
                     )
@@ -621,6 +625,7 @@ def primitives():
         ),
         contour=closed(
             dict(
+                colorbar_visible=BOOL,
                 binding_id=IDENTIFIER,
                 levels={"type": "array", "items": NUMBER},
                 color_range=PAIR,
@@ -648,6 +653,7 @@ def primitives():
                 "oneOf": [
                     closed(
                         dict(
+                            id=IDENTIFIER,
                             type={"const": "bracket"},
                             x1=NUMBER,
                             x2=NUMBER,
@@ -660,6 +666,7 @@ def primitives():
                     ),
                     closed(
                         dict(
+                            id=IDENTIFIER,
                             type={"const": "rule"},
                             axis=axis,
                             value=NUMBER,
@@ -669,9 +676,18 @@ def primitives():
                         ),
                         ["type", "axis", "value"],
                     ),
-                    closed(dict(type={"const": "region"}, axis=axis, range=PAIR)),
                     closed(
-                        dict(type={"const": "annotation"}, at=PAIR, arrow_to=PAIR, text=TEXT),
+                        dict(id=IDENTIFIER, type={"const": "region"}, axis=axis, range=PAIR),
+                        ["type", "axis", "range"],
+                    ),
+                    closed(
+                        dict(
+                            id=IDENTIFIER,
+                            type={"const": "annotation"},
+                            at=PAIR,
+                            arrow_to=PAIR,
+                            text=TEXT,
+                        ),
                         ["type", "at", "text"],
                     ),
                 ]

@@ -4,29 +4,6 @@ from sciplot_core.plot_grammar.views import layers as all_layers
 from collections import Counter
 
 from . import project
-from .service import STYLES
-from .panel import panel_size, references
-
-SHORT = {
-    "min": "minimum",
-    "max": "maximum",
-    "size": "style.point.size_pt",
-    "every": "style.point.every",
-    "marker": "style.point.marker",
-    "width": "style.line.width_pt",
-    "line": "style.line.color",
-    "point": "style.point.color",
-    "fill_color": "style.point.fill_color",
-    "band": "style.band.color",
-    "band_opacity": "style.band.opacity",
-    "bar": "style.bar.color",
-    "bar_opacity": "style.bar.opacity",
-    "bar_border": "style.bar.border_width_pt",
-    "error_color": "style.errorbar.color",
-    "error_width": "style.errorbar.width_pt",
-    "cap": "style.errorbar.cap_width_pt",
-    "dash": "style.line.style",
-}
 
 
 def index(figures):
@@ -67,8 +44,9 @@ def observed_layout(ir, qa):
             if g.get("visible", True) and "location" in g
         },
         domains={
-            s["id"] if len(layout["panels"]) > 1 else s["dimension"]: s["domain"]
-            for s in ir["scales"]
+            a["id"]: next(s["domain"] for s in ir["scales"] if s["id"] == a["scale_id"])
+            for v in ir["views"]
+            for a in v["axes"]
         },
     )
 
@@ -89,13 +67,11 @@ class Panel:
     def __init__(self, fig, ref=None):
         self.fig, self.ref = fig, ref
         spec = self.fig["spec"]
-        self.layers = {f"s{i}": v for i, v in enumerate(all_layers(spec), 1)}
-        self.axes = {
-            a["id"].removeprefix("axis:"): a for view in spec["views"] for a in view["axes"]
-        }
+        self.layers = {v["id"]: v for v in all_layers(spec)}
+        self.axes = {a["id"]: a for view in spec["views"] for a in view["axes"]}
         by_id = {s["id"]: s for s in spec["scales"]}
         self.scales = {k: by_id[a["scale_id"]] for k, a in self.axes.items()}
-        self.guides = {g["id"].removeprefix("guide:"): g for g in spec["guides"]}
+        self.guides = {g["id"]: g for g in spec["guides"]}
         self.views = {v["id"]: v for v in spec["views"]}
         root = min((v for v in self.views.values() if "placement" not in v), key=lambda v: v["id"])
         self.targets = {"panel": root, **self.views, **self.axes, **self.guides, **self.layers}
@@ -135,126 +111,6 @@ class Panel:
                 physical_values={s["sample"]: s["radar_values"] for s in sources},
             )
         return overview
-
-    def resolve(self, fields):
-        """Use the same selectors for reads and writes. Never guess which series."""
-        seen = set()
-        for key in fields:
-            name, sep, field = key.partition(".")
-            if name == "panel":
-                if field not in ("size", "reference_lines", "container", "axis_layout"):
-                    raise ValueError(f"Unknown property {key!r}.")
-                yield key, name, self.targets[name], field
-                continue
-            if not sep or field not in SHORT.keys() | {
-                "ticks",
-                "padding",
-                "phase_range_deg",
-                "visible",
-                "location",
-                "columns",
-                "label",
-            }:
-                raise ValueError(f"Unknown property {key!r}.")
-            for alias in self.layers if name == "*" else [name]:
-                target = _target(self.targets, alias)
-                if (alias, field) in seen:
-                    raise ValueError(f"Duplicate assignment to {alias}.{field}.")
-                seen.add((alias, field))
-                yield key, alias, target, field
-
-    def intent(self, edits):
-        # Each round can override earlier assignments in order. Fit the final
-        # figure once, even when the user explored several intermediate steps.
-        changes = []
-        for delta in edits:
-            if not isinstance(delta, dict) or len(delta) > 48:
-                raise ValueError("Supply up to 48 property changes per option.")
-            changes.extend(
-                dict(
-                    target_id=target["id"],
-                    property=key if key == "panel.size" else SHORT.get(field, field),
-                    value=delta[key],
-                )
-                for key, _, target, field in self.resolve(delta)
-            )
-        return dict(plot_id=self.fig["plot_id"], changes=changes)
-
-    def properties(self, fields):
-        if (
-            not isinstance(fields, list)
-            or len(fields) > 48
-            or any(not isinstance(f, str) for f in fields)
-        ):
-            raise ValueError("Request up to 48 property names.")
-        from .figure import compile_plot
-
-        styled = {}
-        result = {}
-        for _, alias, target, field in self.resolve(fields):
-            prop = SHORT.get(field, field)
-            if alias == "panel":
-                if field == "container":
-                    value = target["container"]
-                elif field == "axis_layout":
-                    value = {
-                        a["side"]: {
-                            k: a[k]
-                            for k in (
-                                "visible",
-                                "label_visible",
-                                "label_lines",
-                                "tick_labels_visible",
-                                "ticks_visible",
-                            )
-                            if k in a
-                        }
-                        for a in target["axes"]
-                    }
-                else:
-                    value = panel_size(self.fig) if field == "size" else references(self.fig)
-            elif prop in STYLES:
-                if not styled:
-                    styled = {v["id"]: v for v in all_layers(compile_plot(self.fig))}
-                kind, attr = STYLES[prop]
-                mark = next(
-                    (m for m in styled.get(target["id"], {}).get("marks", []) if m["type"] == kind),
-                    None,
-                )
-                if not mark:
-                    raise ValueError(f"No {kind} on {alias}.")
-                style = mark["style"]
-                value = (
-                    "auto"
-                    if field == "every" and style.get("marker_density") == "physical"
-                    else style.get(attr)
-                )
-            elif alias in self.scales and field in {
-                "min",
-                "max",
-                "phase_range_deg",
-                "padding",
-            }:
-                rule = self.scales[alias]["domain_rule"]
-                value = rule.get(prop)
-                if field in {"min", "max"}:
-                    value = value.get("value", value["mode"])
-                elif field == "phase_range_deg":
-                    if self.scales[alias]["quantity"] != "phase":
-                        raise ValueError("Select a phase axis.")
-                    value = (
-                        [rule[k]["value"] for k in ("minimum", "maximum")]
-                        if rule.get("require_extent")
-                        else "auto"
-                    )
-                elif field == "padding" and value is None:
-                    value = "auto"
-            elif field in target:
-                value = target[field]
-            else:
-                raise ValueError(f"Unsupported {alias}.{field}.")
-            result[f"{alias}.{field}"] = value
-        return result
 
     def observe(self, watch):
         """Resolve exact X or explicit zero-based index once, before any alternative."""

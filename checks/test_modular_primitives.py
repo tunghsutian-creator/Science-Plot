@@ -303,10 +303,10 @@ def test_measured_regions_keep_overlapping_view_names_distinct():
     from sciplot_core.plot_layout.publication import text_bounds_mm
 
     items = [
-        dict(view_id=vid, semantic_id="axis:x", bounds_mm=box)
+        dict(view_id=vid, semantic_id="axis:main:x", bounds_mm=box)
         for vid, box in (("main", [3, 2, 1, 1]), ("child", [90, 0, 2, 2]), ("main", [1, 0, 2, 1]))
     ]
     assert text_bounds_mm(items) == {
-        "main": {"axis:x": [1, 0, 3, 3]},
-        "child": {"axis:x": [90, 0, 2, 2]},
+        "main": {"axis:main:x": [1, 0, 3, 3]},
+        "child": {"axis:main:x": [90, 0, 2, 2]},
     }

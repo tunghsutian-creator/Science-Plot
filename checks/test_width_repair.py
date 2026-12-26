@@ -28,7 +28,7 @@ def test_native_omission_and_exact_pdf_recovery(tmp_path):
     with Renderer() as renderer:
         with pytest.raises(NativeCategoryOmission) as error:
             publication.render(fig, original, False, renderer)
-        assert error.value.axis == "axis:x" and error.value.missing == ["WWW2", "WWW4"]
+        assert error.value.axis == "axis:main:x" and error.value.missing == ["WWW2", "WWW4"]
         assert error.value.ir_hash == compile_plot(fig)["ir_hash"]
         assert fig == before and not (original / "figure.pdf").exists()
         result = width_repair.render(fig, tmp_path, renderer)
@@ -71,10 +71,10 @@ def test_retry_guards(tmp_path, monkeypatch, case):
         assert watch == {} and not tiff
         calls.append(candidate["spec"]["layout"]["width_mm"])
         if case == "untyped":
-            raise RenderError("axis:x: native output omitted category labels ['B'].")
+            raise RenderError("axis:main:x: native output omitted category labels ['B'].")
         if len(calls) == 1 or case == "repeat":
             raise NativeCategoryOmission(
-                "axis:y" if case == "vertical" else "axis:x", ["B"], "hash"
+                "axis:main:y" if case == "vertical" else "axis:main:x", ["B"], "hash"
             )
         if case == "label":
             candidate["spec"]["views"][0]["axes"][0]["tick_labels"][0] = "changed"

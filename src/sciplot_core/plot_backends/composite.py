@@ -18,6 +18,8 @@ def ornaments(ir, view, panel, graphs, foreground):
     def point(pt):
         return x + w * fraction(pt[0], scales[0]), y + h * (1 - fraction(pt[1], scales[1]))
 
+    address = None
+
     def stroke(name, a, b, *, dash=False, arrow=False, pen=0.85, override=None):
         style = dict(
             line_color="#56565A" if dash else "#161616",
@@ -29,6 +31,8 @@ def ornaments(ir, view, panel, graphs, foreground):
         foreground.append(
             dict(
                 type="line",
+                view_id=view["id"],
+                decoration_target=address,
                 path="/page1/" + native_name("guide", name + view["id"]),
                 settings={
                     "positioning": "relative",
@@ -60,7 +64,11 @@ def ornaments(ir, view, panel, graphs, foreground):
             "Border/style": "dashed",
             "Border/width": "0.6pt",
         }
-        graphs.append(dict(type="rect", path=parent + "/" + name, settings=settings))
+        graphs.append(
+            dict(
+                type="rect", path=parent + "/" + name, settings=settings, decoration_target=address
+            )
+        )
 
     for i, (xs, ys) in enumerate(view.get("highlights", [])):
         x1, x2 = sorted(fraction(t, scales[0]) for t in xs)
@@ -126,7 +134,7 @@ def ornaments(ir, view, panel, graphs, foreground):
                 [x + w + 1 if right else px - 1, py if right else py - 1.8],
                 "left" if right else "right",
             )
-    if "color_key" in view:
+    if "color_key" in view and view.get("contour", {}).get("colorbar_visible", True):
         key = view["color_key"]
         levels = key["limits"]
         key_x = x + w + (7.2 if view.get("coordinate", {}).get("kind") == "ternary" else 4)
@@ -164,10 +172,11 @@ def ornaments(ir, view, panel, graphs, foreground):
             if i and i < len(levels) - 1 and (last - pos < 3.1 or pos - y < 3.1):
                 continue
             last = pos
-            label(f"scale-{i}", labels[i], [key_x + 2.4, pos], "left")
-        label("scale-title", key["title"], [key_x + 2, y - 2.8])
-    for j, d in enumerate(view.get("decorations", [])):
-        name = f"guide{j}"
+            label(f"scale-{i}", labels[i], [key_x + 2.4, pos], "left", role="colorbar")
+        label("scale-title", key["title"], [key_x + 2, y - 2.8], role="colorbar")
+    for d in view.get("decorations", []):
+        address = f"decoration:{view['id'][5:]}:{d['id']}"
+        name = "guide-" + d["id"]
         if d["type"] == "bracket":
             left, base = point([d["x1"], d["y"]])
             right, _ = point([d["x2"], d["y"]])
@@ -176,6 +185,7 @@ def ornaments(ir, view, panel, graphs, foreground):
             stroke(name + "b", (left, top), (right, top), pen=0.8)
             stroke(name + "c", (right, top), (right, base), pen=0.8)
             label(name, d["text"], [(left + right) / 2, top - 1.45], role="annotation")
+            foreground[-1]["decoration_target"] = address
             continue
         if d["type"] == "annotation":
             p = point(d["at"])
@@ -203,6 +213,7 @@ def ornaments(ir, view, panel, graphs, foreground):
                     allowed=frame,
                 )
             )
+            foreground[-1]["decoration_target"] = address
             continue
         i = "xy".index(d["axis"])
         if d["type"] == "region":

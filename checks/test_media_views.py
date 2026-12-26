@@ -115,7 +115,7 @@ def test_media(tmp_path, fmt):
             assert fact["effective_dpi"] == pytest.approx(508)
         report, svg, pdf = render(fig, worker)
     assert report["scientific_audit"] == "passed"
-    assert b"series-media" in svg and b"Domain" in svg
+    assert b'data-target="layer:' in svg and b"Domain" in svg
     assert (b"<image" in svg) == (fmt != "SVG")
     with pymupdf.open(stream=pdf, filetype="pdf") as document:
         page = document[0]

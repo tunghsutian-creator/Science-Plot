@@ -83,6 +83,7 @@ def view(study):
                     "before_size",
                     "after_size",
                     "change_kinds",
+                    "invariance_report",
                     "changes",
                     "layout_issues",
                     "soft_warnings",

@@ -65,7 +65,7 @@ def test_projected_endpoints_and_bends_match_native_pdf(tmp_path, stack):
 
 def test_vertex_outside_does_not_claim_line_is_missing(tmp_path):
     fig = _curve(tmp_path, "Strain,Tensile stress\n0,0\n1,8\n2,6\n3,10\n", "tensile_curve", y=1)
-    service.edit_target(fig, dict(target_id="axis:x", property="maximum", value=2))
+    service.edit_target(fig, dict(target_id="axis:main:x", property="maximum", value=2))
     service.fit(fig)
     args, nodes = _binding(compile_plot(fig))
     assert line_target(*args, 1, nodes)["status"] == "inside"
@@ -109,7 +109,7 @@ def test_log_segment_crosses_at_geometric_mean_without_bridging_gaps(tmp_path):
         line_only=True,
         y=1,
     )
-    service.edit_target(fig, dict(target_id="axis:x", property="maximum", value=10))
+    service.edit_target(fig, dict(target_id="axis:main:x", property="maximum", value=10))
     service.fit(fig)
     ir = compile_plot(fig)
     args, nodes = _binding(ir)
@@ -126,7 +126,7 @@ def test_log_segment_crosses_at_geometric_mean_without_bridging_gaps(tmp_path):
 
 def test_two_adjacent_crossings_use_nearest_entry_in_page_space(tmp_path):
     fig = _curve(tmp_path, "Strain,Tensile stress\n0,0\n4,8\n1,8\n", "tensile_curve", y=1)
-    service.edit_target(fig, dict(target_id="axis:x", property="maximum", value=2))
+    service.edit_target(fig, dict(target_id="axis:main:x", property="maximum", value=2))
     service.fit(fig)
     args, nodes = _binding(compile_plot(fig))
     # Both segments cross. The second is horizontal and enters closer to the vertex.

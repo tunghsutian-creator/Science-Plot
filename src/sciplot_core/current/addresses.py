@@ -1,0 +1,71 @@
+"""Stable authoring identities are independent of paint order and display labels."""
+
+import re
+
+from .project import digest
+
+
+def slug(raw):
+    raw = str(raw)
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")
+    if cleaned and cleaned == raw:
+        return cleaned
+    return (cleaned or "item") + "-" + digest(raw)[:10]
+
+
+def decorations(view):
+    used = set()
+    for item in view.get("decorations", []):
+        key = item.setdefault("id", item["type"] + "-" + digest(item)[:12])
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", key) or key in used:
+            raise ValueError("Give each decoration a distinct stable ID.")
+        used.add(key)
+
+
+def layer_key(layer, source, declared, siblings, dataset):
+    binding = layer["binding_id"]
+    if "statistic_role" in source:
+        name = "bars" if source["statistic_role"] == "summary" else "points"
+        return name + "-" + slug(source["sample_id"])
+    if binding in declared:
+        return declared[binding]
+    if not binding.startswith("source:"):
+        return binding
+    sample = source.get("specimen_id") or source.get("sample_id")
+    if (
+        sample
+        and sum((s.get("specimen_id") or s.get("sample_id")) == sample for s in siblings) == 1
+    ):
+        return slug(sample)
+    if len(siblings) == 1:
+        return "signal"
+    # Same table, sample and x/y can be used for several geometries.
+    identity = [
+        source.get(k)
+        for k in ("file", "sheet", "sample_id", "specimen_id", "link", "sample", "series_role")
+    ]
+    identity.append([m["type"] for m in layer["marks"]])
+    identity.append(dataset["provenance"]["sources"][0].get("column_indices"))
+    identity.append(layer["label"])
+    return (
+        slug(sample or source.get("sample") or layer["marks"][0]["type"])
+        + "-"
+        + digest(identity)[:10]
+    )
+
+
+def catalog(ast):
+    """Return live handles into a single declaration. Consumers copy before mutating."""
+    result = {"panel": {k: ast[k] for k in ("panel_size", "grid", "share_scales")}}
+    for view in ast["views"]:
+        key = view["id"]
+        result["view:" + key] = view
+        for obj in [*view["axes"].values(), *view["layers"]]:
+            if obj["id"] in result:
+                raise ValueError("Each layer and axis requires a unique semantic ID.")
+            result[obj["id"]] = obj
+        for d in view["decorations"]:
+            result[f"decoration:{key}:{d['id']}"] = d
+    for guide in ast["guides"].values():
+        result[guide["id"]] = guide
+    return result

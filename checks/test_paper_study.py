@@ -295,8 +295,9 @@ def test_profiles_use_all_measured_positions_and_log_each_sample(tmp_path):
     result = service.create(req)
     fig = project.read(path)[0]["figures"][0]
     ir = compile_plot(fig)
-    grid = ir["scalar_grids"]["mark:scalar"]
-    tiles = list(native_tiles("mark:scalar", grid))
+    (mark,) = ir["scalar_grids"]
+    grid = ir["scalar_grids"][mark]
+    tiles = list(native_tiles(mark, grid))
     assert [tile[1] for tile in tiles] == [[[1, 80, 4]], [[2, 70, 3]]]
     assert tiles[0][2] == {"xcent": [0, 0.35, 1], "yrange": (0.5, 1.5)}
     assert tiles[1][2] == {"xcent": [0, 0.75, 1], "yrange": (1.5, 2.5)}

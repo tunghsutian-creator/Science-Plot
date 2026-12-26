@@ -12,7 +12,7 @@ from sciplot_core.plot_grammar.views import bound_layers, sole_view
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.rendering_contract.projection import tint
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
-from . import themes
+from . import themes, addresses
 from .panel import set_size, set_presentation
 from .prepare import only_keys, archive_script, COLUMNS
 from .statistical_binding import statistical_view, check_box, check_stats
@@ -192,7 +192,7 @@ def _component(options, bindings, profiles, doc, cache, contract):
     return part
 
 
-def _qualify(view, scales, name, source_map, profiles, contract):
+def _qualify(view, scales, name, source_map, profiles, contract, declared, datasets):
     view["id"] = "view:" + name
     for scale in scales:
         old = scale["id"]
@@ -202,9 +202,14 @@ def _qualify(view, scales, name, source_map, profiles, contract):
                 a.update(id="axis:" + name + ":" + scale["dimension"], scale_id=scale["id"])
         for layer in view["layers"]:
             layer[scale["dimension"] + "_scale"] = scale["id"]
-    for layer in view["layers"]:
-        source = source_map[layer["dataset_id"]]
-        layer["id"] = "layer:" + name + ":" + layer["binding_id"]
+    siblings = [source_map[obj["dataset_id"]] for obj in view["layers"]]
+    for layer, source in zip(view["layers"], siblings, strict=True):
+        layer["id"] = (
+            "layer:"
+            + name
+            + ":"
+            + addresses.layer_key(layer, source, declared, siblings, datasets[layer["dataset_id"]])
+        )
         for field in ("sample_id", "specimen_id"):
             if field in source:
                 layer[field] = source[field]
@@ -381,8 +386,45 @@ def resolve_tables(bindings, doc, cache):
     return resolved, names
 
 
-def assemble_views(req, doc, cache):
-    from .figure import fit
+def grid_layout(views, cells, guides, grid, shared):
+    only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
+    rows = max(c["row"] + c["row_span"] for c in cells)
+    cols = max(c["column"] + c["column_span"] for c in cells)
+    for guide in guides:
+        if "cell" in guide:
+            rows = max(rows, guide["cell"]["row"] + 1)
+            cols = max(cols, guide["cell"]["column"] + 1)
+    resolve = []
+    for i, (a, b) in enumerate(combinations(views.values(), 2)):
+        policy = {}
+        for dim in "xy":
+            key = dim + "_scale"
+            policy[dim] = (
+                "shared"
+                if {layer[key] for layer in a["layers"]} == {layer[key] for layer in b["layers"]}
+                else "independent"
+            )
+        resolve.append(
+            dict(
+                id=f"resolve:{i}",
+                views=[a["id"], b["id"]],
+                legend="shared" if shared else "independent",
+                **policy,
+            )
+        )
+    return dict(
+        kind="grid",
+        cells=cells,
+        rows=rows,
+        columns=cols,
+        capabilities=["sparse", "spans"],
+        row_weights=grid.get("row_weights", [1] * rows),
+        column_weights=grid.get("column_weights", [1] * cols),
+        resolve=resolve,
+    )
+
+
+def bind_views(req, doc, cache):
 
     req = dict(req)
     req.pop("schema_version")
@@ -431,8 +473,14 @@ def assemble_views(req, doc, cache):
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
     queue = []
+    declared = {}
     for raw in req["views"]:
         item = dict(raw)
+        declared[item["id"]] = {
+            entry["binding_id"]: _id(entry.pop("id"))
+            for entry in item.get("layers", [])
+            if "id" in entry and not entry.get("role")
+        }
         axes = item.pop("axes")
         if axes:
             item["axis_layout"] = axes
@@ -571,27 +619,7 @@ def assemble_views(req, doc, cache):
                     raise ValueError("Inconsistent sample identity for one binding.")
             statistics.update(part.get("statistics", {}))
             local = part["spec"]["scales"]
-            if (
-                name == "main"
-                and all(k.startswith("source:") for k in part["datasets"])
-                and "layers" not in item
-            ):
-                for layer in view["layers"]:
-                    for key in ("sample_id", "specimen_id"):
-                        source = sources[layer["dataset_id"]]
-                        if key in source:
-                            layer[key] = source[key]
-                        if (
-                            key == "sample_id"
-                            and source.get(key) in profiles
-                            and "link" not in source
-                        ):
-                            profile = profiles[source[key]]
-                            layer["label"] = layer["legend"]["label"] = profile["legend_label"]
-                            for mark in layer["marks"]:
-                                mark["style"].update(_style(mark["type"], profile, contract))
-            else:
-                _qualify(view, local, name, sources, profiles, contract)
+            _qualify(view, local, name, sources, profiles, contract, declared[name], datasets)
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
             for axis in view["axes"]:
                 dim = axis["id"].split(":")[-1]
@@ -627,7 +655,7 @@ def assemble_views(req, doc, cache):
                     guide = deepcopy(part["spec"]["guides"][0])
                     guide["view_id"] = view["id"]
                 if name != "main" or not all(k.startswith("source:") for k in part["datasets"]):
-                    guide["id"] += ":" + name
+                    guide["id"] += "-" + name
                 guides.append(guide)
             views[name] = view
             parts[name] = part
@@ -658,42 +686,8 @@ def assemble_views(req, doc, cache):
     scales = _share(scales, views, groups)
     if "shared_legend" in req:
         guides.append(_guide(views, profiles, req["shared_legend"]))
-    only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
-    rows = max(c["row"] + c["row_span"] for c in cells)
-    cols = max(c["column"] + c["column_span"] for c in cells)
-    for guide in guides:
-        if "cell" in guide:
-            rows = max(rows, guide["cell"]["row"] + 1)
-            cols = max(cols, guide["cell"]["column"] + 1)
-    resolve = []
-    for i, (a, b) in enumerate(combinations(views.values(), 2)):
-        policy = {}
-        for dim in "xy":
-            key = dim + "_scale"
-            policy[dim] = (
-                "shared"
-                if {layer[key] for layer in a["layers"]} == {layer[key] for layer in b["layers"]}
-                else "independent"
-            )
-        resolve.append(
-            dict(
-                id=f"resolve:{i}",
-                views=[a["id"], b["id"]],
-                legend="shared" if "shared_legend" in req else "independent",
-                **policy,
-            )
-        )
     spec = dict(next(iter(parts.values()))["spec"])
-    composition = dict(
-        kind="grid",
-        cells=cells,
-        rows=rows,
-        columns=cols,
-        capabilities=["sparse", "spans"],
-        row_weights=grid.get("row_weights", [1] * rows),
-        column_weights=grid.get("column_weights", [1] * cols),
-        resolve=resolve,
-    )
+    composition = grid_layout(views, cells, guides, grid, "shared_legend" in req)
     spec.update(
         views=list(views.values()),
         scales=scales,
@@ -738,13 +732,24 @@ def assemble_views(req, doc, cache):
     lineage(fig, metadata)
     if "panel_size" in req:
         set_size(fig, req["panel_size"])
+    return fig, groups
+
+
+def assemble_views(req, doc, cache):
+    from .figure import fit
+
+    fig, groups = bind_views(req, doc, cache)
+    spec = fig["spec"]
     from sciplot_core.plot_layout.placements import candidates, resolve
 
     options = candidates(spec)
     for i, choice in enumerate(options):
         resolve(spec, choice)
         try:
-            fit(fig, auto_columns=len(views) == 1 and "legend_columns" not in req["views"][0])
+            fit(
+                fig,
+                auto_columns=len(spec["views"]) == 1 and "legend_columns" not in req["views"][0],
+            )
             fig["declaration"]["share_scales"] = deepcopy(groups)
             return fig
         except ValueError as exc:

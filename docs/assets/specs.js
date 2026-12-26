@@ -1794,15 +1794,10 @@ const requests = [
     "kind": "adjust",
     "edits": {
       "Fig1a": {
-        "s5.bar_opacity": 0.45,
-        "s7.bar_opacity": 0.45,
-        "s9.bar_opacity": 0.45,
-        "s11.bar_opacity": 0.45
+        "layer:bar:bars-*.bar.opacity": 0.45
       },
       "Fig2c": {
-        "s4.bar_opacity": 0.45,
-        "s6.bar_opacity": 0.45,
-        "s8.bar_opacity": 0.45
+        "layer:bar:bars-*.bar.opacity": 0.45
       }
     }
   },

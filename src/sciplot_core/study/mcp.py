@@ -55,7 +55,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, edits for adjust, refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Check soft_warnings.",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Check soft_warnings.",
         dict(
             kind=dict(
                 type="string",
@@ -82,6 +82,8 @@ TOOLS = [
             panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
             renames=dict(type="object", additionalProperties=STRING),
             edits=OBJECT,
+            patch=OBJECT,
+            ops=ROWS,
             grid_target=STRING,
             base_grid_hash=STRING,
             group=STRING,
@@ -341,6 +343,7 @@ def invoke(study, worker, op, args, server):
                 "layout_issues",
                 "soft_warnings",
                 "review_panels",
+                "invariance_report",
                 "renames",
                 "warnings",
             )

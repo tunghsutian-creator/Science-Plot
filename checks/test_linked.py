@@ -82,8 +82,8 @@ def test_hand_edits_cannot_break_shared_profile(linked):
     path, _, req = linked
     f = service.create(req)["figures"][0]
     for target, prop, value in [
-        ("axis:y", "label", "G″ (Pa)"),
-        ("axis:x", "label", "ω (rad/s) BAD"),
+        ("axis:main:y", "label", "G″ (Pa)"),
+        ("axis:main:x", "label", "ω (rad/s) BAD"),
         (f["series"][0]["target_id"], "style.point.marker", "circle"),
     ]:
         with pytest.raises(ValueError):

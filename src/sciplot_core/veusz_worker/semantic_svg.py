@@ -11,68 +11,128 @@ from sciplot_core.studio_core.svg_markers import serialize
 
 
 def groups(ir, names):
-    mapping = {}
-    marks = {}
-    detail = set()
-    ids = {}
+    """Join native widget paths to the audited identities, independently of paint order."""
+    marks, mapping, detail = {}, {}, set()
+    owners = {graph_path(v["id"]): v["id"] for v in ir["views"]}
+    guides = {g["id"]: g for g in ir["guides"]}
     for view in ir["views"]:
         for layer in view["layers"]:
-            if layer["role"] == "guide":
-                continue
-            raw = names.get(layer["dataset_id"], layer["label"])
-            if raw not in ids:
-                slug = re.sub(r"[^\w.-]+", "-", raw).strip("-") or "data"
-                name = "series-" + slug
-                if name in ids.values():
-                    name += f"-{len(ids) + 1}"
-                ids[raw] = name
+            target = layer["id"]
+            raw = layer.get("sample_id") or names.get(layer["dataset_id"], layer["label"])
+            slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(raw)).strip("-") or "data"
+            name = "Sample-" + slug if layer.get("sample_id") else target.split(":")[-1]
+            if layer["role"] == "guide" and target.startswith("layer:reference:"):
+                name, target = "annotations", target.replace("layer:reference:", "decoration:", 1)
             for m in layer["marks"]:
-                marks[m["id"]] = ids[raw]
+                label = {
+                    "bar": "bars",
+                    "errorbar": "errorbars",
+                    "band": "fit-envelope",
+                    "scalar_grid": "field",
+                }.get(m["type"], name)
+                marks[m["id"]] = (label, target, view["id"])
                 if (
                     m["type"] in {"segment", "polygon", "text"}
                     or layer["mappings"].keys() & {"group_id", "order"}
                     or "parts" in m
                 ):
                     detail.add(m["id"])
-    owners = {graph_path(p["view_id"]): p["view_id"] for p in ir["layout"]["panels"]}
     for node in drawing_plan(ir):
         path = node["path"]
-        semantic = node.get("mark_id", node.get("semantic_id"))
-        if node.get("role") in ("axis_grid", "axis_label", "tick_label") or node["type"] == "axis":
-            group = "axes"
-        elif node["type"] in {"svgfile", "imagefile"} or "/media_" in path:
-            group = "series-media"
-            detail.add(node["semantic_id"])
-        elif node["type"] == "image":
-            group = "series-field"
-        elif (
-            node.get("role") in {"colorbar", "legend"}
-            or node["type"] == "key"
-            or "/legend_" in path
-        ):
-            group = "legend"
-        elif node["type"] in ("document", "page", "graph") or path == "/page1/background":
-            group = "paper"
-        else:
-            group = marks.get(semantic, "guides")
-        if len(owners) > 1:
-            owner = node.get("view_id") or next(
-                (
-                    key
-                    for prefix, key in owners.items()
-                    if path == prefix or path.startswith(prefix + "/")
-                ),
-                None,
+        key = node.get("mark_id") or node.get("semantic_id", "")
+        owner = node.get("view_id") or next(
+            (v for p, v in owners.items() if path == p or path.startswith(p + "/")), None
+        )
+        target = owner or "panel"
+        name = "guides" if owner else "paper"
+        part = None
+        if node.get("decoration_target"):
+            target = node["decoration_target"]
+            owner = "view:" + target.split(":")[1]
+            name = "annotations"
+        elif node.get("role") == "colorbar":
+            name = "colorbar"
+            target = "guide:colorbar-" + owner[5:]
+        elif node["type"] == "image" and owner:
+            name = "field"
+            target = next(
+                obj["id"]
+                for v in ir["views"]
+                if v["id"] == owner
+                for obj in v["layers"]
+                if any(m["type"] == "scalar_grid" for m in obj["marks"])
             )
-            if owner:
-                group = owner.replace(":", "-") + "--" + group
-        if semantic in detail:
+        elif key in marks:
+            name, target, owner = marks[key]
+        elif node["type"] in {"svgfile", "imagefile"} or "/media_" in path:
+            name = "media"
+            layer = next(
+                (obj for v in ir["views"] if v["id"] == owner for obj in v["layers"]), None
+            )
+            if layer:
+                target = layer["id"]
+            detail.add(key)
+        elif (
+            key.startswith("axis:")
+            or node.get("role") in ("axis_grid", "axis_label", "tick_label")
+            or node["type"] == "axis"
+        ):
+            name = "axes"
+            if key.startswith("axis:"):
+                target = key.split(":tick:")[0]
+        elif (
+            key in guides
+            or node.get("role") in {"colorbar", "legend"}
+            or node["type"] == "key"
+            or "/legend" in path
+        ):
+            name = "colorbar" if node.get("role") == "colorbar" else "legend"
+            target = next(
+                (
+                    k
+                    for k, g in guides.items()
+                    if key.startswith(k) or g.get("view_id") == owner and g["type"] == name
+                ),
+                target,
+            )
+            if target in guides:
+                owner = guides[target].get("view_id", owner)
+        elif node["type"] == "graph":
+            name = "frame"
+        if key in detail:
             attrs = {
                 "data-" + k: str(node[k + "_id"]) for k in ("group", "ring") if k + "_id" in node
             }
-            group = (group, node["semantic_id"], path.rsplit("/", 1)[-1], attrs)
-        mapping[path] = group
+            part = (node.get("semantic_id", key), path.rsplit("/", 1)[-1], attrs)
+        if owner and len(owners) > 1:
+            name = owner.removeprefix("view:") + "__" + name
+        mapping[path] = (name, target.partition(":segment:")[0], owner, part)
     return mapping
+
+
+def view_metadata(ir):
+    panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
+    scales = {s["id"]: s for s in ir["scales"]}
+    result = {}
+    for view in ir["views"]:
+        key = view["id"]
+        if key not in panels:
+            continue
+        attrs = {
+            "data-view-id": key.removeprefix("view:").partition(":segment:")[0],
+            "data-target": key.partition(":segment:")[0],
+            "data-plot-mm": ",".join(map(str, panels[key]["plot_mm"])),
+        }
+        if not ({"coordinate", "media", "axis_break", "waterfall"} & view.keys()):
+            for axis in view["axes"]:
+                scale = scales[axis["scale_id"]]
+                dim = scale["dimension"]
+                attrs[f"data-{dim}-domain"] = ",".join(
+                    map(str, [*scale["domain"], scale["transform"]])
+                )
+                attrs[f"data-{dim}-direction"] = scale["direction"]
+        result[key] = attrs
+    return result
 
 
 def _flatten(element, attrs):
@@ -90,7 +150,7 @@ def _flatten(element, attrs):
         yield element
 
 
-def _document(raw, layers, mm, *, ordered=False):
+def _document(raw, layers, mm, *, metadata):
     source = ET.fromstring(raw)
     root = ET.Element(
         "svg",
@@ -123,14 +183,15 @@ def _document(raw, layers, mm, *, ordered=False):
     full = {f"url(#{el.get('id')})" for el in defs if el[0].get("d", "").startswith("m0,0l")}
     used = set()
     clips = {}
-    previous = None
     counts = {}
+
+    def unique(key):
+        counts[key] = counts.get(key, 0) + 1
+        return key if counts[key] == 1 else f"{key}--{counts[key]}"
+
+    previous = last_owner = container = None
     for record in drawing:
-        group = layers[int(record.attrib.pop("data-record"))]
-        subgroup = None
-        if isinstance(group, tuple):
-            group, semantic, part, attrs = group
-            subgroup = (semantic, part, attrs)
+        group, address, owner, subgroup = layers[int(record.attrib.pop("data-record"))]
         target = None
         for primitive in _flatten(record, {}):
             item = primitive
@@ -146,19 +207,32 @@ def _document(raw, layers, mm, *, ordered=False):
                         "stroke": "none",
                     },
                 )
-            if group not in targets or (ordered and group != previous and group != "paper"):
-                counts[group] = counts.get(group, 0) + 1
-                ident = group if counts[group] == 1 else f"{group}--{counts[group]}"
-                targets[group] = ET.SubElement(root, "g", id=ident)
-                if ident != group:
-                    targets[group].set("data-target", group)
-            previous = group
+            if owner != last_owner or container is None:
+                last_owner = owner
+                container = (
+                    ET.SubElement(root, "g", dict(metadata[owner], id=unique("view-" + owner[5:])))
+                    if owner in metadata
+                    else root
+                )
+            identity = (group, address, owner)
+            if identity != previous:
+                targets[group] = ET.SubElement(
+                    container, "g", {"id": unique(group), "data-target": address}
+                )
+                previous = identity
             parent = targets[group]
             if subgroup:
                 if target is None:
                     semantic, part, attrs = subgroup
                     target = ET.SubElement(
-                        parent, "g", {"id": "primitive-" + part, "data-mark": semantic, **attrs}
+                        parent,
+                        "g",
+                        {
+                            "id": unique("primitive-" + part),
+                            "data-mark": semantic,
+                            "data-target": address,
+                            **attrs,
+                        },
                     )
                 parent = target
             if clip := item.attrib.pop("clip-path", None):
@@ -208,7 +282,7 @@ def export(document, ir, names, path):
         # Each Veusz record begins at the same printer origin.
         engine.celement = svg_export.SVGElement(base, "g", f'data-record="{len(layers)}"')
         engine.oldstate = [None, None, None]
-        layers.append(mapping.get(state.widget.path, "guides"))
+        layers.append(mapping.get(state.widget.path, ("paper", "panel", None, None)))
         painter.save()
         state.record.play(painter)
         painter.restore()
@@ -224,7 +298,6 @@ def export(document, ir, names, path):
             output.getvalue(),
             layers,
             mm,
-            ordered=len(ir["views"]) > 1
-            or any(v.get("decorations") or v.get("contour") for v in ir["views"]),
+            metadata=view_metadata(ir),
         )
     )

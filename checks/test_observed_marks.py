@@ -9,7 +9,7 @@ from sciplot_core.current import project, service
 from sciplot_core.current.figure import build, compile_plot
 from sciplot_core.plot_backends.managed import Renderer
 
-KEY = "layer:response:0"
+KEY = "layer:main:signal"
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +49,7 @@ def test_adaptive_sharing_and_opt_in(tmp_path, renderer):
 
 @pytest.mark.parametrize("manual", [True, False])
 def test_square_bounds_against_actual_pdf(tmp_path, renderer, manual):
-    edits = [(KEY, "style.point.marker", "square"), ("axis:x", "maximum", 5)]
+    edits = [(KEY, "style.point.marker", "square"), ("axis:main:x", "maximum", 5)]
     if manual:
         edits.append((KEY, "style.point.every", 2))
     ir = figure(tmp_path, "1,1\n2,2\n3,3\n4,4\n5,5\n6,6", edits=edits)
@@ -112,7 +112,8 @@ def test_gap_includes_unrequested_layer_but_does_not_dump_it(tmp_path, renderer)
         project.new(),
         {},
     )
-    receipt = renderer.paint(compile_plot(fig), tmp_path, False, watch={KEY: [1]})
+    key = fig["spec"]["views"][0]["layers"][0]["id"]
+    receipt = renderer.paint(compile_plot(fig), tmp_path, False, watch={key: [1]})
     watched = receipt["publication_qa"]["watched"]
-    assert list(watched) == [KEY] and list(watched[KEY]) == ["1"]
-    assert watched[KEY]["1"]["gap_bound_mm"] < 0
+    assert list(watched) == [key] and list(watched[key]) == ["1"]
+    assert watched[key]["1"]["gap_bound_mm"] < 0

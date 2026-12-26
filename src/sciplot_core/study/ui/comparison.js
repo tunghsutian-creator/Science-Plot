@@ -30,22 +30,25 @@ function differences(info) {
     if (v==='minimal')return t('极简高对比')
     return html(v ?? t('默认'))
   }
-  const groups = new Map()
-  for (const {field,before,after} of info.changes) {
-    const part = field.match(/^s(\d+)\.(.+)$/)
-    const property = part ? part[2] : field
-    const key = JSON.stringify([property,before,after])
-    if (!groups.has(key)) groups.set(key,{property,before,after,series:[]})
-    if (part) groups.get(key).series.push(Number(part[1]))
-  }
-  const changes = [...groups.values()].map(({property,before,after,series}) => {
-    const name = names[property] || names[property.split('.').at(-1)] || property
-    series.sort((a,b)=>a-b)
-    const ids = series.length>2 && series.at(-1)-series[0]===series.length-1 ?
-      `S${series[0]}–S${series.at(-1)}` : series.map(i=>'S'+i).join(document.documentElement.lang==='en'?', ':'、')
-    return `<li><span>${html(name)} ${ids?`<small>${ids}</small>`:''}</span>
-      <div class="values"><del>${format(before)}</del>${icon('right')}<ins>${format(after)}</ins></div></li>`
+  const report=info.invariance_report
+  const changes=(report?.modified??info.changes).map(({field,target,property,before,after,delta_mm})=>{
+    const key=property||field
+    const name=names[key]||names[key.split('.').at(-1)]||key
+    const displacement=delta_mm?`<small>Δx ${delta_mm[0]} mm · Δy ${delta_mm[1]} mm</small>`:''
+    return `<li><span>${html(name)} <small>${html(target||field)}</small></span>
+      <div class="values"><del>${format(before)}</del>${icon('right')}<ins>${format(after)}</ins></div>${displacement}</li>`
   }).join('')
+  if(report){
+    const labels={main_view_data:t('主图数据一致'),untouched_axes_domains:t('其他坐标范围与刻度一致'),untouched_layers:t('其他图层一致'),untouched_views:t('其他视图位置一致'),plate_position:t('拼版位置一致')}
+    const checks=Object.entries(report.preserved).map(([k,ok])=>
+      `<li class="${ok?'confirmed':'warning'}">${ok?'✓':'△'} ${html(ok?labels[k]:t('需复核')+' · '+k)}</li>`).join('')
+    const warnings=report.unexpected_drift.map(x=>`<li class="warning">${t('联动变化')} · ${html(x.target)}</li>`).join('')
+    return `<div class="verification">
+      <section class="card"><strong>${t('本次修改明细')}</strong><ul class="change">${changes}</ul></section>
+      <section class="card"><strong>${t('未变项自动核验结果')}</strong><ul>${checks}${warnings}</ul>
+        <label class="row"><input type="checkbox" class="highlight-toggle">${t('高亮改动区域')}</label>
+      </section></div>`
+  }
   return changes ? `<details class="card parameters" ${info.before_size ? 'open' : ''}>
     <summary>${t('参数变化')}</summary><ul class="change">${changes}</ul></details>` : ''
 }
@@ -82,8 +85,11 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
     const size=info[side+'_size']
     const label=size&&!aligned(info)?' · '+sizes(size)+' mm':''
     const unit=geometry?` style="--mm-width:${(side==='before'?beforeMM:afterMM)[0]}"`:''
+    const report=info.invariance_report
+    const overlay=report&&side==='after'?`<svg aria-hidden="true" class="highlights" viewBox="0 0 ${report.panel_mm.join(' ')}">${report.highlight_boxes_mm.map(([x,y,w,h])=>
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`:''
     return `<figure${unit}><figcaption>${caption}${label}</figcaption>
-      ${size?`<img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
+      ${size?`<div class="proof-image"><img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :

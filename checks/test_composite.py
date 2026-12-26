@@ -91,7 +91,10 @@ def test_views_and_history(paper):
     handle(
         paper, dict(op="context", selected_panel="Fig1a", add_pin=dict(x=0.2, y=0.3, text="width"))
     )
-    p = handle(paper, dict(op="propose", kind="adjust", edits=dict(Fig1a={"s1.width": 1.42})))
+    p = handle(
+        paper,
+        dict(op="propose", kind="adjust", edits=dict(Fig1a={"layer:main:ref.line_width_pt": 1.42})),
+    )
     handle(paper, dict(op="accept", proposal_id=p["proposal_id"]))
     assert not handle(paper, dict(op="brief"))["context"]["panel_pins"]
     key = handle(paper, dict(op="history"))["history"][0]["id"]
@@ -202,14 +205,14 @@ def test_semantic_svg_and_pdf(paper):
             manifest["files"]["figures_svg/" + path.name] == sha256(path.read_bytes()).hexdigest()
         )
         svg = ET.parse(path)
-        ids = {g.get("id") for g in svg.findall("{*}g")}
-        prefix = "view-main--" if path.stem == "Fig1a" else ""
-        assert {prefix + "series-ref", prefix + "axes"} <= ids
+        ids = {g.get("id") for g in svg.findall(".//{*}g") if g.get("id")}
+        prefix = "main__" if path.stem == "Fig1a" else ""
+        assert {prefix + "Sample-ref", prefix + "axes"} <= ids
         if path.stem == "Fig1a":
-            assert any(i.startswith("view-main-zoom--series-") for i in ids)
-            assert any(i.startswith("view-main--") and i.endswith("guides") for i in ids)
+            assert any(i.startswith("main-zoom__Sample-") for i in ids)
+            assert any(i.startswith("main__") and i.endswith("guides") for i in ids)
         else:
-            assert {"legend", "series-test"} <= ids
+            assert {"legend", "Sample-test"} <= ids
         assert all(len(g) for g in svg.findall(".//{*}g"))
         assert all(p.get("d") for p in svg.findall(".//{*}path"))
         assert not svg.findall(".//{*}use")
@@ -232,8 +235,8 @@ def test_semantic_svg_and_pdf(paper):
                 ),
                 abs=0.01,
             )
-            group = "view-main--series-ref" if path.stem == "Fig1a" else "series-ref"
-            line = svg.find(f"./{{*}}g[@id='{group}']/{{*}}polyline")
+            group = "main__Sample-ref" if path.stem == "Fig1a" else "Sample-ref"
+            line = svg.find(f".//{{*}}g[@id='{group}']/{{*}}polyline")
             assert line is not None
             vertices = [tuple(map(float, p.split(","))) for p in line.get("points").split()]
             # Qt's translucent curve is a filled outline. The first outer edge

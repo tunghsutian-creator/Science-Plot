@@ -218,7 +218,7 @@ def test_cli_delivery_and_protocol(tmp_path):
         2,
         "tools/call",
         name="sciplot_panel_inspect",
-        arguments=dict(panel="Fig1a", watch=dict(s1=[{"i": 1}])),
+        arguments=dict(panel="Fig1a", watch={"layer:main:A": [{"i": 1}]}),
     )
     out = subprocess.check_output([cmd, "mcp", w.root], input=frame + body + b"\n")
     hdr, data = out.split(b"\r\n\r\n", 1)
@@ -230,7 +230,9 @@ def test_cli_delivery_and_protocol(tmp_path):
     assert [
         t["name"] for t in tools if t.get("_meta", {}).get("ui", {}).get("visibility") == ["app"]
     ] == ["sciplot_app"]
-    assert json.loads(data[size:])["result"]["structuredContent"]["watch"]["s1"] == [[1, 1, 5]]
+    assert json.loads(data[size:])["result"]["structuredContent"]["watch"]["layer:main:A"] == [
+        [1, 1, 5]
+    ]
 
 
 def test_revise_and_append(tmp_path):

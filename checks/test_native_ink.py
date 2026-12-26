@@ -80,4 +80,4 @@ def test_separate_bar_paths(tmp_path, native):
     assert ink.probe(mark, box) == "visible"
     assert ink.probe(mark, box, paths=[first]) == "visible"
     assert ink.probe(mark, box, paths=[second]) == "empty"
-    assert ink.probe("axis:x", box, paths=[first]) == "unknown"
+    assert ink.probe("axis:main:x", box, paths=[first]) == "unknown"

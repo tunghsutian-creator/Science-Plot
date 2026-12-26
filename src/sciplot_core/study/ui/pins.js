@@ -2,10 +2,36 @@ import { t } from './i18n.js'
 import { $ } from './common.js'
 
 export function pinLabel(target) {
-  const view=target?.match(/^view-(.+)--(series-.+|legend|axes|guides)$/)
-  if(view)return view[1]+' · '+pinLabel(view[2])
-  if(target?.startsWith('series-'))return target.slice(7)
-  return {legend:t('图例'),axes:t('坐标轴'),guides:t('辅助线'),inset:t('放大窗')}[target]||''
+  if(!target)return ''
+  const [kind,...segments]=target.split(':')
+  const label={axis:t('坐标轴'),decoration:t('辅助线'),guide:t('图例'),view:t('放大窗')}[kind]
+  return [label||kind,...segments].join(' · ')
+}
+
+export function locatePin(svg,element,x,y,width,height){
+  const at_mm=[x*width,y*height]
+  const target=element.closest('[data-target]')?.dataset.target||'panel'
+  const result={x,y,at_mm,target,text:''}
+  if(!svg)return result
+  const groups=[...svg.querySelectorAll('g[data-view-id]')]
+  const owner=element.closest('g[data-view-id]')
+  // The innermost plot wins over its parent when the click hits empty paper.
+  const hits=groups.map(g=>({g,rect:g.dataset.plotMm.split(',').map(Number)})).filter(({rect:[l,t,w,h]})=>at_mm[0]>=l&&at_mm[0]<=l+w&&at_mm[1]>=t&&at_mm[1]<=t+h)
+  const hit=hits.find(({g})=>g===owner)||hits.sort((a,b)=>a.rect[2]*a.rect[3]-b.rect[2]*b.rect[3])[0]
+  if(!hit)return result
+  const {g,rect:[l,t,w,h]}=hit
+  const d=g.dataset
+  if(target==='panel')result.target=d.target
+  if(!d.xDomain||!d.yDomain)return result
+  function inverse(axis,f){
+    const [a,b,scale]=d[axis+'Domain'].split(',')
+    if(d[axis+'Direction']==='descending')f=1-f
+    if(scale==='log')return Math.exp(Math.log(+a)*(1-f)+Math.log(+b)*f)
+    return (+a)*(1-f)+(+b)*f
+  }
+  const point={view_id:d.viewId,x:inverse('x',(at_mm[0]-l)/w),y:inverse('y',1-(at_mm[1]-t)/h)}
+  if(Number.isFinite(point.x)&&Number.isFinite(point.y))result.data_at=point
+  return result
 }
 
 // Markers move with the artwork. The editor stays at screen size, inside the viewport.
@@ -13,7 +39,7 @@ export function annotations(write) {
   const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
   const badge=$('#pin-target')
-  let panel, pins=[], active, focused, hide, located
+  let size, panel, pins=[], active, focused, hide, located
   function mode(on) {
     point.setAttribute('aria-pressed',on)
     frame.classList.toggle('pointing',on)
@@ -156,8 +182,8 @@ export function annotations(write) {
   function submit() {
     const value=text.value.trim()
     if(!value)return text.focus()
-    const {id,x,y,target}=active
-    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,text:value}})
+    const {id,x,y,target,at_mm,data_at}=active
+    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,at_mm,data_at,text:value}})
   }
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
@@ -169,7 +195,8 @@ export function annotations(write) {
   remove.onclick=()=>save({remove_pin:active.id})
   $('#cancel-pin').onclick=close
   point.onclick=()=>{close();mode(!frame.classList.contains('pointing'))}
-  function sync(name,rows) {
+  function sync(name,rows,dimensions) {
+    size=dimensions
     if(panel!==name){
       close()
       mode(false)
@@ -199,9 +226,7 @@ export function annotations(write) {
   function anchor(e) {
     if(!frame.classList.contains('pointing'))return close()
     const r=photo.getBoundingClientRect()
-    const group=e.target.closest('g:is([id^="view-"][id*="--series-"],[id^="view-"][id$="--axes"],[id^="view-"][id$="--guides"],[id^="view-"][id$="--legend"],[id^="series-"],#axes,#legend,#inset,[data-target])')
-    const target=group?.dataset.target||group?.id
-    open({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,target,text:''},true)
+    open(locatePin(photo.querySelector('svg'),e.target,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,...size),true)
   }
   function dismiss() {
     if(!active&&!frame.classList.contains('pointing'))return false

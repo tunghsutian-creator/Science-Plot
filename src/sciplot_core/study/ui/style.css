@@ -729,3 +729,16 @@ figcaption {margin-bottom:10px;font-weight:530}
   .slot.vacant span {font-size:11px}
 
 }
+
+.proof-image {position:relative}
+.proof-image .highlights {position:absolute;inset:var(--rail,0px) 0 0;width:100%;height:calc(100% - var(--rail,0px));display:none;pointer-events:none}
+.proof:has(.highlight-toggle:checked) .highlights {display:block}
+.highlights rect {stroke:#c24f11;fill:#ff8a322a;stroke-width:1.6px}
+.verification {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px}
+.verification section {min-width:0;overflow-wrap:anywhere;padding:16px}
+.verification ul {list-style:none;padding:0;line-height:1.7}
+.verification .change {max-height:22em;overflow:auto}
+.verification .confirmed {color:#197753}
+[data-theme=dark] .verification .confirmed {color:#8ee1ba}
+.verification .highlight-toggle {width:auto;accent-color:var(--accent)}
+@media(max-width:680px){.verification{grid-template-columns:1fr}}

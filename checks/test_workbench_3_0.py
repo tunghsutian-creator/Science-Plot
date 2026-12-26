@@ -308,7 +308,7 @@ def test_mcp_stdio_tools(paper):
             "tools/call",
             dict(
                 name="sciplot_panel_inspect",
-                arguments=dict(panel="Fig1b", watch=dict(s1=[{"i": 1}])),
+                arguments=dict(panel="Fig1b", watch={"layer:main:A": [{"i": 1}]}),
             ),
         ),
     ]
@@ -343,6 +343,9 @@ def test_mcp_stdio_tools(paper):
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)
     view, pending, impact, rules, info = [v["structuredContent"] for v in results]
     text, proposal, links, index, panel = [json.loads(v["content"][0]["text"]) for v in results]
+    resolved = text["context"]["panel_pins"]["Fig1a"][0]["resolved_target"]
+    assert resolved["target"] == "panel" and resolved["config"]["panel_size"] == "60x55"
+    pins["Fig1a"][0]["resolved_target"] = resolved
     assert text["context"]["panel_pins"] == pins
     assert text["context"]["panel_notes"] == {"Fig1a": "note"}
     assert text["generation"] == view["generation"]
@@ -356,7 +359,7 @@ def test_mcp_stdio_tools(paper):
     assert view["figure_count"] == 3 and pending["status"] == "pending"
     assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 49
     assert "multi_view" in {r["rule_id"] for r in rules["rules"]}
-    assert info["watch"]["s1"] == [[1, 1, 4]]
+    assert info["watch"]["layer:main:A"] == [[1, 1, 4]]
 
 
 def test_loopback_sse_and_external_proposal(paper):
@@ -671,8 +674,8 @@ def test_pin_contract_and_resolution(paper):
             edit(add_pin=dict(x=x, y=0, text="edge"))
     with pytest.raises(ValueError, match="target"):
         edit(add_pin=dict(x=0, y=1, text="edge", target="script"))
-    (pin,) = edit(add_pin=dict(x=0, y=1, text="edge", target="series-E2"))["Fig1b"]
-    assert pin["target"] == "series-E2"
+    (pin,) = edit(add_pin=dict(x=0, y=1, text="edge", target="panel"))["Fig1b"]
+    assert pin["target"] == "panel"
     assert pin["created_at"]
     assert edit(update_pin=dict(id=pin["id"], text="fix"))["Fig1b"] == [dict(pin, text="fix")]
     assert edit(remove_pin=pin["id"]) == {}
@@ -684,7 +687,9 @@ def test_pin_contract_and_resolution(paper):
     op(paper, "context", selected_panel="Fig1a", note="stay")
     proposal = op(paper, "propose", **ADJUST)
     op(paper, "reject", proposal_id=proposal["proposal_id"])
-    assert op(paper, "brief")["context"]["panel_pins"] == pins
+    current = op(paper, "brief")["context"]["panel_pins"]
+    assert current["Fig1b"][0].pop("resolved_target")["target"] == "panel"
+    assert current == pins
     proposal = op(paper, "propose", **ADJUST)
     assert op(paper, "accept", proposal_id=proposal["proposal_id"])["resolved_annotations"] == 2
     ctx = op(paper, "brief")["context"]
@@ -1067,8 +1072,8 @@ def test_exact_journal_tracks_reopen_and_export(paper):
         edits={
             "Fig1a": {
                 "panel.size": "89.375x54.75",
-                "panel.container": {"background": "transparent"},
-                "panel.axis_layout": {"x": {"ticks_visible": False}},
+                "view:main.container": {"background": "transparent"},
+                "axis:main:x.ticks_visible": False,
             }
         },
     )

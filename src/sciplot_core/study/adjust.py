@@ -1,0 +1,430 @@
+"""Copy-on-write PanelDeclaration transforms. Only new bindings may open a table."""
+
+from copy import deepcopy
+from fnmatch import fnmatchcase
+
+from sciplot_core.current import addresses, declaration, figure, panel, view_graph
+from sciplot_core.current.contracts import axis_policy, axis_title
+from sciplot_core.current.prepare import only_keys
+from sciplot_core.current.service import STYLES
+from sciplot_core.rendering_contract.quantities import catalog
+
+FROZEN = "Existing bindings and measured columns are frozen. Use revise or replace."
+STYLES_BY_NAME = {k.removeprefix("style."): v for k, v in STYLES.items()}
+STYLES_BY_NAME.update(
+    {key: (kind, key) for kind, key in STYLES.values() if kind in ("line", "point", "band")}
+)
+
+
+def operations(edits):
+    if isinstance(edits, dict):
+        if "target" in edits or "op" in edits:
+            edits = [edits]
+        else:
+            result = []
+            for key, value in edits.items():
+                address, dot, field = key.partition(".")
+                result.append(dict(target=address, set={field: value} if dot else value))
+            edits = result
+    if (
+        not isinstance(edits, list)
+        or not 1 <= len(edits) <= 100
+        or not all(isinstance(op, dict) for op in edits)
+    ):
+        raise ValueError("Provide 1 to 100 operations or a property dictionary.")
+    return edits
+
+
+def style(layer, key, value):
+    if key in {"visible", "z_order"}:
+        layer[key] = value
+        return
+    if key == "label":
+        layer["label"] = layer["legend"]["label"] = value
+        return
+    if key == "bar_panel_fraction":
+        if type(value) not in (int, float) or not 0 < value < 1:
+            raise ValueError("Use a positive fractional bar width below 1.")
+        for mark in layer["marks"]:
+            if mark["type"] == "bar":
+                slots = max(1, round(mark["width_data"] / mark["panel_fraction"]))
+                mark.update(
+                    panel_fraction=value,
+                    width_data=min(catalog()["bar_style"]["max_slot_fraction"], slots * value),
+                )
+                return
+    key = key.removeprefix("marks.").removeprefix("style.")
+    kind, prop = STYLES_BY_NAME.get(key, (None, None))
+    if key in {"fill_opacity", "fill_color", "border_width_pt", "border_color"}:
+        kind = next(
+            (
+                m["type"]
+                for m in layer["marks"]
+                if m["type"] in {"bar", "band", "polygon", "boxplot"}
+            ),
+            None,
+        )
+        prop = key
+    if key in {"line_opacity", "marker_opacity", "marker", "marker_fill_color"}:
+        kind = "line" if key == "line_opacity" else "point"
+        prop = key
+    for mark in layer["marks"]:
+        if mark["type"] != kind:
+            continue
+        if kind == "errorbar" and prop == "line_color":
+            mark.pop("auto_contrast", None)
+        if prop == "marker_thin_factor":
+            mark["style"].pop("marker_density", None)
+            if value == "auto":
+                mark["style"].update(marker_density="physical", marker_thin_factor=1)
+                return
+        mark["style"][prop] = value
+        return
+    raise ValueError(f"No matching mark property {key} on {layer['id']}.")
+
+
+def axis_change(ast, axis, key, value):
+    scale = next(s for s in ast["scales"] if s["id"] == axis["scale_id"])
+    if key == "limits":
+        if value == "auto":
+            scale["domain_rule"] = {k: dict(mode="auto") for k in ("minimum", "maximum")}
+        else:
+            view_graph._window([scale], {scale["dimension"]: value})
+    elif key in ("minimum", "maximum"):
+        if scale["domain_rule"].get("require_extent"):
+            raise ValueError("Edit the paired limits together.")
+        scale["domain_rule"][key] = (
+            dict(mode="auto") if value == "auto" else dict(mode="fixed", value=value)
+        )
+    elif key in ("padding", "phase_range_deg"):
+        axis_policy(scale, key, value)
+    elif key == "label":
+        axis["label"], runs = axis_title(scale, value)
+        axis.pop("label_lines", None)
+        axis.pop("label_runs", None)
+        if runs:
+            axis["label_runs"] = runs
+    elif key == "ticks":
+        if "tick_labels" in axis:
+            raise ValueError("The category tick list belongs to its input table.")
+        if value == "auto":
+            axis["ticks_mode"] = "automatic"
+        elif isinstance(value, list) and value and value == sorted(set(value)):
+            axis.update(ticks=value, ticks_mode="fixed")
+        else:
+            raise ValueError("Use increasing ticks or auto.")
+    elif key in {"visible", "label_visible", "ticks_visible", "tick_labels_visible"}:
+        axis[key] = value
+    else:
+        raise ValueError(f"Unsupported axis property {key}.")
+
+
+def assign(ast, target, obj, fields):
+    if not isinstance(fields, dict) or not fields:
+        raise ValueError("Supply nonempty properties in set.")
+    for key, value in fields.items():
+        first, _, rest = key.partition(".")
+        if (target.startswith("layer:") and first in {"y", "x_column", "z", "sheet"}) or first in {
+            "source",
+            "table",
+            "x",
+            "y_column",
+            "binding_id",
+            "bindings",
+            "dataset_id",
+            "mappings",
+            "columns",
+            "datasets",
+            "statistics",
+            "sample_id",
+            "derived",
+        }:
+            raise ValueError(FROZEN)
+        if target == "panel" and key in ("size", "panel_size"):
+            ast["panel_size"] = value
+        elif target == "panel" and key == "reference_lines":
+            view = ast["views"][0]
+            if len(ast["views"]) != 1:
+                raise ValueError("Address the decoration inside its view.")
+            panel.set_references({"spec": {"views": [view]}}, value)
+            view.setdefault("decorations", [])
+        elif target == "panel" and key == "grid":
+            only_keys(value, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
+            for k, v in value.items():
+                (ast["layout"] if k.endswith("_mm") else ast["grid"])[k] = v
+        elif target.startswith("axis:"):
+            axis_change(ast, obj, key, value)
+        elif target.startswith("layer:"):
+            style(obj, key, value)
+        elif target.startswith("view:") and first in {
+            "placement",
+            "container",
+            "axis_break",
+            "waterfall",
+            "aspect",
+        }:
+            if first == "placement" and (
+                key == "placement.box_mm" or isinstance(value, dict) and "box_mm" in value
+            ):
+                for k in ("anchor", "size_mm", "resolved_anchor", "box", "padding_mm"):
+                    obj["placement"].pop(k, None)
+            if rest:
+                obj.setdefault(first, {})[rest] = value
+            elif first == "placement":
+                obj[first].update(value)
+            elif value is None:
+                obj.pop(first, None)
+            else:
+                obj[first] = value
+        elif target.startswith("guide:") and key in {"visible", "location", "columns", "order"}:
+            if key == "order" and "members" in obj and set(value) == obj["members"].keys():
+                labels = {
+                    layer["sample_id"]: layer["id"]
+                    for v in ast["views"]
+                    for layer in v["layers"]
+                    if layer["id"] in obj["order"]
+                }
+                obj[key] = [labels[k] for k in value]
+            else:
+                obj[key] = value
+        elif target.startswith("decoration:") and key not in {"id", "type", "derived"}:
+            obj[key] = value
+        else:
+            raise ValueError(f"Unknown property {target}.{key}.")
+
+
+def component(study, doc, fig, raw, pending, cache):
+    """Bind only the explicit new source subset, without reopening accepted measurements."""
+    from .proposals import inputs
+
+    view = deepcopy(raw)
+    placement = view.pop("placement", {})
+    keys = view.get("bindings") or [entry["binding_id"] for entry in view.get("layers", [])]
+    if not keys or any(key not in pending for key in keys):
+        raise ValueError("Declare each new source with add_binding before adding its view.")
+    options = {k: deepcopy(pending[k]) for k in keys}
+    inputs(study, options)
+    profiles = {
+        k: {
+            p: v
+            for p, v in item.items()
+            if p in {"color", "bar_fill", "legend_label", "category_label"}
+        }
+        for k, item in fig["sample_contract"].items()
+    }
+    req = dict(
+        name=fig["name"],
+        panel_size=fig["declaration"]["panel_size"],
+        views=[view],
+        bindings=options,
+        samples=profiles,
+    )
+    bound, _ = view_graph.bind_views(declaration.normalize_panel(req, {}), doc, cache)
+    bound["spec"]["layout"].update(width_mm=bound["fixed_width_mm"], height_mm=bound["height_mm"])
+    ast = declaration.bind_declaration(bound)
+    for field in ("datasets", "bindings", "statistics"):
+        if bound[field].keys() & fig[field].keys():
+            raise ValueError(FROZEN)
+        fig[field].update(bound[field])
+    fig["sources"].extend(bound["sources"])
+    for k, v in bound["sample_contract"].items():
+        fig["sample_contract"].setdefault(k, v)
+    result = ast["views"][0]
+    if "parent_view" in placement:
+        result["placement"] = {**placement, "kind": "inset"}
+    else:
+        result["placement"].update(placement)
+    for key in keys:
+        pending.pop(key)
+    return ast
+
+
+def structure(ast, fig):
+    """Resolve membership and ownership after insertions and removals."""
+    views = {v["id"]: v for v in ast["views"]}
+    if not views or len(views) != len(ast["views"]):
+        raise ValueError("Each panel needs one or more uniquely named views.")
+    live = set()
+    cells = []
+    scales = set()
+    for v in views.values():
+        if not v["layers"]:
+            raise ValueError("Remove the view instead of its last layer.")
+        live.update(entry["dataset_id"] for entry in v["layers"])
+        v["bindings"] = list(
+            dict.fromkeys(view_graph.binding_key(layer["binding_id"]) for layer in v["layers"])
+        )
+        scales.update(a["scale_id"] for a in v["axes"].values())
+        pos = v["placement"]
+        if pos["kind"] == "root":
+            cells.append(pos)
+        elif pos["parent_view"] not in views:
+            raise ValueError("Remove dependent insets before their parent.")
+    if not cells:
+        raise ValueError("Keep a root view.")
+    keys = {view_graph.binding_key(k) for k in live}
+    for k in ("datasets", "statistics", "bindings"):
+        fig[k] = {
+            name: value for name, value in fig[k].items() if view_graph.binding_key(name) in keys
+        }
+    fig["sources"] = [s for s in fig["sources"] if s["dataset_id"] in fig["datasets"]]
+    ast["scales"] = [s for s in ast["scales"] if s["id"] in scales]
+    ast["share_scales"] = [g for g in ast["share_scales"] if set(g["views"]) <= views.keys()]
+    shared = False
+    for key, guide in list(ast["guides"].items()):
+        if guide.get("scope") == "figure":
+            shared = True
+            members = {}
+            for v in views.values():
+                for layer in v["layers"]:
+                    if (
+                        layer.get("visible", True)
+                        and layer["role"] != "media"
+                        and not any(m["type"] == "scalar_grid" for m in layer["marks"])
+                    ):
+                        members.setdefault(layer.get("sample_id"), []).append(layer["id"])
+            guide["members"] = members
+        elif guide.get("view_id", "")[5:] not in views:
+            del ast["guides"][key]
+            if key in ast["guide_order"]:
+                ast["guide_order"].remove(key)
+    grid = view_graph.grid_layout(
+        {k: dict(v, id="view:" + k) for k, v in views.items()},
+        cells,
+        ast["guides"].values(),
+        {},
+        shared,
+    )
+    for k in ("row_weights", "column_weights"):
+        if len(grid[k]) == len(ast["grid"][k]):
+            grid[k] = ast["grid"][k]
+    ast["grid"] = grid
+    fig["rule_id"] = ast["views"][0]["rule_id"] if len(views) == 1 else "multi_view"
+
+
+def apply(study, doc, base, edits, cache):
+    """Do not mutate a stored declaration or expose provisional bindings on failure."""
+    fig = deepcopy(base)
+    ast = fig["declaration"]
+    pending = {}
+    authorized = set()
+    structural = False
+    steps = operations(deepcopy(edits))
+    for op in steps:
+        action = op.get("op", "set")
+        target = op.get("target", "")
+        objects = addresses.catalog(ast)
+        if action == "add_binding":
+            key = view_graph._id(op["id"])
+            if key in pending or key in fig["bindings"]:
+                raise ValueError(FROZEN)
+            pending[key] = op["binding"]
+            authorized.add("binding:" + key)
+        elif action == "add_view":
+            new = component(study, doc, fig, op["view"], pending, cache)
+            ast["views"].extend(new["views"])
+            ast["scales"].extend(new["scales"])
+            ast["guides"].update(new["guides"])
+            ast["guide_order"].extend(new["guide_order"])
+            authorized.add("view:" + new["views"][0]["id"])
+            structural = True
+        elif action in ("remove_view", "remove_layer", "remove_decoration"):
+            expected = action.removeprefix("remove_")
+            if target not in objects or not target.startswith(expected + ":"):
+                raise ValueError("Unknown removal target.")
+            view = objects["view:" + target.split(":")[1]]
+            items = ast["views"] if expected == "view" else view[expected + "s"]
+            items.remove(objects[target])
+            authorized.add(target)
+            structural = True
+        elif action in ("add_decoration", "add_layer"):
+            if target not in objects or not target.startswith("view:"):
+                raise ValueError("Address a view for an insertion.")
+            view = objects[target]
+            if action == "add_decoration":
+                item = op["decoration"]
+                view["decorations"].append(item)
+                addresses.decorations(view)
+                authorized.add(f"decoration:{view['id']}:{item['id']}")
+            else:
+                item = op["layer"]
+                key = item["binding_id"]
+                if key in pending:
+                    raw = dict(id=view["id"], rule_id=view["rule_id"], layers=[item])
+                    if view["rule_id"] != "geometry":
+                        raw.pop("layers")
+                        raw["bindings"] = [key]
+                        raw["marks"] = item.get("marks", view["layers"][0]["marks"][0]["type"])
+                    part = component(study, doc, fig, raw, pending, cache)
+                    layer = part["views"][0]["layers"][0]
+                    for scale in part["scales"]:
+                        dim = scale["dimension"]
+                        other = next(
+                            s for s in ast["scales"] if s["id"] == view["axes"][dim]["scale_id"]
+                        )
+                        if any(scale[k] != other[k] for k in ("quantity", "unit", "transform")):
+                            raise ValueError("New layer does not match the existing axes.")
+                        layer[dim + "_scale"] = other["id"]
+                else:
+                    layer = deepcopy(
+                        next(
+                            (entry for entry in view["layers"] if entry["binding_id"] == key), None
+                        )
+                    )
+                    if layer is None:
+                        raise ValueError("Supply a new binding or a binding from this view.")
+                ident = f"layer:{view['id']}:" + view_graph._id(item.get("id", key))
+                if ident in objects:
+                    raise ValueError("Duplicate layer address.")
+                layer.update(
+                    id=ident,
+                    z_order=item.get(
+                        "z_order", max(entry["z_order"] for entry in view["layers"]) + 1
+                    ),
+                    visible=item.get("visible", True),
+                )
+                for index, mark in enumerate(layer["marks"]):
+                    mark["id"] = f"{ident}:{mark['type']}:{index}"
+                for field, value in item.get("set", {}).items():
+                    style(layer, field, value)
+                view["layers"].append(layer)
+                authorized.add(ident)
+                structural = True
+        elif action in ("set", "update_decoration"):
+            if target.startswith(("binding:", "dataset:")):
+                raise ValueError(FROZEN)
+            matches = [
+                k
+                for k in objects
+                if k == target
+                or target.startswith("layer:")
+                and "*" in target
+                and fnmatchcase(k, target)
+            ]
+            if not matches:
+                raise ValueError(f"Unknown target {target!r}.")
+            for key in matches:
+                assign(ast, key, objects[key], op["set"])
+                authorized.add(key)
+                structural |= key.startswith("layer:") and "visible" in op["set"]
+        else:
+            raise ValueError("Unknown adjust operation. Use revise or replace to rebind data.")
+    if pending:
+        raise ValueError("Each added binding must belong to a new layer or view.")
+    if structural:
+        structure(ast, fig)
+    spec = base["spec"]
+    fig["spec"] = declaration.compile_declaration(ast, fig["datasets"], spec["rendering_contract"])
+    if "resources" in spec:
+        fig["spec"]["resources"] = spec["resources"]
+    if "panel" in authorized and any(
+        {"size", "panel_size"} & op.get("set", {}).keys()
+        for op in steps
+        if op.get("target") == "panel"
+    ):
+        panel.set_size(fig, ast["panel_size"])
+    figure.fit(fig)
+    if fig == base:
+        raise ValueError("No change to review.")
+    fig["revision"] += 1
+    return fig, authorized

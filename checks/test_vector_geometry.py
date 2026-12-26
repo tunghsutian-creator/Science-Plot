@@ -212,7 +212,7 @@ def test_vector_style_replay(project):
         f = Study(project).document()[0]["figures"][0]
         assert token(f)["scientific_hash"] == token(original)["scientific_hash"]
         with Renderer() as worker:
-            assert b"series-" in previews.svg(Study(project), worker, "Fig1a")
+            assert b'data-target="layer:' in previews.svg(Study(project), worker, "Fig1a")
 
 
 def test_contour_color_range_is_display_only():

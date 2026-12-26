@@ -21,7 +21,7 @@ from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import composer, gc, history, lineage, previews, lifecycle
+from . import adjust, composer, gc, history, invariance, lineage, previews, lifecycle
 from .state import install, now, read
 
 
@@ -220,11 +220,16 @@ def draw(study, doc, gen, req, grid, paths, state):
         else:
             group["panels"].extend(f["name"] for f in added)
     elif kind == "adjust":
-        steps = [
-            dict(op="intent", **Panel(existing[name]).intent([edits]))
-            for name, edits in body["edits"].items()
-        ]
-        changes.prepare("revise", dict(steps=steps), doc, gen)
+        authorized = {}
+        cache = {}
+        for name, edits in body["edits"].items():
+            if name not in existing:
+                raise ValueError(f"Unknown panel {name}.")
+            updated, authorized[name] = adjust.apply(study, doc, existing[name], edits, cache)
+            doc["figures"][doc["figures"].index(existing[name])] = updated
+        changes.finalize(doc)
+        validate_grid(grid, doc)
+        return authorized
     elif kind == "revise":
         steps = body.get("steps", [body])
         for step in steps:
@@ -306,13 +311,13 @@ def properties(fig):
         result[prefix + "padding"] = scale["domain_rule"].get("padding")
     for guide in fig["spec"]["guides"]:
         for k in ("visible", "columns", "location", "order", "labels"):
-            result[guide["type"] + "." + k] = guide.get(k)
-    for i, layer in enumerate(Panel(fig).layers.values(), 1):
-        result[f"s{i}.label"] = layer["label"]
-        result[f"s{i}.n"] = len(fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"])
+            result[guide["id"] + "." + k] = guide.get(k)
+    for key, layer in panel.layers.items():
+        result[f"{key}.label"] = layer["label"]
+        result[f"{key}.n"] = len(fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"])
         for m in layer["marks"]:
             for k, v in m["style"].items():
-                result[f"s{i}.{m['type']}.{k}"] = v
+                result[f"{key}.{m['type']}.{k}"] = v
     return result
 
 
@@ -456,6 +461,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     doc, grid = rebuild[0] if rebuild else deepcopy(base), deepcopy(state["grid"])
     paths = {k: v["path"] for k, v in state["tables"].items()}
     if req["kind"] == "adjust":
+        req = deepcopy(req)
+        body = req.get("request", req)
+        if body.keys() & {"panel", "ops", "patch"}:
+            if "edits" in body or "panel" not in body or len(body.keys() & {"ops", "patch"}) != 1:
+                raise ValueError("Use edits or one panel and ops/patch.")
+            body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
         proposal_fields("adjust", req.get("request", req))
         check_locks(state, req.get("request", req)["edits"], grid)
     if req["kind"] == "rollback":
@@ -467,7 +478,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
-        draw(study, doc, gen, req, grid, paths, state)
+        authorized = draw(study, doc, gen, req, grid, paths, state)
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
     moves = lifecycle.renames(base, doc)
     pending = external_stats.pending(doc)
@@ -665,6 +676,17 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 receipt=receipt,
                 warnings=receipt["warnings"],
             )
+            if req["kind"] == "adjust":
+                report = invariance.proof(
+                    prev, f, authorized[name], state["grid"], grid, old_image, image
+                )
+                record.setdefault("invariance_report", {})[name] = report
+                if report["unexpected_drift"]:
+                    record["warnings"].append(
+                        dict(
+                            code="unexpected_drift", panel=name, message=f"{name} · 请复核联动变化"
+                        )
+                    )
         seal = project.digest(record)[:32]
         key = record["proposal_id"] = renew["proposal_id"] if renew else seal
         (folder / "proposal.json").write_bytes(project.encode(record))

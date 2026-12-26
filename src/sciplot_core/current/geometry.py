@@ -398,9 +398,9 @@ def dependencies(fig):
         if "derived" in binding["input"]:
             yield key, binding["input"], None
     for view in fig["spec"]["views"]:
-        for i, item in enumerate(view.get("decorations", [])):
+        for item in view.get("decorations", []):
             if "derived" in item:
-                yield f"{view['id']}:decoration:{i}", item, view
+                yield f"decoration:{view['id'][5:]}:{item['id']}", item, view
 
 
 def lineage(fig, freeze=None, *, reviews=None):

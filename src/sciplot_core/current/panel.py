@@ -122,14 +122,17 @@ def set_references(fig, lines):
             raise ValueError("Each reference needs axis x or y and a finite coordinate.")
         other.append(dict(_LINE, type="rule", **line))
     if other:
+        from .addresses import decorations
+
         view["decorations"] = other
+        decorations(view)
     else:
         view.pop("decorations", None)
 
 
 def references(fig):
     return [
-        {k: v for k, v in item.items() if k != "type"}
+        {k: v for k, v in item.items() if k not in {"type", "id"}}
         for view in fig["spec"]["views"]
         for item in view.get("decorations", [])
         if item["type"] == "rule"
@@ -153,7 +156,7 @@ def render_rules(fig):
             if line["type"] != "rule":
                 continue
             axis, value = line["axis"], line["value"]
-            key = f"reference:{view['id']}:{i}"
+            key = f"reference:{view['id'][5:]}:{line.get('id', i)}"
             style = {k: line.get(k, v) for k, v in _LINE.items()}
             layers.append(
                 dict(

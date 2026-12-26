@@ -3,6 +3,7 @@
 from copy import deepcopy
 from typing import Any
 
+from . import addresses
 from .contracts import rule_for
 from .prepare import COLUMNS, only_keys
 from .panel import panel_size
@@ -97,6 +98,7 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
             pos.setdefault("kind", "inset")
         view.setdefault("axes", view.pop("axis_layout", {}))
         view.setdefault("decorations", [])
+        addresses.decorations(view)
         if "layers" in view:
             if "bindings" in view or not isinstance(view["layers"], list):
                 raise ValueError("Declare either layers or a list of binding IDs.")
@@ -163,6 +165,7 @@ def bind_declaration(fig, definition=None):
         )
         v["axes"] = {scales[a["scale_id"]]["dimension"]: a for a in v["axes"]}
         v.setdefault("decorations", [])
+        addresses.decorations(v)
         views.append(v)
     result = dict(
         schema_version=4,
@@ -179,7 +182,27 @@ def bind_declaration(fig, definition=None):
         layout=deepcopy(spec["layout"]),
         theme=deepcopy(spec["theme"]),
     )
+    for view in views:
+        for field in color_fields(view):
+            key = "colorbar-" + view["id"]
+            result["guides"][key] = dict(
+                id="guide:" + key,
+                type="colorbar",
+                view_id="view:" + view["id"],
+                visible=field.pop("colorbar_visible", True),
+                location=field.pop("colorbar_location", "right"),
+            )
+    addresses.catalog(result)
     return result
+
+
+def color_fields(view):
+    if "contour" in view:
+        yield view["contour"]
+    for layer in view["layers"]:
+        for mark in layer["marks"]:
+            if mark["type"] == "scalar_grid":
+                yield mark
 
 
 def compile_declaration(declaration: PanelDeclaration, frozen_datasets, contract):
@@ -194,6 +217,14 @@ def compile_declaration(declaration: PanelDeclaration, frozen_datasets, contract
     views = ast["views"]
     cells = []
     for view in views:
+        for field in color_fields(view):
+            guide = ast["guides"]["colorbar-" + view["id"]]
+            if not guide["visible"]:
+                field["colorbar_visible"] = False
+            if guide["location"] != "right":
+                if field is view.get("contour"):
+                    raise ValueError("A continuous contour key occupies the full right edge.")
+                field["colorbar_location"] = guide["location"]
         view["id"] = "view:" + view["id"]
         view.pop("bindings")
         view["axes"] = list(view["axes"].values())

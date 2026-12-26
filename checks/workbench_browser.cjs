@@ -132,7 +132,7 @@ async function checkPinLink(host,edit){
   const more=host.locator('[data-more=S1a]')
   assert.match(await more.innerText(),/另 1 条/)
   assert.equal(await host.locator('.pin-entry:visible').count(),1)
-  assert.match(await host.locator('.pin-label').first().innerText(),/E2/)
+  assert.match(await host.locator('.pin-label').first().innerText(),/signal/)
   await more.press('Enter')
   const pin=host.locator('details .pin-entry')
   await pin.waitFor()
@@ -142,7 +142,7 @@ async function checkPinLink(host,edit){
   await host.locator('.marker.active:focus').waitFor()
   assert.equal(await host.locator('.marker.active').textContent(),'2')
   assert.equal(await host.locator('#pin-text').inputValue(),current)
-  assert.equal(await host.locator('#pin-target').textContent(),'坐标轴')
+  assert.equal(await host.locator('#pin-target').textContent(),'坐标轴 · main · x')
   const card=await host.locator('#pin-form').boundingBox(), plot=await host.locator('#photo').boundingBox()
   assert(card.y>=plot.y+plot.height||card.x>=plot.x+plot.width||
     card.y+card.height<=plot.y||card.x+card.width<=plot.x)
@@ -473,14 +473,17 @@ async function transitionEdges(){
   }finally{pendingImage();pendingVector()}
   await p.waitForSelector('#photo svg[aria-label=Fig1d]')
   await p.click('#point')
-  const series=p.locator('#photo svg g[id="view-detail--series-Trace"] polyline').first()
+  const series=p.locator('#photo svg g[data-target="layer:detail:signal"] polyline').first()
   await series.waitFor()
   const pt=await series.boundingBox()
   await series.dispatchEvent('click',{clientX:pt.x+pt.width/2,clientY:pt.y+pt.height/2})
   await p.fill('#pin-text','核验放大窗')
   await p.press('#pin-text','Enter')
   await p.locator('#pin-form').waitFor({state:'hidden'})
-  assert.equal(study(root,'brief').context.panel_pins.Fig1d.at(-1).target,'view-detail--series-Trace')
+  const pin=study(root,'brief').context.panel_pins.Fig1d.at(-1)
+  assert.equal(pin.target,'layer:detail:signal')
+  assert.equal(pin.data_at.view_id,'detail')
+  assert(pin.at_mm.length===2 && Math.abs(pin.data_at.x-1.5)<.1 && Math.abs(pin.data_at.y-19)<1)
   await p.close()
   await stop()
 }
@@ -538,7 +541,7 @@ async function managedMedia(){
   try{
     await p.goto(url)
     await p.locator('.tile img').first().click()
-    const image=p.locator('#photo svg g[id="view-image--series-media"] image')
+    const image=p.locator('#photo svg g[data-target="layer:image:field"] image')
     await image.waitFor()
     assert.match(await image.evaluate(el=>el.href.baseVal),/^data:image\/png;base64,/)
     assert.match(await p.locator('#photo svg').textContent(),/10\s*µm/)
@@ -548,7 +551,7 @@ async function managedMedia(){
     await p.fill('#pin-text','检查标尺')
     await p.press('#pin-text','Enter')
     await p.locator('#pin-form').waitFor({state:'hidden'})
-    assert.equal(study(root,'brief').context.panel_pins.Fig1a.at(-1).target,'view-image--series-media')
+    assert.equal(study(root,'brief').context.panel_pins.Fig1a.at(-1).target,'layer:image:field')
     console.log('PASS: managed raster after source removal, scale and semantic pin')
   }finally{await p.close();await stop()}
 }
@@ -568,8 +571,8 @@ async function filteredGallery(){
   ]})
   const whole='second <b> & '+('long note '.repeat(24))+'end'
   study(root,'context',{selected_panel:'Fig2a',note:whole})
-  study(root,'context',{selected_panel:'S1a',add_pin:{x:.55,y:.31,target:'series-E2',text:'extra'}})
-  study(root,'context',{selected_panel:'S1a',add_pin:{x:.26,y:.85,target:'axes',text:'检查横轴单位'}})
+  study(root,'context',{selected_panel:'S1a',add_pin:{x:.55,y:.31,target:'layer:main:signal',text:'extra'}})
+  study(root,'context',{selected_panel:'S1a',add_pin:{x:.26,y:.85,target:'axis:main:x',text:'检查横轴单位'}})
   study(root,'context',{selected_panel:'Fig1b',note:'first',lock:'Fig1a'})
   await start(root)
   const p=await page()
@@ -869,6 +872,12 @@ async function physicalScale(){
     await p.selectOption('#choose',id)
     const pair=p.locator('.proof .both img')
     await pair.nth(1).waitFor()
+    const toggle=p.locator('.highlight-toggle').first()
+    assert(await p.locator('.verification .confirmed').count()>=2)
+    await toggle.check()
+    assert(await p.locator('.highlights rect').first().isVisible())
+    await toggle.uncheck()
+    assert(!await p.locator('.highlights rect').first().isVisible())
     for(const width of [1280,420]){
       await p.setViewportSize({width,height:860})
       const ratios=await pair.evaluateAll(async images=>{

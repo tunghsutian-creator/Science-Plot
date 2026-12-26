@@ -32,7 +32,7 @@ def test_bound_title_guards_creation_and_edit(tmp_path, value):
     path, req = make(tmp_path, y="g1")
     before = path.read_bytes()
     with pytest.raises(ValueError, match="Axis"):
-        service.intent(path, dict(req, target_id="axis:y", property="label", value=value))
+        service.intent(path, dict(req, target_id="axis:main:y", property="label", value=value))
     assert path.read_bytes() == before
 
 
@@ -59,7 +59,9 @@ def test_grouped_series_keep_identity(tmp_path):
     before = service.inspect(path)
 
     def rename(i, value):
-        return dict(target_id=f"layer:response:{i}", property="legend.label", value=value)
+        return dict(
+            target_id=before["series"][i]["target_id"], property="legend.label", value=value
+        )
 
     for changes in [
         [rename(0, " B ")],
@@ -105,7 +107,7 @@ def test_explicit_conversion_includes_intervals(tmp_path):
             path,
             dict(
                 req,
-                target_id="axis:y",
+                target_id="axis:main:y",
                 property="label",
                 value="Tensile strength (MPa)",
             ),
@@ -158,7 +160,7 @@ def test_mpa_to_gpa_requires_prepared_values(tmp_path):
             path,
             dict(
                 req,
-                target_id="axis:y",
+                target_id="axis:main:y",
                 property="label",
                 value="Tensile strength (GPa)",
             ),

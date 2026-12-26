@@ -108,7 +108,12 @@ def test_restore_more_columns(paper):
     update = run(paper, "rebuild")
     assert update["panels"] == ["Fig1b"]
     accept(paper, update)
-    assert run(paper, "inspect", panel="Fig1b", watch={"s1": [{"i": 1}]})["watch"]["s1"][0][-1] == 9
+    assert (
+        run(paper, "inspect", panel="Fig1b", watch={"layer:main:signal": [{"i": 1}]})["watch"][
+            "layer:main:signal"
+        ][0][-1]
+        == 9
+    )
 
 
 def test_equivalent_adjust(paper):
@@ -942,7 +947,10 @@ def test_new_binding_uses_only_reverified_table(paper):
     accept(paper, fresh)
     assert run(paper, "rebuild")["status"] == "current"
     assert (
-        run(paper, "inspect", panel="Fig1b", watch={"s1": [{"i": 1}]})["watch"]["s1"][0][-1] == 66
+        run(paper, "inspect", panel="Fig1b", watch={"layer:main:signal": [{"i": 1}]})["watch"][
+            "layer:main:signal"
+        ][0][-1]
+        == 66
     )
     assert run(paper, "export")["panels"] == 2
     source.write_text(INITIAL)

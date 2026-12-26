@@ -127,6 +127,6 @@ def test_linked_grid_uses_original_column_indices_and_actual_colorbar(tmp_path):
     out = brief(fig, request, doc)
     assert out["marks"] == "grid" and out["y"]["quantity"] == "category"
     assert [out["bindings"][0][k][0] for k in "xyz"] == [1, 0, 2]
-    assert out["z"]["label"] == compile_plot(fig)["scalar_grids"]["mark:scalar"]["z_label"]
+    assert out["z"]["label"] == next(iter(compile_plot(fig)["scalar_grids"].values()))["z_label"]
     assert out["z"]["quantity"] == "spatial_slope"
     assert "warnings" not in out
