@@ -39,7 +39,7 @@ async function tool(action,args={},target=paper) {
   }
   let data=await request(args)
   if(action==='context'&&data.completed)return tool('view',{},target)
-  if(!['view','pdf_view'].includes(action)||!data.next_cursor)return data
+  if(!['view','pdf_view','derivation'].includes(action)||!data.next_cursor)return data
   const parts=[data.fragment]
   while(data.next_cursor){
     data=await request({...args,view_cursor:data.next_cursor})
@@ -272,6 +272,8 @@ function openDetail(name,order=slides,destination) {
   }
 }
 const presentApp=lightbox({
+  provenance:args=>tool('derivation',args),
+  jump:name=>openDetail(name,study.grid.flatMap(g=>g.panels.map(p=>p.name))),
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
   async image(panel){
     const target=paper, request=transition, generation=study.generation, parts=[]

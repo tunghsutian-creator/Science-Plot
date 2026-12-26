@@ -1,7 +1,7 @@
 """Joint evidence from measured replicates and a separately prepared summary."""
 
 from itertools import pairwise
-from math import isclose
+from math import isclose, sqrt
 from statistics import mean, stdev
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
@@ -41,8 +41,12 @@ def _rows(options, fields, unit, cache):
 def check_stats(record):
     values = record["values"]
     n = record["n"]
-    if record["sd"] < 0:
-        raise ValueError("Sample SD cannot be negative.")
+    roles = record.keys() & {"sd", "sem"}
+    if len(roles) != 1:
+        raise ValueError("Declare exactly one of sd or sem.")
+    spread = roles.pop()
+    if record[spread] < 0:
+        raise ValueError("Sample SD or SEM cannot be negative.")
     if (
         type(n) is not int
         or n < 2
@@ -51,14 +55,17 @@ def check_stats(record):
         or len(record["specimens"]) != n
     ):
         raise ValueError("Require n distinct specimen IDs and at least two observations per group.")
-    for role, actual in (("mean", mean(values)), ("sd", stdev(values))):
+    for role, actual in (
+        ("mean", mean(values)),
+        (spread, stdev(values) / (sqrt(n) if spread == "sem" else 1)),
+    ):
         if not isclose(record[role], actual, rel_tol=1e-12, abs_tol=1e-14):
             raise ValueError(
-                f"{record['sample_id']} {role} does not match the full precision replicates."
+                f"{record['sample_id']} {role} does not match the full precision replicates. Expected {actual}, found {record[role]}."
             )
     for end, sign in (("low", -1), ("high", 1)):
-        if record[end] != record["mean"] + sign * record["sd"]:
-            raise ValueError(f"Expected full precision mean ± SD endpoint {end}.")
+        if record[end] != record["mean"] + sign * record[spread]:
+            raise ValueError(f"Expected full precision mean ± {spread.upper()} endpoint {end}.")
 
 
 def check_box(record, summary):
@@ -79,10 +86,11 @@ def join(binding, cache):
     unit = canonical_unit(binding["unit"])
     summary, replicates = binding["summary"], binding["replicates"]
     if (
-        not {"sample_id", "mean", "sd"} <= summary.keys()
+        not {"sample_id", "mean"} <= summary.keys()
+        or len(summary.keys() & {"sd", "sem"}) != 1
         or not {"sample_id", "specimen_id", "value"} <= replicates.keys()
     ):
-        raise ValueError("Bind sample_id, mean, sd, specimen_id and value explicitly.")
+        raise ValueError("Bind sample_id, mean, sd or sem, specimen_id and value explicitly.")
     if set(summary) & set(KEYS) != set(replicates) & set(KEYS) or ("low" in summary) != (
         "high" in summary
     ):
@@ -94,7 +102,9 @@ def join(binding, cache):
         return tuple(row.get(k) for k in KEYS)
 
     groups = {}
-    for table, cols, n, row in _rows(summary, ("mean", "sd", "n", "low", "high"), unit, cache):
+    for table, cols, n, row in _rows(
+        summary, ("mean", "sd", "sem", "n", "low", "high"), unit, cache
+    ):
         k = key(row)
         if k in groups:
             raise ValueError("Duplicate summary group.")
@@ -114,8 +124,9 @@ def join(binding, cache):
             rows=[],
             summary_row=n,
         )
-        row.setdefault("low", row["mean"] - row["sd"])
-        row.setdefault("high", row["mean"] + row["sd"])
+        spread = row.get("sd", row.get("sem"))
+        row.setdefault("low", row["mean"] - spread)
+        row.setdefault("high", row["mean"] + spread)
         groups[k] = row
         wide = table, cols
     for table, cols, n, row in _rows(replicates, ("specimen_id", "value"), unit, cache):

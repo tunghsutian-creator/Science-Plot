@@ -78,7 +78,9 @@ def panel_entries(fig):
             if record:
                 binding.update(
                     replicates=len(record["values"]),
-                    statistic=src.get("interval", link.get("statistic", "mean ± sample SD")),
+                    statistic="mean ± SEM"
+                    if "sem" in record
+                    else src.get("interval", link.get("statistic", "mean ± sample SD")),
                 )
                 if "review_with" in record:
                     binding["review_with"] = record["review_with"]

@@ -1258,11 +1258,62 @@ async function preferenceReview(){
   }
 }
 
+async function derivationReview(){
+  const root=path.join(tmp,'Evidence'), p=await page()
+  setup(root,'Evidence','Y')
+  const write=(file,body)=>{
+    fs.writeFileSync(path.join(root,file),body)
+    return require('node:crypto').createHash('sha256').update(body).digest('hex')
+  }
+  const script_sha256=write('scripts/verify.py','raise RuntimeError()\n')
+  const sha256=write('raw/test.csv','raw\n')
+  write('prepared/summary.csv','Sample,Mean (MPa),SD (MPa),n\nA,4,1,3\nB,7,2,3\n')
+  write('prepared/values.csv','Sample,ID,Value (MPa)\nA,A1,3\nA,A2,4\nA,A3,5\nB,B1,5\nB,B2,7\nB,B3,9\n')
+  write('prepared/summary.derivation.json',JSON.stringify({
+    schema_version:1,quantity:'Strength',unit:'MPa',script_id:'external',script_sha256,
+    raw_inputs:[{raw_id:'batch',sha256,path:'raw/test.csv'}],
+    method:{title:'External method',formula:'f(x)',parameters:{k:3}},
+    specimens:['A','B'].flatMap((sample_id,j)=>(j?[5,7,9]:[3,4,5]).map((value,i)=>({
+      sample_id,specimen_id:sample_id+(i+1),value,included:true,
+      window:{x_min:1,x_max:3,x_unit:'s'},trace_ref:{panel:'Fig1a',source:'prepared/in.csv'}}))),
+    excluded:[{sample_id:'A',specimen_id:'A0',reason:'slip <test>'}],
+    summaries:[{sample_id:'A',mean:4,sd:1,n:3,sem:1/Math.sqrt(3)},
+      {sample_id:'B',mean:7,sd:2,n:3,sem:2/Math.sqrt(3)}]
+  }))
+  study(root,'register',{raw:[{id:'batch',path:'raw/test.csv'}],
+    scripts:[{id:'external',path:'scripts/verify.py',inputs:['batch'],outputs:['prepared/summary.csv']}]})
+  const stats={quantity:'Strength',unit:'MPa',summary:{source:'prepared/summary.csv',sample_id:0,mean:1,sd:2,n:3},
+    replicates:{source:'prepared/values.csv',sample_id:0,specimen_id:1,value:2}}
+  const proposal=study(root,'propose',{kind:'create',figures:[{name:'Bars',panel_size:'90x55',
+    bindings:{stats},views:[{id:'main',rule_id:'categorical',bindings:['stats']}]}]})
+  study(root,'accept',{proposal_id:proposal.proposal_id})
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.click('[data-panel=Bars]')
+    await p.locator('#photo [data-target="layer:main:bars-A"]').first().click()
+    await p.waitForSelector('#evidence:visible')
+    const body=await p.innerText('#evidence')
+    for(const value of ['Mean ± SD, n = 3','A1','A3','1 – 3 s','slip <test>','f(x)','k = 3','哈希已核验'])
+      assert(body.includes(value),body)
+    assert(!body.includes('B1'))
+    await p.click('#evidence summary')
+    assert((await p.innerText('#evidence')).includes(sha256))
+    await p.click('#evidence section button')
+    await p.waitForFunction(()=>document.querySelector('#panel-title').textContent==='Fig1a')
+    assert(await p.locator('#evidence').isHidden())
+    const card=(await call('app',{paper:root,action:'derivation',panel:'Bars',target:'layer:main:bars-B'})).structuredContent
+    assert.equal(card.cards[0].summary.mean,7)
+    console.log('PASS: verified per-bar specimen card, method, exclusions, raw hash, source trace jump and MCP App')
+  }finally{await p.close();await stop()}
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await derivationReview()
   await panelLifecycle()
   await printAdvice()
   await managedMedia()

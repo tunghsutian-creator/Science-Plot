@@ -177,6 +177,7 @@ def unpack(blob):
                 "domain_contracts",
                 "style_origin",
                 "recipe_origin",
+                "derivations",
                 "fixed_width_mm",
             }
             != required
@@ -237,6 +238,10 @@ def unpack(blob):
         spec = fig["spec"]
         validate_declaration(fig)
         validate_graph(fig)
+        if "derivations" in fig:
+            from sciplot_core.study.derivation import validate
+
+            validate(fig)
         layout = spec["layout"]
         width, height = canvas_dimensions(
             {k: layout[k] for k in ("width_mm", "height_mm")}, spec["rendering_contract"]

@@ -1,4 +1,10 @@
 const english={
+  "计算与试样溯源":"Calculation and specimens",
+  "哈希已核验":"Hashes verified",
+  "证据已过期":"Stale evidence",
+  "剔除记录":"Exclusions",
+  "查看原始曲线":"View source trace",
+  "核验详情":"Verification details",
   "请核对新数据并重新提供标注":"Check the new data and supply fresh annotations",
   "个人偏好":"Personal preferences",
   "课题偏好":"Paper preferences",

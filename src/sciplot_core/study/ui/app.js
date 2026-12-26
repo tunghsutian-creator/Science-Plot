@@ -253,6 +253,17 @@ function figures() {
 }
 
 const present=lightbox({
+  async provenance({panel,target,base_generation}){
+    const params=new URLSearchParams({panel,target,v:base_generation,epoch:state.study_epoch})
+    const res=await fetch('/api/derivation?'+params)
+    const data=await res.json()
+    if(!res.ok)throw Error(data.message)
+    return data
+  },
+  jump:name=>{
+    slides=state.grid.flatMap(g=>g.panels.map(p=>p.name))
+    openPanel(name)
+  },
   files:true, write:context, report:notify, closed:closePanel, preview, canReturn:()=>!redrawGallery,
   image:async name=>{
     const query='?epoch='+state.study_epoch+'&v='+state.generation

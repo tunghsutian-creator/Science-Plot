@@ -183,6 +183,7 @@ TOOLS.extend(
                         "view",
                         "image",
                         "vector",
+                        "derivation",
                         "pdf_view",
                         "context",
                         "accept",
@@ -191,6 +192,7 @@ TOOLS.extend(
                     ]
                 ),
                 panel=STRING,
+                target=STRING,
                 viewport=dict(
                     type="array",
                     items=dict(type="integer", minimum=0, maximum=65536),
@@ -445,7 +447,7 @@ def call(path, worker, params, server=None):
     try:
         action = args["action"] if op == "app" else op
         if "view_cursor" in args:
-            if action not in ("view", "pdf_view"):
+            if action not in ("view", "pdf_view", "derivation"):
                 raise ValueError("Only a view can be resumed.")
             cursor = args.pop("view_cursor")
         study = bind_study(path, op, args, server)

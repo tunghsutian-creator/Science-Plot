@@ -503,6 +503,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
         authorized = draw(study, doc, gen, req, grid, paths, state)
+    from . import derivation
+
+    affected = compare(base, doc, restoring=req["kind"] == "rollback")
+    tables = lineage.tables(doc, paths)
+    evidence = derivation.freeze(study, state, base, doc, tables, affected, req["kind"])
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
     moves = lifecycle.renames(base, doc)
     pending = external_stats.pending(doc)
@@ -511,7 +516,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     check_locks(state, set(affected).union(reviews), grid)
     if doc == base and grid == state["grid"] and req["kind"] != "preference":
         raise ValueError("No change to review.")
-    tables = lineage.tables(doc, paths)
     added = {
         lineage.table_key(src)
         for f in doc["figures"]
@@ -620,6 +624,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         alternatives = lineage.alternatives(state, doc, tables, record["inputs"])
         if alternatives:
             record["equivalent_inputs"] = alternatives
+    record["inputs"].update(evidence)
     if grid != state["grid"] and req["kind"] in (
         "grid",
         "rollback",

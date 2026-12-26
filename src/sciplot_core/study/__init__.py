@@ -108,6 +108,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
         size = panel_size(f)
         return dict(
             name=name,
+            **({"has_derivation": True} if f.get("derivations") else {}),
             rule_id=f["rule_id"],
             panel_size=size,
             span=f["spec"]["layout"]["width_mm"] / 60,
@@ -186,6 +187,10 @@ def handle(path, request, *, renderer=None):
 
 def operate(study, request, renderer=None, *, interactive=False):
     op = request.get("op", "brief")
+    if op == "derivation":
+        from .derivation import cards
+
+        return cards(study, request["panel"], request["target"], request.get("base_generation"))
     if op == "panel_recipe":
         from . import recipes
 

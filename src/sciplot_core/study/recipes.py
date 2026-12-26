@@ -83,6 +83,7 @@ def slots(fig):
                                     "quantity",
                                     "mean",
                                     "sd",
+                                    "sem",
                                     "n",
                                     "low",
                                     "high",

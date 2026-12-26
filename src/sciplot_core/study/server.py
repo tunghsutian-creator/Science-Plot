@@ -297,6 +297,12 @@ class Handler(BaseHTTPRequestHandler):
         if "epoch" in query and query["epoch"] != [epoch]:
             raise project.Conflict("论文已切换，请刷新后重试。")
         (expected,) = query.get("v", [None])
+        if route == "/api/derivation":
+            from .derivation import cards
+
+            (panel,) = query["panel"]
+            (target,) = query["target"]
+            return self.send(200, encode_json_line(cards(w, panel, target, expected)))
         if route == "/api/source-data.xlsx":
             from .source_data import download
 

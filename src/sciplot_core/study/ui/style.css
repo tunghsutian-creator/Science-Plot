@@ -742,3 +742,20 @@ figcaption {margin-bottom:10px;font-weight:530}
 [data-theme=dark] .verification .confirmed {color:#8ee1ba}
 .verification .highlight-toggle {width:auto;accent-color:var(--accent)}
 @media(max-width:680px){.verification{grid-template-columns:1fr}}
+
+#evidence {
+  position:absolute; z-index:3; inset:74px 14px auto auto; width:min(360px,calc(100% - 28px));
+  max-height:calc(100% - 160px); overflow:auto; overscroll-behavior:contain;
+  border-radius:var(--panel); padding:14px 18px; background:var(--surface); overflow-wrap:anywhere
+}
+#evidence h3 {margin:0 auto 0 0}
+#evidence section {margin:10px 0; padding-top:10px; border-top:1px solid var(--line)}
+#evidence p {margin:4px 0 10px}
+#evidence table {width:100%; margin:8px 0 14px}
+#evidence th {text-align:left}
+#evidence td {text-align:right}
+#evidence summary {cursor:pointer}
+#evidence code {display:block; font-size:11px; margin-bottom:8px}
+#evidence .verified {color:var(--accent)}
+#evidence .stale {color:var(--alert)}
+#evidence section button {margin-top:12px}

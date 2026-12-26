@@ -1,7 +1,7 @@
 import { t, bindLabels } from './i18n.js'
 import { canvasView } from './vector.js'
 import { $, icon, url, blink } from './common.js'
-import { annotations } from './pins.js'
+import { annotations, locatePin } from './pins.js'
 
 function controls(files) {
   const button=(id,key,label)=>`<button type="button" id="${id}" title="${label}" aria-label="${label}">${icon(key)}</button>`
@@ -22,6 +22,7 @@ function controls(files) {
         <button class="save" aria-label="保存批注" title="保存批注">${icon('send')}</button></div>
     </div>
   </div>
+  <aside id="evidence" class="glass" aria-live="polite" hidden></aside>
   <div id="note-conflict" role="alert" hidden>
     <span></span><div class="row"><button id="keep-note">${t('采用对方批注')}</button><button id="replace-note">${t('保存我的修改')}</button></div>
   </div>
@@ -262,7 +263,94 @@ function viewerMotion(dialog,closed,canReturn) {
   return {open,enter,changed,leave,detach,beforeRedraw,closing:()=>!!visit?.closing}
 }
 
-export function lightbox({write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
+// Only accepted evidence for the currently visible SVG may populate this card.
+function evidencePanel(provenance,jump,report){
+  const card=$('#evidence'), photo=$('#photo')
+  let ticket=0, panel, start
+  function close(){
+    ticket++
+    const visible=!card.hidden
+    card.hidden=true
+    card.replaceChildren()
+    return visible
+  }
+  function add(parent,tag,value){
+    const node=document.createElement(tag)
+    node.textContent=value
+    parent.append(node)
+    return node
+  }
+  function display(item){
+    const body=add(card,'section','')
+    const s=item.summary, kind=item.error_definition
+    add(body,'strong',s.sample_id+' · Mean'+(kind?' ± '+kind:'')+', n = '+s.n)
+    add(body,'p',s.mean+(kind?' ± '+s[kind.toLowerCase()]:'')+' '+item.unit)
+    const table=add(body,'table','')
+    for(const r of item.specimens){
+      const row=add(table,'tr','')
+      add(row,'th',r.specimen_id)
+      add(row,'td',r.value)
+      const w=r.window
+      add(row,'td',w?w.x_min+' – '+w.x_max+' '+w.x_unit:'')
+    }
+    if(item.excluded.length){
+      add(body,'b',t('剔除记录'))
+      for(const r of item.excluded)add(body,'p',r.specimen_id+' · '+r.reason)
+    }
+    add(body,'b',item.method.title)
+    if(item.method.formula)add(body,'p',item.method.formula)
+    for(const [k,v] of Object.entries(item.method.parameters||{}))
+      add(body,'p',k+' = '+JSON.stringify(v))
+    const status=add(body,'p',item.verified?'✓ '+t('哈希已核验'):t('证据已过期')+' · '+item.stale.join(', '))
+    status.className=item.verified?'verified':'stale'
+    const details=add(body,'details','')
+    add(details,'summary',t('核验详情')+' · SHA-256')
+    for(const [key,value] of [[item.script_id,item.script_sha256],...item.raw_inputs.map(r=>[r.path,r.sha256]),
+      ['derivation.json',item.manifest_sha256],['Output',item.output_sha256]]){
+      add(details,'b',key)
+      add(details,'code',value)
+    }
+    for(const name of item.trace_panels){
+      add(body,'button',t('查看原始曲线')+' · '+name).onclick=()=>{close();jump(name)}
+    }
+  }
+  $('#point').addEventListener('click',close)
+  photo.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY,e.target]})
+  photo.addEventListener('click',async e=>{
+    close()
+    if(!panel?.has_derivation||$('#viewport').classList.contains('pointing'))return
+    if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
+    const el=start?.[2]||e.target, r=photo.getBoundingClientRect()
+    const hit=locatePin(photo.querySelector('svg'),el,(e.clientX-r.left)/r.width,
+      (e.clientY-r.top)/r.height,panel.width_mm,panel.height_mm)
+    const target=hit.target,id=ticket
+    if(!/^(layer|decoration):/.test(target))return
+    try{
+      let {cards}=await provenance({panel:panel.name,target,base_generation:panel.generation})
+      if(id!==ticket||!cards.length)return
+      if(hit.data_at&&target.startsWith('layer:')&&cards.length>1){
+        const distance=c=>Math.abs(c.x-hit.data_at.x)
+        cards=[cards.sort((a,b)=>distance(a)-distance(b))[0]]
+      }
+      const head=add(card,'div','')
+      head.className='row'
+      add(head,'h3',t('计算与试样溯源'))
+      const exit=add(head,'button','×')
+      exit.setAttribute('aria-label',t('关闭'))
+      exit.onclick=close
+      cards.forEach(display)
+      card.hidden=false
+      card.scrollTop=0
+      exit.focus({preventScroll:true})
+    }catch(err){if(id===ticket)report(err.message)}
+  })
+  return {close,sync(data,generation){
+    if(data.name!==panel?.name||generation!==panel?.generation)close()
+    panel={...data,generation}
+  }}
+}
+
+export function lightbox({provenance,jump,write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
@@ -273,7 +361,9 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
     return write({...data,base_generation:generation},done)
   }
   let name, revision, feedback, draftKey, savedNote
+  const evidence=evidencePanel(provenance,jump,report)
   const motion=viewerMotion(dialog,restore=>{
+    evidence.close()
     canvas.clear(true)
     revision=null
     if(restore)closed()
@@ -342,11 +432,11 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
   }
   dialog.oncancel=e=>{
     e.preventDefault()
-    if(!pins.dismiss())motion.leave()
+    if(!evidence.close()&&!pins.dismiss())motion.leave()
   }
   document.addEventListener('keydown',e=>{
     if(!dialog.open||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return
-    if(e.key==='Escape'&&pins.dismiss()){e.preventDefault();return}
+    if(e.key==='Escape'&&(evidence.close()||pins.dismiss())){e.preventDefault();return}
     if(e.target.matches('textarea,#note'))return
     const key=e.key.toLowerCase()
     if(key==='p'&&!e.repeat){
@@ -436,6 +526,7 @@ export function lightbox({write,step,image,report,closed,preview,canReturn=()=>t
     clear.hidden=!value
     compareNote()
     const dimensions=state.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+    evidence.sync(dimensions,generation)
     pins.sync(name,state.context.panel_pins[name]??[],[dimensions.width_mm,dimensions.height_mm])
     if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})
   }

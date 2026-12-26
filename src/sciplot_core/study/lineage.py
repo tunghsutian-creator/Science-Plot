@@ -41,8 +41,13 @@ def register(study, req):
                         inputs=inputs,
                         outputs=[str(p.relative_to(study.root)) for p in paths],
                     )
-                if state[key].get(name) != data:
-                    state[key][name] = data
+                before = state[key].get(name)
+                state[key][name] = data
+                if field == "scripts":
+                    from . import derivation
+
+                    derivation.register(study, state, name)
+                if before != data:
                     changed = True
         if changed:
             with study.publish():
@@ -87,6 +92,10 @@ def graph(state, doc):
         keys = {table_key(s) for s in f["sources"]}
         files = {bound[k]["path"] for k in keys}
         scripts = {k for k, v in state["scripts"].items() if files.intersection(v["outputs"])}
+        for e in f.get("derivations", {}).values():
+            scripts.update(
+                k for k, v in state["scripts"].items() if v["path"] == e["receipt"]["script"]
+            )
         raw = {name for key in scripts for name in state["scripts"][key]["inputs"]}
         reviews = {by_id[r["review_with"]["plot_id"]] for r in rows if "review_with" in r}
         from sciplot_core.current.themes import profiles
@@ -291,6 +300,9 @@ def detect_drift(study, state, doc, links, *, scanned=None):
                         **impact(state, links, {field: name}),
                     )
                 )
+    from . import derivation
+
+    drift.extend(derivation.drift(study, state, doc, links, scanned))
     for issue in external_stats.pending(doc):
         drift.append(
             dict(
@@ -310,6 +322,14 @@ def untracked(study, state, links):
         for group in (state["raw_files"], state["scripts"], links["tables"])
         for i in group.values()
     }
+    from .derivation import sidecar
+
+    known.update(sidecar(t["path"]) for t in links["tables"].values())
+    known.update(
+        e["manifest"]
+        for script in state["scripts"].values()
+        for e in script.get("derivations", {}).values()
+    )
     known.update(p for script in state["scripts"].values() for p in script["outputs"])
     return sorted(
         str(p.relative_to(study.root))

@@ -291,6 +291,7 @@ def token(figure):
                     for s in figure["sources"]
                 ],
                 figure["statistics"],
+                *([figure["derivations"]] if "derivations" in figure else []),
                 figure["bindings"],
                 figure["script"],
                 [[s["dimension"], s["quantity"], s["unit"]] for s in figure["spec"]["scales"]],
