@@ -122,7 +122,10 @@ def test_existing_v4_exports_refresh_sealed_svg_without_rewriting_project(tmp_pa
     state["submission_keys"]["figures/Fig1a"] = project.digest(
         [receipt["ir_hash"], receipt["pdf_sha256"]]
     )
-    install(study.meta, {study.state: state, path: old})
+    # These pre-link projects had only a private vector cache, no stable SVG.
+    live = tmp_path / "figures/Fig1a.svg"
+    assert live.exists()
+    install(study.meta, {study.state: state, path: old, live: None})
     assert previews.svg(study, None, "Fig1a", viewer=True) == old
     handle(tmp_path, dict(op="export"))
     assert (figures / "Fig1a.svg").read_bytes() == before

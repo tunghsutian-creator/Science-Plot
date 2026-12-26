@@ -6,6 +6,7 @@ from sciplot_core.current import feedback, figure, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.addresses import catalog
 from sciplot_core.rendering_contract.profiles import available
+from sciplot_core.rendering_contract.journals import profile as journal_profile
 from . import composer, history, lineage, plate_labels, preflight, previews, proposals, revisions
 from .inspection import inspect_panel, resolve_pins
 from .state import Study, read
@@ -138,6 +139,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             result["preferences"] = {"error": str(exc)}
         key = signature(state, gen, drift) if drift else None
         result.update(
+            single_mm=journal_profile(result["journal"])["single_mm"],
             rebuild_key=key,
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),
@@ -226,7 +228,16 @@ def operate(study, request, renderer=None, *, interactive=False):
         from sciplot_core.current.publication import worker
 
         with worker(renderer) as engine:
-            return dict(synced=len(previews.sync(study, engine)))
+            return dict(
+                synced=len(
+                    previews.sync(
+                        study,
+                        engine,
+                        restore=request.get("restore_outputs") is True,
+                        expected=request.get("base_generation"),
+                    )
+                )
+            )
     if op == "context":
         return study.focus(request)
     if op == "register":

@@ -12,6 +12,7 @@ from sciplot_core.current.contracts import validate_saved_units
 import re
 from sciplot_core.current.panel import panel_size
 from sciplot_core.studio_core.svg_markers import current, upgrade
+from sciplot_core.studio_core.svg_interop_audit import audit as audit_svg
 from .state import install, read
 from sciplot_core.plot_backends.managed import RendererPool
 
@@ -57,19 +58,36 @@ def pdf_path(study, doc, fig):
     return study.path("figures/" + _panel_slug(fig, doc) + ".pdf", "figures", exists=False)
 
 
+def svg_path(study, doc, fig) -> Path:
+    return study.path("figures/" + _panel_slug(fig, doc) + ".svg", "figures", exists=False)
+
+
+def link_bytes(path, receipt):
+    """A missing link can be recreated. Never adopt unreviewed artwork as the original."""
+    if not path.exists():
+        return None
+    raw = path.read_bytes()
+    fmt = path.suffix[1:]
+    if fmt == "svg" and SEAL_PREFIX in raw:
+        # v4 project archives exported the sealed cache entry.
+        content, _, _ = raw.rpartition(SEAL_PREFIX)
+        if receipt and raw == content + vector_seal(receipt, sha(content)):
+            raw = content
+    if sha(raw) != receipt.get(fmt + "_sha256"):
+        raise project.Conflict(
+            f"{path.stem} 的 {fmt.upper()} 已变化，请先另存外部手改稿，或在工作台恢复标准输出。 ({path.name})"
+        )
+    return raw
+
+
 def png(renderer, raw, fig):
     width, height = map(float, panel_size(fig).split("x"))
     return renderer.panel_png(raw, width, height)
 
 
-def cached(study, renderer, doc, fig, entry, repair):
-    path = pdf_path(study, doc, fig)
-    if not path.is_file():
-        return None
-    raw = path.read_bytes()
-    if sha(raw) != entry["pdf_sha256"]:
-        if not repair:
-            raise project.Conflict(f"{fig['name']} 的 PDF 已变化，请备份改稿后再同步。")
+def cached(study, renderer, doc, fig, entry):
+    raw = link_bytes(pdf_path(study, doc, fig), entry)
+    if raw is None:
         return None
     cache = study.meta / "cache" / (entry["pdf_sha256"] + ".png")
     image = cache.read_bytes() if cache.is_file() and not cache.is_symlink() else b""
@@ -77,19 +95,16 @@ def cached(study, renderer, doc, fig, entry, repair):
         image = png(renderer, raw, fig)
         if sha(image) != entry["png_sha256"]:
             raise ValueError("Check the PDF before regenerating its preview.")
-        if repair:
-            with study.locked():
-                install(study.meta, {cache: image})
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, repair=False):
+def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
     if entry and not (vector or tiff):
         if entry.get("binding") == project.digest(
             [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
         ):
             check_receipt(fig, entry)
-            if hit := cached(study, renderer, doc, fig, entry, repair):
+            if hit := cached(study, renderer, doc, fig, entry):
                 return hit
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, media, print_review
@@ -140,10 +155,10 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, rep
     return raw, image, evidence
 
 
-def sync(study, renderer):
+def sync(study, renderer, *, restore=False, expected=None):
     from . import gc
 
-    result = ensure(study, renderer, repair=True)
+    result = ensure(study, renderer, restore=restore, expected=expected)
     with study.locked():
         files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
         if files:
@@ -156,7 +171,7 @@ def batch(renderer, names, task):
         return RendererPool(renderer.workers).map(names, task, parent=renderer)
 
 
-def ensure(study, renderer, name=None, *, repair=False, expected=None):
+def ensure(study, renderer, name=None, *, restore=False, expected=None):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     if expected is not None and expected != gen:
@@ -164,33 +179,71 @@ def ensure(study, renderer, name=None, *, repair=False, expected=None):
     figures = panels(doc)
     names = [name] if name else list(figures)
 
+    watched = {}
+    receipts = state.get("renders", {})
+
     def one(worker, key):
-        return render(
-            study, doc, figures[key], worker, state.get("renders", {}).get(key), repair=repair
-        )
+        fig = figures[key]
+        entry = receipts.get(key, {})
+        pdf, svg = pdf_path(study, doc, fig), svg_path(study, doc, fig)
+        for link in (pdf, svg):
+            watched[link] = sha(link.read_bytes()) if link.exists() else None
+            if not restore or not entry.get(link.suffix[1:] + "_sha256"):
+                link_bytes(link, entry)
+        if entry and entry.get("binding") == project.digest(
+            [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
+        ):
+            check_receipt(fig, entry)
+            hit = (
+                cached(study, worker, doc, fig, entry)
+                if watched[pdf] == entry["pdf_sha256"]
+                else None
+            )
+            if hit:
+                sealed = read_vector(study, vector_path(study, entry), entry, persist=False)
+                if sealed:
+                    raw = sealed.rpartition(SEAL_PREFIX)[0]
+                    if sha(raw) == entry.get("svg_sha256"):
+                        return *hit, raw
+        with TemporaryDirectory(dir=study.meta) as folder:
+            target = Path(folder) / "figure.svg"
+            raw, image, evidence = render(study, doc, fig, worker, vector=target)
+            return raw, image, evidence, target.read_bytes()
 
     outputs = batch(renderer, names, one)
-    result = {}
-    updates = {}
-    files = {}
-    for key, (raw, image, evidence) in zip(names, outputs, strict=True):
-        if evidence is not state.get("renders", {}).get(key):
+    result, updates, files = {}, {}, {}
+    for key, (raw, image, evidence, svg) in zip(names, outputs, strict=True):
+        fig = figures[key]
+        if sha(svg) != evidence["svg_sha256"]:
+            raise project.Conflict("Unverified SVG.")
+        audit_svg(svg)
+        if evidence != receipts.get(key):
             updates[key] = evidence
-            files[pdf_path(study, doc, figures[key])] = raw
-            files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = image
+        pair = {pdf_path(study, doc, fig): raw, svg_path(study, doc, fig): svg}
+        for path, data in pair.items():
+            if watched[path] != sha(data):
+                files[path] = data
+        cache = study.path(f".sciplot/cache/{evidence['pdf_sha256']}.png", ".sciplot", exists=False)
+        for path, data in (
+            (cache, image),
+            (vector_path(study, evidence), svg + vector_seal(evidence, sha(svg))),
+        ):
+            if not path.exists() or path.read_bytes() != data:
+                files[path] = data
         result[key] = (raw, image)
-    if updates:
-        with study.locked():
-            if study.document()[1] != gen:
-                raise project.Conflict("Project changed. Request the current preview.")
+    if updates or files:
+        with study.locked(), study.publish():
             latest = read(study.state)
-            if not repair:
-                for key in updates:
-                    path = pdf_path(study, doc, figures[key])
-                    if path.exists() and path.read_bytes() != files[path]:
-                        raise project.Conflict(f"{key} 的 PDF 已变化，请备份改稿后再同步。")
-            latest.setdefault("renders", {}).update(updates)
-            install(study.meta, {**files, study.state: latest})
+            if study.document()[1] != gen or latest.get("renders", {}) != receipts:
+                raise project.Conflict("Project changed. Request the current preview.")
+            for link, digest in watched.items():
+                study.path(link, "figures", exists=False)
+                if (sha(link.read_bytes()) if link.exists() else None) != digest:
+                    raise project.Conflict(f"{link.name} changed during sync.")
+            if updates:
+                latest.setdefault("renders", {}).update(updates)
+                files[study.state] = latest
+            install(study.meta, files)
     return result
 
 
@@ -203,7 +256,7 @@ def preview(study, renderer, name, expected=None):
         if receipt:
             check_receipt(fig, receipt)
         if study.view:
-            if receipt and (hit := cached(study, renderer, doc, fig, receipt, False)):
+            if receipt and (hit := cached(study, renderer, doc, fig, receipt)):
                 return hit[1]
             raise project.Conflict(f"{name} 缺少已核验的历史预览，请恢复原始 PDF。")
         if receipt:

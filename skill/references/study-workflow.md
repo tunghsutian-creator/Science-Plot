@@ -98,7 +98,6 @@
 
 ## 外部计算证据
 峰值提取、积分、单位换算等交给课题外部脚本。为 prepared/summary.csv 同时写出 prepared/summary.derivation.json。先在 raw/ 保留原件，在 scripts/ 保存实际执行的脚本，再用 register 一并登记原件、脚本、inputs 和汇总表 outputs。脚本不由 SciPlot 运行。
-
 - 证据给 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs（每项含 raw_id、path、sha256）、method（title、formula、parameters）、specimens、excluded、summaries。摘要取文件实际字节的 SHA-256，推荐再给 output_sha256。可参考公开复现包的 scripts/summarize.py。
 - 每条试样含 sample_id、唯一 specimen_id、value、布尔 included。可附 window 的 x_min、x_max、x_unit 和 trace_ref 的 panel、source。剔除须给 reason。每组 summaries 提供 sample_id、n、mean、sd、sem。只计纳入试样，至少两条，SD 使用 n−1，SEM 使用 SD/√n。直接绑定上下界时默认 SD，其他口径显式给 error_definition 为 SEM 或 min_max。
 - 在灯箱点击柱子查看试样、剔除和哈希，Pin 模式另作批注。CLI 可发 `{"op":"derivation","panel":"Fig1a","target":"layer:bar:bars-A"}`。见 derivation_stale 时检查文件、重跑外部脚本、重新登记并提案复核，数据不变而仅证据变化也要 replace。证据自洽不能证明方法正确。
@@ -108,5 +107,6 @@
 按 figure_mapping 和 sample_dictionary 查正文、SI 的旧图号、名称和个别覆盖。按 quantitative_facts 查单位、n、error_definition、对照差值、pct_change 和 fold_change。不要把 point_count 当试样数。零基线不报比例。逐条复核 cross_panel_consistency、impacted_by_recent_updates 和 drift。正文、图注和表格由外部 AI 对读。
 
 ## 交付
+在工作台分图卡或灯箱复制 Illustrator 链接路径，用“置入 → 链接”引用 figures/ 下同名 PDF 或 SVG。采纳后原地更新，改名后需重新链接。旧工程用 `{"op":"sync"}` 补齐缺件。外部手改触发冲突时请先另存，只有用户明确选择“恢复标准输出”才会覆盖。用实体尺校准菜单中 50 mm 标尺，在灯箱和提案中切换“1:1 印刷”。
 确认已采纳版本、无漂移、无待复核统计。用 Study 的 `{"op":"export","formats":["pdf","svg","tiff"]}` 生成 exports/submission/。至少一种矢量格式，TIFF 为 300 dpi。核对 plates/、图号、单位与 Source Data.xlsx。单独导出用 source_data 和课题外未占用的绝对 output 路径。
 用 `{"op":"deliver","output_dir":"delivery","tiff":false}` 生成并复验整稿，保存 generation、verified 和 manifest_sha256。若已交付文件被编辑，保留改稿并换空目录。投稿只交审定图与源数据。internal/trace.xlsx、脚本、工程归档和审阅记录留在内部。

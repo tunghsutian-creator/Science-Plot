@@ -43,6 +43,7 @@ def resource():
         for k in (
             "i18n",
             "common",
+            "print",
             "gallery",
             "composer",
             "comparison",
@@ -118,6 +119,8 @@ def view(study):
         locked_panels=state["locked_panels"],
         grid=state["grid"],
         grid_hash=state["grid_hash"],
+        single_mm=state["single_mm"],
+        journal=state["journal"],
         initial_plate=state["initial_plate"],
         plate_label=state["plate_label"],
         reviews=reviews,

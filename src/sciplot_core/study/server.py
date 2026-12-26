@@ -40,6 +40,7 @@ STATIC = {
         for name in (
             "i18n",
             "common",
+            "print",
             "gallery",
             "app",
             "pins",
@@ -372,6 +373,19 @@ class Handler(BaseHTTPRequestHandler):
         match parts:
             case ["api", "recent", "remove"]:
                 return dict(recent=recent.papers(remove=data["path"]))
+            case ["api", "link"]:
+                if data["format"] not in ("pdf", "svg"):
+                    raise ValueError("Choose SVG or PDF.")
+                with study.locked():
+                    study.view_document(data["base_generation"])
+                    path = exports.reveal(study, "link_" + data["format"], data["panel"])
+                return dict(path=str(path))
+            case ["api", "sync"]:
+                req = dict(
+                    op="sync",
+                    base_generation=data["base_generation"],
+                    restore_outputs=data.get("restore_outputs") is True,
+                )
             case ["api", "reveal"]:
                 path = exports.reveal(study, data["target"], data.get("figure"))
                 command = ["/usr/bin/open"]
@@ -487,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = [unquote(s) for s in route[1:].split("/")]
         if parts in (
             ["api", "switch"],
+            ["api", "link"],
+            ["api", "sync"],
             ["api", "reveal"],
             ["api", "recent", "remove"],
         ) and self.headers.get_all("Origin") != [self.server.url]:

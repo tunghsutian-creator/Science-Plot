@@ -1,4 +1,5 @@
 import { t, bindLabels } from './i18n.js'
+import { linkMenu } from './print.js'
 import { canvasView } from './vector.js'
 import { $, icon, url, blink } from './common.js'
 import { annotations, locatePin } from './pins.js'
@@ -10,10 +11,10 @@ function controls(files) {
     ${button('point','pin','定点批注 (P)')}
     <button id="finalize" role="switch" aria-label="锁定定稿"></button>
     ${files?`<i class="divider"></i><a id="open-pdf" title="打开 PDF" aria-label="打开 PDF" target="_blank" rel="noopener">PDF</a>
-    <a id="get-svg" title="下载 SVG" aria-label="下载 SVG">SVG</a>`:''}
+    <a id="get-svg" title="下载 SVG" aria-label="下载 SVG">SVG</a>${linkMenu("")}`:''}
   </div>
   <div id="viewport">
-    <div id="photo"></div><div id="markers"></div>
+    <div id="photo"></div><div id="mm-guides" hidden></div><div id="markers"></div>
     <span id="image-loading" role="status" hidden><span data-label>正在加载图像…</span></span>
     <div id="pin-form" class="glass" hidden>
       <span id="pin-target" hidden></span>
@@ -32,6 +33,7 @@ function controls(files) {
     <div class="row magnification">
       <input id="zoom" type="range" min="100" max="400" step="any" value="100" aria-label="缩放">
       <button id="percent" aria-label="恢复 100%" title="恢复 100%">100%</button>
+      <button id="print-size" aria-pressed="false"><span data-label>1:1 印刷</span></button>
     </div>
     <div id="annotation" class="row">${icon('note')}<input id="note" aria-label="整图批注" placeholder="给 AI 留批注…" autocomplete="off" enterkeyhint="done">${button('clear-note','cross','清除整图批注')}</div>
   </div>`
@@ -500,6 +502,9 @@ export function lightbox({provenance,jump,write,step,image,report,closed,preview
     lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
     if(files){
+      const links=dialog.querySelector('.link-menu')
+      if(links.dataset.linkPanel!==name)links.open=false
+      links.dataset.linkPanel=name
       if(key!==revision?.key)$('#get-svg').hidden=true
       const query='?epoch='+state.study_epoch+'&v='+state.generation
       $('#open-pdf').href='/api/pdf/'+url(name)+'.pdf'+query
@@ -529,6 +534,7 @@ export function lightbox({provenance,jump,write,step,image,report,closed,preview
     clear.hidden=!value
     compareNote()
     const dimensions=state.grid.flatMap(g=>g.panels).find(p=>p.name===name)
+    canvas.physical(dimensions,state.single_mm,state.journal)
     evidence.sync(dimensions,generation)
     pins.sync(name,state.context.panel_pins[name]??[],[dimensions.width_mm,dimensions.height_mm])
     if(destination?.comment&&!destination.pin)note.focus({preventScroll:true})

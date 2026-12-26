@@ -342,7 +342,9 @@ def test_protect_external_pdf_during_view_and_accept(paper):
     with pytest.raises(project.Conflict, match="PDF"):
         accept(paper, change)
     assert file.read_bytes() == marked
-    assert run(paper, "sync")["synced"] == 1
+    with pytest.raises(project.Conflict, match="PDF"):
+        run(paper, "sync")
+    assert run(paper, "sync", restore_outputs=True)["synced"] == 1
     accept(paper, change)
 
 

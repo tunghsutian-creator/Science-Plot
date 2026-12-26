@@ -108,14 +108,16 @@ def reuse(study, base, previous, fig, state, worker, dest):
     """Check all three accepted artifacts before resealing the changed panel name."""
     receipt = state["renders"][previous["name"]]
     previews.check_receipt(previous, receipt)
-    cached = previews.cached(study, worker, base, previous, receipt, False)
-    vector = previews.read_vector(
-        study, previews.vector_path(study, receipt), receipt, persist=False, legacy=True
-    )
-    if not cached or not vector:
+    cached = previews.cached(study, worker, base, previous, receipt)
+    raw = previews.link_bytes(previews.svg_path(study, base, previous), receipt)
+    if raw is None:
+        vector = previews.read_vector(
+            study, previews.vector_path(study, receipt), receipt, persist=False, legacy=True
+        )
+        raw = vector.rpartition(previews.SEAL_PREFIX)[0] if vector else None
+    if not cached or not raw:
         raise project.Conflict("Missing verified panel artwork. Sync the panel before renaming.")
     pdf, png, _ = cached
-    raw = vector.rpartition(previews.SEAL_PREFIX)[0]
     if previews.sha(raw) != receipt.get("svg_sha256"):
         raise project.Conflict("SVG changed since review.")
     if not previews.current(raw):

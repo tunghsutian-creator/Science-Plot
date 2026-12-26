@@ -1,10 +1,12 @@
 import { t, reviewTitle } from './i18n.js'
+import { rulers } from './print.js'
 import {board,samePlateSize} from './composer.js'
 import { html, icon, sizes, url, printAdvice } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
   if (target.dataset.split) {
     splits.set(target.dataset.split,target.value)
+    target.parentElement.style.setProperty('--fraction',target.value/100)
     target.parentElement.style.setProperty('--split',target.value+'%')
   }
 })
@@ -68,12 +70,12 @@ export function setComparison(root,mode) {
 }
 function pair(mode,key,name,views,geometry='') {
   const value=splits.get(key)??50
-  return `<div class="compare ${mode==='both'?'both':'wipe'}" style="${geometry}--split:${value}%">
+  return `<div class="compare ${mode==='both'?'both':'wipe'}" style="${geometry}--fraction:${value/100};--split:${value}%">
     ${views}<i><span class="wipe-handle">${icon('slide')}</span></i>
     <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} ${t('卷帘分割位置')}">
   </div>`
 }
-function comparison(name, info, {key,title,mode,before,after,left=t('当前版'),right=t('新方案')}) {
+function comparison(name, info, {key,title,mode,before,after,paper,left=t('当前版'),right=t('新方案')}) {
   const dimensions=side=>info[side+'_size']?.split('x').map(Number)
   const beforeMM=dimensions('before'), afterMM=dimensions('after')
   let geometry=''
@@ -85,11 +87,13 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
     const size=info[side+'_size']
     const label=size&&!aligned(info)?' · '+sizes(size)+' mm':''
     const unit=geometry?` style="--mm-width:${(side==='before'?beforeMM:afterMM)[0]}"`:''
+    const [w,h]=dimensions(side)||[]
+    const guides=size&&paper?rulers(w,h,paper.single_mm,paper.journal):''
     const report=info.invariance_report
     const overlay=report&&side==='after'?`<svg aria-hidden="true" class="highlights" viewBox="0 0 ${report.panel_mm.join(' ')}">${report.highlight_boxes_mm.map(([x,y,w,h])=>
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`:''
     return `<figure${unit}><figcaption>${caption}${label}</figcaption>
-      ${size?`<div class="proof-image"><img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
+      ${size?`<div class="proof-image" style="--pw:${w};--ph:${h}"><img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}${guides}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :
@@ -103,6 +107,7 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
   return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
+    ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
     ${printAdvice([[name,info.soft_warnings]])}
     <div class="proof">${pair(mode,key,name,views,geometry)}${differences(info)}</div></section>`
 }
@@ -145,7 +150,7 @@ export function groupChange(p){
       <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
 }
 
-export function review(p,reviews,mode,feedback,spec) {
+export function review(p,reviews,mode,feedback,spec,paper) {
   if (!p) return `<section class="empty">${t('暂无待审方案')}</section>`
   const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = Object.entries(p.panels)
@@ -162,7 +167,7 @@ export function review(p,reviews,mode,feedback,spec) {
     ${groupChange(p)}
     ${plates.map(plate=>plateReview(plate,p,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
-      mode, title:p.title, key:p.proposal_id+n, left:baseLabel(p),
+      mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p),
       before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
       after:`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}

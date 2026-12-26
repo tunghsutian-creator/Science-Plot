@@ -1,4 +1,5 @@
 import { t, bindLabels, failure, withRestore } from './i18n.js'
+import { calibrate } from './print.js'
 import { menu, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
@@ -206,7 +207,7 @@ function render(focus = document.activeElement.dataset) {
     image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
   if (tab==='reviews') {
-    main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label)
+    main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label,state)
     paintBoard(main,(name,id,side)=>id ?
       `/api/proposal/${id}/${side}/${url(name)}.png` : preview(name),active()).catch(err=>notify(err.message))
   }
@@ -447,7 +448,36 @@ document.addEventListener('change',e => {
 })
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
-  if (!button || !state || button.disabled || viewer.contains(button)) return
+  if (!button || !state || button.disabled) return
+  if(button.dataset.link){
+    const holder=button.closest('.link-menu')
+    holder.open=false
+    const panel=holder.dataset.linkPanel,format=button.dataset.link
+    const base_generation=state.generation
+    if(format==='finder'){
+      api('reveal',{target:'link_svg',figure:panel,base_generation}).catch(err=>notify(err.message))
+    }else{
+      api('link',{panel,format,base_generation}).then(async ({path})=>{
+        try{await navigator.clipboard.writeText(path);notify(t('已复制链接路径')+' · '+format.toUpperCase())}
+        catch{prompt(t('复制 Illustrator 链接路径'),path)}
+      }).catch(err=>notify(err.message))
+    }
+    return
+  }
+  if(viewer.contains(button))return
+  if(button.id==='calibrate'){
+    $('#options').hidePopover()
+    return calibrate()
+  }
+  if(button.id==='restore-links'){
+    const base_generation=state.generation
+    if(!confirm(t('将恢复全部审定的 PDF 和 SVG，覆盖手改文件。请先另存手改稿。继续吗？')))return
+    return perform(button,async()=>{
+      $('#options').hidePopover()
+      await api('sync',{base_generation,restore_outputs:true})
+      return ()=>notify(t('已恢复标准输出'))
+    })
+  }
   const {action,tab:target,mode:next,panel:name,undo} = button.dataset
   if(button.dataset.preference)return perform(button,async()=>{
     $('#options').hidePopover()

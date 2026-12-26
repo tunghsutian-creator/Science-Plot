@@ -1,5 +1,6 @@
 import { t, bindLabels } from './i18n.js'
 import { $, html, icon, printAdvice } from './common.js'
+import { linkMenu } from './print.js'
 import { pinLabel } from './pins.js'
 
 function pinEntry(name,pin,index) {
@@ -22,7 +23,7 @@ function panelCard(p,state,anchor,src,list,expanded) {
   if(!list){
     const shortcut=annotated?`<button class="annotation-link" data-comment="${html(name)}"
       ${hasNote?'':`data-pin="${html(pins[0].id)}"`} aria-label="${html(name)} · ${hasNote?t('整图批注'):t('定点批注')}">${icon('note')}</button>`:''
-    return `<article class="panel-card">${tile}${shortcut}</article>`
+    return `<article class="panel-card">${tile}${shortcut}${state.study_epoch?linkMenu(name):""}</article>`
   }
   const whole=hasNote?`<button class="note-body" data-comment="${html(name)}">${html(note)}</button>`:''
   const extra=pins.length>1?`<details data-extra="${html(name)}" ${expanded?'open':''}>

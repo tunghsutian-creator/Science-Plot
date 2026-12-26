@@ -756,6 +756,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             prev, f = old.get(name), new.get(name)
             before = None
             if prev:
+                previews.link_bytes(
+                    previews.svg_path(study, base, prev), state.get("renders", {}).get(name, {})
+                )
                 before = previews.render(
                     study, base, prev, lane, state.get("renders", {}).get(name)
                 )[1]
@@ -924,12 +927,9 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     if actual != expected or lifecycle.renames(base, doc) != obj.get("renames", {}):
         raise ValueError("Changed panels do not match the review.")
     figures = previews.panels(doc)
-    old = previews.panels(base)
     for name, info in obj["panels"].items():
         if name not in figures:
-            path = previews.pdf_path(study, base, old[name])
             state.get("renders", {}).pop(name, None)
-            files[path] = None
             continue
         f = figures[name]
         evidence = info["receipt"]
@@ -948,9 +948,13 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
             raw = study.path(svg, ".sciplot").read_bytes()
             if previews.sha(raw) != evidence["svg_sha256"]:
                 raise project.Conflict("Reviewed artwork changed.")
+            previews.audit_svg(raw)
+            files[previews.svg_path(study, doc, f)] = raw
             files[previews.vector_path(study, evidence)] = raw + previews.vector_seal(
                 evidence, evidence["svg_sha256"]
             )
+        else:
+            raise project.Conflict("请重新预览包含 SVG 的提案。")
         state.setdefault("renders", {})[name] = evidence
     previous = None
     if "submission_hash" in obj:
@@ -961,25 +965,38 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
 
 
 def prepare_panel_files(study, state, base, doc, changed, files):
-    """Under the commit lock, verify replaced PDFs and carry over renamed panels."""
+    """Verify both originals before installing either. Resolve slug moves as a set."""
     old, new = previews.panels(base), previews.panels(doc)
-    for name in old.keys() | new.keys() if old.keys() != new.keys() else changed:
-        source = previews.pdf_path(study, base, old[name]) if name in old else None
-        target = previews.pdf_path(study, doc, new[name]) if name in new else None
-        if source == target and name not in changed:
-            continue
-        if target and target != source and target.exists():
-            raise project.Conflict(f"PDF already exists: {name}")
-        if source and source.exists():
-            raw = source.read_bytes()
-            if previews.sha(raw) != state.get("renders", {}).get(name, {}).get("pdf_sha256"):
-                raise project.Conflict(f"{name} 的 PDF 已变化，请备份改稿后再同步。")
-            if source != target:
+    for locate in (previews.pdf_path, previews.svg_path):
+        sources = {name: locate(study, base, f) for name, f in old.items()}
+        targets = {name: locate(study, doc, f) for name, f in new.items()}
+        owned = set(sources.values())
+        kept = set(targets.values())
+        if len(kept) != len(targets):
+            raise project.Conflict("Panel filenames collide.")
+        for name, source in sources.items():
+            target = targets.get(name)
+            if source == target and name not in changed:
+                continue
+            receipt = state.get("renders", {}).get(name, {})
+            raw = previews.link_bytes(source, receipt)
+            if source not in kept and raw is not None:
                 files[source] = None
             if target and target not in files:
+                if raw is None and locate is previews.svg_path and receipt.get("svg_sha256"):
+                    raw = previews.read_vector(
+                        study, previews.vector_path(study, receipt), receipt, persist=False
+                    )
+                    if raw:
+                        raw = raw.rpartition(previews.SEAL_PREFIX)[0]
+                        if previews.sha(raw) != receipt["svg_sha256"]:
+                            raise project.Conflict("Unverified SVG.")
+                if raw is None:
+                    raise project.Conflict(f"Missing {source.name}. Sync first.")
                 files[target] = raw
-        elif target and target not in files:
-            raise project.Conflict(f"Missing PDF: {name}")
+        for path in kept - owned:
+            if path.exists():
+                raise project.Conflict(f"{path.suffix[1:].upper()} already exists: {path.name}")
 
 
 def decide(study, key, *, accept, reason="", renderer=None, restore=False, interactive=False):

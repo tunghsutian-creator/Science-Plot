@@ -1,4 +1,13 @@
 const english={
+  "屏幕物理比例校准":"Calibrate print size",
+  "调整至两端刻线相距 50 mm。换屏或更改浏览器缩放后请重新核对。":"Adjust until the end marks are 50 mm apart. Recheck when changing displays or browser zoom.",
+  "保存校准":"Save calibration",
+  "复制 Illustrator 链接路径":"Copy Illustrator link path",
+  "已复制链接路径":"Link path copied",
+  "恢复标准输出":"Restore reviewed files",
+  "将恢复全部审定的 PDF 和 SVG，覆盖手改文件。请先另存手改稿。继续吗？":"Restore all approved PDFs and SVGs? Save external edits elsewhere first. They will be overwritten.",
+  "已恢复标准输出":"Reviewed files restored",
+  "1:1 印刷":"1:1 Print",
   "待改意见":"Revision Queue",
   "复制 AI 返修指令":"Copy AI Prompt",
   "已复制 AI 返修指令":"AI prompt copied",

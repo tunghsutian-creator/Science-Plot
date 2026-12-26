@@ -1,4 +1,5 @@
 import { t } from './i18n.js'
+import { printScale, rulers } from './print.js'
 import { $ } from './common.js'
 
 // Admit only the semantic writer's drawing vocabulary into the live document.
@@ -118,28 +119,49 @@ export function canvasView(step,pins,onZoom) {
   const frame=$('#viewport'), photo=$('#photo'), markers=$('#markers')
   const slider=$('#zoom'), percent=$('#percent')
   const swipe=paging(frame,step)
-  let scale=1,x=0,y=0,drag,gesture,snap,pdf
+  let scale=1,x=0,y=0,drag,gesture,snap,pdf,dimensions,printing=false
+  const guides=$('#mm-guides'), printButton=$('#print-size')
+  function printMode(active){
+    printing=active
+    printButton.setAttribute('aria-pressed',active)
+    guides.hidden=!active
+    frame.classList.toggle('physical',active)
+    percent.hidden=active
+    slider.disabled=active
+  }
+  printButton.onclick=()=>{
+    const active=!printing
+    onZoom()
+    zoom(1)
+    printMode(active)
+    x=y=0
+    paint()
+  }
   const clamp=(n,b)=>Math.max(-b,Math.min(n,b))
   function paint(rect) {
     const child=photo.firstElementChild
     const box=pdf || child?.viewBox?.baseVal || (child instanceof HTMLCanvasElement && child)
     if(!box?.width||!box.height)return
     const frameBox=rect||frame.getBoundingClientRect()
-    const {width,height,left,top}=scale===1?pins.area(frameBox.width,frameBox.height,box.width/box.height):
+    const {width,height,left,top}=scale===1&&!printing?pins.area(frameBox.width,frameBox.height,box.width/box.height):
       {width:frameBox.width,height:frameBox.height,left:0,top:0}
     if(!width||!height)return
     const fit=Math.min(width/box.width,height/box.height)
-    const w=box.width*fit, h=box.height*fit
-    x=clamp(x,w*(scale-1)/2)
-    y=clamp(y,h*(scale-1)/2)
+    const pxPerMm=printScale()*96/25.4
+    const w=printing?dimensions.width_mm*pxPerMm:box.width*fit
+    const h=printing?dimensions.height_mm*pxPerMm:box.height*fit
+    x=clamp(x,printing?Math.max(0,(w-width)/2+48):w*(scale-1)/2)
+    y=clamp(y,printing?Math.max(0,(h-height)/2+48):h*(scale-1)/2)
     const px=left+(width-w*scale)/2+x, py=top+(height-h*scale)/2+y
     const bounds={width:w*scale+'px',height:h*scale+'px',left:px+'px',top:py+'px'}
     pdf?.update(px,py,w*scale,h*scale,frameBox)
+    if(printing)Object.assign(guides.style,bounds)
     Object.assign(photo.style,bounds)
     Object.assign(markers.style,bounds)
     pins.place()
   }
   function zoom(value,event) {
+    printMode(false)
     clearTimeout(snap)
     const next=Math.max(1,Math.min(4,value))
     const box=frame.getBoundingClientRect()
@@ -175,7 +197,7 @@ export function canvasView(step,pins,onZoom) {
       if(dy)pinch(scale*Math.exp(-dy*.01),e)
       return
     }
-    if(scale>1){
+    if(scale>1||printing){
       x-=dx
       y-=dy
       return paint()
@@ -190,7 +212,7 @@ export function canvasView(step,pins,onZoom) {
     if(scale<=1.05+Number.EPSILON)zoom(1)
   })
   photo.onpointerdown=e=>{
-    if(e.button||!e.isPrimary||frame.classList.contains('pointing')||scale===1)return
+    if(e.button||!e.isPrimary||frame.classList.contains('pointing')||scale===1&&!printing)return
     photo.setPointerCapture(e.pointerId)
     drag={x,y,left:e.clientX,top:e.clientY}
   }
@@ -209,6 +231,11 @@ export function canvasView(step,pins,onZoom) {
   observer.observe(frame)
   observer.observe($('#pin-form'))
   return {
+    physical(panel,column,journal){
+      dimensions=panel
+      guides.innerHTML=rulers(panel.width_mm,panel.height_mm,column,journal)
+      if(printing)paint()
+    },
     clear(closed=false){
       if(closed)swipe.reset()
       else swipe.settle()

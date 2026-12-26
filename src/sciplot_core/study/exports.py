@@ -74,6 +74,14 @@ def submitted_page(study, state, stem, signature):
 
 def reveal(study, target, stem=None):
     state = read(study.state)
+    if target in ("link_pdf", "link_svg"):
+        doc, _ = study.document()
+        fig = previews.panels(doc)[stem]
+        locate = previews.svg_path if target == "link_svg" else previews.pdf_path
+        path = locate(study, doc, fig)
+        if previews.link_bytes(path, state["renders"][stem]) is None:
+            raise project.Conflict(f"Missing {path.name}. Sync first.")
+        return path
     if target in ("delivery", "delivery/figures", "figures"):
         folder = study.root / target
         if folder.resolve() != folder or not folder.is_dir():
@@ -446,7 +454,10 @@ class Publication:
             for path in sorted(self.files):
                 stem, _, fmt = path.rpartition(".")
                 dest = f"figures/{native[stem]}.{fmt}" if stem in native else path
-                z.writestr(dest, self.get(path))
+                payload = self.get(path)
+                if stem in native and fmt == "svg" and previews.SEAL_PREFIX in payload:
+                    payload = payload.rpartition(previews.SEAL_PREFIX)[0]
+                z.writestr(dest, payload)
         return buf.getvalue()
 
 

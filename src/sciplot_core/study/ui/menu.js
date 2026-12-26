@@ -56,6 +56,8 @@ export function menu(state) {
     <div class="select"><select id="style-preset" aria-label="${t('切换出版风格')}" title="${t('预览全稿风格')}">
     ${state.styles.map(style=>`<option value="${html(style)}" ${style===state.theme?'selected':''}>${html(({default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比'),composition:t('紧凑拼版')})[style]??style)}</option>`).join('')}
     </select>${icon('down')}</div></div>
+  <button id="calibrate">${icon('slide')}${t('屏幕物理比例校准')}</button>
+  <button id="restore-links">${icon('undo')}${t('恢复标准输出')}</button>
   ${preferenceMenu(state)}
   <div class="row between preset"><span>${t('语言')}</span>
     <div class="select">${languagePicker()}${icon('down')}</div></div>

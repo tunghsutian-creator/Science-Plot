@@ -176,7 +176,7 @@ async function renderApp(ticket) {
       const image=async side=>info[side+'_size']?await imageFor(name,proposal_id,side):''
       const [before,after]=await Promise.all([image('before'),image('after')])
       if(ticket!==epoch)return
-      body+=comparison(name,info,{title:r.title,key:proposal_id+name,mode:layout,left:baseLabel(r),before,after})
+      body+=comparison(name,info,{paper:study,title:r.title,key:proposal_id+name,mode:layout,left:baseLabel(r),before,after})
     }else if(!r.plates.length&&!r.before_grid&&!r.preference){
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
