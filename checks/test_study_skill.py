@@ -13,9 +13,13 @@ SKILL = Path(__file__).resolve().parents[1] / "skill"
 def test_study_only_routes():
     root = SKILL / "SKILL.md"
     files = [root, *sorted((SKILL / "references").glob("*.md"))]
-    assert [f.name for f in files[1:]] == ["figure-authoring.md", "study-workflow.md"]
-    assert len(root.read_text().splitlines()) <= 25
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 280
+    assert [f.name for f in files[1:]] == [
+        "figure-authoring.md",
+        "preprocessing-recipes.md",
+        "study-workflow.md",
+    ]
+    assert len(root.read_text().splitlines()) <= 18
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 360
     for file in files:
         body = file.read_text()
         assert not re.search(
@@ -26,7 +30,7 @@ def test_study_only_routes():
             assert (file.parent / link.split("#")[0]).is_file()
         for snippet in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", body, re.S):
             json.loads(snippet)
-    workflow = files[2].read_text()
+    workflow = files[-1].read_text()
     tool = next(s for s in mcp.TOOLS if s["name"] == "sciplot_study_propose")
     kinds = tool["inputSchema"]["properties"]["kind"]["enum"]
     from jsonschema import Draft202012Validator
@@ -42,6 +46,8 @@ def test_study_only_routes():
             schema.validate(req)
     assert len(kinds) == 9 and all(f'"kind":"{k}"' in workflow for k in kinds)
     assert "112.5" in root.read_text()
+    assert root.read_text().count("references/preprocessing-recipes.md") == 1
+    assert "preprocessing-recipes.md" in root.read_text().splitlines()[-1]
     for term in (
         "derivation.json",
         "sciplot_manuscript_ledger",

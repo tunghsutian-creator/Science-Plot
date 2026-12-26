@@ -13,4 +13,4 @@ description: Use SciPlot Study to prepare, revise, review and deliver scientific
 4. 检查预览与警告，交给用户在 MCP App 或 `sciplot serve <目录>` 审定。不得代为采纳、解锁或直接改工程。
 5. 外部汇总附同名 `<stem>.derivation.json`，按试样核验 SD 或 SEM。交稿前用 `sciplot_manuscript_ledger` 对读图号和数值。
 
-[工作流、提案与投稿](references/study-workflow.md) · [建图语法与图元](references/figure-authoring.md)
+[工作流、提案与投稿](references/study-workflow.md) · [建图语法与图元](references/figure-authoring.md) · 仅写外部脚本与 .derivation.json 时读[预处理范式](references/preprocessing-recipes.md)
