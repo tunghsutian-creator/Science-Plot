@@ -1,8 +1,8 @@
-# SciPlot 当前工程架构
+# SciPlot 7.0.0 工程架构
 
 ## 一条日常路径
 
-外部 AI 读取原始文件并写下可复跑的处理脚本。输入给程序的表格已经有绘图所需的数值、列、单位、分组、上下界或统计量。AI 选择图种并明确字段。程序检查数据和单位、应用绘图契约、编译图形，再安全写入单个工程。日后重开和导出均从工程读取数据。
+每个任务从 Study 开始。外部 AI 保留原始文件、可复跑的处理脚本和带单位的表格，先读课题摘要或初始化目录，再通过 MCP 或 `sciplot study` 提案。工作台和 MCP App 共享审定步骤。用户采纳后才写入课题，底层独立工程命令供引擎和回归使用。
 
 ## 修改时应找哪里
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 图种、单位和表达 | `rendering_contract/rules.json`、`current/contracts.py` | 量名、别名、图种、单位、轴标题、方向、默认标记和允许的共轴组合 |
 | 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、生成含样式和轴策略的 FigureSpec。保存所选数据与来源摘要 |
-| 论文数据关系 | current/linked.py、link_options.py、records.py、paper_style.py、samples.py | 具名表的快照、样品条件、量、输入行和面板关联。矩形曲线表与长表共用 measurements 和 FigureSpec |
+| 论文数据关系 | `current/linked.py`、`link_options.py`、`records.py`、`paper_style.py`、`samples.py` | 冻结具名表、样品条件、量和行号，按样品身份将风格映射到关联图层 |
 | 复核与差异 | current/observations.py、external_stats.py、revision.py | 无写入的数值比较供换表、计划和校样复用。外部统计按标识和上游测量摘要关联 |
 | 交稿 | current/delivery_index.py、manuscript.py、submission.py、journal.py、proof.py | 计划和交付使用同一面板快照。submission 负责外部核表和内部追踪，journal 按正文分图选择工作表，proof 渲染校样预览 |
 | 公开源数据 | study/source_data.py、current/observations.py、current/public_data.py、current/workbook.py | 每个分图一页。observations 直接读取绘图时保存的观测通道和显示名，public_data 组织样品列和视图块，workbook 统一写入、回读 Excel。工作台用同一份表格布局计算摘要和写文件，局部与整稿交付复用这条路径。新增观测通道无需修改 Excel 模块 |
@@ -23,11 +23,11 @@
 
 改已有图种的标题、单位或默认值，先改 `rendering_contract/rules.json`，再针对对应图种验证。加入一种从未支持过的几何图元仍需相应的图形引擎和原生适配。轴和色条共用 plot_backends/scientific_labels.py，把数量符号和上下标转换为安全的原生文本片段，单位保留正体。跨图种的符号间距与刻度预算在 `policy/frame_export.py`，样式快照在 `rendering_contract/styles`。已保存的图保有图形声明及渲染绑定，工程保存和传输层不选择图种。
 
-### 当前工程的确定性回放（Clean Break）
+### 工程版本与确定性回放
 
-软件版本、文件封装和绘图规则各自演进。current/project.py 先验证大小、完整性和摘要，current/migration.py 在内存中补齐历史结构与确定的数据关联。style_migrations.json 按已知摘要保存纯样式参数差量。已有规则快照固定，新增规则保留旧参数映射。所有算法只走当前编译与渲染路径。未知封装和无从验证的规则明确报错。回归见 `checks/test_contract_replay.py`，撤走原表后，在独立原生进程中重新验证摘要、IR 和 PDF、SVG 文件字节。
+`current/project.py` 只接受当前 v3 头和第 3 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
 
-`current/panel.py` 区分固定毫米值与自动选宽序列。拼版默认使用 30 × 55 mm 格子，可声明 `tracks.columns_mm` 和 `tracks.rows_mm`。面板尺寸等于连续轨道之和，跨行面板按首行顶边对齐，行间距只用于行定位与外部占位。拼版只平移原生图稿，拒绝非等大槽位。
+`current/panel.py` 处理固定尺寸和自动选宽。拼版的跨行规则见下文。
 
 视图把底色和四边交给容器。轴标题的各行必须能还原原量和单位，显隐只影响表现。毫米布局和原生审查共用实际排版规则，矢量输出和测量按每点十个设备单位计算，TIFF 保持 300 dpi。Qt PDF 保留原生页面绘制流，按引用次序封装字体资源并排除运行时间和随机文档 ID。
 
@@ -72,34 +72,36 @@ current/snapshot.py 统一读取单文件工程与交付内的固定成员 inter
 
 current/link_options.py 校验用于展开的选项，linked.py 负责表格与通道展开，paper_style.py 把样品契约投影到图层并复核。current/figure.py 将轴、图元和图例组装为统一图形。plot_grammar/compiler.py 按固定区域求解布局、限制物理宽度并生成渲染记录。plot_backends/scientific_keys.py 在同一版面和字体条件下分别绘制条件图例、右栏、雷达标注和点旁标签。
 
-## 5.0 组合视图、出版风格和 MCP Apps
+## 统一图模型、出版风格和 MCP Apps
 
-`current/composite.py` 把声明层绑定到原有表和标记。`plot_grammar/composite.py` 在原版心内计算子图区域和刻度，原始测量与显示区间分开保存。Veusz 对展开后的原生图逐项复核。`veusz_worker/semantic_svg.py` 从同一份已审计文档按打印分辨率重放绘制记录，按原生组件与样品身份归组。PDF 与 SVG 都写入交付清单。
+单视图规则、关联表和完整 `views` 都保存 `bindings`、`sample_contract`、`statistics` 与 FigureSpec v3。`current/composite.py` 只把 `composite_plot` 简写转为视图声明，箱线图及其密度层共用分类坐标。`current/view_graph.py` 负责来源和样品身份、共享标度、图例、瀑布偏移、等高线及视图装饰。显式样品 ID 优先，几何层无样品 ID 时使用声明的标签识别系列。原始测量与显示位置分开保存。Veusz 回读原生图，`veusz_worker/semantic_svg.py` 依照样品和视图组织矢量图层。
 
 `rendering_contract/profiles.py` 只在选用或换版时读取用户风格。工程以内容摘要去重完整契约，读取时重新验证，当前工程重放与受管渲染进程无需访问本机风格目录。
 
 `study/mcp.py` 统一处理 stdio 与回环 HTTP。`study/app_resource.py` 将共享组件、样式与 `bridge.js` 内联为独立资源。网页工作台和嵌入页面共用提案、锁和采纳事务。
 
-## 5.1 物理拼版与输出生命周期
+`study/lifecycle.py` 与 `study/proposals.py` 共同校验锁和代次。`remove` 同步清理分组、拼版、标注和缓存引用。`replace` 延用 plot_id 并递增修订号，尺寸不再适配时退回待排托盘。`rename` 同时应用全套名称映射，支持环交换，沿用已核验的渲染结果。采纳前工程保持不变。
+
+## 物理拼版与输出生命周期
 
 浏览器与 MCP App 共用 `ui/viewer.js` 和 `ui/vector.js`。灯箱内联受控 SVG，`ui/pins.js` 用整图归一化坐标和可选语义组 `target` 标记落点。`study/previews.py` 按已核验的 `pdf_sha256` 缓存 SVG。新建或修改分图时在同一次绘图任务中保留语义 SVG，采纳提案时校验并与 PDF 一并提交。单独导出时仍可按原分图的当前规则生成缺失的 SVG。`studio_core/svg_markers.py` 恢复 Qt 标记的闭合轮廓，工作台只读浏览时在内存中转换旧缓存。放大查看只读已有 SVG。没有有效 SVG 时，从核验过的原 PDF 字节按屏幕像素密度、缩放和可见区域解码当前画面，仅在内存中传递。缩略图只用于过渡。MCP 局部截图裁自已核验的 PNG。提案对比沿用 PDF 光栅图，切换并排和卷帘时保留原图节点。
 
-`study/composer.py` 将列宽和行高以毫米写入 `study.json`，默认网格为 30 × 55 mm。按连续轨道的宽高之和核对每张图的尺寸，允许小数轨道。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
+`study/composer.py` 将列宽和行高以毫米写入 `study.json`，默认网格为 30 × 55 mm。列宽按连续轨道求和，跨行高度优先计入每道 2.5 mm 行距。两行 55 mm 对应 112.5 mm，110 mm 仍可顶对齐并留出底距。面板盒始终使用真实高度。人工每步编辑和撤销通过 `POST /api/plate` 或 App 专用动作执行，在写锁内核对工程代次和图组摘要，原子更新 `study.json`。AI 的 `compose` 仍走提案和采纳流程。有效行内所有格子顺延编号，输出裁掉末尾空行。行距为 2.5 mm，跨行图顶对齐。`study/plates.py` 只平移原生矢量，SVG 用命名组，PDF 用 Form XObject 与可选内容组。`study/plate_labels.py` 从论文契约读取字族和字号，首行后将角标置于行间。画板、SVG 和 PDF 共享列偏移与行基线，PDF 单独嵌入粗体字形。
 
 `study/exports.py` 固定工程版本和图组，安装前检查输入与目标目录摘要。`study/source_data.py` 将拼版编号映射到分图与试样级纯数据表。带清单的整稿交付仍由 `current/` 负责。`study/gc.py` 在采纳或同步的写锁内收集无引用输出，决议和提案目录回收在同一事务完成，历史快照上限 15 条。箱线图通过 `box.cap_fraction` 指定帽宽比例。
 
-## 6.0 物理框、派生依赖与增量
+## 物理框、派生依赖与增量
 
-`current/composite.py` 绑定坐标系、布局、观测层和装饰层。`plot_layout/physical.py` 先固定毫米区域，再做文字和标记净空、范围及刻度求解。三元和极坐标保留原始列，渲染阶段使用投影副本。三元显式三角网的索引从 0 开始，缺失单元留空。矩形网按单元中心线性插值，四角不全时留空。绘图层的来源记录从 1 开始计数。导出观测复用 `current/observations.py`。
+`current/view_graph.py` 绑定坐标系、布局、观测层和装饰层。`plot_layout/physical.py` 先固定毫米区域，再做文字和标记净空、范围及刻度求解。三元和极坐标保留原始列，渲染阶段使用投影副本。三元显式三角网的索引从 0 开始，缺失单元留空。矩形网按单元中心线性插值，四角不全时留空。绘图层的来源记录从 1 开始计数。导出观测复用 `current/observations.py`。
 
 `study/rebuild.py` 比较已绑定的标准表与来源摘要。共享锁、外部统计、未核实上游或合并冲突会阻止半更新。重建提案采纳时沿用原批注，并将更新过的分图、受影响拼版和数据表纳入同一次投稿提交。已归档的独立交付保持不变。
 
-`plot_backends/managed.py` 在父进程按密封 IR、导出选项与样品名称合并正在执行的请求。虚拟画布和可变 Qt 文档仅存在于独立工作进程，核验完成后按声明次序汇总。磁盘已有的 PDF 和预览通过摘要验证后直接复用。
+服务与 MCP 父进程只调度任务。`plot_backends/managed.py` 复用受管工作进程执行原生绘图、PDF 视口解码、PNG 和 TIFF 转换、角标及校样排版，Qt 对象仅驻留在子进程。已核验的 PDF 和预览由摘要定位。进程边界回归见 `checks/test_process_boundaries.py`。
 
 
 ## 多视图与证据
 
-写入只用第 3 版。v1、v2 读入保留原始 generation，未编辑的历史图复用校验通过的原 PDF 与 PNG。工作台选择在会话内保留，单独导出 Source Data 只在内存中组表和核验。历史 DSC 仅从登记且摘要一致的仪器表中以完整温度和相对热流序列唯一匹配，不执行脚本。编辑时仅为受影响的分图生成对比提案。首次保存先在 .sciplot/backups/ 校验带时间戳的只读 ZIP，再复用写锁和事务日志提交工程与课题状态。普通图仍可直接给图种与表列，单图和显式视图图层都持有 binding_id。current/view_graph.py 将声明转为命名视图、数据引用、共享标度和图例成员。current/statistical_binding.py 校验分组和未舍入统计端点，汇总和重复值各自带来源行号。图例名、刻度名、样本身份和试样身份各自保存。隐藏的观测不参与绘图，仍进入数据审计和 Source Data。
+具名表和直接来源共享绑定及证据核验。变更样品契约时只更新相关图层，换表时按绑定重算所有引用视图。派生层校验输入摘要，外部计算仍需复核。导出用 `current/observations.py` 从同一图结构提取实测值，排除密度等派生几何。
 
 plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框。plot_grammar/composite.py 在 IR 封存之前展开分段与放大实例。原生进程读取已封存的视图、标度、绘制顺序及布局，不再改写 IR。按 binding_id 换表后共用来源的视图同步投影。原生 SVG 用视图和样本共同标识图层，工作台按相同标识存储批注。组合图使用现有审阅、锁定、版本及拼版事务。
 
@@ -114,9 +116,9 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 ## 原生计划与交付复核
 
-`current/print_review.py` 产生独立的 `soft_warnings`。显式画幅宽 > 180 mm 或高 > 110 mm 时提示常用尺寸。用契约字号的标称高度（pt × 25.4 / 72）除以画布高度，低于 2% 提醒核对印刷比例。该比值只衡量物理比例，不评价墨迹覆盖率或留白。`color_review` 复用图元样式来源，比对工程绑定的色卡和多边形填充默认值，区分契约派生色与显式色。媒体按实际内容框计算有效 DPI，低于 300 时同步保留原 `warnings` 提示。`plan` 和 `draw` 逐图返回提示，工作台从渲染记录向提案、分图库与 MCP 传递。提示不参与计划摘要、科学判定、采纳或交付拦截。图元透明度上限、数据一致性和原生净距仍按原契约校验。
+`current/print_review.py` 产生独立的 `soft_warnings`。显式画幅宽 > 180 mm 或高 > 112.5 mm 时提示常用尺寸。用契约字号的标称高度（pt × 25.4 / 72）除以画布高度，低于 2% 提醒核对印刷比例。该比值只衡量物理比例，不评价墨迹覆盖率或留白。`color_review` 复用图元样式来源，比对工程绑定的色卡和多边形填充默认值，区分契约派生色与显式色。媒体按实际内容框计算有效 DPI，低于 300 时同步保留原 `warnings` 提示。`plan` 和 `draw` 逐图返回提示，工作台从渲染记录向提案、分图库与 MCP 传递。提示不参与计划摘要、科学判定、采纳或交付拦截。图元透明度上限、数据一致性和原生净距仍按原契约校验。
 
-`current/measurement.py` 为整张分图选择布局。固定位置只测一次。自动位置按同级序号错开四角，整图最多四轮，首个合格候选即停止。结构错误直接返回对象 ID 和原因。每轮通过 `Renderer.measure` 在隔离进程保存并回读临时 VSZ，校验原生文档和科学数据。测量不会创建交付物或填充导出缓存。
+`current/measurement.py` 为整张分图选择布局。固定位置只测一次。自动位置按父视图分组，每组单个插图最多四轮，存在多个同级插图时最多八轮，选择首个通过原生测量的组合并在提案封存前确定位置。结构错误直接返回对象 ID 和原因。每轮通过 `Renderer.measure` 在隔离进程保存并回读临时 VSZ，校验原生文档和科学数据。测量不会创建交付物或填充导出缓存。
 
 `plot_backends/figure_qa.py` 按原生打印分辨率采集文字框。`plot_layout/publication.py` 合并绘图区、轴框、刻度、文字与图例得到视图包络。父图的每个可见图元复用 `Ink` 和 `Clearance` 的物理投影、线宽与线段距离，多边形按填充域与孔洞、三元和极坐标按实际有效域、标量网格按非空单元、媒体按实际内容框判障。对子图和父图的边、线段、标签、图例以及同级包络分别报告净距、阈值和缺口。原生试绘与成品核验共用这些检查。
 

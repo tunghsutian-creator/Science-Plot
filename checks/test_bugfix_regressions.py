@@ -170,7 +170,9 @@ def test_scientific_names_and_local_paths():
     for title in ("Blend /PET/GF", "Rate (/s/mm)", "σ/σ₀"):
         workbook._label(title)
     for title in (
-        "/Users/alice/raw.csv",
+        str(Path.home() / "raw.csv"),
+        "/Users/raw.csv",
+        "%2FUsers%2Fexample%2Fraw.csv",
         "../prepared/a.csv",
         "internal/trace.xlsx",
         "study.json",

@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 from PIL import Image
 import pymupdf
 
+from sciplot_core import __version__
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import handle
 
@@ -29,6 +30,41 @@ PANELS = (
     ("ternary", 90, 144),
     ("scan", 90, 1600),
 )
+
+
+def test_release_instructions_match_runtime():
+    for page in ("README.md", "README_CN.md", "docs/index.html", "docs/ARCHITECTURE.md"):
+        text = (ASSETS.parents[1] / page).read_text()
+        assert __version__ in text, page
+        assert "plan → draw" not in text and "current/migration.py" not in text
+        if page.startswith("README"):
+            assert "v3" in text and "study-workflow.md" in text
+            assert all(kind in text for kind in ("remove", "replace", "rename"))
+
+
+def test_kit_is_self_contained():
+    with ZipFile(ASSETS / "atlas.zip") as archive:
+        names = archive.namelist()
+        assert "README.md" in names
+        guide = archive.read("README.md").decode()
+        assert __version__ in guide and "sciplot study" in guide
+        assert len(names) == len(set(names))
+        assert all(
+            name == "README.md"
+            or name.startswith(("prepared/", "scripts/"))
+            or (name.endswith(".json") and name in guide)
+            for name in names
+        )
+        steps = re.findall(r"sciplot study \. --request ([a-z0-9-]+\.json)", guide)
+        assert steps == [
+            "create.json",
+            "adjust.json",
+            "grid.json",
+            "compose.json",
+            "compose-2.json",
+        ]
+        for name in steps:
+            assert json.loads(archive.read(name))["op"] == "propose"
 
 
 def check_artwork(stem, name, width, height=55):

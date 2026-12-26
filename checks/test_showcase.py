@@ -30,3 +30,17 @@ def test_reference_sheet(tmp_path, study_home):
     source = root / "prepared/response.csv"
     source.write_text(source.read_text().replace("1,9.5", "1,9.7"))
     assert handle(root, dict(op="rebuild"))["status"] == "statistics_pending"
+
+
+def test_distribution_overlay_uses_one_category_scale(tmp_path):
+    from sciplot_core.current.composite import desugar_composite
+
+    figure = next(showcase.examples(tmp_path))
+    for reverse in (False, True):
+        if reverse:
+            figure["layers"][:2] = reversed(figure["layers"][:2])
+            for layer in figure["layers"]:
+                if "derived" in layer:
+                    layer["derived"]["inputs"] = [1]
+        graph = desugar_composite(figure)
+        assert [b["x_quantity"] for b in graph["bindings"].values()] == ["category", "category"]

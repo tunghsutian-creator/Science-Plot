@@ -3,8 +3,8 @@
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
-from .tables import snapshot, index_for, number
-from .prepare import only_keys
+from .tables import snapshot, index_for, number, sample_value
+from .prepare import only_keys, _metadata
 from .statistical_binding import source
 from .panel import set_presentation
 from .project import digest
@@ -18,6 +18,8 @@ def bind(key, raw, mapping, cache):
             "sheet",
             "sample_id",
             "specimen_id",
+            "sample_row",
+            "unit_row",
             "derived",
             "sha256",
             "label",
@@ -74,11 +76,18 @@ def bind(key, raw, mapping, cache):
             "y_high",
         },
     )
+    start, sample_row, unit_row = _metadata(table, indices, raw)
+    sample = sample_value(table, sample_row, indices.values()) if sample_row is not None else None
     columns = {}
     labels = {}
     for role, j in indices.items():
         name = table.headers[j]
         unit = canonical_unit(header(name)[1] or "")
+        if unit_row is not None:
+            cell = canonical_unit(str(table.rows[unit_row][j] or "").strip())
+            if cell and unit and cell != unit:
+                raise ValueError("Unit row differs from the column header.")
+            unit = cell or unit
         if (declared := raw.get(role + "_unit")) is not None:
             if unit and unit != canonical_unit(declared):
                 raise ValueError("Unit differs from the selected column.")
@@ -86,7 +95,9 @@ def bind(key, raw, mapping, cache):
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
         if role in ("group_id", "ring_id", "text"):
-            items = [str(row[j]).strip() if row[j] is not None else "" for row in table.rows[1:]]
+            items = [
+                str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
+            ]
             if not all(items):
                 raise ValueError(f"Missing {role} in {key}.")
             codes = {v: i for i, v in enumerate(dict.fromkeys(items))}
@@ -95,17 +106,21 @@ def bind(key, raw, mapping, cache):
         else:
             values = [
                 number(row[j], i, j) if row[j] not in ("", None) else None
-                for i, row in enumerate(table.rows[1:], 1)
+                for i, row in enumerate(table.rows[start:], start)
             ]
         columns[role] = dict(label=name, unit=unit, values=values)
-    rows = list(range(1, len(table.rows)))
+    rows = list(range(start, len(table.rows)))
     if not rows:
         raise ValueError("Missing vertex rows.")
-    sid = raw.get("sample_id", key)
+    sid = raw.get("sample_id", raw.get("label", sample or key))
     quantity = raw.get("y_quantity", header(columns["y"]["label"])[0])
     ds, src = source(
         table, indices, rows, key, columns, {"sample_id": sid}, quantity, raw, None, None
     )
+    selection = ds["provenance"]["sources"][0]["table_selection"]
+    selection.update(sample_row=sample_row, unit_row=unit_row)
+    if sample is not None:
+        selection["sample_value"] = sample
     for field in ("statistic_id", "statistic_role", "sample_id"):
         del src[field]
     for field in ("sample_id", "specimen_id", "series_role"):
@@ -114,7 +129,7 @@ def bind(key, raw, mapping, cache):
     if "raw_y" in raw:
         from .prepare import raw_heat_flow
 
-        src.update(raw_heat_flow(table, raw["raw_y"], 1, columns, indices, quantity))
+        src.update(raw_heat_flow(table, raw["raw_y"], start, columns, indices, quantity))
     src["dictionaries"] = labels
     src["space"] = raw.get("space", "data")
     if src["space"] not in ("layout", "data"):
@@ -334,7 +349,7 @@ def component(options, bindings, contract, cache):
                 [next(iter(data.values()))["columns"][k]["label"] for k in ("x", "y", "c")],
             )
         if kind == "polar":
-            coord.setdefault("unit", "deg")
+            coord.setdefault("unit", "rad" if coords["x"]["unit"] == "rad" else "deg")
             coord.setdefault(
                 "radius",
                 max(

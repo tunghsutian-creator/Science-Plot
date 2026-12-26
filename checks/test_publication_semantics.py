@@ -52,11 +52,23 @@ def test_angle_units(tmp_path):
     page = make(tmp_path, data, polar=dict(radius=1.25), **opts)
     assert "R (mm)" in page.get_text()
 
+    # The radial title reserves space below the grid. Measure the origin
+    # and radius from the printed plot square, independently of page margins.
+    drawings = page.get_drawings()
+    (square,) = [
+        d["rect"]
+        for d in drawings
+        if d["type"] == "f"
+        and d["rect"].height > page.rect.height / 2
+        and abs(d["rect"].width - d["rect"].height) < 0.01
+    ]
+
     def angle(b):
-        d = (b.tl + b.br - page.rect.br) / 2
+        d = (b.tl + b.br - square.tl - square.br) / 2
+        assert abs(d) == pytest.approx(square.width / (2 * 1.25), abs=0.02)
         return round(degrees(atan2(-d.y, d.x)))
 
-    assert [angle(d["rect"]) for d in page.get_drawings() if d["type"] == "fs"] == [0, 60, 120]
+    assert [angle(d["rect"]) for d in drawings if d["type"] == "fs"] == [0, 60, 120]
 
 
 def test_no_lost_formula_tail(tmp_path):
@@ -257,7 +269,13 @@ def test_same_name_tables_keep_distinct_observations_after_reopen(tmp_path, last
     doc["figures"].append(build(request, doc, {}))
     reopened, _ = project.unpack(project.pack(doc)[0])
     assert str(tmp_path).encode() not in project.encode(reopened)
-    assert list(observations.composite_rows(reopened["figures"][0]))[1:] == expected
+    figure = reopened["figures"][0]
+    rows = list(observations.trace_graph_rows(figure))
+    columns = [rows[0].index(field) for field in ("Sample", "X", "Y")]
+    assert [[row[i] for i in columns] for row in rows[1:]] == expected
+    public = list(observations.graph_rows(figure))
+    assert [name for name in public[0] if name] == ["Control", "Treated"]
+    assert [list(row) for row in public[2:]] == [[0, 0, 0, 0], [1, 5, 1, 5], [2, 42, 2, last]]
 
 
 def test_numeric_sample_column(tmp_path):
@@ -337,3 +355,30 @@ def test_shared_axis_exports_distinct_response_quantities(tmp_path):
     cells = delivered_values(tmp_path)
     assert "G′ (Pa)" in cells and "G″ (Pa)" in cells
     assert "G′, G″ (Pa)" not in cells
+
+
+def test_sample_metadata_roundtrip_and_rebind(tmp_path):
+    from sciplot_core.current import figure, project, view_graph
+
+    path = tmp_path / "measure.csv"
+    path.write_text("Time,Force\ns,N\nPET,PET\n0,1\n1,3\n")
+    req = dict(
+        rule_id="composite_plot",
+        x=0,
+        y=1,
+        unit_row=1,
+        sample_row=2,
+        source=str(path),
+        layers=[dict(type="line", sample_id="lot2")],
+    )
+    doc = project.new()
+    doc["figures"].append(figure.build(req, doc, {}))
+    doc = project.unpack(project.pack(doc)[0])[0]
+    fig = doc["figures"][0]
+    ds = fig["datasets"]["source:0"]
+    ref = ds["provenance"]["sources"][0]
+    assert ref["rows"] == [3, 4] and ref["table_selection"]["sample_value"] == "PET"
+    assert [ds["columns"][k]["unit"] for k in "xy"] == ["s", "N"]
+    path.write_text(path.read_text().replace("PET", "Nylon"))
+    with pytest.raises(ValueError, match="sample"):
+        view_graph.rebind(fig, doc, dict(source=str(path)), {})

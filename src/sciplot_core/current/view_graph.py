@@ -3,6 +3,7 @@
 from copy import deepcopy
 from itertools import combinations
 from math import dist
+from pathlib import Path
 import re
 from uuid import uuid4
 
@@ -625,6 +626,13 @@ def assemble_views(req, doc, cache):
     )
     if resources:
         spec["resources"] = resources
+    # Standalone requests can contain files with the same name and bytes.
+    # Remember which bindings share a file without recording its absolute path.
+    file_groups = {}
+    for key, src in sources.items():
+        if "relative_path" not in src and key in bindings and "source" in bindings[key]:
+            path = Path(bindings[key]["source"]).expanduser().resolve()
+            src["source_group"] = file_groups.setdefault(path, key)
     fig = dict(
         name=req.get("name", "Figure"),
         rule_id="multi_view",
@@ -790,6 +798,10 @@ def validate_graph(fig):
         rgb = [bytes.fromhex(profiles[k]["color"][1:]) for k in order]
         if any(dist(a, b) < 30 for a, b in combinations(rgb, 2)):
             raise ValueError("Shared sample colors are insufficiently distinguishable.")
+    # Standalone category ticks can be hidden independently. Joint statistics
+    # and shared views still require an ordered key when categories are hidden.
+    if len(spec["views"]) == 1 and not order and not records:
+        return
     for view in spec["views"]:
         for axis in view["axes"]:
             if (
@@ -897,6 +909,10 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
             from .geometry import bind
 
             ds, src = bind(key, raw, raw["columns"], cache)
+            previous = fig["datasets"][key]["provenance"]["sources"][0]["table_selection"]
+            updated = ds["provenance"]["sources"][0]["table_selection"]
+            if previous.get("sample_value") != updated.get("sample_value"):
+                raise ValueError("The sample row changed. Review the binding before replacement.")
             part = dict(datasets={key: ds}, sources=[src])
             for layer, _ in bound_layers(candidate):
                 if layer["dataset_id"] == key and "text" in ds["columns"]:

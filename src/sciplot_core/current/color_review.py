@@ -71,6 +71,8 @@ def review(fig, doc):
                 continue
             src = origins.get(layer["dataset_id"], {})
             sample = src.get("sample_id")
+            # Linked colors depend on the full condition and appearance records.
+            styles = samples if "link" in src else fig.get("sample_contract", samples)
             marks = {}
             for mark in layer["marks"]:
                 kind = mark["type"]
@@ -95,7 +97,7 @@ def review(fig, doc):
                             field,
                             resolver.trace[mark["id"]][field],
                             src,
-                            fig.get("sample_contract", samples).get(sample, {}),
+                            styles.get(sample, {}),
                             shared,
                         ),
                     )

@@ -18,7 +18,7 @@ def positions(cols, coordinate, connected):
     if kind == "polar":
         rad = coordinate["unit"] == "rad"
         if cols["x"]["unit"] not in ("", "rad" if rad else "°"):
-            raise ValueError("Angular units differ from the original measurements.")
+            raise ValueError("Declared angular units differ from the original measurements.")
         angles = [(v * 180 / pi if rad else v) if v is not None else None for v in x]
         limit = coordinate["radius"]
         if limit <= 0:

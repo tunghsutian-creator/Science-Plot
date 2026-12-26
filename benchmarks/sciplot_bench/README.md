@@ -1,6 +1,6 @@
 # SciPlot-Bench
 
-All inputs are generated locally. Use a development environment with the dependencies from the repository root, including PyMuPDF for verification. The study fixture sets its own home and is deleted on exit.
+For the 7.0.0 candidate, use the package paths in [Mac build and checks](../../checks/README.md). All inputs are generated locally. Use a development environment with the dependencies from the repository root, including PyMuPDF for verification. The study fixture sets its own home and is deleted on exit.
 
 ```sh
 mkdir -p .tmp_verify
@@ -10,7 +10,7 @@ PYTHONPATH=src python -m benchmarks.sciplot_bench.run .tmp_verify 4
 
 Each invocation starts a fresh process. Three basic tasks cover tensile mechanics, powder diffraction and Raman spectroscopy. Five composite tasks cover a distribution, polar order, a scalar field, a ternary mesh and offset spectra. Assembly, a no-op rebuild, a single-table rebuild and a theme change complete the twelve tasks. Every task gets one attempt. The assertions check eight single-panel vectors and one plate, including physical dimensions, group IDs, text and the absence of bitmap artwork. The five example sheets must exactly reproduce the supplied observations.
 
-On the development Apple silicon Mac, three interleaved runs per worker setting gave the following medians in seconds. The creation timer covers the two create proposals for eight figures, including worker startup. Total time includes other proposals, review, file verification, exports, temporary data and shutdown. The shorter workload pays for worker startup more than once.
+Earlier measurements on the development Apple silicon Mac used three interleaved runs per worker setting. The table shows medians in seconds. The creation timer covers the two create proposals for eight figures, including worker startup. Total time includes other proposals, review, file verification, exports, temporary data and shutdown. The shorter workload pays for worker startup more than once.
 
 | Workers | Cold creation | Full suite | First pass | Layered SVG |
 |---|---:|---:|---:|---:|
@@ -20,7 +20,7 @@ On the development Apple silicon Mac, three interleaved runs per worker setting 
 ## MCP tokens
 
 ```sh
-python -m benchmarks.sciplot_bench.tokens .tmp_verify /path/to/v4/skill/scripts/sciplot /path/to/v5/skill/scripts/sciplot /path/to/v6/skill/scripts/sciplot
+python -m benchmarks.sciplot_bench.tokens .tmp_verify /path/to/6.0.8/skill/scripts/sciplot dist/mac/skill/scripts/sciplot
 ```
 
 The optional measurement script uses tiktoken 0.14.0 with o200k_base. Each build opens a separate four-row tensile study, selects its only panel, requests the default brief and unfiltered catalog, then proposes a width change from 60 to 120 mm. Both counts include the exact tool output, once as joined text blocks and once as the compact UTF-8 JSON result including structured data, app attachments and the error flag. The JSON-RPC envelope is excluded. SKILL.md is counted once as plain text in either comparison. This measures fixture payload size. Host billing depends on how the host handles tool outputs. IDs and temporary paths can shift counts slightly.
@@ -43,6 +43,16 @@ The 6.0.0 full brief includes a selected-panel thumbnail. In 6.0.2, the App requ
 | Three calls plus the skill | 434 / 2678 | 725 / 1869 |
 
 Full results including the skill cost 30.2% fewer tokens on this fixture. The text channel grew because the old summaries omitted information required to use the tools. Payload size alone cannot establish task success.
+
+| Four-row study | 6.0.8 text / full | 7.0.0 text / full |
+|---|---:|---:|
+| SKILL.md | 569 / 569 | 364 / 364 |
+| brief | 57 / 216 | 58 / 215 |
+| rules_catalog | 242 / 1126 | 242 / 1126 |
+| propose | 40 / 179 | 41 / 179 |
+| Three calls plus the skill | 908 / 2090 | 705 / 1884 |
+
+The entry guide accounts for most of the decrease. Optional reference pages are excluded. The 13 tool definitions in a separate compact JSON measurement took 1,722 and 1,686 tokens respectively. These measurements describe one local run and exclude model responses and reasoning.
 
 ## Public release checks
 

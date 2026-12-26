@@ -89,9 +89,9 @@ The 120 × 55 mm heatmap shares both axes with its marginal sums and keeps a sep
 
 ## How it works
 
-1. **AI plans and proposes.** For standalone figures, `plan → draw` measures native text and clearances in mm. A study uses `propose` to stage changes for review. Check `soft_warnings` for canvas, palette, fill and raster resolution.
-2. **Review in the local workbench.** Zoom the vector view to 400%, pin a note to a mark, compare revisions side by side or with a swipe, then lock the panel.
-3. **Publish.** Place panels on a 30 mm column grid or specify journal widths. Export layered SVG, PDF and `Source Data.xlsx` by panel. The violin worksheet keeps all 116 observations and omits the density vertices.
+1. **Start a Study.** Even for one panel, ask the AI to initialize a study or read the existing brief. Review the proposed figure and its size, palette, fill and resolution warnings. Use `adjust` for display edits and `revise` for data updates.
+2. **Review in the workbench.** Zoom to 400%, pin a comment and compare revisions side by side or with a swipe. Review a structural change with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
+3. **Publish.** Place panels on 30 mm columns or specify journal widths. A 120 × 112.5 mm panel aligns with two 55 mm rows and their 2.5 mm gap. Export layered SVG, PDF and `Source Data.xlsx`. The violin sheet keeps all 116 observations and omits density vertices.
 
 ## Quick start
 
@@ -123,7 +123,8 @@ Review the proposal in an MCP Apps client or open the latest study with `$HOME/.
 
 - The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
 - Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
-- The installer preserves earlier version directories and local preprocessing scripts. A different build in the same version directory stops installation. Open v1 and v2 projects directly. The first saved edit makes a verified read-only backup before upgrading in place. Download Source Data independently from the workbench menu.
+- **Project compatibility.** SciPlot 7 reads current v3 projects only. Keep older files and the version that created them. Recreate older studies from their original tables before editing in 7.0.0. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
+- Download Source Data independently from the workbench menu.
 - Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 
 </details>

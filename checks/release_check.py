@@ -54,7 +54,11 @@ def run(folder, *args, request=None, ok=True):
 def verify_data(case, opened, rows):
     axes = opened["axes"]
     fig = case["figure"]
-    assert opened["rule_id"] == fig["rule_id"]
+    assert opened["rule_id"] == case.get("stored_rule_id", fig["rule_id"])
+    if fig["rule_id"] == "composite_plot":
+        assert opened["rule_id"] == "multi_view"
+        (view,) = opened["figure_spec"]["views"]
+        assert view["rule_id"] == "geometry" and view["axis_break"] == fig["axis_break"]
     assert [a["label"] for a in axes] == case["axes"], axes
     assert [a["scale"]["transform"] for a in axes] == case["scales"]
     assert (axes[0]["scale"]["direction"] == "descending") == (fig["rule_id"] == "ftir_spectrum")

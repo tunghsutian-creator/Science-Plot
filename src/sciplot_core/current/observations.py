@@ -177,7 +177,7 @@ def origin_key(src, ref):
 
     return digest(
         [
-            src.get("relative_path", src["file"]),
+            src.get("relative_path", src.get("source_group", src["file"])),
             src.get("sample_id"),
             src.get("specimen_id"),
             ref["sha256"],
@@ -401,6 +401,7 @@ def covered_observations(fig, ids):
                         "sample_id",
                         "specimen_id",
                         "relative_path",
+                        "source_group",
                         "file",
                         "raw_y",
                         "dictionaries",

@@ -168,6 +168,14 @@ def normal(value):
     return re.sub(r"[\s_-]+", "_", str(value).strip().casefold())
 
 
+def sample_value(table, row, selected):
+    cells = table.rows[row]
+    identities = {str(cells[i]).strip() if cells[i] is not None else "" for i in selected}
+    if "" in identities or len(identities) != 1:
+        raise ValueError("The selected pair does not share one sample ID.")
+    return identities.pop()
+
+
 def dataset(
     table,
     columns,
@@ -223,9 +231,5 @@ def dataset(
         "data_end_row": end,
     }
     if sample_row is not None:
-        cells = table.rows[sample_row]
-        identities = {str(cells[i]).strip() if cells[i] is not None else "" for i in selected}
-        if "" in identities or len(identities) != 1:
-            raise ValueError("The selected pair does not share one sample ID.")
-        region["sample_value"] = identities.pop()
+        region["sample_value"] = sample_value(table, sample_row, selected)
     return data, region, labels

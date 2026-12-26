@@ -1786,7 +1786,8 @@ const requests = [
         ],
         "name": "Fig2d"
       }
-    ]
+    ],
+    "title": "Composite Films · Nine synthetic panels"
   },
   {
     "op": "propose",

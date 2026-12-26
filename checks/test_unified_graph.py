@@ -182,3 +182,15 @@ def test_offset_geometry_requires_raw_trace(tmp_path):
     _, fig = make(req)
     assert [r[9] for r in list(trace_graph_rows(fig))[1:]] == [1, 2, -1]
     assert fig["datasets"]["scan"]["columns"]["y"]["values"] == [4, 3, 6]
+
+
+def test_hidden_axis_with_and_without_shared_categories(tmp_path):
+    from test_modular_primitives import bars
+
+    single = bars(tmp_path, axis_layout={"x": {"tick_labels_visible": False}})
+    assert single["spec"]["views"][0]["axes"][0]["tick_labels"] == list("ABCD")
+    view_graph.validate_graph(single)
+    request = synthetic(tmp_path)["hidden"]
+    del request["shared_legend"]
+    with pytest.raises(ValueError, match="shared legend"):
+        make(request)

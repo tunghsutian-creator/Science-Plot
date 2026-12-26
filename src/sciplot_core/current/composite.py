@@ -16,6 +16,8 @@ def desugar_composite(req):
         "label",
         "sample_id",
         "specimen_id",
+        "sample_row",
+        "unit_row",
         "sha256",
         "x_unit",
         "y_unit",
@@ -62,6 +64,8 @@ def desugar_composite(req):
     bindings = {}
     closed = []
     decorations = []
+    # A box and its density or point overlays share category positions.
+    categorical = any(item["type"] == "box" for item in req["layers"])
     for item in req["layers"]:
         kind = item["type"]
         if kind in ("rule", "region", "annotation", "bracket"):
@@ -88,7 +92,7 @@ def desugar_composite(req):
         raw = {k: values[k] for k in common | {"derived"} if k in values}
         if mode == "cartesian":
             raw.update(
-                x_quantity="category" if kind == "box" else "abscissa",
+                x_quantity="category" if categorical else "abscissa",
                 y_quantity=raw.get("y_quantity", "ordinate"),
             )
         mapping = {k: values[k] for k in channels if k in values}
