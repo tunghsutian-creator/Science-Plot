@@ -851,3 +851,21 @@ dialog.calibration[open] {display:block;margin:auto;width:min(640px,95vw);height
   .viewer-bar a {padding-inline:5px;min-width:36px}
   .panel-card .link-menu>div {width:min(175px,44vw)}
 }
+
+dialog.publication-dialog[open] {display:block;width:min(540px,94vw);height:auto;max-height:88dvh;overflow:auto;
+  margin:auto;border-radius:22px;padding:24px;color:var(--ink);background:var(--card);box-shadow:var(--shade);font-size:14px}
+.publication-dialog [data-close] {border-radius:50%;padding:8px;min-height:32px}
+.publication-dialog [data-close] svg {width:16px;height:16px}
+.publication-dialog p {line-height:1.55;margin:10px 0;white-space:pre-wrap}
+.publication-dialog form {border-block:1px solid var(--line);padding:12px 0}
+.publication-dialog form .row {gap:12px}
+.publication-dialog label {display:grid;gap:6px;flex:1;min-width:0;margin-bottom:12px;font-weight:550}
+.publication-dialog label:first-child:not(:only-child) {flex:.65}
+.publication-dialog :is(input,textarea,select) {width:100%;min-width:0;padding:10px 12px;background:var(--soft);border-radius:10px;font-weight:400}
+.publication-dialog textarea {resize:vertical}
+.publication-dialog [role=alert] {color:var(--alert)}
+.publication-dialog h3 {margin:18px 0 10px}
+.publication-dialog details {padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.publication-dialog summary {cursor:pointer}
+.publication-dialog small {display:block;margin:4px 0 0 18px;color:var(--muted)}
+.publication-dialog code {font:12px ui-monospace,monospace;user-select:text;-webkit-user-select:text}

@@ -56,10 +56,69 @@ export function menu(state) {
     <div class="select"><select id="style-preset" aria-label="${t('切换出版风格')}" title="${t('预览全稿风格')}">
     ${state.styles.map(style=>`<option value="${html(style)}" ${style===state.theme?'selected':''}>${html(({default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比'),composition:t('紧凑拼版')})[style]??style)}</option>`).join('')}
     </select>${icon('down')}</div></div>
+  <button id="open-milestones">${icon('lock')}${t('投稿里程碑封存')}</button>
   <button id="calibrate">${icon('slide')}${t('屏幕物理比例校准')}</button>
   <button id="restore-links">${icon('undo')}${t('恢复标准输出')}</button>
   ${preferenceMenu(state)}
   <div class="row between preset"><span>${t('语言')}</span>
     <div class="select">${languagePicker()}${icon('down')}</div></div>
   ${state.history.length ? `<button data-tab="history">${icon('history')}${t('历史回退')}</button>`:''}`
+}
+
+export function milestonePanel(state,api){
+  const dialog=document.createElement('dialog')
+  dialog.className='publication-dialog'
+  dialog.id='milestones'
+  dialog.innerHTML=`<div class="row between"><h2>${t('投稿里程碑封存')}</h2>
+      <button data-close aria-label="${t('关闭')}">${icon('cross')}</button></div>
+    <p>${html(state.title)} · ${t('封存当前审定稿及图号。封存后只读，无法覆盖或撤销。')}</p>
+    <form>
+      <div class="row"><label>${t('轮次编号')}<input name="milestone_id" required placeholder="R0" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,47}"></label>
+      <label>${t('封存标题')}<input name="title" maxlength="200"></label></div>
+      <label>${t('封存说明')}<textarea name="note" maxlength="4000" rows="2"></textarea></label>
+      <button type="submit" class="primary" ${!state.figure_count||state.drift.length?'disabled':''}>${t('封存当前定稿')}</button>
+    </form>
+    <p role="alert"></p><h3>${t('已封存轮次')}</h3><div id="seals"></div>`
+  const form=dialog.querySelector('form'),error=dialog.querySelector('[role=alert]')
+  const list=dialog.querySelector('#seals'),submit=form.querySelector('button')
+  const message=e=>{error.textContent=e.message}
+  if(submit.disabled)message(Error(t('请先采纳分图并处理上游变化。')))
+  async function refresh(){
+    const {milestones}=await api('milestone',{action:'list'})
+    if(!dialog.open)return
+    list.innerHTML=milestones.map(row=>`<details><summary>
+      <b>${html(row.milestone_id)}</b> · ${html(row.title)}
+      <small>${new Date(row.created_at).toLocaleString(document.documentElement.lang)}</small></summary>
+      <p>${html(row.note)}</p><div></div></details>`).join('')||t('无')
+    list.querySelectorAll('details').forEach((box,i)=>{
+      box.ontoggle=async()=>{
+        if(!box.open)return
+        try{
+          const info=await api('milestone',{action:'inspect',milestone_id:milestones[i].milestone_id})
+          const entries=Object.values(info.panels)
+          box.querySelector('div').innerHTML=`<code>Paper.sciplot · SHA-256 ${html(info.paper_sha256)}</code>`+
+            entries.map(panel=>`<p>${html(panel.figure_number)} · ${html(panel.name)}</p>`).join('')+
+            (info.submission_hash?`<code>${t('投稿文件')} · SHA-256 ${html(info.submission_hash)}</code>`:'')
+        }catch(e){message(e)}
+      }
+    })
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(submit.disabled)return
+    error.textContent=''
+    submit.disabled=true
+    try{
+      await api('milestone',{action:'create',base_generation:state.generation,base_grid_hash:state.grid_hash,
+        ...Object.fromEntries(new FormData(form))})
+      form.reset()
+      await refresh()
+    }catch(e){message(e)}
+    finally{submit.disabled=false}
+  }
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close()
+  dialog.onclose=()=>dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
+  refresh().catch(message)
 }

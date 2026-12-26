@@ -191,10 +191,19 @@ def handle(path, request, *, renderer=None):
 
 def operate(study, request, renderer=None, *, interactive=False):
     op = request.get("op", "brief")
+    if op == "milestone":
+        from .milestones import manage
+
+        return manage(study, request)
     if op == "manuscript_ledger":
         from .manuscript_ledger import ledger
 
-        return ledger(study, request.get("baseline_sample"), request.get("since_generation"))
+        return ledger(
+            study,
+            request.get("baseline_sample"),
+            request.get("since_generation"),
+            request.get("since_milestone"),
+        )
     if op == "derivation":
         from .derivation import cards
 

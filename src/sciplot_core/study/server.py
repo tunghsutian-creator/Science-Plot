@@ -373,6 +373,8 @@ class Handler(BaseHTTPRequestHandler):
         match parts:
             case ["api", "recent", "remove"]:
                 return dict(recent=recent.papers(remove=data["path"]))
+            case ["api", "milestone"]:
+                req = dict(data, op="milestone")
             case ["api", "link"]:
                 if data["format"] not in ("pdf", "svg"):
                     raise ValueError("Choose SVG or PDF.")

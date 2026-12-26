@@ -1,7 +1,6 @@
 # 课题工作流与投稿
 ## 找到课题
 每篇论文用一个目录，单张图也可单独建课题。先核对根目录、AGENTS.md 和本机诊断。只读当前 v4 工程。旧版本请保留原件，在新目录用标准表重新建图。
-
 - 有 MCP 时用 `sciplot_study_list` 找课题，`sciplot_study_switch` 切换，或在工具参数 `paper` 中传绝对目录。新目录才调用 `sciplot_study_init`。
 - 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。
 - MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
@@ -103,6 +102,7 @@
 - 在灯箱点击柱子查看试样、剔除和哈希，Pin 模式另作批注。CLI 可发 `{"op":"derivation","panel":"Fig1a","target":"layer:bar:bars-A"}`。见 derivation_stale 时检查文件、重跑外部脚本、重新登记并提案复核，数据不变而仅证据变化也要 replace。证据自洽不能证明方法正确。
 
 ## 整稿核对
+投稿前确认无漂移，用工作台或 `sciplot_study_milestone` 的 `{"action":"create","milestone_id":"R0","title":"初投"}` 永久封存审定稿。list 列出轮次，inspect 按 ID 核对。不可覆盖。返修时给账本传 `since_milestone="R0"` 和 baseline_sample，按 milestone_diff 逐一核对图号、样品及定量前后值。
 交稿前和补实验后调用只读 `sciplot_manuscript_ledger`。例如 `{"op":"manuscript_ledger","baseline_sample":"A"}`。since_generation 可给历史工程摘要，省略时改数对照上次主动投稿导出。比较基线不存在时看 comparison_available。
 按 figure_mapping 和 sample_dictionary 查正文、SI 的旧图号、名称和个别覆盖。按 quantitative_facts 查单位、n、error_definition、对照差值、pct_change 和 fold_change。不要把 point_count 当试样数。零基线不报比例。逐条复核 cross_panel_consistency、impacted_by_recent_updates 和 drift。正文、图注和表格由外部 AI 对读。
 

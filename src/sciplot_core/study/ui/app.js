@@ -1,6 +1,6 @@
 import { t, bindLabels, failure, withRestore } from './i18n.js'
 import { calibrate } from './print.js'
-import { menu, historyList, historyView } from './menu.js'
+import { menu, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
 import { review, setComparison } from './comparison.js'
@@ -107,6 +107,7 @@ async function refresh() {
     return
   }
   if(state && state.study_epoch!==next.study_epoch){
+    $('.publication-dialog')?.close()
     // Retain drafts only in this tab, keyed by paper, panel and generation.
     present.detach()
     for(const el of document.querySelectorAll(':popover-open'))el.hidePopover()
@@ -465,6 +466,10 @@ document.addEventListener('click',e => {
     return
   }
   if(viewer.contains(button))return
+  if(button.id==='open-milestones'){
+    $('#options').hidePopover()
+    return milestonePanel(state,api)
+  }
   if(button.id==='calibrate'){
     $('#options').hidePopover()
     return calibrate()

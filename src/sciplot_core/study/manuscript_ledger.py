@@ -543,11 +543,20 @@ def transitions(timeline):
             )
 
 
-def ledger(study, baseline_sample=None, since_generation=None):
+def ledger(study, baseline_sample=None, since_generation=None, since_milestone=None):
+    if since_milestone is not None and since_generation is not None:
+        raise ValueError("Choose since_generation or since_milestone, not both.")
     with study.locked(readonly=True):
         state = read(study.state)
         doc, gen = study.view_document()
-        _, log = archive(study, state, doc)
+        if since_milestone is not None:
+            from .milestones import load
+
+            info, past = load(study, state, doc, since_milestone)
+            log = dict(timeline=[], facts={})
+            remember(log, past, info["grid"], info["generation"])
+        else:
+            _, log = archive(study, state, doc)
     grid = state["grid"]
     remember(log, doc, grid, gen)
     timeline = log["timeline"]
@@ -556,6 +565,8 @@ def ledger(study, baseline_sample=None, since_generation=None):
         or state.get("last_export_generation")
         or state.get("submission_generation")
     )
+    if since_milestone is not None:
+        reference = info["generation"]
     if since_generation is not None:
         if not isinstance(since_generation, str) or since_generation not in log["facts"]:
             raise ValueError("Unknown since_generation for this study.")
@@ -563,7 +574,9 @@ def ledger(study, baseline_sample=None, since_generation=None):
         timeline = timeline[start:]
     standard = dictionary(doc)
     if baseline_sample is not None and (
-        not isinstance(baseline_sample, str) or baseline_sample not in standard
+        not isinstance(baseline_sample, str)
+        or baseline_sample not in standard
+        and (since_milestone is None or baseline_sample not in dictionary(past))
     ):
         raise ValueError("Unknown baseline_sample.")
     facts = [r for fig in doc["figures"] for r in panel_facts(fig)]
@@ -571,7 +584,14 @@ def ledger(study, baseline_sample=None, since_generation=None):
     current = timeline[-1]["mapping"]
     prior = log["facts"].get(reference) if reference else None
     links = lineage.graph(state, doc)
+    extra = {}
+    if since_milestone is not None:
+        extra = dict(
+            since_milestone=since_milestone,
+            milestone_diff=milestone_diff(info, past, doc, current, facts, baseline_sample),
+        )
     return dict(
+        **extra,
         generation=gen,
         grid_hash=project.digest(grid),
         baseline_sample=baseline_sample,
@@ -592,4 +612,157 @@ def ledger(study, baseline_sample=None, since_generation=None):
         if prior is not None
         else [],
         drift=lineage.detect_drift(study, state, doc, links),
+    )
+
+
+def sample_labels(doc):
+    """Exclude unused catalog entries. An ID change cannot be inferred from a label."""
+    return {
+        sid: dict(
+            legend_label=row["legend_label"],
+            category_label=row["category_label"],
+            overrides=[
+                list(pair)
+                for pair in sorted(
+                    {
+                        (e["field"], e["actual"])
+                        for e in row["exceptions"]
+                        if e["field"] in ("legend_label", "category_label")
+                    }
+                )
+            ],
+        )
+        for sid, row in dictionary(doc).items()
+        if row["panels"]
+    }
+
+
+def numeric_snapshot(row):
+    if row is None:
+        return None
+    values = {
+        k: row[k]
+        for k in (
+            "unit",
+            "scope",
+            "mean",
+            "sd",
+            "sem",
+            "n",
+            "median",
+            "min",
+            "max",
+            "point_count",
+            "error_definition",
+            "bounds",
+            "box",
+            "values_sha256",
+        )
+    }
+    ratios = [
+        dict(baseline_sample=r["baseline_sample"], pct_change=r["pct_change"])
+        for r in row["comparisons"]
+    ]
+    values["comparisons"] = sorted(ratios, key=project.encode)
+    values["pct_change"] = ratios[0]["pct_change"] if len(ratios) == 1 else None
+    return values
+
+
+def numeric_changes(old, new):
+    keys = (
+        "plot_id",
+        "sample_id",
+        "view_id",
+        "channel",
+        "quantity",
+        "condition",
+        "component",
+        "specimen_id",
+    )
+
+    def group(rows):
+        series = defaultdict(list)
+        for row in rows:
+            series[tuple(row[k] for k in keys)].append(row)
+        return series
+
+    before, after = group(old), group(new)
+    for key in dict.fromkeys([*before, *after]):
+        left, right = before[key], after[key]
+        # For repeated channels use their stable bindings, never their array order.
+        many = max(len(left), len(right)) > 1
+
+        def indexed(rows, many=many):
+            return {(r["dataset_id"], r["target"]) if many else None: r for r in rows}
+
+        a, b = indexed(left), indexed(right)
+        if len(a) != len(left) or len(b) != len(right):
+            raise ValueError(f"Ambiguous observation channel in {(left or right)[0]['panel']}.")
+        for identity in dict.fromkeys([*a, *b]):
+            start, end = a.get(identity), b.get(identity)
+            old_values, new_values = numeric_snapshot(start), numeric_snapshot(end)
+            if old_values == new_values:
+                continue
+            row = end or start
+            yield dict(
+                **dict(zip(keys, key, strict=True)),
+                panel=row["panel"],
+                target=row["target"],
+                change="updated" if start and end else "added" if end else "removed",
+                before=old_values,
+                after=new_values,
+            )
+
+
+def milestone_diff(info, past, doc, current, facts, baseline):
+    from .milestones import number
+
+    old = mapping(past, info["grid"])
+    moves = []
+    for pid in dict.fromkeys([*old, *current]):
+        a, b = old.get(pid), current.get(pid)
+        if (
+            a
+            and b
+            and (number(a), a["panel"], a["section"]) == (number(b), b["panel"], b["section"])
+        ):
+            continue
+        moves.append(
+            dict(
+                plot_id=pid,
+                change="updated" if a and b else "added" if b else "removed",
+                before=number(a) if a else None,
+                after=number(b) if b else None,
+                before_name=a["panel"] if a else None,
+                after_name=b["panel"] if b else None,
+            )
+        )
+    prior, now = sample_labels(past), sample_labels(doc)
+    sample_diff = []
+    for sid in sorted(prior.keys() | now.keys()):
+        left, right = prior.get(sid), now.get(sid)
+        if left != right:
+            sample_diff.append(
+                dict(
+                    sample_id=sid,
+                    change="renamed" if left and right else "added" if right else "removed",
+                    before=left,
+                    after=right,
+                )
+            )
+    original = [r for fig in past["figures"] for r in panel_facts(fig)]
+    comparisons(original, baseline)
+    shifts = list(numeric_changes(original, facts))
+    changed = {r["plot_id"] for r in moves + shifts}
+    old_panels = {f["plot_id"]: f for f in past["figures"]}
+    unchanged = sum(
+        f["plot_id"] not in changed and old_panels.get(f["plot_id"]) == f for f in doc["figures"]
+    )
+    return dict(
+        milestone_id=info["milestone_id"],
+        generation=info["generation"],
+        figure_renumbering=moves,
+        sample_diff=sample_diff,
+        numeric_shifts=shifts,
+        unchanged_count=unchanged,
     )

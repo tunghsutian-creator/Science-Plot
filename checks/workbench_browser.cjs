@@ -321,6 +321,11 @@ async function transitionEdges(){
     // On reload the gallery inserts the tile before attaching its preview.
     const el=p.locator('[data-panel='+name+'] img[src]')
     await p.mouse.move(3,5)
+    await el.scrollIntoViewIfNeeded()
+    await p.waitForFunction(name=>{
+      const im=document.querySelector('[data-panel='+name+'] img[src]')
+      return im?.complete&&im.naturalWidth>0
+    },name)
     await el.evaluate(async (im,y)=>{await im.decode();scrollBy(0,im.getBoundingClientRect().top-y)},y)
     await delay(205)
     const b=await el.boundingBox()
@@ -841,6 +846,47 @@ async function embedded(){
   assert.equal(await app.locator('#notice').textContent(),'')
   if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'dense-app.png'),animations:'disabled'})
   await p.close()
+}
+async function milestoneReview(){
+  const root=path.join(tmp,'Milestones'),p=await page()
+  setup(root,'Milestones','Y')
+  const dir=path.join(root,'.sciplot/milestones/R0')
+  await start(root)
+  try{
+    await p.setViewportSize({width:420,height:850})
+    await p.goto(url)
+    await p.click('#more')
+    await p.click('#open-milestones')
+    await p.fill('#milestones [name=milestone_id]','R0')
+    await p.fill('#milestones [name=title]','First edition')
+    await p.fill('#milestones [name=note]','<revision> & manuscript')
+    await p.click('#milestones button[type=submit]')
+    await p.click('#seals summary')
+    await p.waitForSelector('#seals code')
+    assert.match(await p.innerText('#seals'),/Fig\. 1a · Fig1a/)
+    assert.match(await p.innerText('#seals'),/<revision> & manuscript/)
+    const snapshot=fs.readFileSync(dir+'/Paper.sciplot')
+    assert(snapshot.equals(fs.readFileSync(root+'/Paper.sciplot')))
+    const info=(await call('study_milestone',{paper:root,action:'inspect',milestone_id:'R0'})).structuredContent
+    assert.equal(info.title,'First edition')
+    await p.click('#milestones [data-close]')
+    const update=study(root,'propose',{kind:'rename',renames:{Fig1a:'Fig3b'}})
+    study(root,'accept',{proposal_id:update.proposal_id})
+    const {milestone_diff:diff}=(await call('manuscript_ledger',{paper:root,since_milestone:'R0'})).structuredContent
+    assert.equal(diff.figure_renumbering[0].after,'Fig. 3b')
+    assert.equal(diff.numeric_shifts.length,0)
+    await p.reload()
+    await p.click('#more')
+    await p.click('#open-milestones')
+    await p.click('#seals summary')
+    await p.waitForSelector('#seals code')
+    assert.match(await p.innerText('#seals'),/Fig\. 1a · Fig1a/)
+    assert(snapshot.equals(fs.readFileSync(dir+'/Paper.sciplot')))
+    console.log('PASS: immutable milestone panel, persisted notes, original numbering and MCP diff')
+  }finally{
+    await p.close();await stop()
+    if(fs.existsSync(dir))fs.chmodSync(dir,0o700)
+  }
 }
 async function liveLinks(){
   const root=path.join(tmp,'Live Links'),p=await page()
@@ -1488,6 +1534,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await milestoneReview()
   await liveLinks()
   await linkedScaleReview()
   await revisionQueue()

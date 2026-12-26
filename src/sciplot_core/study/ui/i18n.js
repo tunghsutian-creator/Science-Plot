@@ -1,4 +1,13 @@
 const english={
+  "投稿里程碑封存":"Submission milestones",
+  "封存当前审定稿及图号。封存后只读，无法覆盖或撤销。":"Seal the approved figures and numbering. This read-only snapshot cannot be overwritten or undone.",
+  "轮次编号":"Milestone ID",
+  "封存标题":"Title",
+  "封存说明":"Note",
+  "封存当前定稿":"Seal approved version",
+  "已封存轮次":"Sealed submissions",
+  "请先采纳分图并处理上游变化。":"Approve a panel and resolve input changes first.",
+  "投稿文件":"Submission files",
   "屏幕物理比例校准":"Calibrate print size",
   "调整至两端刻线相距 50 mm。换屏或更改浏览器缩放后请重新核对。":"Adjust until the end marks are 50 mm apart. Recheck when changing displays or browser zoom.",
   "保存校准":"Save calibration",

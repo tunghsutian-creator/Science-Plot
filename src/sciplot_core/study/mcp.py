@@ -18,6 +18,7 @@ from .mcp_results import (
     warning_summary,
 )
 from .invariance import compact
+from .milestones import ID as MILESTONE_ID
 from .state import read
 from . import app_resource, Study, brief, operate, recent, previews, proposals
 
@@ -31,6 +32,7 @@ def tool(name, description, properties=None, required=()):
         "study_list",
         "panel_inspect",
         "manuscript_ledger",
+        "study_milestone",
         "panel_recipe",
         "table_inspect",
         "study_impact",
@@ -54,10 +56,25 @@ OBJECT = dict(type="object")
 ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
     tool(
-        "manuscript_ledger",
-        "Read accepted figure numbering, renames, sample identities, quantitative facts, changes since submission and consistency warnings. Optional control sample and prior generation.",
+        "study_milestone",
+        "List or inspect sealed submissions, or create a permanent read-only snapshot with a new milestone_id. Never replaces one.",
         dict(
-            baseline_sample=STRING, since_generation=dict(type="string", pattern="^[0-9a-f]{64}$")
+            action=dict(enum=["list", "inspect", "create"]),
+            milestone_id=dict(type="string", pattern=MILESTONE_ID),
+            title=STRING,
+            note=STRING,
+            base_generation=STRING,
+            base_grid_hash=STRING,
+        ),
+        ["action"],
+    ),
+    tool(
+        "manuscript_ledger",
+        "Read accepted figure numbering, renames, sample identities, quantitative facts, changes since submission and consistency warnings. Use baseline_sample for the control and since_milestone for an exact sealed revision diff, or since_generation.",
+        dict(
+            baseline_sample=STRING,
+            since_milestone=dict(type="string", pattern=MILESTONE_ID),
+            since_generation=dict(type="string", pattern="^[0-9a-f]{64}$"),
         ),
     ),
     tool(
@@ -361,7 +378,11 @@ def bind_study(path, op, args, server):
         return Study(selector)
     if op == "recipe" and "source_paper" in args:
         return None
-    if op in ("table_inspect", "recipe", "ledger") and (selector or not (server or path)):
+    if (
+        op in ("table_inspect", "recipe", "ledger")
+        or op == "milestone"
+        and args["action"] != "create"
+    ) and (selector or not (server or path)):
         return Study(recent.read_only_path(selector))
     if selector:
         return Study(recent.resolve(selector))
@@ -473,6 +494,7 @@ def schema_example(name):
         "study_init": dict(paper="/absolute/path/to/study", title="Study"),
         "study_switch": dict(paper="/absolute/path/to/study"),
         "study_brief": dict(scope="focus"),
+        "study_milestone": dict(action="list"),
         "study_impact": dict(panel="Fig1a"),
         "study_register": dict(raw=[dict(id="a", path="raw/a.csv")]),
         "study_propose": dict(
@@ -530,8 +552,12 @@ def call(path, worker, params, server=None):
             if action not in ("view", "pdf_view", "derivation"):
                 raise ValueError("Only a view can be resumed.")
             cursor = args.pop("view_cursor")
+        if op == "milestone" and args["action"] == "create" and cursor is not None:
+            raise ValueError("Only milestone list and inspect support a cursor.")
         study = bind_study(path, op, args, server)
         result = invoke(study, worker, op, args, server)
+        if op == "milestone" and args["action"] == "create":
+            action = "create_milestone"
         return bounded(result, action, cursor, paper=str(study.root) if study else None)
     except Exception as exc:
         result = _failure(exc)

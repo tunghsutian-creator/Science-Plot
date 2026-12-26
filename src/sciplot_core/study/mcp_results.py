@@ -93,7 +93,22 @@ def bounded(result, op, cursor, *, paper):
         if len(encode_json_line(answer(summary))) >= BUDGET:
             summary.pop("locked_panels", None)
         return answer(summary)
+    if op == "create_milestone":
+        return answer(
+            dict(
+                milestone_id=data["milestone_id"],
+                generation=data["generation"],
+                completed=True,
+                read=dict(
+                    tool="sciplot_study_milestone",
+                    action="inspect",
+                    paper=paper,
+                    milestone_id=data["milestone_id"],
+                ),
+            )
+        )
     if op not in (
+        "milestone",
         "catalog",
         "list",
         "recipe",
@@ -249,6 +264,7 @@ def ledger_answer(data):
         dict(
             generation=data["generation"],
             quantitative_facts=facts,
+            **({"milestone_diff": data["milestone_diff"]} if "milestone_diff" in data else {}),
             impacted_panels=sorted({r["panel"] for r in data["impacted_by_recent_updates"]}),
             drift=data["drift"],
             cross_panel_consistency=data["cross_panel_consistency"],
