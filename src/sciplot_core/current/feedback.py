@@ -205,5 +205,10 @@ def layout_issues(report):
             w["code"]
             for w in report["warnings"]
             if any(k in w["code"] for k in ("outside", "partial_", "collision", "clip", "overlap"))
+            and not (
+                w["code"]
+                in {"geometry_outside_current_domain", "line_vertices_outside_current_domain"}
+                and w.get("semantic_id") in report.get("zoom_layers", ())
+            )
         }
     )

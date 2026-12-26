@@ -108,6 +108,12 @@ def canvas(fig):
     return out
 
 
+def advice(fig):
+    from . import perceptual_review
+
+    return [*canvas(fig), *perceptual_review.review(fig)]
+
+
 def dpi_warnings(media):
     return [
         dict(

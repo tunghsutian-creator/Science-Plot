@@ -4,7 +4,7 @@ from sciplot_core.plot_grammar.house import StyleResolver, series_layers
 from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
 from . import accessibility_review
-from .print_review import PaletteReview, canvas
+from .print_review import PaletteReview, advice
 
 
 def _source(mark, field, trace, src, profile, shared):
@@ -64,7 +64,7 @@ def review(fig, doc):
     bg = spec["theme"].get("background_color", "#ffffff")
     colors = []
     warnings = []
-    soft = canvas(fig)
+    soft = advice(fig)
     palette = PaletteReview(resolver.binding)
     for view in spec["views"]:
         inks = []

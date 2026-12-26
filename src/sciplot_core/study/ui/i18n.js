@@ -65,6 +65,8 @@ const english={
   "尺寸已变，已移回待排托盘。": "was resized and returned to the tray.",
 
   "排版提示": "Print advice",
+  "主体信号受挤压，建议放大纵轴区间或使用断轴": "Most observations are compressed. Consider an inset or a Y-axis break to focus on",
+  "建议在外部脚本中同步换算数值和区间": "Consider converting values and intervals together in an external script.",
   "建议用不同点形、线型或色觉友好配色区分系列": "Use distinct markers, line styles or accessible colors to distinguish the series.",
   "仅供参考": "Advisory only",
   "超出常用论文画幅，建议优先考虑": "Larger than typical paper panels. Consider",

@@ -46,6 +46,10 @@ function printMessage(w) {
       return `${w.width_mm} × ${w.height_mm} mm · ${t('超出常用论文画幅，建议优先考虑')} ${sizes} mm`
     case 'small_type_ratio':
       return `${w.font_size_pt} pt · ${t('字号占画布高度')} ${(100*w.type_height_ratio).toFixed(2)}% · ${t('请核对印刷比例')}`
+    case 'compressed_dynamic_range':
+      return `${w.axis_id} · ${t('主体信号受挤压，建议放大纵轴区间或使用断轴')} [${w.focus_y.map(n=>Number(n.toPrecision(6))).join(', ')}]`
+    case 'verbose_tick_precision':
+      return `${w.axis_id} · ${w.unit} → ${w.suggested_unit} · ${t('建议在外部脚本中同步换算数值和区间')}`
     case 'cvd_indistinguishable_series':
       return `${w.layers.join(' / ')} · ${w.vision_modes.join(', ')} · ${t('建议用不同点形、线型或色觉友好配色区分系列')}`
     case 'off_palette_color':
