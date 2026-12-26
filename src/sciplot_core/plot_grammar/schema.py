@@ -127,7 +127,19 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 head_width_mm=POSITIVE,
             )
         elif kind == "bar":
-            fields.update(baseline=NUMBER, width_data=POSITIVE, panel_fraction=POSITIVE)
+            fields.update(
+                baseline=NUMBER,
+                width_data=POSITIVE,
+                panel_fraction=POSITIVE,
+                stack_rows={
+                    "type": "array",
+                    "minItems": 1,
+                    "items": closed(
+                        dict(x=NUMBER, base=NUMBER, tip=NUMBER, inner=BOOL, text=TEXT),
+                        ["x", "base", "tip", "inner", "text"],
+                    ),
+                },
+            )
         elif kind == "errorbar":
             fields["auto_contrast"] = BOOL
         elif kind == "boxplot":
@@ -176,6 +188,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "colorbar_visible",
                         "colorbar_location",
                         "panel_fraction",
+                        "stack_rows",
                         "auto_contrast",
                     )
                 ],
@@ -411,6 +424,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         specimen_id=TEXT,
         specimens=BOOL,
         stack_inner=BOOL,
+        stack_component=TEXT,
         key_rank={"type": "integer"},
         condition_title=TEXT,
         facet={"const": "horizontal"},
@@ -654,6 +668,15 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        stack_bars=closed(
+            dict(
+                enabled={"const": True},
+                ribbons=BOOL,
+                composition_100=BOOL,
+                segment_labels={"enum": ["none", "auto"]},
+            ),
+            ["enabled", "ribbons", "composition_100", "segment_labels"],
+        ),
         orientation={"enum": ["horizontal", "vertical"]},
         aspect={"oneOf": [{"const": "equal"}, POSITIVE]},
         trajectory={

@@ -18,7 +18,11 @@ from .styles import resolve_style
 def series_layers(layers):
     """Evidence-only inputs keep their data but consume no display palette slot."""
     index = 0
+    components = {}
     for layer in layers:
+        if "stack_component" in layer:
+            yield components.setdefault(layer["stack_component"], len(components)), layer
+            continue
         yield index, layer
         if layer.get("visible", True):
             index += 1

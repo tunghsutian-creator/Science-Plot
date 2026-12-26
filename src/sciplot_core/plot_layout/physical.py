@@ -91,6 +91,19 @@ def projection(spec, properties, *, view, plot_size=None):
         top = (
             max(frame["condition_top_mm"], 4.4 + row_height * rows) if rows else frame["bar_top_mm"]
         )
+        if "stack_bars" in view:
+            from .decorations import guide_metrics
+
+            for guide in spec["guides"]:
+                if (
+                    guide.get("view_id") == view["id"]
+                    and guide["visible"]
+                    and guide["type"] == "legend"
+                ):
+                    entries = [s["legend"] for s in layers if s["legend"]["visible"]]
+                    style = {"font_size_pt": value("legend.font_size_pt"), **guide["style"]}
+                    _, height, inset = guide_metrics(dict(guide, entries=entries, style=style))
+                    top = max(top, height + inset + value("legend.curve_clearance_mm"))
         pad = [0, 0, 0, top]
     elif "boxplot" in marks:
         pad = frame["box_mm"]

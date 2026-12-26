@@ -173,7 +173,10 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
     if kind == "bar":
         bar = catalog()["bar_style"]
         slots = slots or len(columns["x"]["values"])
-        fraction = options.get("bar_panel_fraction", bar["panel_fraction"])
+        default_width = (
+            bar["max_slot_fraction"] / slots if "stack_bars" in options else bar["panel_fraction"]
+        )
+        fraction = options.get("bar_panel_fraction", default_width)
         items = [
             {
                 "id": identifier + ":bar",
@@ -659,6 +662,21 @@ def build(req, doc, cache, *, link=None, before_fit=None):
 def rule_component(req, doc, cache, contract, link=None):
     """Produce a view's rule-bound sources, scales and marks. Never fit a panel here."""
     name, rule = rule_for(req.get("rule_id"))
+    if "stack_bars" in req:
+        from sciplot_core.plot_grammar.stacked_bars import options
+
+        settings = options(req["stack_bars"], rule)
+        req = dict(req)
+        if settings:
+            if req.get("marks", "bar") != "bar" or req.get("stack") or "boxes" in req:
+                raise ValueError("Use only categorical bars in stack_bars.")
+            req["stack_bars"] = settings
+            if rule["marks"] == "bar":
+                req.pop("marks", None)
+            else:
+                req["marks"] = "bar"
+        else:
+            req.pop("stack_bars")
     req, floor = _drawing_request(req, name, rule, link)
     data, records, coords, cats = measurements(req, name, rule, cache)
     kind = _mark_kind(req, rule, link, cats)
@@ -681,6 +699,18 @@ def rule_component(req, doc, cache, contract, link=None):
     spec = single_view_figure(
         scales=scales, axes=axes, layers=layers, guides=guides, binding=contract
     )
+    if "stack_bars" in req:
+        if not cats or kind != "bar" or link and not all(item.get("stacked") for item in link):
+            raise ValueError(
+                "Use categorical bars with named Component records or same-category series."
+            )
+        sole_view(spec)["stack_bars"] = req["stack_bars"]
+        for i, layer in enumerate(layers):
+            layer["stack_component"] = link[i]["component"] if link else records[i]["sample"]
+            layer.pop("stack_inner", None)
+            if link:
+                layer.pop("condition_key", None)
+                layer["legend"].update(visible=link[i]["slot"] == 1, label=layer["stack_component"])
     if kind == "point" and "line_width_pt" in req:
         if name != "performance_radar" and not (link and link[0].get("connect")):
             raise ValueError("A line width requires a connected trend or a radar outline.")

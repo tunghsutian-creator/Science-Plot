@@ -212,6 +212,8 @@ def panel_facts(fig):
                         and "categories" not in src
                         and not view.get("coordinate")
                     }
+                    if "stack_bars" in view and bounds:
+                        bounds = {"total_" + k: v for k, v in bounds.items()}
                     if view.get("orientation") == "vertical":
                         from sciplot_core.current.vertical import SWAP
 
@@ -230,7 +232,9 @@ def panel_facts(fig):
                         sample_id=sid,
                         specimen_id=src.get("specimen_id"),
                         condition=record.get("condition", link.get("condition")),
-                        component=record.get("component", link.get("component")),
+                        component=record.get(
+                            "component", link.get("component", parts[0].get("stack_component"))
+                        ),
                         channel=physical_channel,
                         quantity=quantity,
                         unit=unit,

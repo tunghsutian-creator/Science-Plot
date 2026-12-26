@@ -19,7 +19,9 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
 
     from .coupled_axes import DUAL_Y
 
-    req = deepcopy(raw_req)
+    from sciplot_core.plot_grammar.stacked_bars import expand_columns
+
+    req = expand_columns(deepcopy(raw_req))
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item
@@ -107,6 +109,8 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
             if view.get("rule_id") and view["rule_id"] not in ("geometry", "media")
             else {}
         )
+        if isinstance(view.get("stack_bars"), dict) and view["stack_bars"].get("enabled", True):
+            view.setdefault("legend", True)
         for field in ("aspect", "trajectory"):
             if field in rule:
                 view.setdefault(field, rule[field])

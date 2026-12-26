@@ -112,6 +112,9 @@ class Review:
         """Check both coordinates even if one fails. Use the builder's frozen tables."""
         if "views" in item:
             return False
+        from sciplot_core.plot_grammar.stacked_bars import expand_columns
+
+        item = expand_columns(item)
         if "rule_id" not in item and not self._identify(item, cache):
             return True
         name, rule = rule_for(item.get("rule_id"))

@@ -60,7 +60,11 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if kind := node.get("caption_kind"):
+        if node.get("role") == "ribbon":
+            name = "ribbons"
+        elif node.get("segment_target"):
+            name, target = "segment-labels", node["segment_target"]
+        elif kind := node.get("caption_kind"):
             target = node["caption_target"]
             name = target.split(":")[-1] + "__labels"
             part = (key, f"{kind}-{node['row']}", {"data-kind": kind, "data-row": str(node["row"])})
@@ -124,7 +128,7 @@ def groups(ir, names):
                 "data-" + k: str(node[k + "_id"]) for k in ("group", "ring") if k + "_id" in node
             }
             part = (node.get("semantic_id", key), path.rsplit("/", 1)[-1], attrs)
-        if owner and len(owners) > 1:
+        if owner and len(owners) > 1 and name != "ribbons":
             name = owner.removeprefix("view:") + "__" + name
         title_lines = 0
         if node.get("role") == "axis_label":

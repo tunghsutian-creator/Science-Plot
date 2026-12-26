@@ -457,6 +457,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             from .composite import ornaments
 
             ornaments(ir, view, panel, graph_nodes, page_foreground)
+        if "stack_bars" in view:
+            from .stacked_bars import ornaments as stack_ornaments
+
+            stack_ornaments(ir, view, panel, graph_nodes, page_foreground)
         if any("point_labels" in layer for layer in view["layers"]):
             from .point_labels import captions
 
@@ -510,8 +514,12 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
             )
         )
         x, y, w, h = entry["symbol_mm"]
-        for mark in reversed(layers[entry["layer_id"]]["marks"]):
+        layer = layers[entry["layer_id"]]
+        for mark in reversed(layer["marks"]):
             kind, values = mark["type"], mark["style"]
+            # The uncertainty belongs to the entire stack, not the top fill.
+            if "stack_component" in layer and kind == "errorbar":
+                continue
             settings: dict[str, Any] = {
                 "positioning": "relative",
                 "xPos": [x / layout["width_mm"]],

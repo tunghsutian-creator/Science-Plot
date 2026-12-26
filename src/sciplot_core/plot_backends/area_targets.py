@@ -77,8 +77,13 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         if kind == "bar":
             # The stroke is inside the requested bounds, so probe its full
             # visible extent rather than just the inset fill polygon.
+            from sciplot_core.plot_grammar.stacked_bars import segment_at
+
             half = mark["width_data"] / 2
-            return selected, [(fx(x - half), fy(mark["baseline"]), fx(x + half), fy(data["y"][i]))]
+            segment = segment_at(mark, x)
+            base = segment["base"] if segment else mark["baseline"]
+            tip = segment["tip"] if segment else data["y"][i]
+            return selected, [(fx(x - half), fy(base), fx(x + half), fy(tip))]
         pieces = []
         for node in selected:
             if node["type"] == "polygon":

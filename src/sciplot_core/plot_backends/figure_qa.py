@@ -298,6 +298,9 @@ def native_publication_qa(
     from .bar_ink import audit_bars
 
     audit_bars(ir, result)
+    from .stacked_bars import audit as audit_stacks
+
+    audit_stacks(nodes, observations, result)
     from .key_layout import Ink
     from sciplot_core.plot_layout.publication import measure_views
 

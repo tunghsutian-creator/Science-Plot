@@ -20,6 +20,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
 
 ## 组合视图
+堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。同序分类可用多个绑定、series、宽表 y 列数组或含 Component 的 records 表（可用 components 指定顺序）。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。
 复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。需要时给 sheet、sample_id、specimen_id。
 同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层写 layers，每项指定 binding_id、mappings 和 marks。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json

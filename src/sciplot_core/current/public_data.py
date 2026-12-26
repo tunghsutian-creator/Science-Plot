@@ -12,9 +12,38 @@ def _quantity(item):
     return next(iter(fields)) if kind == "group" else None
 
 
+def _stacked(view, fig):
+    from sciplot_core.plot_grammar.stacked_bars import components
+    from sciplot_core.rendering_contract.quantities import unit_suffix
+
+    labels, groups, unit = components(view, fig["datasets"])
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    slots = next(iter(groups.values()))
+    categories = []
+    for x in range(1, len(labels) + 1):
+        layer, _, row = slots[x]
+        src = sources[layer["dataset_id"]]
+        categories.append(src["sample_id"] if "link" in src else src["categories"][row])
+    fields = [("Category", categories)]
+
+    def values(slots, channel):
+        return [cols[channel]["values"][i] for _, cols, i in (slots[x] for x in sorted(slots))]
+
+    for name, slots in groups.items():
+        fields.append((name + unit_suffix(unit), values(slots, "y")))
+    last = groups[next(reversed(groups))]
+    if "y_low" in last[1][1]:
+        for key, label in (("y_low", "Lower"), ("y_high", "Upper")):
+            fields.append((label + unit_suffix(unit), values(last, key)))
+    return workbook.Block("Components", [("Components", fields)])
+
+
 def blocks(fig):
     result = []
     for index, (view, items) in enumerate(observations.views(fig), 1):
+        if "stack_bars" in view:
+            result.append(_stacked(view, fig))
+            continue
         role = "Main" if index == 1 else f"View {index}"
         if view.get("placement", {}).get("parent_view"):
             role = "Inset"

@@ -262,6 +262,20 @@ def _groups(req, tables, styles, *, is_grid, records):
             else group.get("conditions", config.get("conditions", [None]))
         )
         components = [group["component"]] if "component" in group else group.get("components")
+        stack = req.get("stack_bars")
+        if (
+            components is None
+            and isinstance(stack, dict)
+            and stack.get("enabled", True)
+            and conditions == [None]
+        ):
+            table = config["source"]
+            headers = [normal(h) for h in table.headers]
+            if headers.count("component") == 1:
+                column = headers.index("component")
+                components = list(
+                    dict.fromkeys(row[column] for row in table.rows[1:] if row[column])
+                )
         if components is not None:
             if conditions != [None] or "components" in group and "component" in group:
                 raise ValueError("Use component or components without conditions.")

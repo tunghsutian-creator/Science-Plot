@@ -288,11 +288,23 @@ def mark_data_geometry(
             if x is None or y is None:
                 continue
             if kind == "bar":
-                half, baseline = mark["width_data"] / 2, mark["baseline"]
+                from .stacked_bars import segment_at
+
+                segment = segment_at(mark, x)
+                half, baseline = (
+                    mark["width_data"] / 2,
+                    segment["base"] if segment else mark["baseline"],
+                )
+                tip = segment["tip"] if segment else y
                 result.append(
                     Geometry(
                         "polygon",
-                        ((x - half, baseline), (x + half, baseline), (x + half, y), (x - half, y)),
+                        (
+                            (x - half, baseline),
+                            (x + half, baseline),
+                            (x + half, tip),
+                            (x - half, tip),
+                        ),
                         mark.get("id"),
                     )
                 )

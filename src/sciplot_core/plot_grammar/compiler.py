@@ -211,6 +211,7 @@ def fit_figure_width(
     fallback_warnings = []
     guides = spec["guides"]
     packing = [None]
+    stack = len(spec["views"]) == 1 and "stack_bars" in spec["views"][0]
     if (
         auto_columns
         and len(guides) == 1
@@ -218,8 +219,14 @@ def fit_figure_width(
         and guides[0]["location"] == "inside-best"
     ):
         packing = list(range(1, min(4, sum(len(v["layers"]) for v in spec["views"])) + 1))
+        if stack:
+            # Try a single legend row, then wrap it on narrow publication panels.
+            count = sum(layer["legend"]["visible"] for layer in spec["views"][0]["layers"])
+            packing = list(range(min(4, count), 0, -1)) or [None]
     for width in widths:
         spec["layout"]["width_mm"] = width
+        if stack and packing[0] is not None:
+            spec["guides"][0]["columns"] = packing[0]
         try:
             spec = _apply_domains(spec, geometry)
         except InsetSizeError as exc:
@@ -229,11 +236,14 @@ def fit_figure_width(
                 )
             )
             continue
-        guides = spec["guides"]
         warnings = _viewport_warnings(spec, geometry)
         for columns in packing:
-            if columns is not None:
-                guides[0]["columns"] = columns
+            if columns is not None and columns != spec["guides"][0]["columns"]:
+                spec["guides"][0]["columns"] = columns
+                if stack:
+                    # Headroom is physical. Recompute it for every new row count.
+                    spec = _apply_domains(spec, geometry)
+                    warnings = _viewport_warnings(spec, geometry)
             candidate = validate_figure_spec(spec)
             try:
                 result = _compile_projected(
@@ -329,6 +339,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "decorations",
                     "reference_track",
                     "orientation",
+                    "stack_bars",
                     "waterfall",
                     "contour",
                     "closed_lines",
@@ -487,7 +498,8 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                             "baseline_border_visible",
                             dict(value=visible, source="physical axis coincidence"),
                         )
-                if frame and mark["type"] == "bar":
+                # Stacked bars use the categorical slot fraction so interior values can fit.
+                if frame and mark["type"] == "bar" and "stack_bars" not in view:
                     lo, hi = scales[layer["x_scale"]]["domain"]
                     cap = (
                         contract_value("bar.max_width_mm", resolver.binding)

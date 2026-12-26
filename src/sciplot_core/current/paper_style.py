@@ -245,6 +245,13 @@ class _PaperStyle:
         self._check_identity(src, layer, color, marker, owner)
         point = self._point(style, binding, layer, color, marker, palette_entry)
         bar, box = self._fills(style, binding, point, color, base_color)
+        if "stack_component" in layer:
+            if layer["stack_component"] != binding["component"]:
+                raise ValueError("Stack component differs from the bound record.")
+            # In a stack the palette encodes the component, while x identifies the sample.
+            bar = {}
+            if self.write:
+                layer["legend"]["label"] = binding["component"]
         for mark in layer["marks"]:
             expected = {
                 "line": dict(line_color=color),

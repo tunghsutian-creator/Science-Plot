@@ -71,6 +71,13 @@ def drawing(fig, *, fitting=False):
             for col in cols.values():
                 col["values"] = col["values"] + col["values"][::-1]
             low["values"] = values
+    if any("stack_bars" in v for v in spec["views"]):
+        from sciplot_core.plot_grammar.stacked_bars import project
+
+        spec = deepcopy(spec)
+        for view in spec["views"]:
+            if "stack_bars" in view:
+                project(view, data, fitting=fitting)
     sources = fig["sources"]
     if not any(
         any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect"))
@@ -115,7 +122,7 @@ def drawing(fig, *, fitting=False):
         key = src["dataset_id"]
         col = data[key]["columns"]
         x, y = (col[k]["values"] for k in "xy")
-        if link.get("stacked"):
+        if link.get("stacked") and "stack_component" not in layer:
             if y[0] < 0:
                 raise ValueError("Stack components must be nonnegative.")
             mark = layer["marks"][0]

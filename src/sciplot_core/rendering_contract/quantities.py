@@ -40,10 +40,11 @@ def builtin_catalog():
         data["rules"].update(pack["rules"])
     data["multi_view"] = dict(
         marks="views",
-        keywords="vertical orientation 原位 伴随 Ashby star hexagon literature point_labels label_offsets iso_line 引线 文献 stick reference_tracks peak_callout coupled_x Arrhenius scattering photon affine waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
+        keywords="stack_bars composition_100 ribbons segment_labels 堆叠柱 丝带 组分 vertical orientation 原位 伴随 Ashby star hexagon literature point_labels label_offsets iso_line 引线 文献 stick reference_tracks peak_callout coupled_x Arrhenius scattering photon affine waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
         description="One managed FigureSpec v4. Declare a measurement rule, primitive layers, or a media asset per view.",
         bindings="Use source or a verified paper.tables ID in table. Bind columns and sample_id/specimen_id, or pair summary + replicates.",
         views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
+        stack_bars="Categorical bars. Set enabled, optional ribbons and composition_100 booleans, segment_labels auto or none. Bind common categories through series, y=[columns], or records with Component and optional components order. Supply external absolute total low/high on the final series. Percentages must already sum to 99.85–100.15% per category.",
         orientation="Set vertical on a Cartesian curve to plot independent x on paper y, response y and low/high on paper x. Configure axes.x.direction on paper. Share y and align with an operando heatmap.",
         coupled_x="Top x only. Use transform arrhenius_celsius, arrhenius_kelvin (1000/T or 1/T), scattering_d_spacing, photon_energy_ev, wavenumber_wavelength_um or affine (scale, offset, label). Optional ticks in top units. Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.",
         waterfall="View with two or more lines. offset_fraction, labels inline/right, reverse. Offset DSC requires raw_y for export.",

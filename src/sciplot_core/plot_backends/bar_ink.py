@@ -82,7 +82,10 @@ def clipped_strokes(data, bar, mark, sx, sy, frame):
     for x, y, low, high in zip(*(data[k] for k in ("x", "y", "y_low", "y_high")), strict=True):
         if None in (x, y, low, high):
             continue
-        cx, top = fraction(x, sx), fraction(y, sy)
+        from sciplot_core.plot_grammar.stacked_bars import segment_at
+
+        segment = segment_at(bar, x)
+        cx, top = fraction(x, sx), fraction(segment["tip"] if segment else y, sy)
         a, b = fraction(low, sy), fraction(high, sy)
         left, right = sorted(fraction(x + sign * bar["width_data"] / 2, sx) for sign in (-1, 1))
         bottom, upper = sorted((base, top))

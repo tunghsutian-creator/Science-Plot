@@ -360,7 +360,12 @@ def validate_labels(fig):
             not label
             or label in seen
             or owners.get(label, key) != key
-            or layer["legend"]["label"] != layer["label"]
+            or layer["legend"]["label"]
+            != (
+                source["link"]["component"]
+                if "stack_component" in layer and "link" in source
+                else layer["label"]
+            )
         ):
             raise ValueError("Use distinct series labels without borrowing another sample ID.")
         # On shared modulus axes, a legend can be the only link between

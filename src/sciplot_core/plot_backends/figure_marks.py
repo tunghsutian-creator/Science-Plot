@@ -208,23 +208,34 @@ def mark_geometry(
 
         if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
             return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
-    for item in mark_data_geometry(data, mark):
+    for row, item in enumerate(mark_data_geometry(data, mark)):
         if kind in {"bar", "band", "polygon"}:
             points = item.points
             face = {}
             if kind == "bar":
+                from sciplot_core.plot_grammar.stacked_bars import segment_at
+
+                segment = segment_at(mark, data["x"][row])
+                owner = layer
                 effective, face = thin_face(points, mark, x_scale, y_scale, frame)
+                if segment:
+                    owner = dict(layer, stack_inner=segment["inner"])
+                    base = bool(segment["base"]) or effective["style"]["baseline_border_visible"]
+                    effective = dict(
+                        effective, style=dict(effective["style"], baseline_border_visible=base)
+                    )
+                    face.setdefault("Line/hide", segment["inner"] or not base)
                 points = _bar_path(
                     points,
                     effective,
                     (x_scale, y_scale),
                     frame,
                     render_value("bar.radius_mm", binding),
-                    layer,
+                    owner,
                 )
                 if effective["style"]["border_width_pt"] > 0:
                     base = effective["style"]["baseline_border_visible"]
-                    if layer.get("stack_inner"):
+                    if owner.get("stack_inner"):
                         # The following segment owns the one shared horizontal seam.
                         contours = [(points[0], points[3]), (points[1], points[2])]
                         if base:
@@ -453,7 +464,11 @@ def mark_nodes(
             kind == "polygon"
             and "ring_id" in layer["mappings"]
             or kind == "bar"
-            and (layer.get("stack_inner") or style.get("baseline_border_visible") is False)
+            and (
+                "stack_rows" in mark
+                or layer.get("stack_inner")
+                or style.get("baseline_border_visible") is False
+            )
         ):
             if "xData" in geometry:
                 node_type = "xy"
@@ -472,7 +487,7 @@ def mark_nodes(
                     "FillBelow/hide": True,
                     **geometry,
                 }
-            else:
+            elif "stack_rows" not in mark:
                 settings["Line/hide"] = True
         settings["hide"] = not layer.get("visible", True) or (
             kind == "point" and style.get("marker_opacity") == 0

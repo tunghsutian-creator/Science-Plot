@@ -70,6 +70,7 @@ FIGURE = COLUMNS | {
     "script",
     "endotherm",
     "stack",
+    "stack_bars",
     "boxes",
     "category_ids",
 }
@@ -305,6 +306,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
     only_keys(request, FIGURE)
     data, records, shared, categories = {}, [], {}, []
     used_labels = set()
+    stacking = "stack_bars" in request
     table_ids = {}
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
@@ -350,6 +352,13 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 ):
                     axis_rule = dict(rule, y="intensity", y_options=["intensity"])
                 coord = bound_axis(request, name, axis_rule, opts, role, h, observed)
+                if stacking and role == "y" and axis_rule["y"] == "custom":
+                    from sciplot_core.rendering_contract.quantities import unit_suffix
+
+                    coord["quantity"] = "component"
+                    coord["label"] = request.get("y_label") or "Component" + unit_suffix(
+                        coord["unit"]
+                    )
                 units[role], axes[role] = coord["unit"], coord
             else:
                 if role == "z" and rule.get("z") and rule["y"] != "category":
@@ -421,7 +430,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
         )
-        if layers and "label" not in opts:
+        if stacking and not table.selection and "label" not in opts:
+            sample = header(headers[cols["y"]])[0]
+        elif layers and "label" not in opts:
             sample = str(opts.get("sample_id") or region.get("sample_value") or headers[cols["y"]])
             if sample in used_labels:
                 sample = f"{sample} · {kind} {i + 1}"
@@ -439,14 +450,20 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         if not sample.strip() or sample in used_labels:
             raise ValueError("Provide a distinct nonempty label for every series.")
         used_labels.add(sample)
-        if "y_low" in values and any(
-            not lo <= y <= hi
-            for lo, y, hi in zip(
-                *(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+        if (
+            not stacking
+            and "y_low" in values
+            and any(
+                not lo <= y <= hi
+                for lo, y, hi in zip(
+                    *(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+                )
             )
         ):
             raise ValueError("Intervals must enclose each observation.")
-        if (grid or labels and not table.selection) and i:
+        if stacking and not table.selection and i and labels != categories:
+            raise ValueError("Use the same ordered categories on every stack component.")
+        if (grid or labels and not table.selection and not stacking) and i:
             raise ValueError("Use one prepared categorical or heatmap table per figure.")
         rows = list(range(start, region["data_end_row"]))
         details = {"dictionaries": dictionaries} if dictionaries else {}
@@ -596,9 +613,20 @@ def refresh_series(f, src, change, cache):
         and raw.get("raw_y") == src.get("raw_y")
     ):
         return False
-    if "y_low" in values and any(
-        not lo <= y <= hi
-        for lo, y, hi in zip(*(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True)
+    total_bounds = any(
+        "stack_bars" in view
+        and any(layer.get("dataset_id") == src["dataset_id"] for layer in view["layers"])
+        for view in f["spec"]["views"]
+    )
+    if (
+        not total_bounds
+        and "y_low" in values
+        and any(
+            not lo <= y <= hi
+            for lo, y, hi in zip(
+                *(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+            )
+        )
     ):
         raise ValueError("Intervals must enclose each observation.")
     if src.keys() & {
