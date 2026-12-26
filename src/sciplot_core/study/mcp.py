@@ -99,6 +99,11 @@ TOOLS = [
         "study_propose",
         "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping (section main/si/rebuttal, R or FigR prefix routes to rebuttal), group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
         dict(
+            return_preview=dict(
+                type="boolean",
+                default=False,
+                description="Append a 150 dpi PNG of up to six candidate PDFs, uniformly reduced if needed to fit 1024 px.",
+            ),
             kind=dict(
                 type="string",
                 enum=[
@@ -202,6 +207,23 @@ TOOLS = [
             ["source"],
         ),
         annotations=dict(readOnlyHint=True),
+    ),
+    tool(
+        "proposal_preview",
+        "Read a pending proposal's candidate PDFs as a 150 dpi print preview. "
+        "Select 1–6 panel names in order or omit for the first six. "
+        "Check preview.scale for reduction to fit 1024 px.",
+        dict(
+            proposal_id=dict(type="string", pattern="^[0-9a-f]{32}$"),
+            panels=dict(
+                type=["array", "null"],
+                items=dict(type="string", minLength=1),
+                minItems=1,
+                maxItems=6,
+                uniqueItems=True,
+            ),
+        ),
+        ["proposal_id"],
     ),
     tool(
         "panel_inspect",
@@ -318,7 +340,11 @@ TOOLS.extend(
 for spec in TOOLS:
     if spec["name"] in ("sciplot_study_brief", "sciplot_study_propose", "sciplot_open_workbench"):
         spec["_meta"] = app_resource.LINK
-    if spec["name"] in ("sciplot_panel_recipe", "sciplot_manuscript_ledger"):
+    if spec["name"] in (
+        "sciplot_panel_recipe",
+        "sciplot_manuscript_ledger",
+        "sciplot_proposal_preview",
+    ):
         spec["annotations"] = dict(readOnlyHint=True)
     if spec["name"] == "sciplot_app":
         spec["_meta"] = dict(ui=dict(visibility=["app"]))
@@ -422,7 +448,7 @@ def bind_study(path, op, args, server):
     if op == "recipe" and "source_paper" in args:
         return None
     if (
-        op in ("table_inspect", "recipe", "ledger")
+        op in ("table_inspect", "recipe", "ledger", "preview")
         or op == "milestone"
         and args["action"] != "create"
     ) and (selector or not (server or path)):
@@ -432,6 +458,13 @@ def bind_study(path, op, args, server):
     if server:
         return server.bound()
     return Study(path) if path else recent.bound()
+
+
+def preview_blocks(study, worker, proposal_id, panels=None):
+    from base64 import b64encode
+
+    raw, info = proposals.preview(study, proposal_id, panels, renderer=worker)
+    return info, dict(type="image", mimeType="image/png", data=b64encode(raw).decode("ascii"))
 
 
 def invoke(study, worker, op, args, server):
@@ -469,6 +502,11 @@ def invoke(study, worker, op, args, server):
         return answer(dict(title=title, path=str(study.root)))
     if op == "crop":
         return crop(study, worker, args)
+    if op == "preview":
+        info, image = preview_blocks(study, worker, **args)
+        result = answer(dict(proposal_id=args["proposal_id"], preview=info))
+        result["content"].append(image)
+        return result
     if op == "app":
         return answer(app_resource.action(study, worker, args), "")
     if op == "workbench":
@@ -486,6 +524,7 @@ def invoke(study, worker, op, args, server):
         return review_answer(data)
     if "paper_config" in args:
         args["paper"] = args.pop("paper_config")
+    return_preview = op == "propose" and args.pop("return_preview", False)
     data = operate(study, {**args, "op": op}, renderer=worker)
     if op == "propose":
         app = dict(
@@ -521,7 +560,18 @@ def invoke(study, worker, op, args, server):
                 n: compact(proof) for n, proof in data["invariance_report"].items()
             }
         data["soft_warnings"] = warning_summary(data["soft_warnings"])
-        return review_answer(data)
+        if not return_preview:
+            return review_answer(data)
+        try:
+            info, image = preview_blocks(study, worker, data["proposal_id"])
+        except (ValueError, OSError, KeyError) as exc:
+            # The proposal already exists. Never ask the caller to submit it twice.
+            data["preview_error"] = str(exc)
+            return review_answer(data)
+        data["preview"] = info
+        result = review_answer(data)
+        result["content"].append(image)
+        return result
     if op == "inspect":
         return panel_answer(data)
     if op == "table_inspect":
@@ -545,6 +595,7 @@ def schema_example(name):
         ),
         "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),
         "panel_recipe": dict(panel="Fig1a"),
+        "proposal_preview": dict(proposal_id="0" * 32, panels=["Fig1a"]),
         "panel_crop": dict(panel="Fig1a", box=[0, 0, 0.5, 0.5]),
         "table_inspect": dict(source="prepared/data.csv"),
         "manuscript_ledger": dict(baseline_sample="Control"),

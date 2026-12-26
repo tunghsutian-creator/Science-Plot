@@ -90,9 +90,25 @@ def bounded(result, op, cursor, *, paper):
         )
         if op == "register":
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
-        if len(encode_json_line(answer(summary))) >= BUDGET:
+        if op == "propose":
+            summary.update({k: data[k] for k in ("preview", "preview_error") if k in data})
+
+        # Keep the requested proof when abbreviating a long receipt. Count it on the wire.
+        def receipt():
+            reply = answer(summary)
+            if "preview" in summary:
+                reply["content"].extend(result["content"][1:])
+            return reply
+
+        reply = receipt()
+        if len(encode_json_line(reply)) >= BUDGET:
             summary.pop("locked_panels", None)
-        return answer(summary)
+            reply = receipt()
+            if "preview" in summary and len(encode_json_line(reply)) >= BUDGET:
+                summary.pop("preview")
+                summary["preview_error"] = "Use sciplot_proposal_preview with fewer panels."
+                return answer(summary)
+        return reply
     if op == "create_milestone":
         return answer(
             dict(
@@ -222,6 +238,8 @@ def review_answer(data):
             "preflight",
         }
     }
+    if "preview" in data:
+        body["preview"] = {k: v for k, v in data["preview"].items() if k != "boxes_px"}
     if "context" in data:
         body["context"] = {k: v for k, v in data["context"].items() if v or k == "selected_panel"}
     if "grid" in data:

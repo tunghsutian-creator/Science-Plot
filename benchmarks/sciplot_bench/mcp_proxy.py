@@ -18,6 +18,7 @@ ALLOWED = {
     "study_brief",
     "table_inspect",
     "panel_inspect",
+    "proposal_preview",
     "study_propose",
     "study_impact",
     "study_rebuild",

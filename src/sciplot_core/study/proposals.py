@@ -898,6 +898,34 @@ def artifact(study, obj, name, side):
     return raw
 
 
+def preview(study, proposal_id, panels=None, *, renderer=None):
+    """Snapshot digest-verified candidate PDFs. Release the read lock before rasterizing."""
+    with study.locked(readonly=True):
+        record = load(study, proposal_id)
+        if record["status"] != "pending":
+            raise ValueError("Choose a pending proposal.")
+        candidates = {k: v for k, v in record["panels"].items() if v.get("after_png")}
+        if not candidates:
+            raise ValueError("This proposal has no candidate panel PDFs.")
+        if panels is None:
+            order = [n for group in record["grid"] for n in group["panels"] if n in candidates]
+            panels = list(dict.fromkeys([*order, *candidates]))[:6]
+        if not (
+            isinstance(panels, list)
+            and 1 <= len(panels) <= 6
+            and all(isinstance(n, str) and n in candidates for n in panels)
+            and len(set(panels)) == len(panels)
+        ):
+            raise ValueError("Select one to six distinct candidate panel names from this proposal.")
+        items = []
+        for name in panels:
+            width, height = map(float, candidates[name]["after_size"].split("x"))
+            items.append((name, artifact(study, record, name, "figures"), width, height))
+    with publication.worker(renderer) as worker:
+        raw, info = worker.contact_sheet(items)
+    return raw, dict(info, total_panels=len(candidates))
+
+
 def stage_accept(study, state, base, obj, folder, renderer, restore):
     """Validate private artifacts and prepare expensive derived outputs without a write lease."""
     files = {}

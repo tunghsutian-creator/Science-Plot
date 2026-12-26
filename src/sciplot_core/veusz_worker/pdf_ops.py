@@ -28,13 +28,18 @@ def _highlight(action, rows):
     return sample + "    /    " + field, f"{short(old)}   →   {short(new)}"
 
 
-def panel_image(path, width, height, *, exact=False):
+def panel_image(path, width, height, *, exact=False, physical_mm=None):
     """Rasterise exactly the staged single-page PDF. Both workbook and proof use it."""
     doc = QPdfDocument(None)
     try:
         if doc.load(str(path)) != QPdfDocument.Error.None_ or doc.pageCount() != 1:
             raise ValueError(f"Invalid panel PDF for {path.name}.")
         dim = doc.pagePointSize(0)
+        if physical_mm is not None and any(
+            abs(pt - mm * 72 / 25.4) > 0.51
+            for pt, mm in zip((dim.width(), dim.height()), physical_mm, strict=True)
+        ):
+            raise ValueError("Candidate PDF dimensions differ from the reviewed panel.")
         ratio = min(width / dim.width(), height / dim.height())
         image = doc.render(
             0,
@@ -337,6 +342,131 @@ def layer(spec, labels, width, height):
     return bytes(data.data())
 
 
+# The caption and frame are outside the page. No page borrows pixels from another.
+_DPI, _LIMIT = 150, 1024
+_FRAME, _CAPTION, _GAP = round(_DPI / 72), 17, 5
+
+
+def _sheet_boxes(rows, scale):
+    width = y = 0
+    boxes = []
+    for row in rows:
+        x = bottom = 0
+        for w, h in row:
+            pw, ph = max(1, round(w * scale)), max(1, round(h * scale))
+            boxes.append((x + _FRAME, y + _CAPTION + _FRAME, pw, ph))
+            x += pw + 2 * _FRAME + _GAP
+            bottom = max(bottom, ph)
+        width = max(width, x - _GAP)
+        y += bottom + 2 * _FRAME + _CAPTION + _GAP
+    return width, y - _GAP, boxes
+
+
+def _sheet_layout(sizes):
+    """Try all ordered row breaks (at most 32), favoring one common print scale."""
+    best = None
+    for mask in range(1 << (len(sizes) - 1)):
+        rows = [[]]
+        for i, size in enumerate(sizes):
+            rows[-1].append(size)
+            if mask & (1 << i):
+                rows.append([])
+        scale = 1.0
+        width, height, boxes = _sheet_boxes(rows, scale)
+        if max(width, height) > _LIMIT:
+            # Fit after rounding each page once. The extents grow monotonically.
+            scale, high = 0.0, 1.0
+            for _ in range(24):
+                mid = (scale + high) / 2
+                if max(_sheet_boxes(rows, mid)[:2]) <= _LIMIT:
+                    scale = mid
+                else:
+                    high = mid
+            width, height, boxes = _sheet_boxes(rows, scale)
+        score = (scale, -width * height, -len(rows))
+        if best is None or score > best[0]:
+            best = score, width, height, boxes
+    return best[0][0], *best[1:]
+
+
+def _sheet_png(image):
+    """Keep fine plots lossless. Bound even photographic sheets for 1 MiB MCP."""
+    from io import BytesIO
+    from PIL import Image
+
+    pixels = image.constBits().asstring(image.sizeInBytes())
+    rgb = Image.frombytes("RGBA", (image.width(), image.height()), pixels).convert("RGB")
+
+    def png(im):
+        buf = BytesIO()
+        im.save(buf, format="PNG", dpi=(_DPI, _DPI), optimize=True)
+        return buf.getvalue()
+
+    raw, colors = png(rgb), None
+    if len(raw) > 45_000:
+        indexed = png(rgb.quantize(256, dither=Image.Dither.NONE))
+        if len(indexed) < len(raw):
+            raw, colors = indexed, 256
+    if len(raw) > 700_000:
+        raw, colors = png(rgb.quantize(16, dither=Image.Dither.NONE)), 16
+    return raw, colors
+
+
+def contact_sheet(paths, panels):
+    """Render sealed PDFs at nominal millimetres, reducing uniformly only to fit."""
+    from PyQt6.QtGui import QImage
+
+    if not 1 <= len(paths) == len(panels) <= 6:
+        raise ValueError("Select one to six candidate panels.")
+    labels = [p["name"] for p in panels]
+    if not all(isinstance(s, str) and s.strip() for s in labels) or len(set(labels)) != len(labels):
+        raise ValueError("Use distinct panel names.")
+    sizes = []
+    for item in panels:
+        mm = item["size_mm"]
+        if len(mm) != 2 or not all(type(n) in (int, float) and 1 <= n <= 5080 for n in mm):
+            raise ValueError("Invalid physical panel size.")
+        sizes.append(tuple(n * _DPI / 25.4 for n in mm))
+    scale, width, height, boxes = _sheet_layout(sizes)
+    image = QImage(width, height, QImage.Format.Format_RGBA8888)
+    image.fill(Qt.GlobalColor.white)
+    painter = QPainter(image)
+    try:
+        font = QFont("Arial")
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.setPen(QColor("#58636e"))
+        metrics = QFontMetrics(font)
+        for path, item, (x, y, w, h) in zip(paths, panels, boxes, strict=True):
+            page = panel_image(path, w, h, exact=True, physical_mm=item["size_mm"])
+            top = y - _FRAME - _CAPTION
+            painter.fillRect(x - _FRAME, top, w + 2 * _FRAME, _CAPTION, QColor("#eff1f3"))
+            painter.drawText(
+                QRect(x + 3, top, max(1, w - 6), _CAPTION),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                metrics.elidedText(item["name"], Qt.TextElideMode.ElideMiddle, max(1, w - 6)),
+            )
+            painter.fillRect(
+                x - _FRAME, y - _FRAME, w + 2 * _FRAME, h + 2 * _FRAME, QColor("#bfc6cc")
+            )
+            painter.fillRect(x, y, w, h, Qt.GlobalColor.white)
+            painter.drawImage(x, y, page)
+    finally:
+        painter.end()
+    info = dict(
+        panels=labels,
+        dpi=_DPI,
+        scale=scale,
+        width_px=width,
+        height_px=height,
+        boxes_px=dict(zip(labels, boxes, strict=True)),
+    )
+    raw, colors = _sheet_png(image)
+    if colors:
+        info["palette_colors"] = colors
+    return raw, info
+
+
 def perform(folder, job):
     manifest = (folder / "request.json").read_bytes()
     if sha256(manifest).hexdigest() != job["sha256"]:
@@ -363,6 +493,9 @@ def perform(folder, job):
                         paths[0], options["width_px"], options["height_px"], exact=options["exact"]
                     )
                 )
+            out.write_bytes(png)
+        case "contact_sheet":
+            png, info = contact_sheet(paths, **options)
             out.write_bytes(png)
         case "pdf_png_300":
             raster(paths[0].read_bytes(), out, png=True, **options)

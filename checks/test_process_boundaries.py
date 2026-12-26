@@ -92,6 +92,25 @@ def exercise(mode, path):
                 results
             )
             assert results[0] == results[-1]
+            created = mcp.call(
+                path,
+                worker,
+                dict(
+                    name="sciplot_study_propose",
+                    arguments=dict(
+                        kind="adjust",
+                        panel="Fig1a",
+                        patch={"panel.size": "90x55"},
+                        return_preview=True,
+                    ),
+                ),
+            )
+            assert not created["isError"] and created["content"][-1]["type"] == "image", created
+            key = created["structuredContent"]["proposal_id"]
+            repeated = mcp.call(
+                path, worker, dict(name="sciplot_proposal_preview", arguments=dict(proposal_id=key))
+            )
+            assert repeated["content"][-1] == created["content"][-1]
     assert "PyQt6" not in sys.modules
 
 

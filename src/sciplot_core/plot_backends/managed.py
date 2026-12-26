@@ -380,6 +380,16 @@ class Renderer:
             _TILES.put(key, (raw,))
             return raw
 
+    def contact_sheet(self, items):
+        """Each entry is the panel name, verified PDF bytes, width and height in mm."""
+        if not 1 <= len(items) <= 6:
+            raise ValueError("Select one to six candidate panels.")
+        return self.pdf_job(
+            "contact_sheet",
+            [pdf for _, pdf, _, _ in items],
+            panels=[dict(name=name, size_mm=[width, height]) for name, _, width, height in items],
+        )
+
     def panel_png(self, pdf_bytes, width_mm, height_mm):
         return self.pdf_job(
             "pdf_png",
