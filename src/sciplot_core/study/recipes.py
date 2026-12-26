@@ -173,6 +173,7 @@ def view_recipe(view, ast, requirements):
             "placement",
             "aspect",
             "trajectory",
+            "orientation",
             "axis_break",
             "closed_lines",
             "waterfall",
@@ -289,6 +290,7 @@ def prepare_view(item, recipe, bindings):
             "container",
             "aspect",
             "trajectory",
+            "orientation",
             "waterfall",
             "coordinate",
             "closed_lines",
@@ -359,7 +361,11 @@ def prepare_view(item, recipe, bindings):
                 view.update(take(mark, ("color_scale_id",)))
             rule = catalog()["rules"].get(item["rule_id"], {})
             for d, a in item["axes"].items():
-                if rule.get(d) == "custom" or d in rule.get("variable_scale", []):
+                role = d
+                if item.get("orientation") == "vertical":
+                    view[d + "_direction"] = a["direction"]
+                    role = "y" if d == "x" else "x"
+                if rule.get(role) == "custom" or role in rule.get("variable_scale", []):
                     view[d + "_scale"] = a["transform"]
     for g in recipe["guides"].values():
         if g.get("view_id") == "view:" + item["id"] and g["type"] == "legend":

@@ -280,7 +280,7 @@ def _validate_axes(fig, view, publication):
             "heat_flow",
             "offset_heat_flow",
         }:
-            actual = re.sub(r"\s+Endo [↑↓]$", "", actual)
+            actual = re.sub(r"\s+Endo [↑↓←→]$", "", actual)
         runs = catalog()["label_runs"].get(key)
         if runs and suffix:
             runs = [*runs, {"text": suffix, "italic": False}]

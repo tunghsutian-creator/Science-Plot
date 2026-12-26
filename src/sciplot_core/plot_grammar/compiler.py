@@ -328,6 +328,7 @@ def _project_views(spec, scales, scopes, resolver):
                 for k in (
                     "decorations",
                     "reference_track",
+                    "orientation",
                     "waterfall",
                     "contour",
                     "closed_lines",

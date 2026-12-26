@@ -224,12 +224,16 @@ def _headings(fig, view, layer, src, cols):
     coord = view.get("coordinate", {})
     if coord.get("kind") == "polar" and not cols["x"]["unit"]:
         labels["x"] += unit_suffix("°" if coord.get("unit", "deg") == "deg" else "rad")
-    if not coord and not src.get("dictionaries"):
+    if not coord and (not src.get("dictionaries") or view.get("orientation") == "vertical"):
         for key, axis in zip(("x", "y"), view.get("axes", ()), strict=False):
             if key in cols and axis.get("label"):
-                labels[key] = axis["label"]
+                labels[layer["mappings"][key] if view.get("orientation") == "vertical" else key] = (
+                    axis["label"]
+                )
     for scale in fig.get("spec", {}).get("scales", ()):
-        if len(scale.get("quantity_members", ())) > 1 and scale["id"] == layer.get("y_scale"):
+        if len(scale.get("quantity_members", ())) > 1 and scale["id"] == layer.get(
+            "x_scale" if view.get("orientation") == "vertical" else "y_scale"
+        ):
             labels["y"] = catalog()["axes"][src["y_quantity"]][0] + unit_suffix(scale["unit"])
     quantity = catalog()["axes"].get(src.get("y_quantity"))
     if (
@@ -289,6 +293,8 @@ def _data(fig, view, layer, src, distributions):
         )
         return
     labels = _headings(fig, view, layer, src, cols)
+    if view.get("orientation") == "vertical":
+        cols = {"y": cols["y"], "x": cols["x"], **cols}
     if (
         "categories" not in src
         and "statistic_id" not in src

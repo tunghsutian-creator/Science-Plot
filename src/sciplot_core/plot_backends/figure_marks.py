@@ -239,14 +239,18 @@ def mark_geometry(
                         )
             result.append({"xPos": [x for x, _ in points], "yPos": [y for _, y in points], **face})
         elif kind == "errorbar":
-            (x, low), (_, high) = item.points
-            result.append({"xPos": [x], "yPos": [low], "xPos2": [x], "yPos2": [high]})
+            (x, y), (u, v) = item.points
+            result.append({"xPos": [x], "yPos": [y], "xPos2": [u], "yPos2": [v]})
             panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-            fx = fraction(x, x_scale)
-            endpoints = ((fx, fraction(low, y_scale)), (fx, fraction(high, y_scale)))
-            for (x1, y1), (x2, y2) in error_caps(
-                endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][2]
+            vertical = "x_low" in data
+            endpoints = [(fraction(a, x_scale), fraction(b, y_scale)) for a, b in item.points]
+            if vertical:
+                endpoints = [(b, a) for a, b in endpoints]
+            for start, end in error_caps(
+                endpoints, mark["style"]["cap_width_pt"], panel["plot_mm"][3 if vertical else 2]
             ):
+                x1, y1 = reversed(start) if vertical else start
+                x2, y2 = reversed(end) if vertical else end
                 result.append(
                     {
                         "positioning": "relative",

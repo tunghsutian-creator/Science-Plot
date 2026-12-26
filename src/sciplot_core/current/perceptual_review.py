@@ -11,16 +11,17 @@ from .observations import is_observation
 
 def _responses(fig, view, scale, scales, sources):
     """Collect only measured XY observations inside this viewport, once per layer."""
+    index, response = ("y", "x") if view.get("orientation") == "vertical" else ("x", "y")
     ymin, ymax = scale["domain"]
     for layer in view["layers"]:
         if (
             not layer.get("visible", True)
             or layer.get("role") == "guide"
-            or layer.get("y_scale") != scale["id"]
+            or layer.get(response + "_scale") != scale["id"]
             or not any(mark["type"] in {"line", "point", "errorbar"} for mark in layer["marks"])
         ):
             continue
-        xscale = scales[layer["x_scale"]]
+        xscale = scales[layer[index + "_scale"]]
         key = layer["dataset_id"]
         if (
             xscale["quantity"] == "category"
@@ -30,7 +31,7 @@ def _responses(fig, view, scale, scales, sources):
             continue
         xmin, xmax = xscale["domain"]
         cols = fig["datasets"][key]["columns"]
-        xs, ys = (cols[layer["mappings"][k]]["values"] for k in ("x", "y"))
+        xs, ys = (cols[layer["mappings"][k]]["values"] for k in (index, response))
         for x, y in zip(xs, ys, strict=True):
             if x is not None and y is not None and xmin <= x <= xmax and ymin <= y <= ymax:
                 yield y
@@ -46,7 +47,7 @@ def _quantile(values, q):
 def _compression(fig, view, axis, scale, scales, sources):
     if (
         view.keys() & {"zoom_of", "display_stack", "waterfall"}
-        or view.get("axis_break", {}).get("axis") == "y"
+        or view.get("axis_break", {}).get("axis") == scale["dimension"]
     ):
         return
     low, high = scale["domain"]
@@ -64,7 +65,7 @@ def _compression(fig, view, axis, scale, scales, sources):
             continue
         for a in inset["axes"]:
             target = scales[a["scale_id"]]
-            if target["dimension"] == "y":
+            if target["dimension"] == scale["dimension"]:
                 start, end = target["domain"]
                 if start <= (q05 + q90) / 2 <= end and end - start < span:
                     return
@@ -77,8 +78,8 @@ def _compression(fig, view, axis, scale, scales, sources):
         axis_id=axis["id"],
         point_count=len(values),
         span_ratio=ratio,
-        focus_y=focus,
-        suggestion="Consider a zoom inset over focus_y or a response-axis break. Keep the full peak visible.",
+        **{"focus_" + scale["dimension"]: focus},
+        suggestion=f"Consider a zoom inset over focus_{scale['dimension']} or a response-axis break. Keep the full peak visible.",
     )
 
 
@@ -184,7 +185,7 @@ def review(fig):
             scale = scales[axis["scale_id"]]
             if scale["transform"] != "linear" or scale["quantity"] == "category":
                 continue
-            if scale["dimension"] == "y":
+            if scale["dimension"] == ("x" if view.get("orientation") == "vertical" else "y"):
                 yield from _compression(fig, view, axis, scale, scales, sources)
             if axis["id"] not in hidden:
                 yield from _precision(view, axis, scale)

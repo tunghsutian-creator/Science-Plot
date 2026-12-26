@@ -37,6 +37,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - 格子用 placement.row、column，均从零起算。grid 可设 row_weights、column_weights、gap_x_mm、gap_y_mm。stack.share 取 x 或 y，weights 控制净绘图区比例。axis_break 在一个视图内指明 axis、range 和可选 weights。
 - 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor（top-right、top-left、bottom-right、bottom-left 或 auto）和 padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
 - `"share_scales":[{"axis":"x","views":["map","top"],"align":true}]` 对齐净轴框。相同物理量、单位、方向与范围方可共轴。热图与边际图共用空间轴，连续色阶可指定相同 color_scale_id。
+- 原位伴随曲线在视图给 orientation=vertical，原表 x 自变量沿纸面 y，响应 y 及 low/high 沿纸面 x，可设 axes.x.direction=descending。与热图按 y 共享并对齐，单位须一致。
 - 同图 samples 可设 legend_label、category_label、color、bar_fill。显式颜色优先，其余继承 paper.samples 或主题色板。shared_legend 在 anchor_view 指定角落 location 或占用独立 cell，order 每个样品恰好一次。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.

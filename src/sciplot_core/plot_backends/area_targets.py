@@ -65,6 +65,8 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         "boxplot": ("x",),
         "scalar_grid": ("x", "y", "z"),
     }[kind]
+    if "x_low" in data:
+        roles = ("x", "y", "x_low", "x_high")
     if any(data[k][i] is None for k in roles):
         return None
     x = data["x"][i]
@@ -98,6 +100,17 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
             if indices[0] <= i <= indices[-1]:
                 s = nodes[slot]["settings"]
                 offset = i - indices[0]
+                if "x_low" in data:
+                    low, high = s["xPos"][offset], s["xPos"][-offset - 1]
+                    y = data["y"][i]
+                    if (
+                        len(s["yPos"]) != 2 * len(indices)
+                        or s["yPos"][offset] != y
+                        or s["yPos"][-offset - 1] != y
+                        or (low, high) != (data["x_low"][i], data["x_high"][i])
+                    ):
+                        raise ValueError("Unmatched vertical band run.")
+                    return [nodes[slot]], [(fx(low), fy(y), fx(high), fy(y))]
                 low, high = s["yPos"][offset], s["yPos"][-offset - 1]
                 if (
                     len(s["xPos"]) != 2 * len(indices)

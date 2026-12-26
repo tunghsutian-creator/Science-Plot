@@ -288,6 +288,10 @@ def _share(scales, views, groups):
         axes = [
             next(a for a in v["axes"] if lookup[a["scale_id"]]["dimension"] == dim) for v in owners
         ]
+        if dim == "y":
+            from .vertical import align_domain
+
+            align_domain(owners, axes, lookup)
         primary = lookup[axes[0]["scale_id"]]
         for axis in axes[1:]:
             other = lookup[axis["scale_id"]]
@@ -606,6 +610,9 @@ def bind_views(req, doc, cache):
             parent = placement.get("parent_view")
             if parent is not None and parent not in views:
                 continue
+            from . import vertical
+
+            vertical_settings = vertical.options(item)
             point_options = {k: item.pop(k) for k in ("point_labels", "label_offsets") if k in item}
             extensions = {
                 k: item.pop(k)
@@ -671,6 +678,10 @@ def bind_views(req, doc, cache):
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
+                if vertical_settings:
+                    if "waterfall" in extensions:
+                        raise ValueError("Vertical curves cannot use waterfall.")
+                    vertical.project(view, part["spec"]["scales"], vertical_settings)
                 _window(part["spec"]["scales"], item.get("limits", {}))
                 entries = {e["binding_id"]: e for e in item.get("layers", [])}
                 for layer in view["layers"]:

@@ -212,6 +212,14 @@ def panel_facts(fig):
                         and "categories" not in src
                         and not view.get("coordinate")
                     }
+                    if view.get("orientation") == "vertical":
+                        from sciplot_core.current.vertical import SWAP
+
+                        bounds = {SWAP[k]: v for k, v in bounds.items()}
+                        coords = {SWAP[k]: v for k, v in coords.items()}
+                        physical_channel = SWAP[channel]
+                    else:
+                        physical_channel = channel
                     sample_sd = stdev(values) if population and len(values) > 1 else None
                     yield dict(
                         plot_id=fig["plot_id"],
@@ -223,7 +231,7 @@ def panel_facts(fig):
                         specimen_id=src.get("specimen_id"),
                         condition=record.get("condition", link.get("condition")),
                         component=record.get("component", link.get("component")),
-                        channel=channel,
+                        channel=physical_channel,
                         quantity=quantity,
                         unit=unit,
                         point_count=len(rows),

@@ -227,6 +227,13 @@ def mark_data_geometry(
         left, right = scalar_grid_edges(mark["grid"]["x_values"])
         bottom, top = scalar_grid_edges(mark["grid"]["y_values"])
         return [Geometry("polygon", ((left, bottom), (right, bottom), (right, top), (left, top)))]
+    if kind in {"band", "errorbar"} and "x_low" in data:
+        # Construct the same contiguous interval runs, then exchange axes.
+        original = dict(x=data["y"], y=data["x"], y_low=data["x_low"], y_high=data["x_high"])
+        return [
+            Geometry(g.kind, tuple((v, u) for u, v in g.points), g.mark_id)
+            for g in mark_data_geometry(original, mark)
+        ]
     if kind == "band":
         for run in _runs(zip(data["x"], data["y_low"], data["y_high"], strict=True)):
             if len(run) >= 2:

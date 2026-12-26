@@ -140,7 +140,10 @@ class Ink(Clearance):
                     ]
                     if kind == "errorbar":
                         half = style["cap_width_pt"] * PT_MM / 2
-                        obstacles.extend((a - half, b, a + half, b, radius) for a, b in points)
+                        if "x_low" in data:
+                            obstacles.extend((a, b - half, a, b + half, radius) for a, b in points)
+                        else:
+                            obstacles.extend((a - half, b, a + half, b, radius) for a, b in points)
                     if part.kind == "polygon" and kind != "bar":
                         surfaces.append(([points], radius))
                         continue

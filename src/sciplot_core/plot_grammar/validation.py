@@ -42,6 +42,8 @@ def mark_mappings_match(layer: dict[str, Any]) -> bool:
             and channels == {"x", "y", "z"}
             and len(set(layer["mappings"].values())) == 3
         )
+    if "x_low" in channels:
+        return bool(kinds & {"errorbar", "band"}) and channels == {"x", "y", "x_low", "x_high"}
     bounds = {"x", "y_low", "y_high"}
     if kinds == {"band"} and channels == bounds:
         return True  # An independent envelope has no measured centre.
@@ -61,7 +63,14 @@ def validate_quantity_members(scales: list[dict[str, Any]], views: list[dict[str
         if "quantity_members" in scale:
             members = set(scale["quantity_members"])
             _check(
-                scale["dimension"] == "y"
+                (
+                    scale["dimension"] == "y"
+                    or any(
+                        v.get("orientation") == "vertical"
+                        and any(layer["x_scale"] == scale["id"] for layer in v["layers"])
+                        for v in views
+                    )
+                )
                 and (
                     scale["quantity"] == "response"
                     or scale["quantity"] == "modulus"
@@ -586,7 +595,7 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                 column = dataset["columns"][column_id]
                 if channel in {"z", "order", "group_id", "ring_id", "branch_id", "cycle_id"}:
                     continue  # The physical color scale uses the bound Z column's own unit.
-                dimension = "x" if channel in {"x", "x_end"} else "y"
+                dimension = "x" if channel in {"x", "x_end", "x_low", "x_high"} else "y"
                 scale = scales[layer[dimension + "_scale"]]
                 _check(
                     column["unit"] == scale["unit"],
@@ -640,9 +649,10 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                         "Every bar baseline must be positive on a log scale, including hidden bars.",
                         "/views/layers/marks/baseline",
                     )
-            if "y_low" in layer["mappings"]:
-                low = dataset["columns"][layer["mappings"]["y_low"]]["values"]
-                high = dataset["columns"][layer["mappings"]["y_high"]]["values"]
+            if {"y_low", "x_low"} & layer["mappings"].keys():
+                dim = "x" if "x_low" in layer["mappings"] else "y"
+                low = dataset["columns"][layer["mappings"][dim + "_low"]]["values"]
+                high = dataset["columns"][layer["mappings"][dim + "_high"]]["values"]
                 _check(
                     all(a is None or b is None or a <= b for a, b in zip(low, high, strict=True)),
                     "figure_uncertainty_bounds",

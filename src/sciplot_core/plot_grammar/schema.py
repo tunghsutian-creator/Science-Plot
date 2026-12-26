@@ -377,6 +377,8 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
                     "x",
                     "y",
                     "z",
+                    "x_low",
+                    "x_high",
                     "y_low",
                     "y_high",
                     "x_end",
@@ -652,6 +654,7 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        orientation={"enum": ["horizontal", "vertical"]},
         aspect={"oneOf": [{"const": "equal"}, POSITIVE]},
         trajectory={
             "oneOf": [

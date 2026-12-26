@@ -151,6 +151,8 @@ def view_metadata(ir):
             "data-target": key.partition(":segment:")[0],
             "data-plot-mm": ",".join(map(str, panels[key]["plot_mm"])),
         }
+        if "orientation" in view:
+            attrs["data-orientation"] = view["orientation"]
         if "media" in view:
             attrs["data-view-type"] = "media_view"
         elif "coordinate" in view:

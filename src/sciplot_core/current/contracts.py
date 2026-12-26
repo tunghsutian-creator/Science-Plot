@@ -238,8 +238,12 @@ def _matches(name, key, title):
 def _check_axis(name, scale, axis):
     """Only a recognized name for each bound quantity may replace a scientific title."""
     label = axis["label"].strip()
-    if name in {"dsc_curve", "dsc_offset_curve"} and scale["dimension"] == "y":
-        label = re.sub(r"\s+Endo [↑↓]$", "", label)
+    if name in {"dsc_curve", "dsc_offset_curve"} and scale["quantity"] in {
+        "heat_flow",
+        "offset_heat_flow",
+    }:
+        arrows = "↑↓" if scale["dimension"] == "y" else "←→"
+        label = re.sub(rf"\s+Endo [{arrows}]$", "", label)
     title, given = header(label)
     if given is None and " / " in label:
         title, given = label.split(" / ", 1)
@@ -329,14 +333,20 @@ def validate_labels(fig):
         cols = fig["datasets"][key]["columns"]
         if source["dataset_id"] != key:
             raise ValueError("Series does not match its prepared source.")
-        for role in ("x", "y"):
+        # Projected coordinates still validate against the source columns.
+        vertical = layer["mappings"].get("x") == "y"
+        for role, column in zip("xy", "yx" if vertical else "xy", strict=True):
             scale = scales[layer[role + "_scale"]]
             quantity_key = layer["mapping_semantics"][role]
-            if cols[role]["unit"] != scale["unit"] or quantity_key not in scale.get(
+            if cols[column]["unit"] != scale["unit"] or quantity_key not in scale.get(
                 "quantity_members", [scale["quantity"]]
             ):
                 raise ValueError("Series quantity or unit differs from the axis.")
-        if source["y_quantity"] != layer["mapping_semantics"]["y"]:
+        response = "x" if vertical else "y"
+        bound = source["y_quantity"]
+        mapped = layer["mapping_semantics"][response]
+        # A shared physical axis may use the canonical key for a geometry heading.
+        if bound != mapped and not ("space" in source and quantity("geometry", bound) == mapped):
             raise ValueError("Response differs from its prepared source.")
         if (
             "z" in cols

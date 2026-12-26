@@ -35,7 +35,15 @@ def shallow_target_config(target, obj):
         return None
     if target.startswith("view:"):
         own = select(
-            obj, "id", "rule_id", "placement", "aspect", "waterfall", "axis_break", "container"
+            obj,
+            "id",
+            "rule_id",
+            "placement",
+            "orientation",
+            "aspect",
+            "waterfall",
+            "axis_break",
+            "container",
         )
         own["children"] = dict(
             axes=[a["id"] for a in obj["axes"].values()],
@@ -141,6 +149,7 @@ def inspect_panel(fig, gen, pins, request):
                 t: dict(
                     rule_id=obj.get("rule_id", fig["rule_id"]),
                     **select(obj["placement"], "kind", "parent_view"),
+                    **select(obj, "orientation"),
                 )
                 for t, obj in objects.items()
                 if t.startswith("view:")

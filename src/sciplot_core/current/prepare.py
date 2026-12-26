@@ -229,6 +229,9 @@ def bound_options(request, name, opts, role, title):
                     f"{role} selector {selector!r} conflicts with {field} {explicit!r}."
                 )
             options[field] = selector
+    # Existing generic GCD tables use capacity. Time needs a heading or an explicit binding.
+    if name == "gcd_curve" and role == "x" and normal(title) == role:
+        options.setdefault("x_quantity", catalog()["rules"][name][role])
     return options
 
 

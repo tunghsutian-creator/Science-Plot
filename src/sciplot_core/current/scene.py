@@ -78,7 +78,12 @@ class Panel:
         self.alias = {v["id"]: k for k, v in self.targets.items()}
 
     def columns(self, layer):
-        return self.fig["datasets"][layer["dataset_id"]]["columns"]
+        cols = self.fig["datasets"][layer["dataset_id"]]["columns"]
+        if layer["mappings"].get("x") == "y":
+            from .vertical import SWAP
+
+            return {SWAP.get(k, k): v for k, v in cols.items()}
+        return cols
 
     def overview(self):
         overview = dict(
