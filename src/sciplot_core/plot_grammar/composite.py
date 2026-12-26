@@ -47,7 +47,11 @@ def validate_decorations(view, scales, panel):
     h = panel["plot_mm"][3]
     domains = [s["domain"] for s in scales]
     for d in view.get("decorations", []):
-        if d["type"] == "peak_callout":
+        if d["type"] == "iso_line":
+            from sciplot_core.plot_layout.decorations import iso_line
+
+            iso_line(d, scales, panel["plot_mm"])
+        elif d["type"] == "peak_callout":
             if not d["text"].strip() or "y" not in d and "target_layer" not in d:
                 raise ValueError(f"{d['id']} needs text and a target_layer or display y.")
             if d.get("offset_mm", [0, 3.5])[1] <= 0:

@@ -40,7 +40,7 @@ def builtin_catalog():
         data["rules"].update(pack["rules"])
     data["multi_view"] = dict(
         marks="views",
-        keywords="stick reference_tracks peak_callout coupled_x Arrhenius scattering photon affine waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
+        keywords="Ashby star hexagon literature point_labels label_offsets iso_line 引线 文献 stick reference_tracks peak_callout coupled_x Arrhenius scattering photon affine waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
         description="One managed FigureSpec v4. Declare a measurement rule, primitive layers, or a media asset per view.",
         bindings="Use source or a verified paper.tables ID in table. Bind columns and sample_id/specimen_id, or pair summary + replicates.",
         views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
@@ -48,6 +48,8 @@ def builtin_catalog():
         waterfall="View with two or more lines. offset_fraction, labels inline/right, reverse. Offset DSC requires raw_y for export.",
         contour="Geometry mark. Bind x,y,z or a,b,c,z and triangles, supply levels, color_range and z_label. Per-view colorbar.",
         reference_tracks="Card binding IDs or {source,x,y,label} on a spectrum. series_role=reference excludes card data from measured samples. Use stick marks with base=0.",
+        point_labels="Bind text on point layers or set point_labels={mode:auto|leader,font_size_pt:6}. Adjust label_offsets by zero-based row [right,up] mm. Use star or hexagon, series_role=literature and optional reference column for benchmarks outside sample n.",
+        iso_line="Cartesian decoration. Supply through [x,y] and slope (log-log power), or p1 and p2. Optional text and text_position in [0,1].",
         peak_callout="Decoration with id, x, text, target_layer or display y, guide tick/drop_dashed/arrow, optional offset_mm [right,up].",
         decorations="View array of bracket, region, rule or annotation. For derived brackets give inputs as binding IDs, method and params. Confirm changes via prepared.derived.",
         placement="cell row/column or inset parent_view with size_mm and anchor, box_mm or box. Margins are left, top, right, bottom.",

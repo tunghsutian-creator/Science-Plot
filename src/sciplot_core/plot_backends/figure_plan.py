@@ -457,6 +457,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             from .composite import ornaments
 
             ornaments(ir, view, panel, graph_nodes, page_foreground)
+        if any("point_labels" in layer for layer in view["layers"]):
+            from .point_labels import captions
+
+            captions(ir, view, panel, page_foreground)
         if "spokes" in view["layers"][0]:
             from .scientific_keys import radar_grid
 

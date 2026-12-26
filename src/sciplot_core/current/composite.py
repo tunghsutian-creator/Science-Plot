@@ -68,7 +68,7 @@ def desugar_composite(req):
     categorical = any(item["type"] == "box" for item in req["layers"])
     for item in req["layers"]:
         kind = item["type"]
-        if kind in ("rule", "region", "annotation", "bracket"):
+        if kind in ("rule", "region", "annotation", "bracket", "iso_line"):
             decorations.append(deepcopy(item))
             continue
         extra = {
@@ -76,6 +76,7 @@ def desugar_composite(req):
             "contour": {"z", "levels", "color_range", "triangles", "z_label"},
             "box": {"boxes"},
             "line": {"closed"},
+            "scatter": {"text", "reference", "marker", "point_labels", "label_offsets", "style"},
             "band": {"low", "high"},
             "errorbar": {"low", "high"},
         }
@@ -110,6 +111,13 @@ def desugar_composite(req):
                 raise ValueError("Specify low and high columns.")
             mapping.update(y_low=item["low"], y_high=item["high"])
         mark = dict(type={"scatter": "point", "fit": "line"}.get(kind, kind))
+        if kind == "scatter":
+            mapping.update({k: item[k] for k in ("text", "reference") if k in item})
+            raw.update(
+                {k: item[k] for k in ("marker", "point_labels", "label_offsets") if k in item}
+            )
+            if "style" in item:
+                mark["style"] = item["style"]
         if kind == "fit":
             raw["series_role"] = "fit"
         if raw.get("series_role") in ("fit", "fit_component"):

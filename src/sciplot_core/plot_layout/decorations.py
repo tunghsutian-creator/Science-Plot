@@ -21,6 +21,61 @@ def _text_cells(text: str) -> float:
     return sum(1.7 if unicodedata.east_asian_width(char) in {"W", "F"} else 1.0 for char in text)
 
 
+def iso_line(item, scales, frame):
+    """Clip an infinite line in linear or log coordinates, then project to page mm."""
+    sx, sy = scales
+    if sx["transform"] != sy["transform"] or any(s["quantity"] == "category" for s in scales):
+        raise ValueError("iso_line requires two linear or two logarithmic axes.")
+
+    def transform(v):
+        if sx["transform"] == "log":
+            if v <= 0:
+                raise ValueError("iso_line logarithmic coordinates must be positive.")
+            return math.log10(v)
+        return v
+
+    fields = item.keys() & {"through", "slope", "p1", "p2"}
+    if fields == {"through", "slope"}:
+        a, b = map(transform, item["through"])
+        dx, dy = 1.0, item["slope"]
+    elif fields == {"p1", "p2"}:
+        a, b = map(transform, item["p1"])
+        u, v = map(transform, item["p2"])
+        dx, dy = u - a, v - b
+    else:
+        raise ValueError("Supply iso_line through and slope, or p1 and p2.")
+    if not all(map(math.isfinite, (a, b, dx, dy))) or dx == dy == 0:
+        raise ValueError("Use distinct finite iso_line coordinates.")
+    lo, hi = -math.inf, math.inf
+    fractions = []
+    for origin, delta, scale in ((a, dx, sx), (b, dy, sy)):
+        start, end = map(transform, scale["domain"])
+        if delta:
+            low, high = sorted(((start - origin) / delta, (end - origin) / delta))
+            lo, hi = max(low, lo), min(high, hi)
+        elif not start <= origin <= end:
+            lo = hi
+        if scale["direction"] == "descending":
+            start, end = end, start
+        fractions.append(((origin - start) / (end - start), delta / (end - start)))
+    if not lo < hi:
+        raise ValueError(f"iso_line {item.get('id', '')} is outside the visible axis limits.")
+    x, y, w, h = frame
+    (fx, du), (fy, dv) = fractions
+    p, q = [(x + w * (fx + du * t), y + h * (1 - fy - dv * t)) for t in (lo, hi)]
+    vx, vy = q[0] - p[0], q[1] - p[1]
+    length = math.hypot(vx, vy)
+    if not math.isfinite(length) or length <= 1e-10:
+        raise ValueError("iso_line is outside the visible axis limits.")
+    angle = math.degrees(math.atan2(vy, vx))
+    if angle > 90 or angle <= -90:
+        angle += 180 if angle <= -90 else -180
+    t = item.get("text_position", 0.5)
+    theta = math.radians(angle)
+    label = [p[0] + t * vx + 1.1 * math.sin(theta), p[1] + t * vy - 1.1 * math.cos(theta)]
+    return p, q, label, angle
+
+
 def suppression(layout: dict[str, Any], axes: list[dict[str, Any]]) -> set[str]:
     cells = {cell["view_id"]: cell for cell in layout["cells"]}
     hidden: set[str] = set()

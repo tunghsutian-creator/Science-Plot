@@ -192,6 +192,12 @@ def assign(ast, target, obj, fields):
                     field
                 ] = "panel"
         elif target.startswith("layer:"):
+            if first == "label_offsets" and "point_labels" in obj:
+                if rest:
+                    obj.setdefault(first, {})[rest] = value
+                else:
+                    obj[first] = value
+                continue
             style(obj, key, value)
             field = {
                 "line_width_pt": "line_width_pt",

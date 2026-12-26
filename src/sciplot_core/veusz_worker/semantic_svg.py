@@ -60,7 +60,11 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if node.get("reference_layer"):
+        if kind := node.get("caption_kind"):
+            target = node["caption_target"]
+            name = target.split(":")[-1] + "__labels"
+            part = (key, f"{kind}-{node['row']}", {"data-kind": kind, "data-row": str(node["row"])})
+        elif node.get("reference_layer"):
             name, target = "reference-card", node["reference_layer"]
         elif node.get("decoration_target"):
             target = node["decoration_target"]

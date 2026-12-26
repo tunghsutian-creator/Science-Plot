@@ -25,7 +25,17 @@ FILL = {
     "border_color": COLOR,
     "border_width_pt": NONNEGATIVE,
 }
-POINT_MARKERS = ("circle", "square", "diamond", "triangle", "cross", "plus", "triangledown", "star")
+POINT_MARKERS = (
+    "circle",
+    "square",
+    "diamond",
+    "triangle",
+    "cross",
+    "plus",
+    "triangledown",
+    "star",
+    "hexagon",
+)
 STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
     "point": {

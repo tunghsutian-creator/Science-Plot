@@ -518,7 +518,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                 "id": ident,
                 "dataset_id": record["dataset_id"],
                 "binding_id": record["binding_id"],
-                "mappings": {col: col for col in cols},
+                "mappings": {col: col for col in cols if col not in {"text", "reference"}},
                 "mapping_semantics": {
                     "x": coords["x"]["quantity"],
                     "y": record["y_quantity"],
@@ -535,6 +535,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                         "baseline": "line",
                         "fit": "line",
                         "fit_component": "line",
+                        "literature": "point",
                         "masked": "point",
                         "flagged": "point",
                     }.get(record.get("series_role"), kind),

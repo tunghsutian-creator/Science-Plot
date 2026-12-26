@@ -4,7 +4,6 @@
 ## 选规则与读表
 无参调用 `sciplot_rules_catalog` 可查看领域概览。传 domain 查包，query 支持 Raman、XPS、NMR、EIS、CV、GCD 和 BET 等关键词。XPS、NMR 横轴降序，Nyquist 的阻抗单位一致且固定等比例。循环加卸载、循环伏安、充放电和吸脱附表保留行序，series 或 mappings 可指定 cycle 和 branch 列，分支间不连线。相对压力必须在 0 到 1 之间。
 用户明确要求安装实验室包时才用 `sciplot_domain_save`。传入 domain，含唯一 domain_id、quantities 和 rules。只为新物理量指定 label、内置 dimension 和规范 unit。表头已识别的量沿用 rules_catalog 中的 ID（如 Stress 用 stress），不要另起同义 ID。规则指定 x、y，网格另给 z。保存后不可覆盖，先确认全部标识。文件保存在 `~/.sciplot/domains/`，使用过的包按 SHA-256 随工程冻结。
-
 - 有专用测量规则时使用它。例如拉伸用 tensile_curve，广角衍射用 xrd_pattern。ordinary_xy 适合一般二维测量。物理量有歧义时核实试验类型。应力不能靠改标签换成另一种应力，频率与角频率须先换算。
 - 数值列给唯一表头或从零开始的列号。表头可附括号单位，Excel 明确 sheet。需要时指定 x_unit、y_unit、unit_row 和 sample_row。单位转换要同时处理区间和统计，保留脚本。
 - series 中每条曲线可有独立 source、x、y、label、sample_id。额外 low、high 是绝对上下界，连续区间可用 interval_style=band。对数轴要求正值。
@@ -13,7 +12,6 @@
 ```json
 {"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
 ```
-
 具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。显式 paper.samples 每项必填 color 和 marker，可选 label。使用默认配色时可省略整个样品表。全稿复用 ID，区分样品与试样。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 
@@ -36,7 +34,6 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
   ]
 }
 ```
-
 - 格子用 placement.row、column，均从零起算。grid 可设 row_weights、column_weights、gap_x_mm、gap_y_mm。stack.share 取 x 或 y，weights 控制净绘图区比例。axis_break 在一个视图内指明 axis、range 和可选 weights。
 - 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor（top-right、top-left、bottom-right、bottom-left 或 auto）和 padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
 - `"share_scales":[{"axis":"x","views":["map","top"],"align":true}]` 对齐净轴框。相同物理量、单位、方向与范围方可共轴。热图与边际图共用空间轴，连续色阶可指定相同 color_scale_id。
@@ -55,11 +52,12 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
     "projection":{"bar":true,"errorbar":true,"points":false}}]
 }
 ```
-
 箱线投影 box 要提供与复测相符的 boxes。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
 
 ## 二维图元与视图装饰
 - line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band、errorbar 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
+- Ashby 对比用 point 的 style.marker 取 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
+- 线性或双对数等值辅助线用 `{"type":"iso_line","through":[1,10],"slope":1,"text":"E/ρ = 10 GPa cm³ g⁻¹","text_position":0.68}`。也可用 p1、p2 两点取代 through 与 slope。
 - polygon 的 group_id 区分多边形，ring_id 区分外环和孔，order 排顶点。每组首环为外边界，余环为孔。单环和单组可省对应列，省略 order 时沿用行序。默认描边与填充同色，style.fill_opacity 默认 0.34，范围 0 至 0.45。
 - segment 映射 x0、y0、x1、y1。arrow 可为 none、start、end、both，head_length_mm 和 head_width_mm 是毫米。布局坐标 space=layout 无量纲。
 - waterfall 放在视图级，同一线性 Y 轴上至少两条可见线。例 `"waterfall":{"offset_fraction":0.85,"labels":"right","reverse":false}`。labels 也可为 inline。位移只作用于显示，数据集保留实测值。

@@ -35,7 +35,13 @@ def _contract(req, doc, binding):
     for index, key in enumerate(dict.fromkeys([*profiles, *provided])):
         profile = profiles.get(key, {})
         item = provided.get(key, {})
-        only_keys(item, {"legend_label", "category_label", "color", "bar_fill"})
+        only_keys(item, {"legend_label", "category_label", "color", "bar_fill", "marker"})
+        if "marker" in item:
+            from sciplot_core.plot_grammar.styles import POINT_MARKERS
+
+            if item["marker"] not in POINT_MARKERS:
+                raise ValueError("Use a registered point marker.")
+            profile = dict(profile, marker=item["marker"])
         color = item.get("color", profile.get("color", palette[index % len(palette)]))
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
             raise ValueError(f"Declare a color for sample {key}.")
@@ -91,6 +97,29 @@ def _source_options(raw, profiles):
     if raw.get("sample_id") in profiles and "series_role" not in raw:
         result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
     return result
+
+
+def configure_labels(layer, src, cols, options):
+    point = next((m for m in layer["marks"] if m["type"] == "point"), None)
+    if point is None:
+        if options.keys() & {"point_labels", "label_offsets", "marker"}:
+            raise ValueError("Use point labels and markers on a point layer.")
+        return
+    if "marker" in options:
+        point["style"]["marker"] = options["marker"]
+    if "text" not in cols and not options.keys() & {"point_labels", "label_offsets"}:
+        return
+    settings = options.get("point_labels", {})
+    only_keys(settings, {"mode", "font_size_pt"})
+    channel = next((k for k in ("text", "reference") if k in cols), None)
+    labels = (
+        [src["dictionaries"][channel][i] for i in cols[channel]["values"]]
+        if channel
+        else [layer["label"]] * len(cols["x"]["values"])
+    )
+    layer["point_labels"] = dict(mode="auto", font_size_pt=6.0, labels=labels) | settings
+    if "label_offsets" in options:
+        layer["label_offsets"] = options["label_offsets"]
 
 
 def _window(scales, windows):
@@ -542,7 +571,16 @@ def bind_views(req, doc, cache):
             for entry in entries:
                 only_keys(
                     entry,
-                    {"binding_id", "mappings", "marks", "z_order", "visible", "overlay_of"}
+                    {
+                        "binding_id",
+                        "mappings",
+                        "marks",
+                        "z_order",
+                        "visible",
+                        "overlay_of",
+                        "point_labels",
+                        "label_offsets",
+                    }
                     if "layers" in item
                     else {"binding_id"},
                 )
@@ -568,6 +606,7 @@ def bind_views(req, doc, cache):
             parent = placement.get("parent_view")
             if parent is not None and parent not in views:
                 continue
+            point_options = {k: item.pop(k) for k in ("point_labels", "label_offsets") if k in item}
             extensions = {
                 k: item.pop(k)
                 for k in (
@@ -633,6 +672,15 @@ def bind_views(req, doc, cache):
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
                 _window(part["spec"]["scales"], item.get("limits", {}))
+                entries = {e["binding_id"]: e for e in item.get("layers", [])}
+                for layer in view["layers"]:
+                    key = layer["binding_id"]
+                    if key in bindings and key in part["datasets"]:
+                        options = {**bindings[key], **entries.get(key, {})}
+                        if any(m["type"] == "point" for m in layer["marks"]):
+                            options = {**point_options, **options}
+                        src = next(s for s in part["sources"] if s["binding_id"] == key)
+                        configure_labels(layer, src, part["datasets"][key]["columns"], options)
             for layer in view["layers"]:
                 if mark := spectral_marks.get((name, layer["binding_id"])):
                     layer["marks"] = [mark]
@@ -1167,6 +1215,19 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                         if mark["automatic_color_range"]:
                             values = [v for v in new["z"]["values"] if v is not None]
                             mark["color_range"] = [min(values), max(values)]
+            for layer, _ in bound_layers(candidate):
+                if layer["dataset_id"] == k and "point_labels" in layer:
+                    config = layer["point_labels"]
+                    configure_labels(
+                        layer,
+                        src,
+                        new,
+                        dict(
+                            point_labels={
+                                field: config[field] for field in ("mode", "font_size_pt")
+                            }
+                        ),
+                    )
             sources[k].update(src)
         candidate["datasets"].update(part["datasets"])
         for group, record in part.get("statistics", {}).items():

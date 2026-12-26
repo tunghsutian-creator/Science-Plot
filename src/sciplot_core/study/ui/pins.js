@@ -12,6 +12,8 @@ export function locatePin(svg,element,x,y,width,height){
   const at_mm=[x*width,y*height]
   const target=element.closest('[data-target]')?.dataset.target||'panel'
   const result={x,y,at_mm,target,text:''}
+  const row=element.closest('[data-kind][data-row]')?.dataset.row
+  if(row!==undefined)result.label_row=Number(row)
   if(!svg)return result
   const groups=[...svg.querySelectorAll('g[data-view-id]')]
   const owner=element.closest('g[data-view-id]')
@@ -183,8 +185,8 @@ export function annotations(write) {
   function submit() {
     const value=text.value.trim()
     if(!value)return text.focus()
-    const {id,x,y,target,at_mm,data_at}=active
-    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,at_mm,data_at,text:value}})
+    const {id,x,y,target,at_mm,data_at,label_row}=active
+    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,at_mm,data_at,label_row,text:value}})
   }
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){

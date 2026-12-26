@@ -150,7 +150,7 @@ def panel_facts(fig):
             if (
                 key in sources
                 and layer["role"] != "guide"
-                and sources[key].get("series_role") != "reference"
+                and sources[key].get("series_role") not in ("reference", "literature")
             ):
                 layers[key].append(layer)
         # Count measured distribution inputs once. Their derived polygons and jitter
@@ -327,7 +327,7 @@ def dictionary(doc):
                 src = sources.get(layer.get("dataset_id"))
                 if (
                     not src
-                    or src.get("series_role") == "reference"
+                    or src.get("series_role") in ("reference", "literature")
                     or layer["role"] == "guide"
                     or "media" in src
                     or not layer.get("visible", True)

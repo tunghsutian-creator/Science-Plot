@@ -72,6 +72,13 @@ def edit_pins(ctx, req, figures):
                 raise ValueError("Unknown SVG pin target.")
             fields.update(data.keys() & {"target", "at_mm", "data_at"})
 
+            if "label_row" in data:
+                row = data["label_row"]
+                labels = catalog(ast)[target].get("point_labels", {}).get("labels", [])
+                if type(row) is not int or not 0 <= row < len(labels):
+                    raise ValueError("Unknown point label row.")
+                fields.add("label_row")
+
             def numeric(v):
                 return type(v) in (int, float) and isfinite(v)
 

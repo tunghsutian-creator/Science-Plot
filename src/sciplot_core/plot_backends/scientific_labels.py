@@ -83,6 +83,11 @@ def axis_text_settings(style):
     return settings
 
 
+def formula_label(value):
+    formula, separator, units = value.partition("=")
+    return native_label(formula) + separator + "".join(_parts(units, variables=False))
+
+
 def native_label(value, runs=None):
     if runs:
         parts = []

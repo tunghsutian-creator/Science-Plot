@@ -29,6 +29,11 @@ def bind(key, raw, mapping, cache):
             "raw_y",
             "space",
             "series_role",
+            "reference",
+            "text",
+            "point_labels",
+            "label_offsets",
+            "marker",
             "x_unit",
             "y_unit",
             "z_unit",
@@ -51,6 +56,9 @@ def bind(key, raw, mapping, cache):
         "x1": "x_end",
         "y1": "y_end",
     }
+    mapping = {**{k: raw[k] for k in ("reference", "text") if k in raw}, **mapping}
+    if "reference" in mapping and raw.get("series_role") != "literature":
+        raise ValueError("Use reference only with series_role=literature.")
     indices = {alias.get(k, k): index_for(table.headers, v) for k, v in mapping.items()}
     if (
         len(mapping) != len(indices)
@@ -71,6 +79,7 @@ def bind(key, raw, mapping, cache):
             "ring_id",
             "order",
             "text",
+            "reference",
             "c",
             "z",
             "upper",
@@ -96,7 +105,7 @@ def bind(key, raw, mapping, cache):
             unit = canonical_unit(declared)
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
-        if role in ("group_id", "ring_id", "text", "cycle_id", "branch_id"):
+        if role in ("group_id", "ring_id", "text", "reference", "cycle_id", "branch_id"):
             items = [
                 str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
             ]
@@ -302,7 +311,7 @@ def component(options, bindings, contract, cache):
                 x_scale="scale:x",
                 y_scale="scale:y",
                 mapping_semantics={a: v["quantity"] for a, v in coords.items()},
-                mappings={a: a for a in cols if a not in {"text", "c", "upper", "z"}},
+                mappings={a: a for a in cols if a not in {"text", "reference", "c", "upper", "z"}},
                 marks=marks(entry, src, cols, contract),
                 style={},
                 z_order=entry.get("z_order", len(layers)),

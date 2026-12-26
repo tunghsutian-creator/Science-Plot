@@ -28,6 +28,11 @@ COLUMNS = {
     "sample_row",
     "sample_id",
     "series_role",
+    "text",
+    "reference",
+    "point_labels",
+    "label_offsets",
+    "marker",
     "x_unit",
     "y_unit",
     "z_unit",
@@ -243,6 +248,13 @@ def extra_columns(headers, opts, grid):
     cols = {}
     if grid != ("z" in opts):
         raise ValueError("Select x/y/z only for a heatmap.")
+    for name in ("text", "reference"):
+        if name in opts:
+            if grid or name == "reference" and opts.get("series_role") != "literature":
+                raise ValueError(
+                    "Use reference only with series_role=literature on XY measurements."
+                )
+            cols[name] = index_for(headers, opts[name])
     if grid:
         cols["z"] = index_for(headers, opts["z"])
     if "low" in opts or "high" in opts:
@@ -324,7 +336,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 cell = str(table.rows[ur][idx] or "")
                 if cell.strip() or rule.get(role) != "custom":
                     observed.append(cell)
-            if role in ("x", "y"):
+            if role in ("text", "reference"):
+                units[role] = ""
+            elif role in ("x", "y"):
                 axis_rule = rule
                 if (
                     name == "ftir_spectrum"
@@ -370,12 +384,21 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         role = opts.get("series_role", "data")
         if (
             role
-            not in ("data", "fit", "fit_component", "baseline", "flagged", "masked", "reference")
+            not in (
+                "data",
+                "fit",
+                "fit_component",
+                "baseline",
+                "flagged",
+                "masked",
+                "reference",
+                "literature",
+            )
             or role != "data"
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
             raise ValueError(
-                "Use data, reference or a prepared XY fit, fit_component, baseline, masked or flagged series."
+                "Use data, literature, reference or a prepared XY fit, fit_component, baseline, masked or flagged series."
             )
         dictionaries = {}
         values, region, labels = dataset(
@@ -388,13 +411,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             unit_row=ur,
             categorical=rule["x"] == "category",
             single_point=bool(
-                role in ("masked", "flagged", "reference")
-                or (
-                    table.selection
-                    and role not in ("fit", "fit_component", "baseline")
-                    and rule.get("marks") == "point"
-                    and request.get("marks", "point") == "point"
-                )
+                role in ("masked", "flagged", "reference", "literature")
+                or role == "data"
+                and request.get("marks", rule.get("marks")) == "point"
             ),
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),

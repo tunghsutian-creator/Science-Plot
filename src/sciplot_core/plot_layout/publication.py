@@ -258,17 +258,26 @@ def native_publication_qa(
             )
     if data_points is not None or data_geometry is not None:
         from sciplot_core.plot_grammar.mark_geometry import geometry_intersects_box
+        from .point_labels import rotated_gap, rotated_hit
 
         for item in usable:
             if item["role"] not in {"legend", "annotation"}:
                 continue
             view = item.get("view_id")
             bounds = item["bounds_mm"]
+            rotated = item.get("rotated_mm")
             count = sum(
                 1
                 for point in data_points or ()
                 if point.get("view_id") == view
                 and _contains(bounds, [point["x_mm"], point["y_mm"], 0.0, 0.0])
+                and (
+                    not rotated
+                    or rotated_gap(
+                        rotated, (point["x_mm"], point["y_mm"]), (point["x_mm"], point["y_mm"])
+                    )
+                    <= 0
+                )
             )
             shapes = set()
             if data_geometry and view in data_geometry:
@@ -287,6 +296,7 @@ def native_publication_qa(
                         and geometry_intersects_box(
                             part, box, include_fill=item["role"] == "legend"
                         )
+                        and (not rotated or rotated_hit(rotated, part))
                     }
             if count or shapes:
                 soft.append(

@@ -111,6 +111,13 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
             if field in rule:
                 view.setdefault(field, rule[field])
         for entry in view.get("layers", []):
+            for mark in entry.get("marks", []):
+                if isinstance(mark, dict) and mark.get("type") == "point":
+                    for field in ("point_labels", "label_offsets"):
+                        if field in mark:
+                            if field in entry:
+                                raise ValueError(f"Declare {field} only once.")
+                            entry[field] = mark.pop(field)
             if "mappings" in entry:
                 mapping = entry["mappings"]
                 for channel in ("cycle", "branch"):

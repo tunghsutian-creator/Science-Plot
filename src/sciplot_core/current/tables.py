@@ -221,7 +221,17 @@ def dataset(
         raise ValueError("The selected table has no measurements.")
     labels, data = [], {}
     for role, idx in columns.items():
-        if role in ("cycle_id", "branch_id"):
+        if role in ("text", "reference"):
+            items = [
+                str(row[idx]).strip() if row[idx] is not None else ""
+                for row in table.rows[start:end]
+            ]
+            if not all(items):
+                raise ValueError(f"Missing {role}.")
+            codes = {v: i for i, v in enumerate(dict.fromkeys(items))}
+            dictionaries[role] = list(codes)
+            values = [codes[v] for v in items]
+        elif role in ("cycle_id", "branch_id"):
             if units[role]:
                 raise ValueError("Cycle and branch identifiers must be dimensionless.")
             items = [row[idx] for row in table.rows[start:end]]

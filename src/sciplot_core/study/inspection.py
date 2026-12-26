@@ -44,7 +44,7 @@ def shallow_target_config(target, obj):
         )
         return own
     if target.startswith("layer:"):
-        return {**select(obj, "label", "visible", "z_order"), **layer_style(obj)}
+        return {**select(obj, "label", "visible", "z_order", "label_offsets"), **layer_style(obj)}
     if target.startswith("axis:"):
         if "coupled_x" in obj:
             return dict(
@@ -84,6 +84,7 @@ def resolve_pins(objects, pins):
             target=target,
             config=shallow_target_config(target, objects.get(target)),
             data_at=pin.get("data_at"),
+            **select(pin, "label_row"),
         )
     return pins
 

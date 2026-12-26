@@ -33,6 +33,26 @@ def blocks(fig):
                 elif view.get("coordinate", {}).get("kind") == "ternary":
                     title = "Ternary composition"
             result.append(workbook.Block(f"{role}: {title}", groups))
+    literature = []
+    for src in fig["sources"]:
+        if src.get("series_role") != "literature":
+            continue
+        cols = observations.channels(fig["datasets"][src["dataset_id"]], src)
+        refs = cols.get("reference", cols.get("text"))
+        name = src["sample"]
+        labels = refs["values"] if refs else [name] * len(cols["x"]["values"])
+        fields = [("Reference / Material", labels)]
+        from sciplot_core.rendering_contract.quantities import normalize_label
+
+        fields.extend(
+            (normalize_label(cols[k]["label"], unit=cols[k]["unit"]), cols[k]["values"])
+            for k in ("x", "y")
+        )
+        literature.append((name, fields))
+    if literature and not result:
+        literature = [("Literature Benchmarks · " + name, fields) for name, fields in literature]
+    if literature:
+        result.append(workbook.Block("Literature Benchmarks", literature))
     if not result and not any("media" in s for s in fig["sources"]):
         raise ValueError("Supply measured inputs for a source data table.")
     return result

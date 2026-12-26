@@ -415,6 +415,18 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         condition_key=TEXT,
         key_group=TEXT,
         point_label=TEXT,
+        point_labels=closed(
+            dict(
+                mode={"enum": ["auto", "leader"]},
+                font_size_pt=POSITIVE,
+                labels={"type": "array", "items": TEXT},
+            )
+        ),
+        label_offsets={
+            "type": "object",
+            "propertyNames": {"pattern": "^(0|[1-9][0-9]*)$"},
+            "additionalProperties": PAIR,
+        },
         closed=BOOL,
         sample_key=TEXT,
         overview_key=TEXT,
@@ -686,6 +698,22 @@ def primitives():
             "type": "array",
             "items": {
                 "oneOf": [
+                    closed(
+                        dict(
+                            id=IDENTIFIER,
+                            type={"const": "iso_line"},
+                            through=PAIR,
+                            slope=NUMBER,
+                            p1=PAIR,
+                            p2=PAIR,
+                            text=TEXT,
+                            text_position={"type": "number", "minimum": 0, "maximum": 1},
+                            line_color=COLOR,
+                            line_width_pt=POSITIVE,
+                            line_style={"enum": ["solid", "dashed", "dotted", "dash-dot"]},
+                        ),
+                        ["type"],
+                    ),
                     closed(
                         dict(
                             id=IDENTIFIER,

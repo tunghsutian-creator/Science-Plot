@@ -164,6 +164,15 @@ def native_publication_qa(
                     float(bounds[3] - bounds[1]) * factor,
                 ]
                 record["text"] = str(args[4] if len(args) > 4 else kwargs.get("text", ""))
+                if meta.get("iso_label"):
+                    tight = live_renderer.getTightBounds()
+                    record["rotated_mm"] = [
+                        tight.cx * factor,
+                        tight.cy * factor,
+                        tight.xw * factor,
+                        tight.yw * factor,
+                        tight.angle,
+                    ]
                 observations.append(record)
                 if record["semantic_id"] in expected_labels:
                     text = args[4] if len(args) > 4 else kwargs["text"]
@@ -298,6 +307,9 @@ def native_publication_qa(
     }
     measure_views(ir, result, observations, ink)
     spectral_clearance(ir, result, observations, panels)
+    from .point_labels import audit as audit_labels
+
+    audit_labels(ir, result, observations, panels, nodes, loaded)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:

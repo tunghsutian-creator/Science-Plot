@@ -188,6 +188,30 @@ def ornaments(ir, view, panel, graphs, foreground):
     for d in view.get("decorations", []):
         address = f"decoration:{view['id'][5:]}:{d['id']}"
         name = "guide-" + d["id"]
+        if d["type"] == "iso_line":
+            from sciplot_core.plot_layout.decorations import iso_line
+            from .scientific_labels import formula_label
+
+            a, b, pos, angle = iso_line(d, scales, frame)
+            stroke(
+                name,
+                a,
+                b,
+                override=dict(line_style="dashed", line_color="#7a7f87", line_width_pt=0.5) | d,
+            )
+            foreground[-1]["iso_segment"] = (a, b)
+            if "text" in d:
+                label(name, d["text"], pos, angle=angle, role="annotation")
+                node = foreground[-1]
+                node.update(
+                    semantic_id=address,
+                    decoration_target=address,
+                    allowed_bounds_mm=frame,
+                    iso_label=d["text"],
+                )
+                node["settings"]["label"] = formula_label(d["text"])
+                node["settings"]["Text/color"] = d.get("line_color", "#7a7f87")
+            continue
         if d["type"] == "peak_callout":
             placement = view.get("peak_callouts", {}).get(d["id"])
             if placement is None:

@@ -96,7 +96,8 @@ def measured_sources(fig):
     sources = [
         s
         for s in fig["sources"]
-        if s.get("series_role") not in ("fit", "fit_component", "baseline", "reference")
+        if s.get("series_role")
+        not in ("fit", "fit_component", "baseline", "reference", "literature")
     ]
     if not sources:
         raise ValueError("Supply measured inputs for a source data table.")
@@ -160,7 +161,7 @@ def is_observation(fig, src):
     if (
         "media" in src
         or src.get("statistic_role") == "summary"
-        or src.get("series_role") in ("fit", "fit_component", "baseline", "reference")
+        or src.get("series_role") in ("fit", "fit_component", "baseline", "reference", "literature")
     ):
         return False
     if "bindings" in fig:
