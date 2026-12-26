@@ -3,6 +3,7 @@
 from copy import deepcopy
 import subprocess
 import sys
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -40,7 +41,9 @@ def test_all_nine_bench_vectors_reach_the_gate(tmp_path, study_home, monkeypatch
         audit(root)
         checked.append(root.get("width"))
 
-    monkeypatch.setattr(svg_interop_audit, "audit", count)
+    # Spy only on parsed benchmark outputs. A lazy plate export also imports
+    # the production auditor, which must continue to receive raw SVG bytes.
+    monkeypatch.setattr(run.verify, "svg_interop_audit", SimpleNamespace(audit=count))
     with Renderer() as engine:
         report = run.run(tmp_path, engine)
     assert len(report["tasks"]) == 12

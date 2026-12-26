@@ -32,7 +32,7 @@ def test_incompatible_envelopes():
     for data in (b"SciPlot\x00v3\n", b"unknown"):
         with pytest.raises(
             ValueError,
-            match=r"^Unsupported project version\. Recreate the study with SciPlot 8\.0\.$",
+            match=r"^Unsupported project version\. Recreate the study with SciPlot 8\.1\.0\.$",
         ):
             project.unpack(data)
 

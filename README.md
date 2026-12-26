@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 8.0.0</h1>
+<h1 align="center">SciPlot 8.1.0</h1>
 
 <p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF and traceable Source Data.</p>
 
@@ -15,7 +15,7 @@
   <a href="docs/assets/showcase_plate.png"><img width="61%" src="docs/assets/showcase_plate.png" alt="Five panels showing four synthetic composite films at final print size"></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-en-dark.png">
-    <img width="37%" src="docs/assets/workbench-en-light.png" alt="Local workbench with nine panels, a pinned note and a locked spectrum">
+    <img width="37%" src="docs/assets/workbench-en-light.png" alt="Local workbench with nine panels, two pending comments and a locked spectrum">
   </picture>
 </p>
 
@@ -93,11 +93,15 @@ The 120 × 55 mm heatmap shares both axes with its marginal sums and keeps a sep
 2. **Review in the workbench.** Zoom to 400%, pin a comment and compare revisions side by side or with a swipe. Review a whole-panel redesign with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
 3. **Publish.** Place panels on 30 mm columns or specify journal widths. A 120 × 112.5 mm panel aligns with two 55 mm rows and their 2.5 mm gap. Export layered SVG, PDF and `Source Data.xlsx`. The violin sheet keeps all 116 observations and omits density vertices.
 
+Open **Revision Queue** to see pins, panel notes and rejection reasons across the paper. Select a pin to locate it in the lightbox. **Copy AI Prompt** copies the study path and a request for `sciplot_study_brief(scope="revision_queue")`. Paste it into your AI client. For partial edits, include handled pin IDs in `resolve_pins`. Acceptance archives reviewed comments on revised panels. Later comments survive, and a history rollback can restore earlier pins.
+
+Layered SVG keeps scientific labels in editable text runs. Plate panels are translated groups in one viewport. Clipping remains where strokes can cross a plot boundary.
+
 ## Check what each number means
 
-SciPlot 8.0.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
+SciPlot 8.1.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
 
-- **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. Personal, study and domain or rule preferences apply in order, with explicit panel settings taking precedence. A preference proposal takes effect after acceptance in the local workbench.
+- **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. The [22 supported preferences](skill/references/study-workflow.md) cover curves, markers, statistics, axes, legends, insets and publication defaults. Personal, paper, domain and rule settings apply in that order. Explicit panel settings win and saved panels retain their resolved values offline. A preference proposal takes effect after acceptance in the local workbench.
 - **Trace a result.** Keep raw files and the external script that produced the summary. Register them with `sciplot_study_register`. A matching `prepared/<stem>.derivation.json` lets SciPlot verify hashes, specimen IDs, means and SD or SEM against the plotted values. Click a bar in the lightbox to see the underlying evidence. A stale chain blocks submission. The checks do not establish the scientific validity of the method.
 - **Review a revision.** A Pin identifies the SVG target and position. Inspect the `adjust` invariance report and highlighted areas before accepting a change. Use the read-only `sciplot_manuscript_ledger` with a control sample or a previous generation to check renamed figures, sample labels, units, intervals and updated values. Your AI client can compare those facts with the manuscript. Finish complex layouts in Illustrator.
 
@@ -137,7 +141,7 @@ Review the proposal in an MCP Apps client or open the latest study with `$HOME/.
 
 - The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
 - Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
-- **Project compatibility.** SciPlot 8 reads current v4 projects only. Keep older files and the version that created them. Recreate older studies from their original tables before editing in 8.0.0. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
+- **Project compatibility.** SciPlot 8 reads current v4 projects only. Projects saved by 8.0.0 open directly in 8.1.0. Keep the original files and software for earlier formats and recreate those studies from source tables. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
 - Download Source Data independently from the workbench menu.
 - Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 

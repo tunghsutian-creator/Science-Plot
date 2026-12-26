@@ -4,9 +4,9 @@
   "unintended_change_rate": 0.0,
   "local_tasks": 8,
   "token_and_latency_budget": {
-    "payload_tokens": 34747,
-    "median_latency_ms": 376.953,
-    "base_payload_tokens": 19278,
+    "payload_tokens": 35044,
+    "median_latency_ms": 272.034,
+    "base_payload_tokens": 19748,
     "encoding": "o200k_base"
   },
   "passed": true,
@@ -34,8 +34,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1591,
-      "latency_ms": 1109.067
+      "payload_tokens": 1646,
+      "latency_ms": 448.593
     },
     {
       "case": "pin",
@@ -57,8 +57,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 2778,
-      "latency_ms": 343.139
+      "payload_tokens": 2832,
+      "latency_ms": 272.034
     },
     {
       "case": "toughness",
@@ -79,8 +79,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2755,
-      "latency_ms": 392.747
+      "payload_tokens": 2788,
+      "latency_ms": 281.339
     },
     {
       "case": "annotations",
@@ -99,8 +99,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2009,
-      "latency_ms": 376.953
+      "payload_tokens": 2064,
+      "latency_ms": 295.139
     },
     {
       "case": "review",
@@ -128,8 +128,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2229,
-      "latency_ms": 443.023
+      "payload_tokens": 2273,
+      "latency_ms": 281.805
     },
     {
       "case": "cycles",
@@ -150,8 +150,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 869,
-      "latency_ms": 164.01
+      "payload_tokens": 913,
+      "latency_ms": 122.085
     },
     {
       "case": "axes",
@@ -170,8 +170,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1267,
-      "latency_ms": 256.314
+      "payload_tokens": 1333,
+      "latency_ms": 211.208
     },
     {
       "case": "pair",
@@ -191,8 +191,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2048,
-      "latency_ms": 1379.449
+      "payload_tokens": 2100,
+      "latency_ms": 638.904
     },
     {
       "case": "calibration",
@@ -212,8 +212,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1633,
-      "latency_ms": 314.769
+      "payload_tokens": 1665,
+      "latency_ms": 187.671
     },
     {
       "case": "remove",
@@ -232,8 +232,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2099,
-      "latency_ms": 191.819
+      "payload_tokens": 2134,
+      "latency_ms": 132.739
     },
     {
       "case": "derivation_audit",
@@ -259,8 +259,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3584,
-      "latency_ms": 216.637
+      "payload_tokens": 3622,
+      "latency_ms": 131.923
     },
     {
       "case": "clone_cross_study",
@@ -281,8 +281,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2847,
-      "latency_ms": 424.686
+      "payload_tokens": 2897,
+      "latency_ms": 248.176
     },
     {
       "case": "custom_domain_offline",
@@ -308,8 +308,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1777,
-      "latency_ms": 412.289
+      "payload_tokens": 1814,
+      "latency_ms": 278.88
     },
     {
       "case": "batch_pin_queue",
@@ -331,8 +331,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3511,
-      "latency_ms": 1810.572
+      "payload_tokens": 3173,
+      "latency_ms": 947.571
     },
     {
       "case": "ledger_fact_check",
@@ -372,8 +372,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3750,
-      "latency_ms": 8.254
+      "payload_tokens": 3790,
+      "latency_ms": 5.683
     }
   ],
   "mode": "reference",

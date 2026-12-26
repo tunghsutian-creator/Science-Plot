@@ -1,4 +1,4 @@
-# SciPlot 8.0.0 工程架构
+# SciPlot 8.1.0 工程架构
 
 ## 一条日常路径
 
@@ -38,7 +38,9 @@
 
 - `study/table_inspect.py` 和 `sciplot_rules_catalog` 先给出可核对的工作表、单位、折返点和候选列。7 个内置领域包保留 48 条已有规则并扩充到 57 条。自定义包从 `~/.sciplot/domains/` 读取，限定声明字段、大小、量纲和命名。按内容冻结用过的定义，重开时用上下文隔离的目录离线回放。
 - JournalProfile 提供 house、Nature、Wiley、ACS 和 Elsevier 的纸面尺寸、字号、线宽和角标约束。VisualTheme v4 管理视觉样式。配置与目标期刊最新指南仍须人工核对。等比例坐标按物理单位布局，循环数据保留分支与采集次序。
-- `study/preferences.py` 处理个人、课题、领域、图种四级默认值，单图显式配置优先。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
+- `study/revisions.py` 按图组顺序投影未完成意见。focus 附 revision_queue_summary，revision_queue 返回各分图的锁、整图批注、最近的驳回原因和带目标浅层配置、毫米落点与可选数据坐标的 Pin。context.panel_feedback 按图记录原因，last_feedback 保留旧客户端的最近反馈。改名随图迁移。网页与嵌入工作台复用 gallery.js 抽屉、pins.js 定位和复制指令，粘贴前不向外发送。
+- adjust、replace、revise 提案按 ID 冻结每条意见摘要。resolve_pins 可限制归档的 Pin，省略时包含所有发生变更的分图上已审阅的 Pin，空列表保留全部。采纳在同一事务内归档摘要仍匹配的意见和备注。独立提案续期保留原范围，自动重建和偏好提案不清空 Pin。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
+- `study/preferences.py` 处理 22 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
 - `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 

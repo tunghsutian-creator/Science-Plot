@@ -6,6 +6,7 @@
 - 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。
 - MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
 - 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。已有同目标待审项时先核对它。
+- 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
 
 ## 看清返修目标
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
@@ -83,7 +84,7 @@
 {"op":"propose","kind":"preference","preference":{"level":"paper","scope":{"rule_id":"categorical"},"set":{"projection.points":false,"errorbar.color":"#222222","bar_panel_fraction":0.055}}}
 ```
 
-还支持 frame_closed、legend.frame_visible、line_width_pt、offset_fraction。新课题可设默认 journal 和 theme。已有图保持原样，明确要求同步时用 apply_to 指定分图名，期刊或主题整体切换走 revise。隐藏散点仍交付全部复测值。
+22 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker.size_pt、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，期刊或主题整体切换走 revise。隐藏散点仍交付全部复测值。
 用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。用 overrides.views 按视图 ID 覆盖样式。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","clone_from":{"panel":"Fig1a"},"bindings":{"source:0":{"source":"prepared/curves.csv","x":1,"y":2,"sample_id":"A"}},"overrides":{"panel_size":"90x55"}}]}

@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 8.0.0</h1>
+<h1 align="center">SciPlot 8.1.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
 
@@ -15,7 +15,7 @@
   <a href="docs/assets/showcase_plate.png"><img width="61%" src="docs/assets/showcase_plate.png" alt="四组合成薄膜的五张表征图，按原始印刷尺寸拼版"></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-zh-dark.png">
-    <img width="37%" src="docs/assets/workbench-zh-light.png" alt="本地工作台中的九张分图、定点批注和已锁定的谱图">
+    <img width="37%" src="docs/assets/workbench-zh-light.png" alt="本地工作台中的九张分图、两条待改意见和已锁定的谱图">
   </picture>
 </p>
 
@@ -95,9 +95,11 @@
 
 ## 核对图上每个数字
 
-SciPlot 8.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 8.1.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
 
-- **复用审定图。** 用 `sciplot_panel_recipe` 读取结构，在 `clone_from` 中提供新绑定。个人、课题、领域或图种偏好逐级覆盖，单图显式设置优先。偏好提案经本机工作台采纳后生效。
+- **集中返修。** 顶栏的「待改意见」按图组汇总 Pin、整图批注和驳回原因。点 Pin 在灯箱定位，点击「复制 AI 返修指令」把课题路径和 `sciplot_study_brief(scope="revision_queue")` 请求复制到剪贴板，再粘贴给 AI。只处理部分 Pin 时用 `resolve_pins` 列出 ID。采纳后归档改动分图上已审阅的意见，保留后来的批注。历史回退可恢复已归档的 Pin。
+- **衔接 Illustrator。** 分层 SVG 用连续文字保留科学标签的字体和上下标。拼版的分图在同一视口按组平移，越界笔触保留裁剪。
+- **复用审定图。** 用 `sciplot_panel_recipe` 读取结构，在 `clone_from` 中提供新绑定。[22 项偏好](skill/references/study-workflow.md)涵盖曲线、标记、统计图、坐标轴、图例、插图及投稿默认值。个人、课题、领域、图种逐级覆盖，单图显式设置优先，保存后离线重开保持原样。偏好提案经本机工作台采纳后生效。
 - **查试样来源。** 保留原件与实际生成汇总表的外部脚本，用 `sciplot_study_register` 登记。配套的 `prepared/<stem>.derivation.json` 让 SciPlot 核对文件摘要、试样身份、均值及 SD 或 SEM。点击灯箱里的柱子可查计算证据。证据过期时阻止交稿。核验通过仍需研究者判断方法是否合理。
 - **核对返修。** Pin 标记 SVG 图元和位置，采纳前检查 `adjust` 的不变性核验表和高亮区域。只读工具 `sciplot_manuscript_ledger` 可按对照样品或历史代次核对改号、样品名、单位、误差口径和改动数值。外部 AI 据此对读论文。复杂终版拼图在 Illustrator 完成。
 
@@ -137,7 +139,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- **工程兼容性。** SciPlot 8 只读取当前 v4 工程。请保留旧文件与原版本。要在 8.0.0 中继续编辑早期课题，请从原表重新建图。安装器保留旧版本目录和本地预处理脚本，遇到同版本不同构建会停止安装。
+- **工程兼容性。** SciPlot 8 只读取当前 v4 工程。8.0.0 保存的 v4 工程可直接在 8.1.0 继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
 - 可在工作台菜单单独下载源数据表。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 
