@@ -44,6 +44,19 @@ def shallow_target_config(target, obj):
     if target.startswith("layer:"):
         return {**select(obj, "label", "visible", "z_order"), **layer_style(obj)}
     if target.startswith("axis:"):
+        if "coupled_x" in obj:
+            return dict(
+                select(
+                    obj,
+                    "label",
+                    "visible",
+                    "label_visible",
+                    "ticks_visible",
+                    "tick_labels_visible",
+                    "coupled_x",
+                ),
+                ticks=[float(t) for t in obj["tick_labels"]],
+            )
         return select(
             obj,
             "label",

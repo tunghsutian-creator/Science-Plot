@@ -298,7 +298,7 @@ def validate_axis_presentation(axis: dict[str, Any], scale: dict[str, Any], *, b
     if "tick_labels" in axis:
         _check(
             bound
-            and scale["transform"] == "linear"
+            and (scale["transform"] == "linear" or "coupled_x" in axis)
             and len(axis["tick_labels"]) == len(axis["ticks"])
             and bool(axis["ticks"])
             and "tick_notation" not in axis["style"],

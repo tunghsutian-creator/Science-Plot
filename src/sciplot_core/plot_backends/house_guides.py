@@ -114,6 +114,10 @@ def axis_node(
         "path": f"{graph_path(view['id'])}/{native_name('axis', axis['id'])}",
         "settings": settings,
     }
+    # Veusz only admits category providers in increasing numeric bounds.
+    # Reverse the physical axis ends instead for a descending coupled scale.
+    if "coupled_x" in axis and scale["direction"] == "descending":
+        settings.update(min=high, max=low, lowerPosition=1.0, upperPosition=0.0)
     if not axis.get("ticks_visible", True):
         settings["MinorTicks/hide"] = True
     if decorations and (

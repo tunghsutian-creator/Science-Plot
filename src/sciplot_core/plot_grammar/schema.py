@@ -278,7 +278,19 @@ def container_schema(*, resolved=False):
 
 
 def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
+    from sciplot_core.current.coupled_axes import TRANSFORMS
+
     fields: dict[str, Any] = {
+        "coupled_x": closed(
+            dict(
+                transform={"enum": list(TRANSFORMS)},
+                scale=NUMBER,
+                offset=NUMBER,
+                label=TEXT,
+                ticks={"type": "array", "items": NUMBER, "minItems": 1, "uniqueItems": True},
+            ),
+            ["transform"],
+        ),
         "id": IDENTIFIER,
         "scale_id": IDENTIFIER,
         "side": {"enum": ["bottom", "top", "left", "right"]},
@@ -329,6 +341,7 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
             for key in fields
             if key
             not in {
+                "coupled_x",
                 "ticks_mode",
                 "ticks_visible",
                 "tick_labels_visible",

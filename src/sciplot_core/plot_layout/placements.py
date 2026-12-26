@@ -139,6 +139,8 @@ def insert_children(layout, views, scales=None):
             if min(x, y) < -1e-8 or x + w > pw + 1e-8 or y + h > ph + 1e-8:
                 raise InsetSizeError(f"{key} lies outside {parent} at the selected physical size.")
             left, top, right, bottom = rule.get("margins_mm", [13, 2, 2, 10])
+            if any("coupled_x" in a and a["visible"] for a in view["axes"]):
+                top = max(top, bottom, 12)
             if min(left, top, right, bottom) < 0 or min(w - left - right, h - top - bottom) < 4:
                 raise ValueError(f"{key} leaves insufficient space for its axes.")
             frames[key] = dict(

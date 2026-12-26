@@ -27,7 +27,7 @@
     "temperature_gradient": {"units":["K mm⁻¹"],"aliases":{"K mm⁻¹":["K/mm","K mm^-1","K mm^{-1}"]}},
     "torque": {"units":["N·m"],"aliases":{"N·m":["Nm","N m"]}},
     "molar_mass": {"units":["g mol⁻¹"],"aliases":{"g mol⁻¹":["g/mol","g mol^-1"]}},
-    "wave_vector": {"units":["nm⁻¹"],"aliases":{"nm⁻¹":["nm^-1","1/nm"]}},
+    "wave_vector": {"units":["nm⁻¹","Å⁻¹"],"aliases":{"nm⁻¹":["nm^-1","1/nm"],"Å⁻¹":["Å^-1","1/Å"]}},
     "arbitrary": {"units":["a.u."],"aliases":{"a.u.":["a.u","AU","a. u."]}},
     "derivative_mass": {"units":["% °C⁻¹"],"aliases":{"% °C⁻¹":["%/C","%/°C"]}},
     "adsorption": {"units":["cm³ g⁻¹","mmol g⁻¹"],"aliases":{"cm³ g⁻¹":["cm3/g","cm³/g","cm^3/g","cm3 g^-1"],"mmol g⁻¹":["mmol/g","mmol g^-1"]}}

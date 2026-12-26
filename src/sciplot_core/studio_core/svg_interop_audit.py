@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 
 _ID = r"[A-Za-z0-9_-]+"
 _TARGET = re.compile(
-    rf"panel|(?:view|guide):{_ID}|(?:layer|decoration):{_ID}:{_ID}|axis:{_ID}:[xy]"
+    rf"panel|(?:view|guide):{_ID}|(?:layer|decoration):{_ID}:{_ID}|axis:{_ID}:(?:[xy]|top)"
 )
 _URL = re.compile(r"""url\(\s*(['"]?)#([^\s'")]+)\1\s*\)""", re.IGNORECASE)
 _PROJECTED = {"ternary", "polar", "radar", "media_view"}

@@ -17,7 +17,18 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
     from .linked import expand, profiles, register
     from .tables import Table
 
+    from .coupled_axes import DUAL_Y
+
     req = deepcopy(raw_req)
+    for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
+        if isinstance(item, dict) and (
+            "y_right" in item
+            or any(
+                isinstance(item.get(key), dict) and item[key].keys() & {"right", "y_right"}
+                for key in ("axes", "axis_layout", "limits", "ticks")
+            )
+        ):
+            raise ValueError(DUAL_Y)
     if req.get("schema_version") == 4:
         if not req.get("views"):
             raise ValueError("Supply one or more views.")
@@ -184,7 +195,10 @@ def bind_declaration(fig, definition=None):
         v["bindings"] = list(
             dict.fromkeys(binding_key(layer["binding_id"]) for layer in v["layers"])
         )
-        v["axes"] = {scales[a["scale_id"]]["dimension"]: a for a in v["axes"]}
+        v["axes"] = {
+            ("top" if a["side"] == "top" else scales[a["scale_id"]]["dimension"]): a
+            for a in v["axes"]
+        }
         v.setdefault("decorations", [])
         addresses.decorations(v)
         views.append(v)

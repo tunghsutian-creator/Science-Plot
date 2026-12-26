@@ -86,6 +86,19 @@ def style(layer, key, value):
 
 def axis_change(ast, axis, key, value):
     scale = next(s for s in ast["scales"] if s["id"] == axis["scale_id"])
+    if "coupled_x" in axis:
+        if key == "ticks":
+            if value == "auto":
+                axis["coupled_x"].pop("ticks", None)
+            else:
+                axis["coupled_x"]["ticks"] = value
+            return
+        if key == "label":
+            axis["coupled_x"]["label"] = axis["label"] = value
+            axis.pop("label_lines", None)
+            return
+        if key in ("limits", "minimum", "maximum", "padding", "phase_range_deg"):
+            raise ValueError("Edit the primary x domain for coupled_x.")
     if key == "limits":
         if value == "auto":
             scale["domain_rule"] = {k: dict(mode="auto") for k in ("minimum", "maximum")}

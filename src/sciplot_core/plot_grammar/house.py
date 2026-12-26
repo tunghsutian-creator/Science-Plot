@@ -137,7 +137,9 @@ def axis_flow(
         major_ticks=major_ticks,
         multipliers=tuple(contract_value("axis.log_minor_multipliers", resolver.binding)),
     )
-    if scale["transform"] == "linear" and not explicit_labels:
+    if "coupled_x" in axis and axis["coupled_x"]["transform"] != "affine":
+        minors = []
+    elif scale["transform"] == "linear" and (not explicit_labels or "coupled_x" in axis):
         minors = [(x + y) / 2 for x, y in zip(major_ticks, major_ticks[1:], strict=False)]
     if not major_ticks:
         minors = []

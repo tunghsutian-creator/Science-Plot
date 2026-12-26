@@ -663,6 +663,15 @@ def _compile_projected(
         secondary_axis_policy=spec.get("axis_layout_policy"),
     )
     insert_children(layout, spec["views"], scales)
+    # Insets, equal aspect and colour keys can further constrain the usable width.
+    for axis in flat_axes:
+        if "coupled_x" in axis and "ticks" not in axis["coupled_x"]:
+            from sciplot_core.current.coupled_axes import project
+
+            panel = next(p for p in layout["panels"] if p["view_id"] == axis["view_id"])
+            scale = scales[axis["scale_id"]]
+            project(axis, scale, panel["plot_mm"][2])
+            axis_flow(axis, scale, resolver, explicit_labels=True)
     if side_key:
         layout["figure_guide_bounds_mm"] = side_key
     _limit_mark_widths(views, layout, scales, frame, resolver)

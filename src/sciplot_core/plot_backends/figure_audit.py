@@ -36,6 +36,54 @@ def check_aspect(view, scales, width, height):
     return dict(view_id=view["id"], aspect=ratio, width_mm=width, height_mm=height, error=error)
 
 
+def check_coupled(loaded, graph, axis, scale):
+    """Compare reloaded manual ticks and the independent native label providers."""
+    from sciplot_core.current.coupled_axes import conversion
+
+    model = conversion(scale, axis["coupled_x"])
+    name = native_name("axis", axis["id"])
+    widget = graph.getChild(name)
+    expected = scale["domain"]
+    if widget is None or any(
+        widget.settings.get(k).get() != value
+        for k, value in dict(
+            min=expected[0],
+            max=expected[1],
+            lowerPosition=float(scale["direction"] == "descending"),
+            upperPosition=float(scale["direction"] == "ascending"),
+            log=scale["transform"] == "log",
+            otherPosition=1.0,
+            direction="horizontal",
+            mode="labels",
+        ).items()
+    ):
+        raise ValueError(f"Changed coupled_x axis {axis['id']}.")
+    ticks = loaded.resolveSettingPath(widget, "MajorTicks/manualTicks").get()
+    if not _same(ticks, axis["ticks"]):
+        raise ValueError(f"Changed coupled_x ticks on {axis['id']}.")
+    errors = []
+    for i, x in enumerate(ticks):
+        text = axis["tick_labels"][i]
+        if axis.get("tick_labels_visible", True):
+            node = graph.getChild(native_name("axis-label", f"{axis['id']}:{i}"))
+            if (
+                node is None
+                or node.settings.get("xAxis").get() != name
+                or not _same(node.settings.get("xData").get(), [x])
+            ):
+                raise ValueError(f"Displaced coupled_x label {axis['id']}:{i}.")
+            actual = node.settings.get("labels").get()
+            if actual != text:
+                raise ValueError(f"Incorrect coupled_x label {axis['id']}:{i}.")
+            text = actual
+        value = float(text)
+        error = abs(model.forward(x) - value) / (abs(value) or 1)
+        if not error < 1e-4:
+            raise ValueError(f"coupled_x conversion error on {axis['id']}:{i} = {error}.")
+        errors.append(error)
+    return dict(axis_id=axis["id"], ticks=len(ticks), max_relative_error=max(errors))
+
+
 def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     from sciplot_core.foundation.json_hashing import canonical_json_sha256 as content_hash
 
@@ -82,6 +130,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     layers = []
     assets = []
     aspects = []
+    coupled = []
     for view in ir["views"]:
         if view.get("media"):
             from .media import audit
@@ -107,6 +156,9 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                 for key, value in expected_axis.items()
             ):
                 raise ValueError(f"Managed Figure scale {scale_id} has changed native mapping.")
+        for axis in view["axes"]:
+            if "coupled_x" in axis:
+                coupled.append(check_coupled(loaded, graph, axis, scale_records[axis["scale_id"]]))
         if "aspect" in view:
 
             def margin(side, graph=graph):
@@ -234,6 +286,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         "datasets": datasets,
         **({"media": assets} if assets else {}),
         **({"equal_aspect": aspects} if aspects else {}),
+        **({"coupled_axes": coupled} if coupled else {}),
         "layers": layers,
         "scales": list(scale_records.values()),
         "view_ids": [view["id"] for view in ir["views"]],

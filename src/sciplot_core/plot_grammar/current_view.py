@@ -219,7 +219,13 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
     couple_axes(spec, budgets, ticks_by_scale, geometries)
     for view in spec["views"]:
         for axis in view["axes"]:
-            if axis["ticks_mode"] == "automatic":
+            if "coupled_x" in axis:
+                from sciplot_core.current.coupled_axes import project
+
+                scale = next(s for s in spec["scales"] if s["id"] == axis["scale_id"])
+                width = budgets.get(scale["id"], {}).get("x", [spec["layout"]["width_mm"] - 22])[0]
+                project(axis, scale, width)
+            elif axis["ticks_mode"] == "automatic":
                 axis["ticks"] = list(ticks_by_scale[axis["scale_id"]])
             else:
                 scale = next(scale for scale in spec["scales"] if scale["id"] == axis["scale_id"])
@@ -245,6 +251,8 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         if "zoom_of" in view:
             outer = windows[view["zoom_of"]]
             for side, (a, b) in windows[view["id"]].items():
+                if side == "top":
+                    continue
                 if not outer[side][0] <= a < b <= outer[side][1]:
                     raise ValueError("Zoom limits must lie inside the parent scale.")
     return validate_figure_spec(spec)

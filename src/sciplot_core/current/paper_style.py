@@ -265,6 +265,8 @@ class _PaperStyle:
 def _validate_axes(fig, view, publication):
     scales = {s["id"]: s for s in fig["spec"]["scales"]}
     for axis in view["axes"]:
+        if "coupled_x" in axis:
+            continue
         scale = scales[axis["scale_id"]]
         key = scale["quantity"]
         if catalog()["rules"][fig["rule_id"]][scale["dimension"]] == "custom":

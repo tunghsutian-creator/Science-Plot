@@ -12,7 +12,11 @@ def ornaments(ir, view, panel, graphs, foreground):
     x, y, w, h = frame
     layout = ir["layout"]
     width, height = layout["width_mm"], layout["height_mm"]
-    scales = [next(s for s in ir["scales"] if s["id"] == a["scale_id"]) for a in view["axes"]]
+    scales = [
+        next(s for s in ir["scales"] if s["id"] == a["scale_id"])
+        for a in view["axes"]
+        if "coupled_x" not in a
+    ]
     parent = graph_path(view["id"])
 
     def point(pt):

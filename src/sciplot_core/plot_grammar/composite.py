@@ -205,18 +205,22 @@ def expand_instances(ir, spec):
     for view in ir["views"]:
         key = view["id"]
         panel = panels[key]
-        validate_decorations(view, [scales[a["scale_id"]] for a in view["axes"]], panel)
+        validate_decorations(
+            view, [scales[a["scale_id"]] for a in view["axes"] if "coupled_x" not in a], panel
+        )
         br = logical.get(key, {}).get("axis_break")
         if not br:
             instances.append(view)
             boxes.append(panel)
             continue
-        if len(view["axes"]) != 2:
+        top = next((a for a in view["axes"] if "coupled_x" in a), None)
+        axes = [a for a in view["axes"] if "coupled_x" not in a]
+        if len(axes) != 2:
             raise ValueError("A break requires one horizontal and one vertical scale.")
-        local = [deepcopy(scales[a["scale_id"]]) for a in view["axes"]]
+        local = [deepcopy(scales[a["scale_id"]]) for a in axes]
         for scale in local:
             scale["id"] += ":" + key
-        branch = deepcopy(view)
+        branch = deepcopy(dict(view, axes=axes))
         for axis, scale in zip(branch["axes"], local, strict=True):
             axis["scale_id"] = scale["id"]
             for layer in branch["layers"]:
@@ -244,6 +248,40 @@ def expand_instances(ir, spec):
                     a["scale_id"] = kept
             for layer in segment["layers"]:
                 layer[dim + "_scale"] = kept
+        if top:
+            from sciplot_core.current.coupled_axes import project
+
+            for i, (segment, frame) in enumerate(
+                zip(part["views"], part["layout"]["panels"], strict=True)
+            ):
+                if br["axis"] == "y" and i:
+                    continue
+                axis = deepcopy(top)
+                axis.update(view_id=segment["id"], scale_id=segment["axes"][0]["scale_id"])
+                if i:
+                    axis.update(id=axis["id"] + f":segment:{i}", label_visible=False)
+                if br["axis"] == "x":
+                    scale = local_scales[axis["scale_id"]]
+                    if "ticks" in top["coupled_x"]:
+                        lo, hi = scale["domain"]
+                        visible = [
+                            float(t)
+                            for x, t in zip(top["ticks"], top["tick_labels"], strict=True)
+                            if lo <= x <= hi
+                        ]
+                        if not visible:
+                            continue
+                        axis["coupled_x"]["ticks"] = visible
+                    project(axis, scale, frame["plot_mm"][2])
+                    axis["minor_ticks"] = (
+                        [
+                            (a + b) / 2
+                            for a, b in zip(axis["ticks"], axis["ticks"][1:], strict=False)
+                        ]
+                        if axis["coupled_x"]["transform"] == "affine"
+                        else []
+                    )
+                segment["axes"].append(axis)
         sections[key] = part["layout"]["panels"]
         scales.update(local_scales)
         instances.extend(part["views"])

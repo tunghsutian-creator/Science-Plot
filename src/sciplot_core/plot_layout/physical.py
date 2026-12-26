@@ -330,7 +330,9 @@ def couple_axes(spec, budgets, ticks, geometries):
     from sciplot_core.plot_grammar.mark_geometry import extent_values
 
     scales = {s["id"]: s for s in spec["scales"]}
-    counts = Counter(a["scale_id"] for v in spec["views"] for a in v["axes"])
+    counts = Counter(
+        a["scale_id"] for v in spec["views"] for a in v["axes"] if "coupled_x" not in a
+    )
     for view in spec["views"]:
         if view.get("aspect") != "equal":
             continue

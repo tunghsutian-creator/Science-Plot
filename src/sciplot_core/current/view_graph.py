@@ -475,6 +475,7 @@ def bind_views(req, doc, cache):
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
     queue = []
+    coupled = {}
     declared = {}
     for raw in req["views"]:
         item = dict(raw)
@@ -484,6 +485,8 @@ def bind_views(req, doc, cache):
             if "id" in entry and not entry.get("role")
         }
         axes = item.pop("axes")
+        if "coupled_x" in item:
+            coupled[item["id"]] = (item.pop("coupled_x"), axes.pop("top", {}))
         if axes:
             item["axis_layout"] = axes
         if not item["decorations"]:
@@ -673,6 +676,11 @@ def bind_views(req, doc, cache):
             queue.remove(item)
         if len(queue) == count:
             raise ValueError("Cyclic or unknown parent view.")
+    from .coupled_axes import add_axis
+
+    for key, (config, options) in coupled.items():
+        add_axis(views[key], scales, config)
+        set_presentation(views[key], {"axis_layout": {"top": options}})
     if metadata.keys() != bindings.keys():
         raise ValueError("Reference every declared binding.")
     for (key, role), table in named.items():
@@ -917,7 +925,8 @@ def validate_graph(fig):
     for view in spec["views"]:
         for axis in view["axes"]:
             if (
-                "tick_labels" not in axis
+                "coupled_x" in axis
+                or "tick_labels" not in axis
                 or axis.get("tick_labels_visible", True)
                 and axis["visible"]
             ):

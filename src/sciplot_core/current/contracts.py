@@ -287,6 +287,13 @@ def validate_labels(fig):
                 if not all(low <= v <= high for v in values):
                     raise ValueError(f"{name} requires x within [{low}, {high}].")
         for axis in view["axes"]:
+            if "coupled_x" in axis:
+                from .coupled_axes import conversion
+
+                model = conversion(scales[axis["scale_id"]], axis["coupled_x"])
+                if axis["side"] != "top" or axis["label"] != model.title:
+                    raise ValueError("Invalid coupled_x title or side.")
+                continue
             _check_axis(view.get("rule_id", fig["rule_id"]), scales[axis["scale_id"]], axis)
     if "bindings" in fig:
         from .view_graph import validate_graph
