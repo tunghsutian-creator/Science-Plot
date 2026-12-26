@@ -12,6 +12,15 @@ from .domain_values import CURRENT_VIEW_VERSIONS
 from .styles import COLOR, MARK_TYPES, NUMBER, POSITIVE, scope_schema, style_schema
 
 
+FIELD_PALETTE = closed(
+    {
+        "id": IDENTIFIER,
+        "sha256": DIGEST,
+        "colors": {"type": "array", "minItems": 2, "maxItems": 1024, "items": COLOR},
+    }
+)
+
+
 def rendering_binding_schema(contract_id: str, *other_ids: str) -> dict[str, Any]:
     result = binding_schema()
     result["properties"]["contract_id"] = (
@@ -141,13 +150,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["colorbar_location"] = {"enum": ["top-right", "right", "bottom-right"]}
             fields["automatic_color_range"] = {"type": "boolean"}
             fields["color_range"] = PAIR
-            fields["field_palette"] = closed(
-                {
-                    "id": IDENTIFIER,
-                    "sha256": DIGEST,
-                    "colors": {"type": "array", "minItems": 2, "maxItems": 1024, "items": COLOR},
-                }
-            )
+            fields["field_palette"] = FIELD_PALETTE
         elif kind == "text":
             fields["labels"] = {
                 "type": "array",
@@ -659,6 +662,7 @@ def primitives():
                 binding_id=IDENTIFIER,
                 levels={"type": "array", "items": NUMBER},
                 color_range=PAIR,
+                field_palette=FIELD_PALETTE,
                 z_label=TEXT,
                 triangles={
                     "type": "array",

@@ -15,6 +15,7 @@ from sciplot_core.current import (
     linked,
     project,
     publication,
+    scale_groups,
     service,
 )
 from sciplot_core.current.panel import panel_size, references
@@ -137,7 +138,7 @@ def proposal_fields(kind, body, existing=None):
             known.add(name.casefold())
 
 
-def draw(study, doc, gen, req, grid, paths, state):
+def draw(study, doc, gen, req, grid, paths, state, grouping=None):
     kind = req["kind"]
     body = deepcopy(
         req.get(
@@ -159,6 +160,25 @@ def draw(study, doc, gen, req, grid, paths, state):
             },
         )
     )
+    if grouping is not None and kind in {"create", "replace", "revise"}:
+        grouping.update(scale_groups.extract(body))
+        if kind == "revise" and isinstance(body.get("steps"), list):
+            steps = []
+            for step in body["steps"]:
+                if not isinstance(step, dict):
+                    raise ValueError("Supply each revision step as an object.")
+                config = scale_groups.extract(step)
+                if config.keys() & grouping.keys():
+                    raise ValueError("Supply each group table only once per revision.")
+                grouping.update(config)
+                if not config or step.keys() - {"op"}:
+                    steps.append(step)
+            if steps or not grouping:
+                body["steps"] = steps
+            else:
+                del body["steps"]
+        if kind == "revise" and grouping and not body:
+            return None
     existing = previews.panels(doc)
     proposal_fields(kind, body, existing)
     if kind in {"replace", "rename", "remove"}:
@@ -324,6 +344,27 @@ def validate_grid(grid, doc):
         raise ValueError("Use distinct groups and place each project panel exactly once.")
 
 
+def check_scale_locks(state, names):
+    blocked = sorted(set(names).intersection(state["locked_panels"]))
+    if blocked:
+        error = ValueError(
+            "locked_scale_group_conflict: synchronized range would redraw locked panel(s) "
+            + ", ".join(blocked)
+        )
+        error.reason_code = "locked_scale_group_conflict"
+        raise error
+
+
+def review_kinds(changed, cascade, kind):
+    for name in cascade:
+        if changed.get(name) != ["presentation"]:
+            raise ValueError(f"{name}: unexpected change in a synchronized panel.")
+        changed[name] = ["linked_scale_sync"]
+    if kind == "replace":
+        for name in changed.keys() - cascade.keys():
+            changed[name] = ["replaced", *changed[name]]
+
+
 def check_locks(state, names, grid):
     composer.check_locks(state["locked_panels"], composer.positions(state["grid"]), grid, names)
 
@@ -424,6 +465,10 @@ def check_base(study, state, obj, *, preview=False):
         raise project.Conflict(
             "Paper or dependencies changed. Propose again from the latest generation."
         )
+    check_scale_locks(
+        state,
+        (name for name, p in obj["panels"].items() if p["change_kinds"] == ["linked_scale_sync"]),
+    )
     check_locks(
         state,
         set(obj["panels"]).union(obj["review_panels"], obj.get("upstream_panels", [])),
@@ -434,7 +479,7 @@ def check_base(study, state, obj, *, preview=False):
         # A preview may show the accepted snapshot during a refresh. Never
         # publish it without rechecking the actual dependencies, even for
         # proposals saved before the input list was populated.
-        signature, expected = dependencies(state, doc, obj["edits"])
+        signature, expected = dependencies(state, doc, obj["panels"])
         if signature != obj["dependencies"]:
             raise project.Conflict("Panel dependencies changed.")
         if preview:
@@ -469,7 +514,7 @@ def dependency_files(state, doc, names):
 
 
 def dependencies(state, doc, names):
-    used, files, inputs = dependency_files(state, doc, names)
+    used, files, inputs = dependency_files(state, doc, sorted(names))
     affected = set(used)
     panels = previews.panels(doc)
     profiles = doc.get("paper", {}).get("samples", {})
@@ -520,6 +565,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
         proposal_fields("adjust", req.get("request", req))
         check_locks(state, req.get("request", req)["edits"], grid)
+    cascade = rebuild[3] if rebuild else {}
     if req["kind"] == "rollback":
         doc, row = history.restore(study, req["history_id"], base)
         grid, paths = row["grid"], row["paths"]
@@ -529,7 +575,16 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
-        authorized = draw(study, doc, gen, req, grid, paths, state)
+        if req["kind"] in {"create", "replace", "revise", "adjust", "remove", "preference"}:
+            grouping = {}
+            scale_groups.release(doc)
+            authorized = draw(study, doc, gen, req, grid, paths, state, grouping)
+            cascade = scale_groups.synchronize(base, doc, grouping)
+            if req["kind"] == "adjust":
+                authorized.update(cascade)
+        else:
+            authorized = draw(study, doc, gen, req, grid, paths, state)
+    check_scale_locks(state, cascade)
     from . import derivation
 
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
@@ -582,7 +637,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             if "resolution" in renew:
                 record["resolution"] = renew["resolution"]
         else:
-            record["resolution"] = revisions.freeze(ctx, affected, resolution)
+            record["resolution"] = revisions.freeze(
+                ctx, affected.keys() - cascade.keys(), resolution
+            )
     if req["kind"] == "preference":
         record["preference"] = authorized
     if req["kind"] in ("create", "replace"):
@@ -599,9 +656,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 )
     if moves:
         record["renames"] = moves
-    if req["kind"] == "replace":
-        for k in affected:
-            affected[k] = ["replaced", *affected[k]]
+    review_kinds(affected, cascade, req["kind"])
     if req["kind"] in {"replace", "revise"}:
         placed = {c["panel"] for g in grid for c in g.get("plate", []) if "panel" in c}
         for g in state["grid"]:
@@ -641,9 +696,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     if req["kind"] in {"create", "replace", "revise"} and not rebuild:
         _, _, inputs = dependency_files(dict(state, tables=tables), doc, affected)
         record["inputs"].update(inputs)
+    if req["kind"] == "remove" and cascade:
+        record["inputs"].update(dependency_files(state, doc, cascade)[2])
     if req["kind"] == "adjust":
         record["edits"] = req.get("request", req)["edits"]
-        record["dependencies"], linked_files = dependencies(state, base, record["edits"])
+        record["dependencies"], linked_files = dependencies(state, base, affected)
         if renew:
             if record["dependencies"] != renew["dependencies"] or set(affected) != set(
                 renew["panels"]
@@ -861,8 +918,9 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
     expected = {n: r["change_kinds"] for n, r in obj["panels"].items()}
     actual = compare(base, doc, restoring=obj["kind"] == "rollback")
-    if obj["kind"] == "replace":
-        actual = {k: ["replaced", *v] for k, v in actual.items()}
+    review_kinds(
+        actual, {k: True for k, v in expected.items() if v == ["linked_scale_sync"]}, obj["kind"]
+    )
     if actual != expected or lifecycle.renames(base, doc) != obj.get("renames", {}):
         raise ValueError("Changed panels do not match the review.")
     figures = previews.panels(doc)

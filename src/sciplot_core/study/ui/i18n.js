@@ -152,6 +152,7 @@ const english={
   "无此分图": "No panel",
   "新增分图": "Added",
   "含数据更新": "Data changed",
+  "标度或色阶同步": "Scale or color range synchronized",
   "空": "Empty",
   "工程已更新，请基于最新版本重新提交。": "The project changed. Resubmit against the latest version.",
   "当前图组": "Current groups",

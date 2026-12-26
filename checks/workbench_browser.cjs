@@ -842,6 +842,37 @@ async function embedded(){
   if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'dense-app.png'),animations:'disabled'})
   await p.close()
 }
+async function linkedScaleReview(){
+  const root=path.join(tmp,'LinkedScale')
+  study(root,'init',{title:'Shared scales'})
+  const names=['Fig1a','Fig1b']
+  const figures=names.map((name,i)=>{
+    const source='prepared/'+name+'.csv'
+    fs.writeFileSync(path.join(root,source),'Time (s),Signal (V)\n1,2\n2,3\n3,'+(5+i)+'\n')
+    return {name,source,x:0,y:1,rule_id:'ordinary_xy',panel_size:'90x55'}
+  })
+  const targets=names.map(panel=>({panel,view:'main',axis:'y'}))
+  const created=study(root,'propose',{kind:'create',figures,paper_config:{scale_groups:{signals:{targets,limits:'auto'}}}})
+  study(root,'accept',{proposal_id:created.proposal_id})
+  const before=names.map(n=>fs.readFileSync(path.join(root,'figures',n+'.pdf')))
+  const entry=study(root,'propose',{kind:'adjust',panel:'Fig1b',patch:{'axis:main:y.limits':[0,20]}})
+  assert.deepEqual(entry.panels.Fig1a.change_kinds,['linked_scale_sync'])
+  await start(root)
+  const p=await page()
+  try{
+    await p.goto(url)
+    await p.click('[data-tab=reviews]')
+    await p.locator('.changes-label').filter({hasText:'标度或色阶同步'}).waitFor()
+    const images=p.locator('.proof .compare img')
+    await images.nth(3).waitFor()
+    await images.evaluateAll(imgs=>Promise.all(imgs.map(image=>image.decode())))
+    assert.equal(await images.count(),4)
+    await p.click('[data-action=accept]')
+    await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
+    names.forEach((name,i)=>assert(!before[i].equals(fs.readFileSync(path.join(root,'figures',name+'.pdf')))))
+    console.log('PASS: synchronized scales, both comparison pairs and atomic Workbench acceptance')
+  }finally{await p.close();await stop()}
+}
 async function physicalScale(){
   const root=path.join(tmp,'Scale')
   setup(root,'Scale','Y')
@@ -1400,6 +1431,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await linkedScaleReview()
   await revisionQueue()
   await derivationReview()
   await panelLifecycle()

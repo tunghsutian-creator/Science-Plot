@@ -80,7 +80,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Check soft_warnings.",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
         dict(
             kind=dict(
                 type="string",
@@ -430,6 +430,7 @@ def invoke(study, worker, op, args, server):
             panel=next(iter(data["panels"]), None),
         )
         panels = list(data["panels"])
+        changes = {name: info["change_kinds"] for name, info in data["panels"].items()}
         data = {
             k: data[k]
             for k in (
@@ -448,6 +449,8 @@ def invoke(study, worker, op, args, server):
             if k in data and (k != "warnings" or data[k])
         }
         data["panels"] = panels
+        if ["linked_scale_sync"] in changes.values():
+            data["change_kinds"] = changes
         data["app"] = app
         if "invariance_report" in data:
             data["invariance_report"] = {

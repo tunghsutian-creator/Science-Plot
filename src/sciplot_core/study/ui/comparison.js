@@ -93,6 +93,7 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
   }
   const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :
+    info.change_kinds.includes('linked_scale_sync') ? t('标度或色阶同步') :
     info.change_kinds.includes('source') ? t('含数据更新') : ''
   const views=view('before',left,before)+view('after',right,after)
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`

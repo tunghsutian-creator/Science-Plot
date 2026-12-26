@@ -58,35 +58,66 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     return _apply_domains(spec, _geometries(spec, datasets, display))
 
 
-def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
-    from sciplot_core.plot_layout.physical import (
-        scale_budgets,
-        couple_axes,
-        key_correction,
-        curve_key_correction,
-    )
+def _scale_values(spec, geometries, scale):
+    dimension = scale["dimension"]
+    values = [
+        value
+        for view in spec["views"]
+        for layer in view["layers"]
+        if layer.get("visible", True) and layer[dimension + "_scale"] == scale["id"]
+        for value in extent_values(geometries[layer["id"]], dimension)
+    ]
+    if dimension == "y":
+        values.extend(
+            d["y"]
+            for view in spec["views"]
+            if any(layer["y_scale"] == scale["id"] for layer in view["layers"])
+            for d in view.get("decorations", [])
+            if d["type"] == "bracket"
+        )
+    return values
+
+
+def _budgets(spec):
+    from sciplot_core.plot_layout.physical import scale_budgets
     from sciplot_core.rendering_contract import require_binding
 
-    budgets = scale_budgets(spec, require_binding(spec["rendering_contract"])["properties"])
-    ticks_by_scale = {}
+    return scale_budgets(spec, require_binding(spec["rendering_contract"])["properties"])
+
+
+class PanelExtents:
+    """Project the same union of measured geometry through each independent frame."""
+
+    def __init__(self, spec, datasets):
+        self.spec = spec
+        display = resolve_display_curves(spec["views"], datasets)
+        self.geometry = _geometries(spec, datasets, display)
+        self.budgets = _budgets(spec)
+
+    def extent(self, scale):
+        values = _scale_values(self.spec, self.geometry, scale)
+        return (min(values), max(values)) if values else ()
+
+    def fit(self, scale, values):
+        # A local fixed window has already passed its own extent constraints.
+        rule = scale["domain_rule"]
+        if all(rule[k]["mode"] == "fixed" for k in ("minimum", "maximum")):
+            return scale["domain"]
+        _, domain, _ = next(
+            _numeric_scales(self.spec, self.geometry, self.budgets, shared=(scale["id"], values))
+        )
+        return domain
+
+
+def _numeric_scales(spec, geometries, budgets, *, shared=None):
+    from sciplot_core.plot_layout.physical import key_correction, curve_key_correction
+
     for scale in spec["scales"]:
+        if shared and shared[0] != scale["id"]:
+            continue
         size = budgets.get(scale["id"])
         dimension = scale["dimension"]
-        values = [
-            value
-            for view in spec["views"]
-            for layer in view["layers"]
-            if layer.get("visible", True) and layer[dimension + "_scale"] == scale["id"]
-            for value in extent_values(geometries[layer["id"]], dimension)
-        ]
-        if dimension == "y":
-            values.extend(
-                d["y"]
-                for view in spec["views"]
-                if any(layer["y_scale"] == scale["id"] for layer in view["layers"])
-                for d in view.get("decorations", [])
-                if d["type"] == "bracket"
-            )
+        values = list(shared[1]) if shared else _scale_values(spec, geometries, scale)
         rule = scale["domain_rule"]
         automatic = any(rule[endpoint]["mode"] != "fixed" for endpoint in ("minimum", "maximum"))
         if automatic and not values:
@@ -214,6 +245,15 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
         ):
             # Keep the zero anchor on narrow facets. A fixed tick list still wins.
             ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0) :: 2]
+        yield scale, domain, ticks
+
+
+def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
+    from sciplot_core.plot_layout.physical import couple_axes
+
+    budgets = _budgets(spec)
+    ticks_by_scale = {}
+    for scale, domain, ticks in _numeric_scales(spec, geometries, budgets):
         scale["domain"] = domain
         ticks_by_scale[scale["id"]] = ticks
     couple_axes(spec, budgets, ticks_by_scale, geometries)

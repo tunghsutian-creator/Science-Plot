@@ -1,7 +1,7 @@
 """Identity-preserving panel transactions on a private study snapshot."""
 
 from copy import deepcopy
-from sciplot_core.current import changes, project
+from sciplot_core.current import changes, project, scale_groups
 from . import composer, lineage, previews
 
 
@@ -36,6 +36,7 @@ def remove(doc, grid, names, state):
             raise ValueError(
                 f"{name} depends on {sorted(upstream)} through review_with. Include it in remove or replace it first."
             )
+    scale_groups.update_references(doc, removed=names)
     doc["figures"] = [f for f in doc["figures"] if f["name"] not in names]
     for group in grid:
         group["panels"] = [n for n in group["panels"] if n not in names]
@@ -70,6 +71,7 @@ def rename(doc, grid, moves):
             link = src.get("link", {})
             if link.get("review_panel") in moves:
                 link["review_panel"] = moves[link["review_panel"]]
+    scale_groups.update_references(doc, moves=moves)
     previews.panels(doc)
     for group in grid:
         group["panels"] = [moves.get(n, n) for n in group["panels"]]

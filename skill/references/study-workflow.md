@@ -41,7 +41,7 @@
 ```json
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","layer:main:A.line_width_pt":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
-
+跨独立分图共用标度可在 create 或 revise 传 `paper_config={"scale_groups":{"signal":{"targets":[{"panel":"Fig1a","view":"main","axis":"y"},{"panel":"Fig1b","view":"main","axis":"y"}],"limits":"auto"}}}`。同步标量场和等值线用 `color_groups`，目标省略 axis，改用 `color_range` 与 `field_palette`。只合并同量同单位的轴，方向与变换须一致。范围可指定递增数对。传入的组表整体替换，空表解除。核对所有 `linked_scale_sync` 对比图。遇 `locked_scale_group_conflict` 保留定稿并报告锁图名。
 **revise 改数据或全稿样品**。刷新先查影响。同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
 ```json
 {"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}

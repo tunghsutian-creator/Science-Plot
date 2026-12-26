@@ -392,6 +392,9 @@ def dictionary(doc):
 
 
 def audit(doc, facts):
+    from sciplot_core.current import scale_groups
+
+    yield from scale_groups.audit(doc)
     quantities = defaultdict(lambda: defaultdict(set))
     ranges = defaultdict(lambda: defaultdict(set))
     for f in facts:

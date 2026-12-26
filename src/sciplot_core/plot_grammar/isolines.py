@@ -165,6 +165,20 @@ def islands(rings):
         yield odd_even(group)
 
 
+def _sample_color(stops, fraction):
+    index = (len(stops) - 1) * fraction
+    if len(stops) == 256:
+        # Preserve the published, quantized Viridis bands on existing v4 panels.
+        return stops[round(index)]
+    low = min(int(index), len(stops) - 2)
+    t = index - low
+    a, b = stops[low : low + 2]
+    channels = [
+        round((1 - t) * int(a[i : i + 2], 16) + t * int(b[i : i + 2], 16)) for i in (1, 3, 5)
+    ]
+    return "#" + "".join(f"{v:02X}" for v in channels)
+
+
 def field(cols, options):
     points = list(zip(*(cols[k]["values"] for k in "xyz"), strict=True))
     faces = list(mesh(points, options.get("triangles")))
@@ -188,7 +202,15 @@ def field(cols, options):
     limits = [lo, *levels, hi]
     if not all(isfinite(a) and a < b for a, b in pairwise(limits)):
         raise ValueError("Contour levels must increase strictly inside the color range.")
-    colors = [VIRIDIS[round(255 * ((a + b) * 0.5 - lo) / (hi - lo))] for a, b in pairwise(limits)]
+    palette = options.get("field_palette")
+    stops = VIRIDIS
+    if palette:
+        from sciplot_core.foundation.json_hashing import canonical_json_sha256
+
+        stops = palette["colors"]
+        if canonical_json_sha256(stops) != palette["sha256"]:
+            raise ValueError("Contour palette binding mismatch.")
+    colors = [_sample_color(stops, ((a + b) * 0.5 - lo) / (hi - lo)) for a, b in pairwise(limits)]
     fills, lines = [], []
     for z, color in zip(limits[:-1], colors, strict=True):
         edges, segments = boundaries(faces, z)

@@ -2,7 +2,7 @@
 
 from sciplot_core.rendering_contract import domains
 from copy import deepcopy
-from sciplot_core.current import changes, external_stats, figure, project, revision
+from sciplot_core.current import changes, external_stats, figure, project, revision, scale_groups
 from sciplot_core.current.tables import ScopedSource
 from . import lineage, proposals
 from .state import read, install
@@ -11,6 +11,7 @@ from .state import read, install
 @domains.scoped("base")
 def prepare(study, base, generation, changeset):
     doc = deepcopy(base)
+    scale_groups.release(doc)
     edit = changes.Edit(doc, generation)
     named = doc.get("paper", {}).get("tables", {})
     refresh = [
@@ -96,6 +97,7 @@ def rebuild(study, renderer):
                 return summary(other)
         try:
             candidate = prepare(study, doc, gen, changeset)
+            cascade = scale_groups.synchronize(doc, candidate)
         except (revision.FitReviewRequired, DerivedPending) as pending:
             return dict(status="statistics_pending", issues=pending.issues)
         affected = proposals.compare(doc, candidate)
@@ -112,6 +114,7 @@ def rebuild(study, renderer):
                 with study.publish():
                     install(study.meta, {study.state: latest})
             return dict(status="current", panels=[])
+        proposals.check_scale_locks(state, cascade)
         locks = sorted({n for row in drift for n in row["locked_panels"]})
         if locks:
             return dict(status="locked_conflict", locked_panels=locks)
@@ -125,7 +128,9 @@ def rebuild(study, renderer):
             base_generation=gen,
             base_grid_hash=project.digest(state["grid"]),
         )
-        record = proposals.propose(study, req, renderer, rebuild=(candidate, key, changeset))
+        record = proposals.propose(
+            study, req, renderer, rebuild=(candidate, key, changeset, cascade)
+        )
         return summary(record)
 
 

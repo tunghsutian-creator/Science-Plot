@@ -261,6 +261,10 @@ def unpack(blob):
             )
         ):
             raise ValueError("Inconsistent panel.size in project.")
+    if project.get("paper", {}).keys() & {"scale_groups", "color_groups", "group_defaults"}:
+        from .scale_groups import audit
+
+        audit(project)
     return project, checksum.hex()
 
 
