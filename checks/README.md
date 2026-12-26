@@ -24,6 +24,7 @@ export SCIPLOT_TEST_COMMAND="$PWD/dist/mac/skill/scripts/sciplot"
 .venv/bin/python -B -m pytest -q -p no:cacheprovider checks/test_process_boundaries.py
 .venv/bin/python -B checks/release_check.py
 node checks/workbench_browser.cjs
+.venv/bin/python -B checks/verify_svg_text.py
 mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench1" 1
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench4" 4

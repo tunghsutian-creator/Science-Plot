@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from sciplot_core.current import public_data
+from sciplot_core.studio_core import svg_markers
 from sciplot_core.current.snapshot import read_manifest, DeliveryError
 from zipfile import ZipFile, ZIP_DEFLATED
 from io import BytesIO
@@ -222,12 +223,14 @@ def hashes(folder):
 
 
 def panel_key(receipt):
-    return project.digest([receipt["ir_hash"], receipt["pdf_sha256"]])
+    return project.digest([svg_markers.FORMAT, receipt["ir_hash"], receipt["pdf_sha256"]])
 
 
 def page_key(items, spec, receipts):
     names = [c["panel"] for _, c in items if c["kind"] == "panel"]
-    return project.digest([items, spec, {name: receipts[name]["pdf_sha256"] for name in names}])
+    return project.digest(
+        [svg_markers.FORMAT, items, spec, {name: receipts[name]["pdf_sha256"] for name in names}]
+    )
 
 
 BOOK = "Source Data.xlsx"
@@ -500,7 +503,7 @@ def publish(study, req, renderer):
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
         tables = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
-        key = project.digest([gen, grid, tables, workbook.SCHEMA])
+        key = project.digest([gen, grid, tables, workbook.SCHEMA, svg_markers.FORMAT])
         if old_archive and key == state.get("archive_key"):
             return dict(
                 path=str(target),

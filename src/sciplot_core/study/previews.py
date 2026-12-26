@@ -11,7 +11,7 @@ from sciplot_core.current import figure, project
 from sciplot_core.current.contracts import validate_saved_units
 import re
 from sciplot_core.current.panel import panel_size
-from sciplot_core.studio_core.svg_markers import upgrade
+from sciplot_core.studio_core.svg_markers import current, upgrade
 from .state import install, read
 from sciplot_core.plot_backends.managed import RendererPool
 
@@ -227,7 +227,7 @@ def vector_seal(receipt, digest):
     return SEAL_PREFIX + binding.encode("ascii") + b"-->"
 
 
-def read_vector(study, path, receipt, *, persist=True):
+def read_vector(study, path, receipt, *, persist=True, legacy=False):
     if not path.exists():
         return None
     raw = path.read_bytes()
@@ -238,6 +238,8 @@ def read_vector(study, path, receipt, *, persist=True):
         vector = upgrade(content)
     except ParseError:
         # A damaged cache is never an authority. Regenerate from the approved panel.
+        return None
+    if not legacy and not current(vector):
         return None
     if vector_seal(receipt, sha(vector)) != marker + proof:
         return None
@@ -285,7 +287,13 @@ def artwork(study, renderer, doc, fig, receipt, *, vector, tiff=False):
                     with study.locked():
                         if read(study.state)["renders"].get(fig["name"]) != receipt:
                             raise project.Conflict("分图已变化，请重新打开。")
-                        if not study.view:
+                        # A v4 rename still checks the original reviewed vector digest.
+                        # Never replace its proof with a different generation on export.
+                        if (
+                            not study.view
+                            and receipt.get("svg_sha256", audit["svg_sha256"])
+                            == audit["svg_sha256"]
+                        ):
                             with study.publish():
                                 svg_path.replace(path)
     return outputs
@@ -298,7 +306,9 @@ def svg(study, renderer, name, expected=None, *, viewer=False):
         fig = panels(doc)[name]
         check_receipt(fig, receipt)
         path = vector_path(study, receipt)
-        result = read_vector(study, path, receipt, persist=not (viewer or study.view))
+        result = read_vector(
+            study, path, receipt, persist=not (viewer or study.view), legacy=viewer
+        )
         # Looking at any panel is read-only. Only an explicit export can create artwork.
         if result or viewer:
             return result

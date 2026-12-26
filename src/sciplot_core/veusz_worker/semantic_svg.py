@@ -106,7 +106,15 @@ def groups(ir, names):
             part = (node.get("semantic_id", key), path.rsplit("/", 1)[-1], attrs)
         if owner and len(owners) > 1:
             name = owner.removeprefix("view:") + "__" + name
-        mapping[path] = (name, target.partition(":segment:")[0], owner, part)
+        title_lines = 0
+        if node.get("role") == "axis_label":
+            settings = node["settings"]
+            if node["type"] != "axis":
+                title_lines = 1
+            elif settings.get("label") and not settings.get("Label/hide"):
+                # Veusz paints a native axis title before its tick labels.
+                title_lines = 1 + settings["label"].count(r"\\")
+        mapping[path] = (name, target.partition(":segment:")[0], owner, part, title_lines)
     return mapping
 
 
@@ -150,6 +158,69 @@ def _flatten(element, attrs):
         yield element
 
 
+_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_TEXT_STYLE = {"font-family", "font-size", "font-weight", "font-style", "fill", "fill-opacity"}
+
+
+def _label(runs):
+    """Keep the printer origins, including explicit resets after a script."""
+    first = runs[0]
+    first.set(_SPACE, "preserve")
+    if len(runs) == 1:
+        return first
+    parent = ET.Element("text", first.attrib.copy())
+    for key in ("font-weight", "font-style"):
+        if any(run.get(key) != first.get(key) for run in runs):
+            parent.attrib.pop(key, None)
+    parent.set("font-size", max((run.get("font-size") for run in runs), key=float))
+    for i, run in enumerate(runs):
+        attrs = {k: v for k, v in run.items() if k in _TEXT_STYLE and v != parent.get(k)}
+        if i:
+            attrs.update(x=run.get("x"), y=run.get("y"))
+        ET.SubElement(parent, "tspan", attrs).text = run.text
+    return parent
+
+
+def _labels(items, axis, title_lines):
+    """A single native record may contain a title and many independent ticks."""
+    runs = []
+    end = None
+    for item in items:
+        if item.tag == "text":
+            advance = item.attrib.pop("data-advance", item.attrib.pop("textLength", None))
+            x, y = float(item.get("x")), float(item.get("y"))
+            if runs:
+                prev = runs[-1]
+                size = max(float(prev.get("font-size")), float(item.get("font-size")))
+                # Veusz rounds origins and advances separately to hundredths of a point.
+                contiguous = (
+                    end is not None
+                    and abs(x - end) < 0.031
+                    and abs(y - float(prev.get("y"))) < size
+                )
+                same_frame = all(
+                    item.get(key) == prev.get(key) for key in ("transform", "clip-path")
+                )
+                if same_frame and not contiguous and title_lines > 1:
+                    title_lines -= 1
+                elif not same_frame or not contiguous:
+                    yield _label(runs)
+                    runs = []
+                    title_lines = 0
+            if axis:
+                item.set("data-role", "axis_label" if title_lines else "tick_label")
+            runs.append(item)
+            end = x + float(advance) if advance is not None else None
+        else:
+            if runs:
+                yield _label(runs)
+                runs = []
+                title_lines = 0
+            yield item
+    if runs:
+        yield _label(runs)
+
+
 def _document(raw, layers, mm, *, metadata):
     source = ET.fromstring(raw)
     root = ET.Element(
@@ -191,9 +262,10 @@ def _document(raw, layers, mm, *, metadata):
 
     previous = last_owner = container = None
     for record in drawing:
-        group, address, owner, subgroup = layers[int(record.attrib.pop("data-record"))]
+        group, address, owner, subgroup, title_lines = layers[int(record.attrib.pop("data-record"))]
         target = None
-        for primitive in _flatten(record, {}):
+        axis = address.startswith("axis:")
+        for primitive in _labels(_flatten(record, {}), axis, title_lines):
             item = primitive
             if group == "paper" and item.get("stroke") == "none":
                 if group in targets:
@@ -282,7 +354,7 @@ def export(document, ir, names, path):
         # Each Veusz record begins at the same printer origin.
         engine.celement = svg_export.SVGElement(base, "g", f'data-record="{len(layers)}"')
         engine.oldstate = [None, None, None]
-        layers.append(mapping.get(state.widget.path, ("paper", "panel", None, None)))
+        layers.append(mapping.get(state.widget.path, ("paper", "panel", None, None, 0)))
         painter.save()
         state.record.play(painter)
         painter.restore()

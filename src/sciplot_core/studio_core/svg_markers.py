@@ -4,7 +4,11 @@ from functools import lru_cache
 import re
 import xml.etree.ElementTree as ET
 
-FORMAT = "2"
+FORMAT = "3"
+
+
+def current(raw):
+    return f'data-sciplot-svg="{FORMAT}"'.encode() in raw[:512]
 
 
 @lru_cache(maxsize=256)
@@ -34,6 +38,6 @@ def serialize(root):
 
 
 def upgrade(raw):
-    if f'data-sciplot-svg="{FORMAT}"'.encode() in raw[:512]:
+    if current(raw) or b'data-sciplot-svg="2"' in raw[:512]:
         return raw
     return serialize(ET.fromstring(raw))

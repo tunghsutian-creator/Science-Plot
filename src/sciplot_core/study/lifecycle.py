@@ -108,7 +108,7 @@ def reuse(study, base, previous, fig, state, worker, dest):
     previews.check_receipt(previous, receipt)
     cached = previews.cached(study, worker, base, previous, receipt, False)
     vector = previews.read_vector(
-        study, previews.vector_path(study, receipt), receipt, persist=False
+        study, previews.vector_path(study, receipt), receipt, persist=False, legacy=True
     )
     if not cached or not vector:
         raise project.Conflict("Missing verified panel artwork. Sync the panel before renaming.")
@@ -116,6 +116,9 @@ def reuse(study, base, previous, fig, state, worker, dest):
     raw = vector.rpartition(previews.SEAL_PREFIX)[0]
     if previews.sha(raw) != receipt.get("svg_sha256"):
         raise project.Conflict("SVG changed since review.")
+    if not previews.current(raw):
+        # A renamed v4 panel receives a new review. Refresh its legacy vector there.
+        return previews.render(study, base, fig, worker, vector=dest.with_suffix(".svg"))
     dest.with_suffix(".svg").write_bytes(raw)
     binding = project.digest([project.digest(fig), receipt["ir_hash"], receipt["pdf_sha256"]])
     return pdf, png, dict(receipt, binding=binding)

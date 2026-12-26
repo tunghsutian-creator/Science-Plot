@@ -467,7 +467,8 @@ class SVGPaintEngine(qt.QPaintEngine):
             textattrb = [
                 'x="%s"' % fltStr(pt.x()*self.scale),
                 'y="%s"' % fltStr(pt.y()*self.scale),
-                'textLength="%s"' % fltStr(textitem.width()*self.scale),
+                # Internal advance for grouping runs. Never constrain edited text.
+                'data-advance="%s"' % fltStr(textitem.width()*self.scale),
             ]
 
             # spaces get lost without this

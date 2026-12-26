@@ -994,7 +994,9 @@ def test_vector_cache_and_retirement(paper, monkeypatch):
     with publication.worker() as engine, ThreadPoolExecutor(3) as pool:
         payloads = list(pool.map(lambda _: previews.svg(study, engine, name), range(3)))
         assert calls == [name] and payloads == [path.read_bytes()] * 3
-        path.write_bytes(payloads[0].replace(b' data-sciplot-svg="2"', b""))
+        from sciplot_core.studio_core.svg_markers import FORMAT
+
+        path.write_bytes(payloads[0].replace(f' data-sciplot-svg="{FORMAT}"'.encode(), b""))
         upgraded = previews.svg(study, engine, name)
         assert upgraded == payloads[0] == path.read_bytes()
         stamp = path.stat().st_mtime_ns
