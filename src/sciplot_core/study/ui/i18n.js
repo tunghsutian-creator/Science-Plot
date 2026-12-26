@@ -65,6 +65,7 @@ const english={
   "尺寸已变，已移回待排托盘。": "was resized and returned to the tray.",
 
   "排版提示": "Print advice",
+  "建议用不同点形、线型或色觉友好配色区分系列": "Use distinct markers, line styles or accessible colors to distinguish the series.",
   "仅供参考": "Advisory only",
   "超出常用论文画幅，建议优先考虑": "Larger than typical paper panels. Consider",
   "字号占画布高度": "Type size as a share of canvas height",

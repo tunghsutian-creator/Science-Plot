@@ -116,7 +116,31 @@ def test_published_atlas(tmp_path, study_home):
         handle(tmp_path, registration, renderer=engine)
         for step in steps:
             proposal = handle(tmp_path, step, renderer=engine)
-            assert proposal["layout_ok"] and not proposal["soft_warnings"]
+            assert proposal["layout_ok"]
+            # The unmodified 9.0 artwork has solid B/C lines of similar lightness
+            # and two insets with hidden category labels. Audit those exact pairs.
+            bars = [
+                ("bars-B", "bars-C", ["grayscale"]),
+                ("bars-B", "bars-D", ["tritanopia", "grayscale"]),
+                ("bars-C", "bars-D", ["grayscale"]),
+            ]
+            expected = {}
+            if step["kind"] in ("create", "adjust"):
+                expected["Fig1a"] = [("b", "c", ["grayscale"]), *bars]
+                expected["Fig2c"] = bars[:1]
+            if step["kind"] == "create":
+                expected["Fig1e"] = [("B", "C", ["grayscale"])]
+            assert {
+                name: [
+                    (*(k.rsplit(":", 1)[-1] for k in w["layers"]), w["vision_modes"]) for w in rows
+                ]
+                for name, rows in proposal["soft_warnings"].items()
+            } == expected
+            assert all(
+                w["code"] == "cvd_indistinguishable_series"
+                for rows in proposal["soft_warnings"].values()
+                for w in rows
+            )
             handle(
                 tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]), renderer=engine
             )

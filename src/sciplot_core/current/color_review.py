@@ -3,6 +3,7 @@
 from sciplot_core.plot_grammar.house import StyleResolver, series_layers
 from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
+from . import accessibility_review
 from .print_review import PaletteReview, canvas
 
 
@@ -66,6 +67,8 @@ def review(fig, doc):
     soft = canvas(fig)
     palette = PaletteReview(resolver.binding)
     for view in spec["views"]:
+        inks = []
+        positions = accessibility_review.labeled_positions(view, fig["datasets"])
         for idx, layer in series_layers(view["layers"]):
             if not layer.get("visible", True):
                 continue
@@ -119,6 +122,9 @@ def review(fig, doc):
                             channels=channels,
                         )
                     )
+            if layer["dataset_id"] != view.get("contour", {}).get("binding_id"):
+                if ink := accessibility_review.series(layer, src, marks, positions):
+                    inks.append(ink)
             if {"bar", "errorbar"} <= marks.keys():
                 error, ink = marks["errorbar"]
                 contrast = error_contrast(bg, marks["bar"][1], ink["line_color"], minimum)
@@ -130,6 +136,7 @@ def review(fig, doc):
                     warnings.append(
                         dict(code="local_errorbar_reversal", mark_id=error["id"], color="#ffffff")
                     )
+        soft.extend(accessibility_review.review(view, spec["guides"], inks))
     return dict(colors=colors, warnings=warnings, soft_warnings=soft)
 
 

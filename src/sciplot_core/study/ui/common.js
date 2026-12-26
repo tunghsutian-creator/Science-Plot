@@ -46,6 +46,8 @@ function printMessage(w) {
       return `${w.width_mm} × ${w.height_mm} mm · ${t('超出常用论文画幅，建议优先考虑')} ${sizes} mm`
     case 'small_type_ratio':
       return `${w.font_size_pt} pt · ${t('字号占画布高度')} ${(100*w.type_height_ratio).toFixed(2)}% · ${t('请核对印刷比例')}`
+    case 'cvd_indistinguishable_series':
+      return `${w.layers.join(' / ')} · ${w.vision_modes.join(', ')} · ${t('建议用不同点形、线型或色觉友好配色区分系列')}`
     case 'off_palette_color':
       return `${w.sample_id || w.layer_id} · ${w.color} ${t('不在当前色卡中')} (${w.palette_id}) · ${t('来源')} ${w.source}`
     case 'polygon_fill_opacity':
