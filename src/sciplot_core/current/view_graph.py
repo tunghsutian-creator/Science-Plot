@@ -1,5 +1,6 @@
 """Normalize public view declarations into one bound FigureSpec, before layout."""
 
+from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from itertools import combinations
 from math import dist
@@ -87,7 +88,7 @@ def _style(kind, profile, contract):
 def _source_options(raw, profiles):
     only_keys(raw, COLUMNS | {"specimen_id", "derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
-    if raw.get("sample_id") in profiles:
+    if raw.get("sample_id") in profiles and "series_role" not in raw:
         result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
     return result
 
@@ -216,6 +217,7 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
         if (
             "statistic_id" not in source
             and "link" not in source
+            and "series_role" not in source
             and source.get("sample_id") in profiles
         ):
             layer["label"] = layer["legend"]["label"] = profiles[source["sample_id"]][
@@ -955,6 +957,7 @@ def series_bindings(fig):
     )
 
 
+@domains.scoped("doc")
 def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
     """Re-read each changed binding once and keep its references in every view."""
     if selection:

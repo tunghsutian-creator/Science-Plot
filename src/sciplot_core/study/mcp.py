@@ -14,7 +14,7 @@ from . import app_resource, Study, brief, operate, recent, previews, proposals
 
 
 def tool(name, description, properties=None, required=()):
-    if name not in ("rules_catalog", "study_list"):
+    if name not in ("rules_catalog", "study_list", "domain_save"):
         properties = dict(properties or {}, paper=STRING)
     if name in {
         "study_brief",
@@ -129,8 +129,14 @@ TOOLS = [
     ),
     tool(
         "rules_catalog",
-        "Index by category, search query or exact rule_id for input contracts.",
-        dict(query=STRING, category=STRING, rule_id=STRING),
+        "List domains, then use domain, query or exact rule_id for measurement contracts. Use multi_view for composition.",
+        dict(query=STRING, category=STRING, rule_id=STRING, domain=STRING),
+    ),
+    tool(
+        "domain_save",
+        "Validate and save a new local measurement domain. Embedded copies remain unchanged.",
+        dict(domain=OBJECT),
+        ["domain"],
     ),
     tool(
         "study_init",
@@ -219,31 +225,46 @@ VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 
 def rules(args):
-    from sciplot_core.rendering_contract.quantities import catalog
+    from sciplot_core.rendering_contract.domains import using
 
-    catalog_data = catalog()
-    rows = []
-    for name, contract in {
-        **catalog_data["rules"],
-        "multi_view": catalog_data["multi_view"],
-    }.items():
-        category = contract.get("marks", "line")
-        summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
-        key = (name + " " + summary + " " + contract.get("keywords", "")).lower()
-        if args.get("category", "").lower() not in key or args.get("query", "").lower() not in key:
-            continue
-        if args.get("rule_id", name) != name:
-            continue
-        row = dict(rule_id=name, summary=summary)
-        if args.keys() & {"rule_id", "query"}:
-            row["contract"] = contract
-            row["axes"] = {
-                v: catalog_data["axes"][v]
-                for v in (contract.get("x"), contract.get("y"))
-                if isinstance(v, str) and v in catalog_data["axes"]
-            }
-        rows.append(row)
-    return dict(rules=rows)
+    with using({}, local=True) as data:
+        groups = data["domains"]
+        if not args:
+            return dict(
+                domains={k: len(v) for k, v in groups.items()},
+                hint="Filter by domain, query or rule_id. Use multi_view for composition.",
+            )
+        rows = []
+        owners = {rule: name for name, ids in groups.items() for rule in ids}
+        owners["multi_view"] = "general"
+        for name, contract in {**data["rules"], "multi_view": data["multi_view"]}.items():
+            domain = owners[name]
+            if args.get("domain", domain) != domain or args.get("rule_id", name) != name:
+                continue
+            category = contract.get("marks", "line")
+            summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
+            key = " ".join(
+                [name, summary, contract.get("keywords", ""), contract.get("description", "")]
+            ).lower()
+            if any(args.get(field, "").lower() not in key for field in ("category", "query")):
+                continue
+            keys = [
+                q
+                for role in "xyz"
+                for q in contract.get(role + "_options", [contract.get(role)])
+                if isinstance(q, str) and q in data["axes"]
+            ]
+            rows.append(
+                dict(
+                    rule_id=name,
+                    domain=domain,
+                    summary=summary,
+                    contract=contract,
+                    axes={k: data["axes"][k] for k in keys},
+                    dimensions={k: data["definitions"][k]["dimension"] for k in keys},
+                )
+            )
+        return dict(rules=rows)
 
 
 def focus(study, scope):
@@ -286,7 +307,7 @@ def crop(study, worker, args):
 
 
 def bind_study(path, op, args, server):
-    if op in ("catalog", "list"):
+    if op in ("catalog", "list", "save"):
         return None
     selector = args.pop("paper", None)
     if selector is not None and not selector.strip():
@@ -306,12 +327,11 @@ def bind_study(path, op, args, server):
 
 def invoke(study, worker, op, args, server):
     if op == "catalog":
-        data = rules(args)
-        rows = data["rules"]
-        if "rule_id" in args or ("query" in args and len(rows) == 1):
-            return answer(data)
-        index = [r["rule_id"] if not args else [r["rule_id"], r["summary"]] for r in rows]
-        return dict(answer(dict(rules=index)), structuredContent=data)
+        return answer(rules(args))
+    if op == "save":
+        from sciplot_core.rendering_contract import domains
+
+        return answer(domains.save(args["domain"]))
     if op == "list":
         return answer(dict(papers=recent.papers()))
     if op == "init":

@@ -328,7 +328,16 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 coord = bound_axis(request, name, rule, opts, role, h, observed)
                 units[role], axes[role] = coord["unit"], coord
             else:
-                declared = units["y"] if role.startswith("y_") else opts.get("z_unit")
+                if role == "z" and rule.get("z") and rule["y"] != "category":
+                    units[role] = bound_axis(request, name, rule, opts, role, h, observed)["unit"]
+                    continue
+                declared = (
+                    units["y"]
+                    if role.startswith("y_")
+                    else opts.get("z_unit")
+                    if role == "z"
+                    else None
+                )
                 units[role] = measurement_unit(name, h, declared, observed)
         if not shared:
             shared = {key: dict(value) for key, value in axes.items()}
@@ -388,6 +397,13 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 sample = f"{sample} · {kind} {i + 1}"
         else:
             sample = str(opts.get("label") or region.get("sample_value") or Path(table.name).stem)
+        if (
+            name == "xps_spectrum"
+            and role != "data"
+            and "label" not in opts
+            and not table.selection
+        ):
+            sample = f"{sample} · {headers[cols['y']]}"
         if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
             sample += " (fit)"
         if not sample.strip() or sample in used_labels:

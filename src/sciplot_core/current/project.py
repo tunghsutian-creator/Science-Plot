@@ -86,6 +86,8 @@ def _archive(project):
                 if assets.setdefault(key, bits) != bits:
                     raise ValueError("Conflicting media payloads for one digest.")
             fig = dict(fig, spec={k: v for k, v in fig["spec"].items() if k != "resources"})
+        if "domain_contracts" in fig:
+            fig = dict(fig, domain_contracts=sorted(fig["domain_contracts"]))
         figures.append(fig)
     if not styles and not assets:
         return (
@@ -172,6 +174,7 @@ def unpack(blob):
             not isinstance(fig, dict)
             or set(fig)
             - {
+                "domain_contracts",
                 "style_origin",
                 "recipe_origin",
                 "fixed_width_mm",
@@ -217,6 +220,9 @@ def unpack(blob):
             binding = fig["spec"]["rendering_contract"]
             if binding["contract_id"] == CUSTOM_ID:
                 binding["snapshot"] = styles[binding["content_hash"]]
+    from sciplot_core.rendering_contract import domains
+
+    domains.restore(project)
     from .media import restore
 
     restore(project)

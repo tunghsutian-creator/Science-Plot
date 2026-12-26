@@ -1,5 +1,6 @@
 """Refresh a frozen set of prepared measurements through normal proposal review."""
 
+from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from sciplot_core.current import changes, external_stats, figure, project, revision
 from sciplot_core.current.tables import ScopedSource
@@ -7,6 +8,7 @@ from . import lineage, proposals
 from .state import read, install
 
 
+@domains.scoped("base")
 def prepare(study, base, generation, changeset):
     doc = deepcopy(base)
     edit = changes.Edit(doc, generation)

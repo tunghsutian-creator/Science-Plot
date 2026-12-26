@@ -63,5 +63,6 @@ include = ["sciplot_core*"]
 sciplot_core = [
   "study/ui/*",
   "rendering_contract/*.json",
+  "rendering_contract/domains/*.json",
   "rendering_contract/styles/*.json",
 ]

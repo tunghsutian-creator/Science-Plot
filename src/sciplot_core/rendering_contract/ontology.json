@@ -87,7 +87,21 @@
     "elongation": {"dimension":"percent","label":"Elongation at break","unit":"%","scale":"linear","direction":"ascending","label_runs":[]},
     "flexural_strength": {"dimension":"stress_modulus","label":"Flexural strength","unit":"MPa","scale":"linear","direction":"ascending","label_runs":[]},
     "compressive_strength": {"dimension":"stress_modulus","label":"Compressive strength","unit":"MPa","scale":"linear","direction":"ascending","label_runs":[]},
-    "youngs_modulus": {"dimension":"stress_modulus","label":"Young’s modulus","unit":"MPa","scale":"linear","direction":"ascending","label_runs":[]}
+    "youngs_modulus": {"dimension":"stress_modulus","label":"Young’s modulus","unit":"MPa","scale":"linear","direction":"ascending","label_runs":[]},
+    "binding_energy": {"dimension":"energy","label":"Binding energy","unit":"eV","scale":"linear","direction":"descending","label_runs":[]},
+    "raman_shift": {"dimension":"wavenumber","label":"Raman shift","unit":"cm⁻¹","scale":"linear","direction":"ascending","label_runs":[]},
+    "chemical_shift": {"dimension":"chemical_shift","label":"Chemical shift","unit":"ppm","scale":"linear","direction":"descending","label_runs":[]},
+    "potential": {"dimension":"potential","label":"Potential","unit":"V","scale":"linear","direction":"ascending","label_runs":[]},
+    "current": {"dimension":"current","label":"Current","unit":"mA","scale":"linear","direction":"ascending","label_runs":[]},
+    "current_density": {"dimension":"current_density","label":"Current density","unit":"mA cm⁻²","scale":"linear","direction":"ascending","label_runs":[]},
+    "voltage": {"dimension":"potential","label":"Voltage","unit":"V","scale":"linear","direction":"ascending","label_runs":[]},
+    "real_impedance": {"dimension":"impedance","label":"Z′","unit":"Ω","scale":"linear","direction":"ascending","label_runs":[{"text":"Z","italic":true},{"text":"′","italic":false}]},
+    "negative_imaginary_impedance": {"dimension":"impedance","label":"−Z″","unit":"Ω","scale":"linear","direction":"ascending","label_runs":[{"text":"−","italic":false},{"text":"Z","italic":true},{"text":"″","italic":false}]},
+    "specific_capacity": {"dimension":"specific_capacity","label":"Specific capacity","unit":"mAh g⁻¹","scale":"linear","direction":"ascending","label_runs":[]},
+    "cycle_number": {"dimension":"dimensionless","label":"Cycle number","unit":"","scale":"linear","direction":"ascending","label_runs":[]},
+    "coulombic_efficiency": {"dimension":"percent","label":"Coulombic efficiency","unit":"%","scale":"linear","direction":"ascending","label_runs":[]},
+    "relative_pressure": {"dimension":"dimensionless","label":"P/P₀","unit":"","scale":"linear","direction":"ascending","label_runs":[{"text":"P","italic":true},{"text":"/","italic":false},{"text":"P","italic":true},{"text":"₀","italic":false}]},
+    "adsorbed_amount": {"dimension":"adsorption","label":"Adsorbed amount","unit":"cm³ g⁻¹","scale":"linear","direction":"ascending","label_runs":[]}
   },
   "aliases": {
     "angular_frequency": "omega",
@@ -145,7 +159,17 @@
     "strain": ["ε"],
     "eta": ["|\\eta^{*}|","|η^{*}|","|η^*|"],
     "category": ["Samples","Group","Category"],
-    "heat_flow": ["Heat flow rate"]
+    "heat_flow": ["Heat flow rate"],
+    "chemical_shift": ["δ"],
+    "potential": ["E","Potential"],
+    "current": ["I"],
+    "current_density": ["j"],
+    "voltage": ["V"],
+    "real_impedance": ["Z'","Zre","Re(Z)","Real impedance"],
+    "negative_imaginary_impedance": ["-Z''","-Z″","−Z''","-Zim","-Im(Z)","Negative imaginary impedance"],
+    "cycle_number": ["Cycle","Cycles"],
+    "relative_pressure": ["P/P0","P/P_0","Relative pressure"],
+    "adsorbed_amount": ["Quantity adsorbed","Amount adsorbed","Adsorption volume","Volume adsorbed"]
   },
   "unit_labels": {
     "Pa·s": "Pa s"

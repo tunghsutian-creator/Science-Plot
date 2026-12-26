@@ -1,0 +1,14 @@
+{
+  "domain_id": "spectroscopy_scattering",
+  "rules": {
+    "ftir_spectrum": {"stack":true,"x":"wavenumber","y":"transmittance","y_options":["transmittance","absorbance"],"hide_y_ticks":true},
+    "uvvis_spectrum": {"x":"wavelength","y":"absorbance"},
+    "xrd_pattern": {"x":"diffraction_angle","y":"intensity","hide_y_ticks":true},
+    "saxs_profile": {"x":"q","y":"intensity","y_scale":"log","min_width":75},
+    "gpc_sec_chromatogram": {"x":"molar_mass","y":"distribution"},
+    "swelling_curve": {"x":"time","y":"swelling_ratio","unit_defaults":{"time":"h"},"marks":"point_line"},
+    "raman_spectrum": {"x":"raman_shift","y":"intensity","keywords":"Raman 拉曼"},
+    "xps_spectrum": {"x":"binding_energy","y":"intensity","hide_y_ticks":true,"keywords":"XPS fit fit_component baseline 光电子"},
+    "nmr_spectrum": {"x":"chemical_shift","y":"intensity","keywords":"NMR 核磁"}
+  }
+}

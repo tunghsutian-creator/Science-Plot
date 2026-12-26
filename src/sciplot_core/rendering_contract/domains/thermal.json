@@ -1,0 +1,10 @@
+{
+  "domain_id": "thermal",
+  "rules": {
+    "dsc_curve": {"x":"temperature","y":"heat_flow","sample_blocks":true},
+    "dsc_offset_curve": {"x":"temperature","y":"offset_heat_flow","aliases":{"heat_flow":"offset_heat_flow"}},
+    "tga_curve": {"x":"temperature","y":"mass"},
+    "dtg_curve": {"x":"temperature","y":"derivative_mass"},
+    "crystal_mass_fraction": {"x":"category","y":"crystal_mass_fraction","marks":"bar","zero_y":true}
+  }
+}

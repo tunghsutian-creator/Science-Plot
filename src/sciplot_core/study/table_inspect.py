@@ -133,7 +133,7 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
             issues.append(dict(code=code, axis=axis, index=index, message=message))
 
         try:
-            if role == "z":
+            if role == "z" and (not rule.get("z") or rule["y"] == "category"):
                 axis = dict(unit=contracts.measurement_unit(name, title, None, observed))
             else:
                 axis = prepare.bound_axis({}, name, rule, {}, role, title, observed)
@@ -156,6 +156,21 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
 
 
 def inspect_table(study, request):
+    name = request.get("rule_id")
+    if not name or name in catalog()["rules"]:
+        return _inspect(study, request)
+    from sciplot_core.current import project
+    from sciplot_core.rendering_contract import domains
+
+    doc = project.read(study.file)[0] if study.file.is_file() else {}
+    with domains.using(doc) as data:
+        if name in data["rules"]:
+            return _inspect(study, request)
+    with domains.using(doc, local=True):
+        return _inspect(study, request)
+
+
+def _inspect(study, request):
     prepare.only_keys(request, {"op", "source", "sheet", "rule_id", "unit_row", "sample_row"})
     source = request.get("source")
     if not isinstance(source, str) or Path(source).is_absolute():

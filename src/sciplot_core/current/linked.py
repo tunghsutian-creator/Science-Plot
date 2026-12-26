@@ -1,5 +1,6 @@
 """Paper series keyed by table, sample and quantity. Paths are never reopened implicitly."""
 
+from sciplot_core.rendering_contract import domains
 import re
 from pathlib import Path
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
@@ -488,6 +489,7 @@ def check_units(fig, units):
                 )
 
 
+@domains.scoped("doc")
 def preflight(doc):
     from .color_review import preflight_colors
 

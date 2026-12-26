@@ -1,0 +1,18 @@
+{
+  "domain_id": "rheology_dma",
+  "rules": {
+    "steady_shear_viscosity": {"x":"shear_rate","y":"viscosity","x_scale":"log","y_scale":"log","marks":"point_line"},
+    "torque_curve": {"x":"time","y":"torque"},
+    "rheology_frequency_sweep": {"x":"omega","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","x_options":["omega","frequency"],"variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
+    "rheology_temperature_sweep": {"x":"temperature","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
+    "rheology_stress_sweep": {"x":"stress","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","x_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"},"aliases":{"shear_strain":"strain"}},
+    "rheology_strain_sweep": {"x":"strain","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","x_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"},"aliases":{"shear_strain":"strain"}},
+    "rheology_time_sweep": {"x":"time","y":"gstar","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"linear","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
+    "dma_temperature_sweep": {"x":"temperature","y":"e1","marks":"point_line","y_options":["e1","e2","estar","tan","phase"],"variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"},"aliases":{"storage_modulus":"e1","loss_modulus":"e2","complex_modulus":"estar"}},
+    "dma_frequency_sweep": {"x":"omega","y":"e1","marks":"point_line","y_options":["e1","e2","estar","tan","phase"],"unit_defaults":{"e1":"Pa","e2":"Pa","estar":"Pa"},"x_options":["omega","frequency"],"y_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"},"aliases":{"storage_modulus":"e1","loss_modulus":"e2","complex_modulus":"estar"}},
+    "rheology_creep": {"x":"time","y":"shear_strain"},
+    "rheology_stress_relaxation": {"x":"time","y":"norm","x_scale":"log","variable_scale":["x"]},
+    "rheology_tts": {"x":"reduced_frequency","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
+    "van_gurp_palmen": {"x":"modulus","y":"phase","marks":"point_line"}
+  }
+}

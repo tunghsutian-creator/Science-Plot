@@ -1,0 +1,12 @@
+{
+  "domain_id": "cellular_spatial",
+  "rules": {
+    "foam_density": {"x":"category","y":"foam_density","marks":"bar","zero_y":true},
+    "cell_diameter": {"x":"category","y":"cell_diameter","marks":"bar","zero_y":true},
+    "cell_density": {"x":"category","y":"cell_density","marks":"point","y_scale":"log"},
+    "cell_diameter_vs_modulus": {"x":"g1_at_1_rad_s","y":"cell_diameter","marks":"point"},
+    "modulus_profile": {"x":"thickness_position","y":"g1","y_scale":"log"},
+    "slope_profile": {"x":"thickness_position","y":"spatial_slope","aliases":{"s":"spatial_slope"}},
+    "slope_map": {"x":"thickness_position","y":"category","z":"spatial_slope","aliases":{"s":"spatial_slope"},"marks":"grid","min_width":120}
+  }
+}

@@ -1,6 +1,7 @@
 """Materialise declared quantities and the house style into a self-contained figure."""
 
 from __future__ import annotations
+from sciplot_core.rendering_contract import domains
 from sciplot_core.plot_grammar.views import layers as all_layers, sole_view
 
 from uuid import uuid4
@@ -399,7 +400,7 @@ def _drawing_request(req, name, rule, link):
         if not link:
             raise ValueError("Use linked performance axes.")
         req = {"panel_size": "120x55", **req}
-    if rule.get("z") and not link:
+    if rule.get("z") and rule["y"] == "category" and not link:
         raise ValueError(
             "Use a named records table for sample profiles, with explicit sample IDs and colour quantity."
         )
@@ -486,6 +487,8 @@ def _figure_axes(req, name, coords, columns, rule, cats, grid, link):
             )
         if role == "y" and "phase_range_deg" in req:
             axis_policy(scale, "phase_range_deg", req["phase_range_deg"])
+        if name == "xps_spectrum" and role == "y":
+            axis.update(ticks_visible=False, tick_labels_visible=False)
         if name == "performance_radar":
             axis.update(visible=False, label_visible=False)
         scales.append(scale)
@@ -613,7 +616,7 @@ def _match_fits(spec, layers, records):
     measured = {
         r["sample_id"]: i
         for i, r in enumerate(records)
-        if "sample_id" in r and r.get("series_role") not in ("fit", "fit_component")
+        if "sample_id" in r and r.get("series_role", "data") == "data"
     }
     inputs = {record["binding_id"]: record for record in records}
     for layer in layers:
@@ -627,11 +630,14 @@ def _match_fits(spec, layers, records):
             layer["marks"][0]["style"]["line_color"] = style["line_color"]
 
 
+@domains.scoped("doc", local=True)
 def build(req, doc, cache, *, link=None):
     from .declaration import normalize_panel
     from .view_graph import assemble_views
 
-    return assemble_views(normalize_panel(req, dict(links=link)), doc, cache)
+    fig = assemble_views(normalize_panel(req, dict(links=link)), doc, cache)
+    domains.freeze(doc, fig)
+    return fig
 
 
 def rule_component(req, doc, cache, contract, link=None):

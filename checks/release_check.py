@@ -67,7 +67,9 @@ def verify_data(case, opened, rows):
         assert view["rule_id"] == "geometry" and view["axis_break"] == fig["axis_break"]
     assert [a["label"] for a in axes] == case["axes"], axes
     assert [a["scale"]["transform"] for a in axes] == case["scales"]
-    assert (axes[0]["scale"]["direction"] == "descending") == (fig["rule_id"] == "ftir_spectrum")
+    assert (axes[0]["scale"]["direction"] == "descending") == (
+        fig["rule_id"] in {"ftir_spectrum", "xps_spectrum", "nmr_spectrum"}
+    )
     if fig["rule_id"] == "performance_radar":
         from math import isclose, sin, cos, tau
 

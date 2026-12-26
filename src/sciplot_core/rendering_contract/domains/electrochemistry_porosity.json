@@ -1,0 +1,10 @@
+{
+  "domain_id": "electrochemistry_porosity",
+  "rules": {
+    "nyquist_plot": {"x":"real_impedance","y":"negative_imaginary_impedance","aspect":"equal","zero_x":true,"zero_y":true,"marks":"point_line","keywords":"EIS Nyquist 阻抗"},
+    "cv_curve": {"x":"potential","y":"current","y_options":["current","current_density"],"trajectory":true,"keywords":"CV cyclic voltammetry 循环伏安"},
+    "gcd_curve": {"x":"specific_capacity","y":"voltage","trajectory":true,"keywords":"GCD galvanostatic charge discharge 充放电"},
+    "battery_cycling": {"x":"cycle_number","y":"specific_capacity","y_options":["specific_capacity","coulombic_efficiency"],"marks":"point_line","keywords":"battery cycling 循环性能"},
+    "adsorption_isotherm": {"x":"relative_pressure","y":"adsorbed_amount","x_range":[0,1],"trajectory":true,"keywords":"BET adsorption desorption porosity 吸脱附"}
+  }
+}

@@ -1,14 +1,21 @@
 """Declarative quantity names and unit typography shared by axes and scalar scales."""
 
+from contextvars import ContextVar
 from functools import lru_cache
 import json
 from pathlib import Path
 import re
 
 
-@lru_cache(maxsize=1)
+active_catalog = ContextVar("sciplot_catalog", default=None)
+
+
 def catalog():
-    from .composite import COMPOSITE
+    return active_catalog.get() or builtin_catalog()
+
+
+@lru_cache(maxsize=1)
+def builtin_catalog():
 
     data = json.loads(Path(__file__).with_name("rules.json").read_bytes())
     ontology = json.loads(Path(__file__).with_name("ontology.json").read_bytes())
@@ -24,7 +31,13 @@ def catalog():
         label_runs={},
     )
     register_quantities(data, data["definitions"])
-    data["rules"]["composite_plot"] = COMPOSITE
+    data.update(domains={}, rules={})
+    for path in sorted(Path(__file__).with_name("domains").glob("*.json")):
+        pack = json.loads(path.read_bytes())
+        if path.stem != pack["domain_id"] or data["rules"].keys() & pack["rules"].keys():
+            raise ValueError("Invalid built-in domain.")
+        data["domains"][path.stem] = list(pack["rules"])
+        data["rules"].update(pack["rules"])
     data["multi_view"] = dict(
         marks="views",
         keywords="waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",

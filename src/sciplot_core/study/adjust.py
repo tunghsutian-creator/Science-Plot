@@ -1,5 +1,6 @@
 """Copy-on-write PanelDeclaration transforms. Only new bindings may open a table."""
 
+from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from fnmatch import fnmatchcase
 
@@ -219,7 +220,15 @@ def component(study, doc, fig, raw, pending, cache):
         bindings=options,
         samples=profiles,
     )
-    bound, _ = view_graph.bind_views(declaration.normalize_panel(req, {}), doc, cache)
+    from sciplot_core.rendering_contract.quantities import catalog
+
+    name = view.get("rule_id")
+    fetch = name and name not in catalog()["rules"] and name != "geometry"
+    with domains.using(doc, local=fetch):
+        bound, _ = view_graph.bind_views(declaration.normalize_panel(req, {}), doc, cache)
+        domains.freeze(doc, bound)
+        if "domain_contracts" in bound:
+            fig.setdefault("domain_contracts", {}).update(bound["domain_contracts"])
     bound["spec"]["layout"].update(width_mm=bound["fixed_width_mm"], height_mm=bound["height_mm"])
     ast = declaration.bind_declaration(bound)
     for field in ("datasets", "bindings", "statistics"):
@@ -302,6 +311,7 @@ def structure(ast, fig):
     fig["rule_id"] = ast["views"][0]["rule_id"] if len(views) == 1 else "multi_view"
 
 
+@domains.scoped("doc")
 def apply(study, doc, base, edits, cache):
     """Do not mutate a stored declaration or expose provisional bindings on failure."""
     fig = deepcopy(base)
@@ -426,6 +436,8 @@ def apply(study, doc, base, edits, cache):
         if op.get("target") == "panel"
     ):
         panel.set_size(fig, ast["panel_size"])
+    if structural:
+        domains.freeze(doc, fig)
     figure.fit(fig)
     if fig == base:
         raise ValueError("No change to review.")

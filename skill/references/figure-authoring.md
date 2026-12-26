@@ -4,6 +4,10 @@
 
 ## 选规则与读表
 
+无参调用 `sciplot_rules_catalog` 可查看领域概览。传 domain 查包，query 支持 Raman、XPS、NMR、EIS、CV、GCD 和 BET 等关键词。XPS、NMR 横轴降序，Nyquist 的阻抗单位一致且固定等比例。循环加卸载、循环伏安、充放电和吸脱附表保留行序，series 或 mappings 可指定 cycle 和 branch 列，分支间不连线。相对压力必须在 0 到 1 之间。
+
+用户明确要求安装实验室包时才用 `sciplot_domain_save`。传入 domain，含唯一 domain_id、quantities 和 rules。物理量指定 label、内置 dimension 和规范 unit，规则指定 x、y，网格另给 z。文件保存在 `~/.sciplot/domains/`，使用过的包按 SHA-256 随工程冻结。
+
 - 有专用测量规则时使用它。例如拉伸用 tensile_curve，广角衍射用 xrd_pattern。ordinary_xy 适合一般二维测量。物理量有歧义时核实试验类型。应力不能靠改标签换成另一种应力，频率与角频率须先换算。
 - 数值列给唯一表头或从零开始的列号。表头可附括号单位，Excel 明确 sheet。需要时指定 x_unit、y_unit、unit_row 和 sample_row。单位转换要同时处理区间和统计，保留脚本。
 - series 中每条曲线可有独立 source、x、y、label、sample_id。额外 low、high 是绝对上下界，连续区间可用 interval_style=band。对数轴要求正值。

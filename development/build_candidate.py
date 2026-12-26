@@ -57,6 +57,15 @@ def build():
                 "sciplot_core/rendering_contract/styles/sciplot-house-style-v4.json",
                 "sciplot_core/cli/__main__.py",
             }
+            domains = "sciplot_core/rendering_contract/domains/"
+            expected_domains = {
+                domains + file.name for file in (ROOT / "src" / domains).glob("*.json")
+            }
+            if (
+                len(expected_domains) != 7
+                or {m for m in members if m.startswith(domains)} != expected_domains
+            ):
+                raise RuntimeError("Wheel must contain exactly the seven built-in domains.")
             styles = STYLE_DIR.as_posix() + "/"
             expected = {styles + name for name in STYLE_FILES}
             if {name for name in members if name.startswith(styles)} != expected:

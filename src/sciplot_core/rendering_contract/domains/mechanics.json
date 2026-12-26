@@ -1,0 +1,17 @@
+{
+  "domain_id": "mechanics",
+  "rules": {
+    "tensile_curve": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"}},
+    "compression_curve": {"x":"strain","y":"compressive","aliases":{"stress":"compressive"}},
+    "flexural_curve": {"x":"strain","y":"flexural","aliases":{"stress":"flexural"}},
+    "specific_tensile_toughness": {"x":"category","y":"specific_tensile_toughness","review_from":"tensile","marks":"bar","zero_y":true},
+    "flexural_modulus": {"x":"category","y":"flexural_modulus","review_from":"flexural","marks":"box"},
+    "impact_metric": {"x":"category","y":"impact_strength","marks":"box"},
+    "elongation": {"x":"category","y":"elongation","review_from":"tensile","marks":"bar","zero_y":true},
+    "tensile_strength": {"x":"category","y":"tensile_strength","review_from":"tensile","marks":"bar","zero_y":true},
+    "flexural_strength": {"x":"category","y":"flexural_strength","review_from":"flexural","marks":"bar","zero_y":true},
+    "compressive_strength": {"x":"category","y":"compressive_strength","review_from":"compressive","marks":"bar","zero_y":true},
+    "youngs_modulus": {"x":"category","y":"youngs_modulus","review_from":"tensile","marks":"bar","zero_y":true},
+    "cyclic_loading": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"},"trajectory":true,"keywords":"cyclic loading unloading hysteresis 循环加卸载"}
+  }
+}

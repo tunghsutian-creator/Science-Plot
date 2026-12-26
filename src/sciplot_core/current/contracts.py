@@ -1,9 +1,9 @@
 """Bind prepared quantities and guard their display independently of project I/O."""
 
 from __future__ import annotations
+from sciplot_core.rendering_contract import domains
 from sciplot_core.plot_grammar.views import bound_layers
 
-from functools import lru_cache
 import re
 import unicodedata
 
@@ -122,12 +122,12 @@ def measurement_unit(name, column, declared, observed, default=None):
     return facts[0] if facts else default or ""
 
 
-@lru_cache(maxsize=256)
 def _check_saved_heading(rule, label, unit):
     title, given = header(label)
     measurement_unit(rule, title, unit, [given])
 
 
+@domains.scoped("fig")
 def validate_saved_units(fig):
     """An older receipt proves which file was painted, not the inferred slash unit."""
     for key, dataset in fig["datasets"].items():
@@ -144,6 +144,12 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     explicit = options.get(role + "_quantity")
     observed_key = quantity(name, column)
     chosen = quantity(name, explicit if explicit is not None else column)
+    if (
+        allowed == ["custom"]
+        and explicit
+        and any(chosen in pack["quantities"] for pack in catalog().get("custom", {}).values())
+    ):
+        allowed = [chosen]
     custom = allowed == ["custom"]
     # A complete controlled title can belong to a different measurement.
     # Only exact titles are reserved. Single letters and generic group names
@@ -202,7 +208,9 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         "unit": unit,
         "label": text,
         "label_runs": runs,
-        "direction": defaults[1] if len(defaults) > 1 else "ascending",
+        "direction": rule.get(
+            role + "_direction", defaults[1] if len(defaults) > 1 else "ascending"
+        ),
         "scale": scale,
     }
 
@@ -255,12 +263,29 @@ def _identity(text):
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+@domains.scoped("fig")
 def validate_labels(fig):
     """Validate the complete proposed view and recheck saved figures before rendering."""
     validate_saved_units(fig)
     spec = fig["spec"]
     scales = {s["id"]: s for s in spec["scales"]}
     for view in spec["views"]:
+        name = view.get("rule_id", fig["rule_id"])
+        rule = catalog()["rules"].get(name, {})
+        if name == "nyquist_plot" and (
+            view.get("aspect") != "equal"
+            or any(
+                scales[layer["x_scale"]]["unit"] != scales[layer["y_scale"]]["unit"]
+                for layer in view["layers"]
+            )
+        ):
+            raise ValueError("Nyquist plots require equal aspect and identical impedance units.")
+        if "x_range" in rule:
+            low, high = rule["x_range"]
+            for layer in view["layers"]:
+                values = fig["datasets"][layer["dataset_id"]]["columns"]["x"]["values"]
+                if not all(low <= v <= high for v in values):
+                    raise ValueError(f"{name} requires x within [{low}, {high}].")
         for axis in view["axes"]:
             _check_axis(view.get("rule_id", fig["rule_id"]), scales[axis["scale_id"]], axis)
     if "bindings" in fig:

@@ -72,19 +72,20 @@ def run(action, opts):
         request = decode_json(source) if source.lstrip().startswith("{") else request_data(source)
         return handle(opts["path"], request)
     if action == "rules":
-        from sciplot_core.rendering_contract.quantities import catalog
+        from sciplot_core.rendering_contract.domains import using
 
         from sciplot_core.policy.visual_identity import FIELD_PALETTES
 
-        return {
-            **catalog(),
-            "field_palettes": list(FIELD_PALETTES),
-            "custom_field_palette": {
-                "id": "project_id",
-                "colors": ["#123456", "#FEDCBA"],
-                "reverse": False,
-            },
-        }
+        with using({}, local=True) as catalog:
+            return {
+                **catalog,
+                "field_palettes": list(FIELD_PALETTES),
+                "custom_field_palette": {
+                    "id": "project_id",
+                    "colors": ["#123456", "#FEDCBA"],
+                    "reverse": False,
+                },
+            }
     if action == "doctor":
         from sciplot_core.current.runtime import doctor
 

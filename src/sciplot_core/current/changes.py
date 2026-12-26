@@ -1,5 +1,6 @@
 """One guarded transition for all edits, from a private snapshot to a single save."""
 
+from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 
 from . import project
@@ -181,6 +182,7 @@ def finalize(doc):
     doc["scripts"] = {k: v for k, v in doc["scripts"].items() if k in used}
 
 
+@domains.scoped("doc")
 def prepare(op, body, doc, gen):
     """Apply a validated transition to a private snapshot. Never write or publish."""
     edit = Edit(doc, gen)

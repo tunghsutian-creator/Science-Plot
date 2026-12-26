@@ -224,9 +224,11 @@ def test_cli_delivery_and_protocol(tmp_path):
     hdr, data = out.split(b"\r\n\r\n", 1)
     size = int(hdr.split(b":")[1])
     tools = json.loads(data[:size])["result"]["tools"]
-    assert len(tools) == 14 and {"sciplot_study_rebuild", "sciplot_study_init"} <= {
-        t["name"] for t in tools
-    }
+    assert len(tools) == 15 and {
+        "sciplot_study_rebuild",
+        "sciplot_study_init",
+        "sciplot_domain_save",
+    } <= {t["name"] for t in tools}
     assert [
         t["name"] for t in tools if t.get("_meta", {}).get("ui", {}).get("visibility") == ["app"]
     ] == ["sciplot_app"]

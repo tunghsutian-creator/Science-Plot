@@ -326,6 +326,7 @@ def test_mcp_stdio_tools(paper):
     assert ping == {}
     assert sorted(tool["name"] for tool in listing["tools"]) == [
         "sciplot_app",
+        "sciplot_domain_save",
         "sciplot_open_workbench",
         "sciplot_panel_crop",
         "sciplot_panel_inspect",
@@ -351,15 +352,15 @@ def test_mcp_stdio_tools(paper):
     assert text["context"]["panel_notes"] == {"Fig1a": "note"}
     assert text["generation"] == view["generation"]
     assert proposal["proposal_id"] == pending["proposal_id"]
-    assert links == impact and panel == info and len(index["rules"]) == 49
-    assert "multi_view" in index["rules"]
+    assert links == impact and panel == info and len(index["domains"]) == 7
+    assert "multi_view" in index["hint"]
     assert "grid" not in view and pending["layout_ok"]
     assert view["context"]["panel_pins"] == pins and view["context"]["panel_notes"] == {
         "Fig1a": "note"
     }
     assert view["figure_count"] == 3 and pending["status"] == "pending"
-    assert impact["direct_panels"] == NAMES and len(rules["rules"]) == 49
-    assert "multi_view" in {r["rule_id"] for r in rules["rules"]}
+    assert impact["direct_panels"] == NAMES and sum(rules["domains"].values()) == 57
+    assert index == rules
     assert info["watch"]["layer:main:A"] == [[1, 1, 4]]
 
 
