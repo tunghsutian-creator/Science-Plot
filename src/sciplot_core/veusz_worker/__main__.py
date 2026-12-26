@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
-from sciplot_core.plot_backends.managed import NativeCategoryOmission
+from sciplot_core.plot_backends.managed import NativeCategoryOmission, NativeLayoutConflict
 from sciplot_core.studio_core.runtime import load_renderer
 from .managed import render_panel_pdf, measure_panel
 
@@ -38,6 +38,9 @@ def main():
             try:
                 result = dispatch(job, folder)
                 status = b"+"
+            except NativeLayoutConflict as exc:
+                result = dict(kind=exc.reason_code, issues=exc.issues, ir_hash=exc.ir_hash)
+                status = b"-"
             except NativeCategoryOmission as exc:
                 result = dict(
                     kind=exc.reason_code, axis=exc.axis, missing=exc.missing, ir_hash=exc.ir_hash

@@ -36,12 +36,12 @@
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-**adjust 局部编辑**。从 inspect 的拓扑、筛选后的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，线宽可用 `layer:main:*.line_width_pt`。插图用 add_binding 和 add_view，图层及装饰项可增删。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
+**adjust 局部编辑**。从 inspect 的拓扑、筛选后的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，线宽可用 `layer:main:*.line_width_pt`。新增绑定先用 add_binding 给 id、binding。插图接 add_view 和 view，叠线接同一 ops 中的 `{"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}`。普通视图沿用线型或指定 `marks="line"`。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
 ```json
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","layer:main:A.line_width_pt":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 跨独立分图共用标度可在 create 或 revise 传 `paper_config={"scale_groups":{"signal":{"targets":[{"panel":"Fig1a","view":"main","axis":"y"},{"panel":"Fig1b","view":"main","axis":"y"}],"limits":"auto"}}}`。同步标量场和等值线用 `color_groups`，目标省略 axis，改用 `color_range` 与 `field_palette`。只合并同量同单位的轴，方向与变换须一致。范围可指定递增数对。传入的组表整体替换，空表解除。核对所有 `linked_scale_sync` 对比图。遇 `locked_scale_group_conflict` 保留定稿并报告锁图名。
-**revise 改数据或全稿样品**。刷新先查影响。同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
+**revise 改数据或全稿样品**。刷新先查影响。直接绑定用 panel 加 prepared={source,x,y,label}。具名表用 refresh，同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
 ```json
 {"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}
 ```
@@ -64,7 +64,7 @@
 {"op":"propose","kind":"rename","renames":{"Fig1b":"Fig2a","Fig2a":"Fig1b"}}
 ```
 
-**grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。可指定 `section` 为 `main`、`si` 或 `rebuttal`。以 R、FigR、Rebuttal 或“回复”开头的组 ID 保留给回复信。回复图单独编号为 Fig. R1、Fig. R1a 等，见台账 `rebuttal_figures`。
+**grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。向已有组加图用 create 顶层 grid_target 指定组 ID。可指定 `section` 为 `main`、`si` 或 `rebuttal`。以 R、FigR、Rebuttal 或“回复”开头的组 ID 保留给回复信。回复图单独编号为 Fig. R1、Fig. R1a 等，见台账 `rebuttal_figures`。
 ```json
 {"op":"propose","kind":"grid","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a","Fig1b","Fig1c"]}]}
 ```
@@ -84,14 +84,14 @@
 ```
 
 22 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker.size_pt、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，期刊或主题整体切换走 revise。隐藏散点仍交付全部复测值。
-用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。用 overrides.views 按视图 ID 覆盖样式。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
+用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。改投期刊需在克隆图的 overrides 同时设置 journal 和 panel_size。其余布局默认继承，仅在必要时用 overrides.views 按视图 ID 覆盖。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","clone_from":{"panel":"Fig1a"},"bindings":{"source:0":{"source":"prepared/curves.csv","x":1,"y":2,"sample_id":"A"}},"overrides":{"panel_size":"90x55"}}]}
 ```
 
 ## 增量重建与审定
 - 标准表变更后调用 `sciplot_study_rebuild` 或发送 `{"op":"rebuild"}`。current 表示本轮无需重画。pending 会生成提案。locked_conflict 或 blocked 时先处理相应的锁或文件。
-- statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有关联 review_with 的汇总或拟合表，核验后在同一 refresh 中加入上游表和带 review=true 的结果表。
+- statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有 review_with 且结果表单独复核时，先刷新上游。采纳后查 brief 的 statistics_pending，再对已核验的关联表单独提交 `refresh=[{"table":"表名","review":true}]`。采纳后查 brief 无漂移并用 study_rebuild 确认 current。
 - 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
 - 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
 

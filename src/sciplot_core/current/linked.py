@@ -37,6 +37,12 @@ def profiles(config):
                 "radar",
             },
         )
+        if "marker" not in style or "color" not in style:
+            raise ValueError(
+                f"paper_config.samples.{key} requires marker and color. "
+                'Example {"marker":"circle","color":"#315b78"}. '
+                "Omit samples to inherit styles when using direct bindings."
+            )
         if (
             not key.strip()
             or key != key.strip()

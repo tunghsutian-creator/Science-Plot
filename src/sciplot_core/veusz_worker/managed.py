@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Iterator
 
 from sciplot_core.foundation.file_hashing import file_sha256
+from sciplot_core.plot_backends.managed import NativeLayoutConflict
 from sciplot_core.plot_backends.managed_audit import native_state
 from sciplot_core.plot_backends.figure_audit import scientific_audit
 from sciplot_core.plot_backends.figure_qa import native_publication_qa
@@ -63,6 +64,8 @@ def _audited_candidate(
         with colorbar_resolution(ir):
             qa = native_publication_qa(ir, loaded, **({"watch": watch} if watch else {}))
             if audit["status"] != "passed" or (not measuring and qa["status"] != "passed"):
+                if audit["status"] == "passed" and qa.get("hard"):
+                    raise NativeLayoutConflict(qa["hard"], ir["ir_hash"])
                 raise ValueError(
                     f"Native audit or layout check failed: {audit.get('status')}, {qa.get('hard')}"
                 )

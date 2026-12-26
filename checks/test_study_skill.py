@@ -121,3 +121,76 @@ def test_review_examples_execute(tmp_path):
         assert prop["layout_ok"]
         handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
     assert len(study.document()[0]["figures"]) == 1
+
+
+@pytest.mark.usefixtures("study_home")
+def test_native_layout_recovery_preserves_measured_bounds(tmp_path):
+    from sciplot_core.plot_backends.managed import Renderer
+    from benchmarks.sciplot_bench.agent_cases import seed
+
+    root = tmp_path / "Inset"
+    with Renderer() as worker:
+        seed(root, worker, "toughness")
+        inset = dict(
+            id="detail",
+            rule_id="categorical",
+            bindings=["summary"],
+            placement=dict(
+                parent_view="main", anchor="top-right", size_mm=[52, 36], margins_mm=[14, 3, 3, 7]
+            ),
+        )
+        ops = [
+            dict(
+                op="add_binding",
+                id="summary",
+                binding=dict(
+                    quantity="Toughness",
+                    unit="MJ/m3",
+                    order=["A", "B"],
+                    summary=dict(source="prepared/summary.csv", sample_id=0, mean=1, sd=2, n=3),
+                    replicates=dict(source="prepared/raw.csv", sample_id=0, specimen_id=1, value=2),
+                ),
+            ),
+            dict(op="add_view", view=inset),
+        ]
+        request = dict(
+            name="sciplot_study_propose", arguments=dict(kind="adjust", panel="Fig1a", ops=ops)
+        )
+        before = Study(root).file.read_bytes()
+        failure = mcp.call(root, worker, request)["structuredContent"]
+        assert failure["reason_code"] == "native_layout_conflict"
+        assert failure["next_action"] == "revise_layout"
+        assert "margins_mm" in failure["message"] and "Traceback" not in failure["message"]
+        assert any(
+            i["semantic_id"] == "axis:detail:x"
+            and i["code"] == "axis_label_clipping"
+            and len(i["allowed_bounds_mm"]) == 4
+            for i in failure["issues"]
+        )
+        assert before == Study(root).file.read_bytes()
+        inset["axis_layout"] = dict(x=dict(label_visible=False))
+        assert mcp.call(root, worker, request)["structuredContent"]["layout_ok"]
+
+
+@pytest.mark.usefixtures("study_home")
+def test_rule_layer_insertion_errors(tmp_path):
+    from sciplot_core.plot_backends.managed import Renderer
+    from benchmarks.sciplot_bench.agent_cases import seed
+
+    root = tmp_path / "Probe"
+    with Renderer() as worker:
+        seed(root, worker, "calibration")
+        ops = [
+            dict(op="add_binding", id="new", binding=dict(source="prepared/cal.csv", x=0, y=1)),
+            dict(op="add_layer", layer=dict(binding_id="new", marks=["line"])),
+        ]
+        for patch, field in [({}, "target"), ({"target": "view:main"}, "layer.marks")]:
+            ops[1].update(patch)
+            with pytest.raises(ValueError, match=r"ops\[1\]\." + field):
+                handle(
+                    root, dict(op="propose", kind="adjust", panel="Fig1a", ops=ops), renderer=worker
+                )
+    from sciplot_core.current import linked
+
+    with pytest.raises(ValueError, match=r"paper_config.samples.B requires marker and color"):
+        linked.profiles(dict(samples={"B": {"label": "Beta"}}))

@@ -423,7 +423,11 @@ def apply(study, doc, base, edits, cache):
             structural = True
         elif action in ("add_decoration", "add_layer"):
             if target not in objects or not target.startswith("view:"):
-                raise ValueError("Address a view for an insertion.")
+                raise ValueError(
+                    f"ops[{step_index}].target must address an existing view for {action}. "
+                    'Use target="view:main" or another exact view from sciplot_panel_inspect. '
+                    "For add_layer put id and binding_id inside layer."
+                )
             view = objects[target]
             if action == "add_decoration":
                 item = op["decoration"]
@@ -436,6 +440,12 @@ def apply(study, doc, base, edits, cache):
                 if key in pending:
                     raw = dict(id=view["id"], rule_id=view["rule_id"], layers=[item])
                     if view["rule_id"] != "geometry":
+                        if "marks" in item and not isinstance(item["marks"], str):
+                            raise ValueError(
+                                f"ops[{step_index}].layer.marks in a rule view takes a single style "
+                                'such as "line". Omit marks to inherit the view style. '
+                                "Geometry mark arrays belong in geometry views."
+                            )
                         raw.pop("layers")
                         raw["bindings"] = [key]
                         raw["marks"] = item.get("marks", view["layers"][0]["marks"][0]["type"])

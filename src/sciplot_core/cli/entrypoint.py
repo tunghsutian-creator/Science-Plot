@@ -119,6 +119,8 @@ def _failure(exc):
         result["next_action"] = "check_current_result"
     elif code in {"project_conflict", "project_sync_failed"}:
         result["next_action"] = "reopen_project"
+    elif code == "native_layout_conflict":
+        result["next_action"] = "revise_layout"
     elif code == "statistics_pending":
         result["next_action"] = "review_statistics"
     elif code == "output_exists":

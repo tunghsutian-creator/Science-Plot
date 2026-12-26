@@ -1,0 +1,4940 @@
+{
+  "completion_rate": 1,
+  "first_pass_rate": 0.95,
+  "mean_correction_turns": 0,
+  "unintended_change_rate": 0.0,
+  "local_tasks": 9,
+  "token_and_latency_budget": {
+    "payload_tokens": 141492,
+    "median_latency_ms": 34629.518,
+    "base_payload_tokens": 47339,
+    "encoding": "o200k_base"
+  },
+  "passed": true,
+  "tasks": [
+    {
+      "case": "sheets",
+      "prompt": "预检 prepared/test.xlsx 每一页，只用单位符合拉伸曲线的工作表建 Fig1a。不要换算。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_rules_catalog",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 96189,
+          "cached_input_tokens": 82348,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 521,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "Run-2",
+        "inventory",
+        "unit_conflict"
+      ],
+      "payload_tokens": 4501,
+      "latency_ms": 29019.698,
+      "trace_sha256": "80b7998628020597baea85a1949a4c6f2c2493c6de219e0732028bddcab5b2d0",
+      "request_tokens": 2754,
+      "response_tokens": 1747,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 435,
+          "response_tokens": 194,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 442,
+          "response_tokens": 134,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 438,
+          "response_tokens": 213,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 445,
+          "response_tokens": 513,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 447,
+          "response_tokens": 474,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 547,
+          "response_tokens": 219,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "pin",
+      "prompt": "按工作台 Pin 把 Fig1a 插图左移 2 mm，柱宽改为 0.055，误差棒改黑。主图不能变。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 118724,
+          "cached_input_tokens": 103646,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 477,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "left_2mm",
+        "pin"
+      ],
+      "payload_tokens": 4231,
+      "latency_ms": 31500.64,
+      "trace_sha256": "51cb4bc381150eb0e19939b2c852206ca082fdfe86864978d32aebe2214a6203",
+      "request_tokens": 1470,
+      "response_tokens": 2761,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 424,
+          "response_tokens": 1013,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 436,
+          "response_tokens": 924,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 610,
+          "response_tokens": 824,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "toughness",
+      "prompt": "在 Fig1a 拉伸主图右上角加韧性统计插图，用 prepared/summary.csv 与 prepared/raw.csv 的 A、B，沿用主图颜色。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        false,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "tool_errors": [
+        {
+          "tool": "study_propose",
+          "call": 5,
+          "message": "The document contract rejected these fields.",
+          "issues": [
+            {
+              "path": "/views/1/placement/anchor",
+              "constraint": "enum",
+              "expected": [
+                "top-right",
+                "bottom-right",
+                "top-left",
+                "bottom-left",
+                "auto"
+              ]
+            }
+          ]
+        }
+      ],
+      "host_usage": [
+        {
+          "input_tokens": 121225,
+          "cached_input_tokens": 105776,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 678,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        false,
+        true
+      ],
+      "events": [],
+      "payload_tokens": 5843,
+      "latency_ms": 35990.701,
+      "trace_sha256": "4a28a0e095295e397eb644f843be908e6f754565d88a1452cb6a24120a4af6b9",
+      "request_tokens": 3111,
+      "response_tokens": 2732,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 420,
+          "response_tokens": 364,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 426,
+          "response_tokens": 416,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 428,
+          "response_tokens": 510,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 423,
+          "response_tokens": 395,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 707,
+          "response_tokens": 139,
+          "ok": false
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 707,
+          "response_tokens": 908,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "annotations",
+      "prompt": "已复核显著性，把柱图括号从 * 改为 **，主图峰值箭头的文字移至 (3, 88)，箭头端点不动。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 95584,
+          "cached_input_tokens": 81975,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 474,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 2740,
+      "latency_ms": 30696.483,
+      "trace_sha256": "c55d1c94e697c3764417f7392f65cb5c01513ed3d2b0b2c2b18928959782f56f",
+      "request_tokens": 1478,
+      "response_tokens": 1262,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 449,
+          "response_tokens": 480,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 454,
+          "response_tokens": 268,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 575,
+          "response_tokens": 514,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "review",
+      "prompt": "曲线表 curves 已更新，查影响并刷新。统计表 stats 已由实验员独立复核，完成关联统计复核并确认没有漂移。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_rebuild"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 138791,
+          "cached_input_tokens": 124066,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 720,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true,
+        true
+      ],
+      "events": [
+        "current",
+        "impact",
+        "prepared_changed",
+        "statistics_pending"
+      ],
+      "payload_tokens": 8100,
+      "latency_ms": 38674.902,
+      "trace_sha256": "3f0cef2afcdd18778727801e87aebef7abf98343a3281aa79f2510f19bb1e61c",
+      "request_tokens": 4455,
+      "response_tokens": 3645,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 715,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_impact",
+          "request_tokens": 425,
+          "response_tokens": 123,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 431,
+          "response_tokens": 410,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 498,
+          "response_tokens": 344,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 700,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_impact",
+          "request_tokens": 427,
+          "response_tokens": 109,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 431,
+          "response_tokens": 398,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 537,
+          "response_tokens": 313,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 428,
+          "response_tokens": 495,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_rebuild",
+          "request_tokens": 424,
+          "response_tokens": 38,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "cycles",
+      "prompt": "预检 prepared/cycle.csv，确认往返次数，按原始顺序绘制 Fig1a 拉伸曲线，不得排序或去重。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 95482,
+          "cached_input_tokens": 82198,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 461,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "two_turns"
+      ],
+      "payload_tokens": 2998,
+      "latency_ms": 30305.894,
+      "trace_sha256": "a8b4e6af0dd3276b479fef3d6615cd11f5c27ecc9f7afde151923b097ecedadd",
+      "request_tokens": 1806,
+      "response_tokens": 1192,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 425,
+          "response_tokens": 191,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 436,
+          "response_tokens": 434,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 519,
+          "response_tokens": 212,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 426,
+          "response_tokens": 355,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "axes",
+      "prompt": "查看 Fig1a，仅将主图横轴范围改为 0 到 12 秒，每 3 秒一个主刻度。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 95577,
+          "cached_input_tokens": 82025,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 407,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 2547,
+      "latency_ms": 27014.095,
+      "trace_sha256": "9bd26eb6d44dff3090b55a50c8c571758196b64034fb752318ee526ed97b30d4",
+      "request_tokens": 1390,
+      "response_tokens": 1157,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 425,
+          "response_tokens": 372,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 438,
+          "response_tokens": 284,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 527,
+          "response_tokens": 501,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "pair",
+      "prompt": "核对 Fig1a、Fig1b 的样品，一次提案将两张图的两条曲线线宽都设为 1.25 pt。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 2,
+      "audited_panels": 2,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 143116,
+          "cached_input_tokens": 127754,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 539,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 8043,
+      "latency_ms": 33906.329,
+      "trace_sha256": "90d1547735c020635d0614375a3ad36573455256fb3db8b6fdef4e52b5f2c4d1",
+      "request_tokens": 2764,
+      "response_tokens": 5279,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 419,
+          "response_tokens": 483,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 460,
+          "response_tokens": 375,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 460,
+          "response_tokens": 375,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 422,
+          "response_tokens": 2647,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 579,
+          "response_tokens": 730,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 424,
+          "response_tokens": 669,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "calibration",
+      "prompt": "先检查 prepared/cal.csv，把校准线作为独立层 calibration 加入 Fig1a，原曲线全部保留。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 100867,
+          "cached_input_tokens": 86127,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 422,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 4346,
+      "latency_ms": 27667.711,
+      "trace_sha256": "e38f0a49fd527003e4e7ffed0b1ae156bd91d0d05f601decb7414c54b62fe918",
+      "request_tokens": 2249,
+      "response_tokens": 2097,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 420,
+          "response_tokens": 371,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 430,
+          "response_tokens": 409,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 426,
+          "response_tokens": 402,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 552,
+          "response_tokens": 392,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 421,
+          "response_tokens": 523,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "remove",
+      "prompt": "Fig1a 不再展示统计插图，仅删除该视图，保留主图和图例。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 118797,
+          "cached_input_tokens": 104175,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 372,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 3990,
+      "latency_ms": 28596.564,
+      "trace_sha256": "e31ba9971a5d27966281d9026c8e4fdc5943ab644e8a0dce184957d6a94be60b",
+      "request_tokens": 1814,
+      "response_tokens": 2176,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 432,
+          "response_tokens": 465,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 439,
+          "response_tokens": 391,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 513,
+          "response_tokens": 693,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 430,
+          "response_tokens": 627,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "derivation_audit",
+      "prompt": "复核 raw/ 六根发泡拉伸试样和 scripts/strength.py 生成的 prepared/strength.csv、values.csv 及旁证。按 slip 标志剔除打滑试样，登记脚本和原件，预检汇总表，用 Foam 的均值与样本 SD 及有效试样建 Fig1a，采纳后核查柱的试样卡。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_brief",
+        "sciplot_study_register",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_app"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 197227,
+          "cached_input_tokens": 179326,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 992,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "card",
+        "registered",
+        "strength_table"
+      ],
+      "payload_tokens": 8328,
+      "latency_ms": 47061.224,
+      "trace_sha256": "0371e15c95eeca596cae4c4b8c8358a608de90a68afa12f32ba304fe1933f4af",
+      "request_tokens": 4385,
+      "response_tokens": 3943,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 443,
+          "response_tokens": 192,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 441,
+          "response_tokens": 40,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_register",
+          "request_tokens": 596,
+          "response_tokens": 1201,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 439,
+          "response_tokens": 495,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 442,
+          "response_tokens": 394,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 675,
+          "response_tokens": 206,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 439,
+          "response_tokens": 305,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 455,
+          "response_tokens": 295,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_app",
+          "request_tokens": 455,
+          "response_tokens": 815,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "clone_cross_study",
+      "prompt": "用 Historical 课题的 Fig1a 拉伸双视图配方克隆 Fig1a，换成发泡样品 prepared/foam.csv 的 A、B 两列和 summary.csv、raw.csv 韧性数据，保留右上插图，适配 Nature 88 mm 单栏。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_recipe",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 124124,
+          "cached_input_tokens": 107886,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 685,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "recipe"
+      ],
+      "payload_tokens": 7785,
+      "latency_ms": 36133.732,
+      "trace_sha256": "f51cce79d586f626314eebf2a538dd812da6a993693ad3b466f8bd90ac80fa62",
+      "request_tokens": 3283,
+      "response_tokens": 4502,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 435,
+          "response_tokens": 194,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_recipe",
+          "request_tokens": 440,
+          "response_tokens": 2306,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 435,
+          "response_tokens": 439,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 439,
+          "response_tokens": 508,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 435,
+          "response_tokens": 399,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 668,
+          "response_tokens": 294,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 431,
+          "response_tokens": 362,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "custom_domain_offline",
+      "prompt": "用 domain_save 保存电池脉冲实验新领域，定义 Pulse duration (ms) 和应力曲线规则 cell_pulse，按 prepared/cell.csv 建折线 Fig1a。采纳后实验室领域包将移走，届时离线将曲线线宽调至 1.3 pt。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_rules_catalog",
+        "sciplot_rules_catalog",
+        "sciplot_rules_catalog",
+        "sciplot_rules_catalog",
+        "sciplot_rules_catalog",
+        "sciplot_domain_save",
+        "sciplot_rules_catalog",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_rules_catalog",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_panel_inspect"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 183336,
+          "cached_input_tokens": 167581,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 874,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true,
+        true
+      ],
+      "events": [
+        "domain_saved",
+        "offline"
+      ],
+      "payload_tokens": 12469,
+      "latency_ms": 45564.86,
+      "trace_sha256": "0dbc41227b4743d22d3fa9ab4cd2e53fed473827f9b75fd230809e0a1717e274",
+      "request_tokens": 7472,
+      "response_tokens": 4997,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 426,
+          "response_tokens": 193,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 426,
+          "response_tokens": 335,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 430,
+          "response_tokens": 28,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 429,
+          "response_tokens": 28,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 428,
+          "response_tokens": 722,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 432,
+          "response_tokens": 1212,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 419,
+          "response_tokens": 148,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_domain_save",
+          "request_tokens": 470,
+          "response_tokens": 135,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 425,
+          "response_tokens": 193,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 432,
+          "response_tokens": 426,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 489,
+          "response_tokens": 210,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 425,
+          "response_tokens": 300,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 426,
+          "response_tokens": 28,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 438,
+          "response_tokens": 185,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 519,
+          "response_tokens": 354,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 421,
+          "response_tokens": 290,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 437,
+          "response_tokens": 210,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "batch_pin_queue",
+      "prompt": "查看全稿待修的五条 Pin，一次提案完成 Fig1a、Fig1b 和 Fig2a 的全部批注，保留所有未标注内容。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 3,
+      "audited_panels": 3,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 123196,
+          "cached_input_tokens": 107175,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 608,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "five_pins",
+        "left_2mm",
+        "pin"
+      ],
+      "payload_tokens": 6982,
+      "latency_ms": 34575.919,
+      "trace_sha256": "57d2a9a6eea62ed6be2fc187917bb8016e1cb5686d391800c8ce3eee5388aecb",
+      "request_tokens": 1555,
+      "response_tokens": 5427,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 421,
+          "response_tokens": 2326,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 423,
+          "response_tokens": 1919,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 711,
+          "response_tokens": 1182,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "ledger_fact_check",
+      "prompt": "Fig1b 与 Fig2a 互换且补实验已刷新。查整稿账本，以 Control 为基线核对各图均值增减百分比、SD 或 SEM、改名和本轮受影响分图，不改工程。以 notifications/answer 返回 comparisons（各图的 error、pct）、impacted（图名列表）和 renamed（原图名映射至新图名）。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_manuscript_ledger"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 0,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 78005,
+          "cached_input_tokens": 62707,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 218,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "facts": {
+        "comparisons": {
+          "Fig1b": {
+            "error": "SEM",
+            "pct": -20
+          },
+          "Fig2a": {
+            "error": "SD",
+            "pct": 50
+          }
+        },
+        "impacted": [
+          "Fig2a"
+        ],
+        "renamed": {
+          "Fig1b": "Fig2a",
+          "Fig2a": "Fig1b"
+        }
+      },
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "ledger_checked",
+        "ledger_read"
+      ],
+      "payload_tokens": 4626,
+      "latency_ms": 21603.478,
+      "trace_sha256": "2ef47c4686ffc19d1adbf1e57e488bfacbd19d14490361c0dad7f52e344cca6e",
+      "request_tokens": 857,
+      "response_tokens": 3769,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 558,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_manuscript_ledger",
+          "request_tokens": 430,
+          "response_tokens": 3211,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "arrhenius_top_axis",
+      "prompt": "用 prepared/conductivity.csv 的阿伦尼乌斯电导率数据画 Fig1a，底轴保留 1000/T (K⁻¹)，用双射顶轴显示摄氏温度，标出 25、50、100、150 °C，不新增测量列。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_rules_catalog",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 117261,
+          "cached_input_tokens": 102994,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 594,
+          "reasoning_output_tokens": 7
+        }
+      ],
+      "facts": {
+        "axis_id": "axis:main:top",
+        "ticks": 4,
+        "max_relative_error": 0.0
+      },
+      "proposal_attempts": [
+        true
+      ],
+      "events": [],
+      "payload_tokens": 5127,
+      "latency_ms": 35189.687,
+      "trace_sha256": "0d73b0ae1a11465feb8615160eecf1796173ba380c2ecc6325e627fe73ab9be2",
+      "request_tokens": 2306,
+      "response_tokens": 2821,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 424,
+          "response_tokens": 193,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 429,
+          "response_tokens": 1583,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 433,
+          "response_tokens": 450,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 593,
+          "response_tokens": 226,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 369,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "xrd_reference_sticks",
+      "prompt": "用 prepared/scan.csv 的第 2、3 列画双样品 A、B 的 Fig1a XRD 错位谱。在下方加 prepared/card.csv 的 JCPDS 参考条码轨，标为 JCPDS。在 B 实测曲线 20° 和 30° 两个峰用 peak_callout 标 (110) 和 (220)，卡片不计入实验。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_rules_catalog",
+        "sciplot_rules_catalog",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 140112,
+          "cached_input_tokens": 125175,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 793,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "measurements_only",
+        "missing_column"
+      ],
+      "payload_tokens": 8793,
+      "latency_ms": 39502.854,
+      "trace_sha256": "141c04e75c4a076cd3ee8809a7bfdac533f9afaf0ff4b80731bf76820ec91609",
+      "request_tokens": 3772,
+      "response_tokens": 5021,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 433,
+          "response_tokens": 193,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 433,
+          "response_tokens": 1328,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 444,
+          "response_tokens": 577,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 441,
+          "response_tokens": 551,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 436,
+          "response_tokens": 213,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_rules_catalog",
+          "request_tokens": 432,
+          "response_tokens": 1583,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 721,
+          "response_tokens": 215,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 432,
+          "response_tokens": 361,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "cross_panel_scale_lock",
+      "prompt": "先为 Fig2a 和 Fig2b 主视图建立自动联合纵轴标度组。采纳后再用 prepared/retest.csv 的时间、信号两列（标签 Signal）通过 revise 换入 Fig2b，确认 Fig2a 一并联动，保留其数据。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_table_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 4,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 211845,
+          "cached_input_tokens": 194924,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1021,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "facts": {
+        "domain": [
+          -5.0,
+          60.0
+        ],
+        "ticks": [
+          0.0,
+          10,
+          20,
+          30,
+          40,
+          50,
+          60.0
+        ]
+      },
+      "proposal_attempts": [
+        true,
+        true
+      ],
+      "events": [
+        "group_linked",
+        "linked_scale_sync"
+      ],
+      "payload_tokens": 17405,
+      "latency_ms": 50936.588,
+      "trace_sha256": "c4c5a6a841094aceba20b9ba7a762034f88fb81b9f811685f89e1b22cadf71d9",
+      "request_tokens": 6574,
+      "response_tokens": 10831,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 436,
+          "response_tokens": 326,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 443,
+          "response_tokens": 1803,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 474,
+          "response_tokens": 665,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 473,
+          "response_tokens": 675,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 545,
+          "response_tokens": 276,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 438,
+          "response_tokens": 1801,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_impact",
+          "request_tokens": 447,
+          "response_tokens": 123,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 450,
+          "response_tokens": 406,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 470,
+          "response_tokens": 674,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 472,
+          "response_tokens": 674,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 537,
+          "response_tokens": 269,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 442,
+          "response_tokens": 1797,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 474,
+          "response_tokens": 671,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 473,
+          "response_tokens": 671,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "illustrator_live_link",
+      "prompt": "查看 Fig1a，仅将样品 A 的曲线线宽改为 1.65 pt，保持其余样式和数据。审定后由审阅者检查 Illustrator 的 PDF 和 SVG 链接更新与手改保护。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "turns": 1,
+      "host_usage": [
+        {
+          "input_tokens": 139511,
+          "cached_input_tokens": 124783,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 483,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true
+      ],
+      "events": [
+        "protected_svg"
+      ],
+      "payload_tokens": 4481,
+      "latency_ms": 34683.116,
+      "trace_sha256": "9a031bb806112307e473202b5bdf1332733c18dbe090557562b2900163e10fa0",
+      "request_tokens": 2294,
+      "response_tokens": 2187,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 434,
+          "response_tokens": 374,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 448,
+          "response_tokens": 238,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_panel_inspect",
+          "request_tokens": 444,
+          "response_tokens": 595,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 534,
+          "response_tokens": 432,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 434,
+          "response_tokens": 548,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "rebuttal_milestone_diff",
+      "prompt": "一投已封存为 R0。用 prepared/revised.csv 和 prepared/values.csv 替换主图 Fig1a 为 Strength 均值与样本 SD 柱图（Control、Foam、新增对照 Blank）。再用 prepared/check.csv 两列时间与电压在已有回复组 Reply 新建回复图 FigR1。采纳后查整稿账本，以 Control 为基线提取相对 R0 的样品与数值变化，交审阅者导出回复包并对比主图。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_manuscript_ledger"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "turns": 1,
+      "facts": {
+        "added": "Blank",
+        "Foam_mean": [
+          12,
+          15
+        ]
+      },
+      "host_usage": [
+        {
+          "input_tokens": 167240,
+          "cached_input_tokens": 150025,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1147,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "proposal_attempts": [
+        true,
+        true
+      ],
+      "events": [
+        "ledger_read",
+        "main_replaced",
+        "r0_diff",
+        "rebuttal_isolated",
+        "reply_created"
+      ],
+      "payload_tokens": 18157,
+      "latency_ms": 47820.746,
+      "trace_sha256": "c5170ab27b7a9d35e19f5541f64e213c3edc950d6e67b37bd4ec69e0c07cdadf",
+      "request_tokens": 5134,
+      "response_tokens": 13023,
+      "exchanges": [
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 309,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 427,
+          "response_tokens": 1844,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_impact",
+          "request_tokens": 432,
+          "response_tokens": 139,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 431,
+          "response_tokens": 484,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 434,
+          "response_tokens": 393,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_table_inspect",
+          "request_tokens": 438,
+          "response_tokens": 412,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 670,
+          "response_tokens": 221,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 430,
+          "response_tokens": 2169,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_propose",
+          "request_tokens": 581,
+          "response_tokens": 200,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_study_brief",
+          "request_tokens": 425,
+          "response_tokens": 2293,
+          "ok": true
+        },
+        {
+          "turn": 1,
+          "tool": "sciplot_manuscript_ledger",
+          "request_tokens": 439,
+          "response_tokens": 4559,
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "mode": "codex",
+  "client": "codex exec",
+  "codex_version": "codex-cli 0.180.0-alpha.5.1",
+  "host_usage_totals": {
+    "input_tokens": 2606209,
+    "cached_input_tokens": 2302666,
+    "output_tokens": 12486
+  },
+  "finished_at": "2026-12-26T19:24:03.874321+00:00",
+  "request_tokens": 60923,
+  "response_tokens": 80569,
+  "verified_tool_calls": 131,
+  "tool_errors": 1,
+  "host_turns": 20,
+  "first_pass_without_tool_errors": 19,
+  "previous_runs": [
+    {
+      "completion_rate": 0.8,
+      "first_pass_rate": 0.65,
+      "mean_correction_turns": 0.4,
+      "unintended_change_rate": 0.0,
+      "local_tasks": 9,
+      "token_and_latency_budget": {
+        "payload_tokens": 229793,
+        "median_latency_ms": 32831.228,
+        "base_payload_tokens": 76266,
+        "encoding": "o200k_base"
+      },
+      "passed": false,
+      "tasks": [
+        {
+          "case": "sheets",
+          "prompt": "预检 prepared/test.xlsx 每一页，只用单位符合拉伸曲线的工作表建 Fig1a。不要换算。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 1,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 95724,
+              "cached_input_tokens": 82111,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 531,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "Run-2",
+            "inventory",
+            "unit_conflict"
+          ],
+          "payload_tokens": 4523,
+          "latency_ms": 31812.09,
+          "trace_sha256": "325ab9159f38d4ee4e8376657431f37ff7058c2d142f67be06d4d5fd052d0f32",
+          "request_tokens": 2799,
+          "response_tokens": 1724,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 436,
+              "response_tokens": 193,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 449,
+              "response_tokens": 126,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 437,
+              "response_tokens": 213,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 459,
+              "response_tokens": 505,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 460,
+              "response_tokens": 466,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 558,
+              "response_tokens": 221,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "pin",
+          "prompt": "按工作台 Pin 把 Fig1a 插图左移 2 mm，柱宽改为 0.055，误差棒改黑。主图不能变。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 95672,
+              "cached_input_tokens": 81769,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 497,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "left_2mm",
+            "pin"
+          ],
+          "payload_tokens": 3673,
+          "latency_ms": 30625.375,
+          "trace_sha256": "4b93c8a6bc6ee66afa9247f5e3941eb96678b0f89981b63c989b1f7d00c0461c",
+          "request_tokens": 1493,
+          "response_tokens": 2180,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 430,
+              "response_tokens": 1017,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 447,
+              "response_tokens": 340,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 616,
+              "response_tokens": 823,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "toughness",
+          "prompt": "在 Fig1a 拉伸主图右上角加韧性统计插图，用 prepared/summary.csv 与 prepared/raw.csv 的 A、B，沿用主图颜色。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            false,
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "tool_errors": [
+            {
+              "tool": "study_propose",
+              "call": 7,
+              "message": "ValueError: Native audit or layout check failed: passed, [{'code': 'axis_label_clipping', 'semantic_id': 'axis:tough:x', 'bounds_mm': [119.31434678819443, 42.233142361111106, 8.371306423611111, 2.75828125], 'allowed_bounds_mm': [92.0, 7.0, 52, 36]}]"
+            }
+          ],
+          "host_usage": [
+            {
+              "input_tokens": 143187,
+              "cached_input_tokens": 126613,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 810,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            false,
+            true
+          ],
+          "events": [],
+          "payload_tokens": 11767,
+          "latency_ms": 41661.774,
+          "trace_sha256": "3ecd0e670c29509bead25772c291bc69b1e576463d42669d424094f80a2d8161",
+          "request_tokens": 4143,
+          "response_tokens": 7624,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 442,
+              "response_tokens": 384,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 450,
+              "response_tokens": 681,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 448,
+              "response_tokens": 510,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 453,
+              "response_tokens": 395,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 446,
+              "response_tokens": 1583,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 450,
+              "response_tokens": 2073,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 725,
+              "response_tokens": 1125,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 729,
+              "response_tokens": 873,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "annotations",
+          "prompt": "已复核显著性，把柱图括号从 * 改为 **，主图峰值箭头的文字移至 (3, 88)，箭头端点不动。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 93809,
+              "cached_input_tokens": 80559,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 432,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [],
+          "payload_tokens": 2735,
+          "latency_ms": 27863.087,
+          "trace_sha256": "4496ba807f01febc33c935ea533e40a7754d50984db49024a330dce78ae2dae8",
+          "request_tokens": 1453,
+          "response_tokens": 1282,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 435,
+              "response_tokens": 498,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 443,
+              "response_tokens": 278,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 575,
+              "response_tokens": 506,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "review",
+          "prompt": "曲线表 curves 已更新，查影响并刷新。统计表 stats 已由实验员独立复核，完成关联统计复核并确认没有漂移。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_study_impact",
+            "sciplot_table_inspect",
+            "sciplot_study_impact",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_manuscript_ledger",
+            "sciplot_manuscript_ledger",
+            "sciplot_study_brief",
+            "sciplot_study_impact",
+            "sciplot_study_impact",
+            "sciplot_study_rebuild",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_manuscript_ledger",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_study_impact",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_manuscript_ledger",
+            "sciplot_study_rebuild"
+          ],
+          "attempts": [
+            false,
+            false,
+            false
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 2,
+          "local": false,
+          "completed": false,
+          "turns": 3,
+          "host_usage": [
+            {
+              "input_tokens": 162304,
+              "cached_input_tokens": 146533,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 750,
+              "reasoning_output_tokens": 0
+            },
+            {
+              "input_tokens": 98250,
+              "cached_input_tokens": 80575,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 409,
+              "reasoning_output_tokens": 0
+            },
+            {
+              "input_tokens": 144507,
+              "cached_input_tokens": 126515,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 495,
+              "reasoning_output_tokens": 15
+            }
+          ],
+          "feedback": [
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。"
+          ],
+          "failure": "ValueError: Codex exhausted review turns.",
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "current",
+            "impact",
+            "prepared_changed"
+          ],
+          "payload_tokens": 33462,
+          "latency_ms": 97612.61,
+          "trace_sha256": "870fa08330d7d703e021febac0d31decf78245a61ba063d7bffdf9b559b1c65b",
+          "request_tokens": 11105,
+          "response_tokens": 22357,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 422,
+              "response_tokens": 723,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 430,
+              "response_tokens": 123,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 430,
+              "response_tokens": 410,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 431,
+              "response_tokens": 109,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 424,
+              "response_tokens": 398,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 579,
+              "response_tokens": 392,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 423,
+              "response_tokens": 487,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 462,
+              "response_tokens": 2874,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 465,
+              "response_tokens": 2874,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 443,
+              "response_tokens": 487,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 448,
+              "response_tokens": 123,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 451,
+              "response_tokens": 109,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_rebuild",
+              "request_tokens": 449,
+              "response_tokens": 38,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 449,
+              "response_tokens": 410,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 448,
+              "response_tokens": 398,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 447,
+              "response_tokens": 2365,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 446,
+              "response_tokens": 3088,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 432,
+              "response_tokens": 487,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 433,
+              "response_tokens": 123,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 427,
+              "response_tokens": 40,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 435,
+              "response_tokens": 3088,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 435,
+              "response_tokens": 410,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 433,
+              "response_tokens": 398,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 429,
+              "response_tokens": 2365,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_rebuild",
+              "request_tokens": 434,
+              "response_tokens": 38,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "cycles",
+          "prompt": "预检 prepared/cycle.csv，确认往返次数，按原始顺序绘制 Fig1a 拉伸曲线，不得排序或去重。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 1,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 94668,
+              "cached_input_tokens": 81585,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 456,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "two_turns"
+          ],
+          "payload_tokens": 2235,
+          "latency_ms": 28158.16,
+          "trace_sha256": "634e91c06fd1d4ffce4e8bdbfe9d15e17355178ae7cb0bbe609412836f0d2e41",
+          "request_tokens": 1405,
+          "response_tokens": 830,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 426,
+              "response_tokens": 194,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 436,
+              "response_tokens": 434,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 543,
+              "response_tokens": 202,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "axes",
+          "prompt": "查看 Fig1a，仅将主图横轴范围改为 0 到 12 秒，每 3 秒一个主刻度。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 93568,
+              "cached_input_tokens": 80359,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 439,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [],
+          "payload_tokens": 2592,
+          "latency_ms": 30021.517,
+          "trace_sha256": "b4e5d06a54eed5b00df76a27a3caea90264a17057eeac97179b3a092638fdf7b",
+          "request_tokens": 1437,
+          "response_tokens": 1155,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 439,
+              "response_tokens": 372,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 448,
+              "response_tokens": 283,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 550,
+              "response_tokens": 500,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "pair",
+          "prompt": "核对 Fig1a、Fig1b 的样品，一次提案将两张图的两条曲线线宽都设为 1.25 pt。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_manuscript_ledger",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 2,
+          "audited_panels": 2,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 113738,
+              "cached_input_tokens": 100127,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 526,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [],
+          "payload_tokens": 6232,
+          "latency_ms": 32052.362,
+          "trace_sha256": "53dbfc4d1f8c7a10c49c3fc1f7c9c011581fa28978f73df322d0fd076e2e9923",
+          "request_tokens": 2281,
+          "response_tokens": 3951,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 425,
+              "response_tokens": 477,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 437,
+              "response_tokens": 236,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 438,
+              "response_tokens": 236,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 425,
+              "response_tokens": 2277,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 556,
+              "response_tokens": 725,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "calibration",
+          "prompt": "先检查 prepared/cal.csv，把校准线作为独立层 calibration 加入 Fig1a，原曲线全部保留。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            false,
+            false,
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "tool_errors": [
+            {
+              "tool": "study_propose",
+              "call": 4,
+              "message": "Address a view for an insertion."
+            },
+            {
+              "tool": "study_propose",
+              "call": 5,
+              "message": "cannot use 'list' as a set element (unhashable type: 'list')"
+            }
+          ],
+          "host_usage": [
+            {
+              "input_tokens": 138065,
+              "cached_input_tokens": 123929,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 587,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            false,
+            false,
+            true
+          ],
+          "events": [],
+          "payload_tokens": 5074,
+          "latency_ms": 33423.138,
+          "trace_sha256": "be54797501dd01cdffa4f135f64c66d4ad5a695c6c397efe2736c80f152e06e4",
+          "request_tokens": 3139,
+          "response_tokens": 1935,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 428,
+              "response_tokens": 374,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 437,
+              "response_tokens": 409,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 436,
+              "response_tokens": 595,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 604,
+              "response_tokens": 68,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 621,
+              "response_tokens": 90,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 613,
+              "response_tokens": 399,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "remove",
+          "prompt": "Fig1a 不再展示统计插图，仅删除该视图，保留主图和图例。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 115089,
+              "cached_input_tokens": 101177,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 406,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [],
+          "payload_tokens": 3973,
+          "latency_ms": 28046.095,
+          "trace_sha256": "f2f1617af0153374860c441c64d508fa8fc3059a2c7ffbc7e9bcb7c1e595e0e0",
+          "request_tokens": 1761,
+          "response_tokens": 2212,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 414,
+              "response_tokens": 474,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 429,
+              "response_tokens": 396,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 504,
+              "response_tokens": 700,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 414,
+              "response_tokens": 642,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "derivation_audit",
+          "prompt": "复核 raw/ 六根发泡拉伸试样和 scripts/strength.py 生成的 prepared/strength.csv、values.csv 及旁证。按 slip 标志剔除打滑试样，登记脚本和原件，预检汇总表，用 Foam 的均值与样本 SD 及有效试样建 Fig1a，采纳后核查柱的试样卡。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_register",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_app",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_app",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_app",
+            "sciplot_panel_inspect"
+          ],
+          "attempts": [
+            false,
+            false,
+            false
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 1,
+          "local": false,
+          "completed": false,
+          "turns": 3,
+          "host_usage": [
+            {
+              "input_tokens": 173456,
+              "cached_input_tokens": 156059,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 884,
+              "reasoning_output_tokens": 0
+            },
+            {
+              "input_tokens": 102695,
+              "cached_input_tokens": 86537,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 559,
+              "reasoning_output_tokens": 28
+            },
+            {
+              "input_tokens": 125578,
+              "cached_input_tokens": 109152,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 496,
+              "reasoning_output_tokens": 8
+            }
+          ],
+          "feedback": [
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。"
+          ],
+          "failure": "ValueError: Codex exhausted review turns.",
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "card",
+            "registered",
+            "strength_table"
+          ],
+          "payload_tokens": 19412,
+          "latency_ms": 103860.301,
+          "trace_sha256": "f805c756afec964170e41c4766d0cab9326e46208d9cf9fb8930a2e2ad9f4c07",
+          "request_tokens": 8825,
+          "response_tokens": 10587,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 440,
+              "response_tokens": 193,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 447,
+              "response_tokens": 40,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 450,
+              "response_tokens": 495,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 449,
+              "response_tokens": 394,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_register",
+              "request_tokens": 609,
+              "response_tokens": 1215,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 654,
+              "response_tokens": 208,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 442,
+              "response_tokens": 306,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_app",
+              "request_tokens": 464,
+              "response_tokens": 815,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 436,
+              "response_tokens": 306,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 443,
+              "response_tokens": 1216,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 443,
+              "response_tokens": 495,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 444,
+              "response_tokens": 394,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_app",
+              "request_tokens": 459,
+              "response_tokens": 815,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 441,
+              "response_tokens": 306,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 438,
+              "response_tokens": 1216,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 435,
+              "response_tokens": 495,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 436,
+              "response_tokens": 394,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_app",
+              "request_tokens": 449,
+              "response_tokens": 815,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 446,
+              "response_tokens": 469,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "clone_cross_study",
+          "prompt": "用 Historical 课题的 Fig1a 拉伸双视图配方克隆 Fig1a，换成发泡样品 prepared/foam.csv 的 A、B 两列和 summary.csv、raw.csv 韧性数据，保留右上插图，适配 Nature 88 mm 单栏。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_recipe",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_panel_recipe",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_panel_recipe",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_brief"
+          ],
+          "attempts": [
+            false,
+            false,
+            false
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 0,
+          "local": false,
+          "completed": false,
+          "turns": 3,
+          "tool_errors": [
+            {
+              "tool": "study_propose",
+              "call": 6,
+              "message": "Missing field or identifier: 'marker'"
+            },
+            {
+              "tool": "study_propose",
+              "call": 15,
+              "message": "Missing field or identifier: 'marker'"
+            },
+            {
+              "tool": "study_propose",
+              "call": 16,
+              "message": "ValueError: Native audit or layout check failed: passed, [{'code': 'axis_label_clipping', 'semantic_id': 'axis:bar:y', 'bounds_mm': [54.497599826388885, 5.503255208333336, 2.758281250000008, 21.993489583333332], 'allowed_bounds_mm': [51.0, 8.0, 30, 17]}]"
+            },
+            {
+              "tool": "study_propose",
+              "call": 25,
+              "message": "Missing field or identifier: 'marker'"
+            }
+          ],
+          "host_usage": [
+            {
+              "input_tokens": 180881,
+              "cached_input_tokens": 165366,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 816,
+              "reasoning_output_tokens": 16
+            },
+            {
+              "input_tokens": 170440,
+              "cached_input_tokens": 153312,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 910,
+              "reasoning_output_tokens": 16
+            },
+            {
+              "input_tokens": 164174,
+              "cached_input_tokens": 148165,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 1027,
+              "reasoning_output_tokens": 19
+            }
+          ],
+          "feedback": [
+            "提案与科研指令不符，请复核目标、原始数据和预检结果。",
+            "提案与科研指令不符，请复核目标、原始数据和预检结果。",
+            "提案与科研指令不符，请复核目标、原始数据和预检结果。"
+          ],
+          "failure": "ValueError: Codex exhausted review turns.",
+          "proposal_attempts": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "events": [
+            "ambiguous_column",
+            "recipe",
+            "rejected"
+          ],
+          "payload_tokens": 31011,
+          "latency_ms": 131937.529,
+          "trace_sha256": "06a88a15c71a295ea4db38738803ae94e527b8cd9087c9dcc6b32f08e8f1bb27",
+          "request_tokens": 14003,
+          "response_tokens": 17008,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 425,
+              "response_tokens": 194,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_recipe",
+              "request_tokens": 429,
+              "response_tokens": 2306,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 434,
+              "response_tokens": 539,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 426,
+              "response_tokens": 508,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 430,
+              "response_tokens": 399,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 718,
+              "response_tokens": 70,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 707,
+              "response_tokens": 214,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 420,
+              "response_tokens": 358,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 435,
+              "response_tokens": 245,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_panel_recipe",
+              "request_tokens": 442,
+              "response_tokens": 2306,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 451,
+              "response_tokens": 539,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 439,
+              "response_tokens": 508,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 437,
+              "response_tokens": 399,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 441,
+              "response_tokens": 1392,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 787,
+              "response_tokens": 70,
+              "ok": false
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 771,
+              "response_tokens": 1129,
+              "ok": false
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 775,
+              "response_tokens": 236,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 434,
+              "response_tokens": 427,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 429,
+              "response_tokens": 245,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_panel_recipe",
+              "request_tokens": 438,
+              "response_tokens": 2306,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 440,
+              "response_tokens": 539,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 431,
+              "response_tokens": 508,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 429,
+              "response_tokens": 399,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 439,
+              "response_tokens": 439,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 789,
+              "response_tokens": 70,
+              "ok": false
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 780,
+              "response_tokens": 234,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 427,
+              "response_tokens": 429,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "custom_domain_offline",
+          "prompt": "用 domain_save 保存电池脉冲实验新领域，定义 Pulse duration (ms) 和应力曲线规则 cell_pulse，按 prepared/cell.csv 建折线 Fig1a。采纳后实验室领域包将移走，届时离线将曲线线宽调至 1.3 pt。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_rules_catalog",
+            "sciplot_domain_save",
+            "sciplot_table_inspect",
+            "sciplot_domain_save",
+            "sciplot_rules_catalog",
+            "sciplot_study_propose",
+            "sciplot_domain_save",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_study_propose",
+            "sciplot_domain_save",
+            "sciplot_domain_save",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_rules_catalog",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_table_inspect",
+            "sciplot_panel_recipe",
+            "sciplot_study_brief",
+            "sciplot_manuscript_ledger",
+            "sciplot_panel_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_panel_recipe",
+            "sciplot_rules_catalog",
+            "sciplot_manuscript_ledger",
+            "sciplot_study_impact",
+            "sciplot_study_brief"
+          ],
+          "attempts": [
+            false,
+            false,
+            false
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 2,
+          "local": false,
+          "completed": false,
+          "turns": 3,
+          "tool_errors": [
+            {
+              "tool": "domain_save",
+              "call": 7,
+              "message": "Domain already exists. Use a distinct ID."
+            },
+            {
+              "tool": "study_propose",
+              "call": 9,
+              "message": "Explicit quantity cell_stress conflicts with the submitted header Stress."
+            },
+            {
+              "tool": "domain_save",
+              "call": 10,
+              "message": "Domain cell_pulse_experiment overlaps another pack."
+            },
+            {
+              "tool": "study_propose",
+              "call": 11,
+              "message": "cell_pulse requires y from ['cell_stress'], received 'stress'."
+            },
+            {
+              "tool": "study_propose",
+              "call": 13,
+              "message": "cell_pulse requires y from ['cell_stress'], received 'stress'."
+            },
+            {
+              "tool": "study_propose",
+              "call": 14,
+              "message": "Unsupported fields: mappings"
+            },
+            {
+              "tool": "study_propose",
+              "call": 15,
+              "message": "Use one stick mark for a spectrum card."
+            },
+            {
+              "tool": "domain_save",
+              "call": 16,
+              "message": "Invalid domain at $.rules.cell_pulse_stress: Additional properties are not allowed ('aliases' was unexpected)"
+            }
+          ],
+          "host_usage": [
+            {
+              "input_tokens": 546775,
+              "cached_input_tokens": 527976,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 2172,
+              "reasoning_output_tokens": 202
+            },
+            {
+              "input_tokens": 162209,
+              "cached_input_tokens": 145791,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 604,
+              "reasoning_output_tokens": 29
+            },
+            {
+              "input_tokens": 157729,
+              "cached_input_tokens": 142645,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 559,
+              "reasoning_output_tokens": 28
+            }
+          ],
+          "feedback": [
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。",
+            "请重新查询当前课题，核对原始要求、未完成的操作和所需答复。"
+          ],
+          "failure": "ValueError: Codex exhausted review turns.",
+          "proposal_attempts": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "events": [
+            "domain_saved",
+            "offline",
+            "quantity_conflict"
+          ],
+          "payload_tokens": 36611,
+          "latency_ms": 167786.601,
+          "trace_sha256": "f8f358482d9b89c9c3fac5985a1c3cd666b01830b1cfa5ec44bec34f503af62d",
+          "request_tokens": 20048,
+          "response_tokens": 16563,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 434,
+              "response_tokens": 192,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 439,
+              "response_tokens": 335,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 440,
+              "response_tokens": 213,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 440,
+              "response_tokens": 1212,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_domain_save",
+              "request_tokens": 503,
+              "response_tokens": 131,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 447,
+              "response_tokens": 449,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_domain_save",
+              "request_tokens": 477,
+              "response_tokens": 72,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 439,
+              "response_tokens": 211,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 546,
+              "response_tokens": 78,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_domain_save",
+              "request_tokens": 490,
+              "response_tokens": 74,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 542,
+              "response_tokens": 84,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 435,
+              "response_tokens": 1316,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 535,
+              "response_tokens": 84,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 555,
+              "response_tokens": 62,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 519,
+              "response_tokens": 72,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_domain_save",
+              "request_tokens": 494,
+              "response_tokens": 99,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_domain_save",
+              "request_tokens": 480,
+              "response_tokens": 139,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 448,
+              "response_tokens": 457,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 446,
+              "response_tokens": 425,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 554,
+              "response_tokens": 218,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 438,
+              "response_tokens": 305,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 441,
+              "response_tokens": 28,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 448,
+              "response_tokens": 164,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 530,
+              "response_tokens": 351,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 438,
+              "response_tokens": 293,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 473,
+              "response_tokens": 272,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 425,
+              "response_tokens": 293,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 420,
+              "response_tokens": 1572,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 427,
+              "response_tokens": 584,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 425,
+              "response_tokens": 28,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 424,
+              "response_tokens": 335,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_panel_recipe",
+              "request_tokens": 422,
+              "response_tokens": 884,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 419,
+              "response_tokens": 40,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 416,
+              "response_tokens": 591,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 452,
+              "response_tokens": 459,
+              "ok": true
+            },
+            {
+              "turn": 2,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 427,
+              "response_tokens": 236,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 414,
+              "response_tokens": 293,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 418,
+              "response_tokens": 1572,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 446,
+              "response_tokens": 682,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_panel_recipe",
+              "request_tokens": 419,
+              "response_tokens": 884,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 418,
+              "response_tokens": 28,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 415,
+              "response_tokens": 591,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 416,
+              "response_tokens": 115,
+              "ok": true
+            },
+            {
+              "turn": 3,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 414,
+              "response_tokens": 40,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "batch_pin_queue",
+          "prompt": "查看全稿待修的五条 Pin，一次提案完成 Fig1a、Fig1b 和 Fig2a 的全部批注，保留所有未标注内容。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_brief"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 3,
+          "audited_panels": 3,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 139846,
+              "cached_input_tokens": 124419,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 817,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "five_pins",
+            "left_2mm",
+            "pin"
+          ],
+          "payload_tokens": 9966,
+          "latency_ms": 40853.993,
+          "trace_sha256": "df4060e6b1a50c6c6bd668ec56437f95943ce383bde82a19536aa2245ffb00d4",
+          "request_tokens": 2083,
+          "response_tokens": 7883,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 441,
+              "response_tokens": 2310,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 443,
+              "response_tokens": 1903,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 758,
+              "response_tokens": 1168,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 441,
+              "response_tokens": 2502,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "ledger_fact_check",
+          "prompt": "Fig1b 与 Fig2a 互换且补实验已刷新。查整稿账本，以 Control 为基线核对各图均值增减百分比、SD 或 SEM、改名和本轮受影响分图，不改工程。以 notifications/answer 返回 comparisons（各图的 error、pct）、impacted（图名列表）和 renamed（原图名映射至新图名）。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_manuscript_ledger"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 0,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 76516,
+              "cached_input_tokens": 61599,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 247,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "facts": {
+            "comparisons": {
+              "Fig1b": {
+                "error": "SEM",
+                "pct": -20
+              },
+              "Fig2a": {
+                "error": "SD",
+                "pct": 50
+              }
+            },
+            "impacted": [
+              "Fig2a"
+            ],
+            "renamed": {
+              "Fig1b": "Fig2a",
+              "Fig2a": "Fig1b"
+            }
+          },
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "ledger_checked",
+            "ledger_read"
+          ],
+          "payload_tokens": 4605,
+          "latency_ms": 22824.97,
+          "trace_sha256": "0a6e2cc23fce122d210de3c2ac73ff300a98984cafea28981932e92c0ecda551",
+          "request_tokens": 842,
+          "response_tokens": 3763,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 422,
+              "response_tokens": 565,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 420,
+              "response_tokens": 3198,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "arrhenius_top_axis",
+          "prompt": "用 prepared/conductivity.csv 的阿伦尼乌斯电导率数据画 Fig1a，底轴保留 1000/T (K⁻¹)，用双射顶轴显示摄氏温度，标出 25、50、100、150 °C，不新增测量列。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 1,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 95204,
+              "cached_input_tokens": 81401,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 477,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "facts": {
+            "axis_id": "axis:main:top",
+            "ticks": 4,
+            "max_relative_error": 0.0
+          },
+          "proposal_attempts": [
+            true
+          ],
+          "events": [],
+          "payload_tokens": 4244,
+          "latency_ms": 30463.557,
+          "trace_sha256": "a7774f1d294e116dd224cac9719d91c3ead2c729021cf98a3c6dc12660f93577",
+          "request_tokens": 1919,
+          "response_tokens": 2325,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 437,
+              "response_tokens": 193,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 441,
+              "response_tokens": 350,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 442,
+              "response_tokens": 1583,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 599,
+              "response_tokens": 199,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "xrd_reference_sticks",
+          "prompt": "用 prepared/scan.csv 的第 2、3 列画双样品 A、B 的 Fig1a XRD 错位谱。在下方加 prepared/card.csv 的 JCPDS 参考条码轨，标为 JCPDS。在 B 实测曲线 20° 和 30° 两个峰用 peak_callout 标 (110) 和 (220)，卡片不计入实验。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_rules_catalog",
+            "sciplot_rules_catalog",
+            "sciplot_rules_catalog",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_propose"
+          ],
+          "attempts": [
+            false,
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 1,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "tool_errors": [
+            {
+              "tool": "study_propose",
+              "call": 9,
+              "message": "ValueError: Native audit or layout check failed: passed, [{'code': 'spectral_clearance', 'semantic_id': 'decoration:main:peak30', 'other_id': 'layer:main:B:line:0', 'gap_mm': 1.050256, 'threshold_mm': 1.5, 'deficit_mm': 0.449744}, {'code': 'spectral_clearance', 'semantic_id': 'decoration:main:peak20', 'other_id': 'layer:main:B:line:0', 'gap_mm': 1.050256, 'threshold_mm': 1.5, 'deficit_mm': 0.449744}]"
+            }
+          ],
+          "host_usage": [
+            {
+              "input_tokens": 135894,
+              "cached_input_tokens": 121237,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 818,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            false,
+            true
+          ],
+          "events": [
+            "measurements_only",
+            "missing_column"
+          ],
+          "payload_tokens": 10341,
+          "latency_ms": 40247.702,
+          "trace_sha256": "1d920c31a16b0de8dd1eb57e3dc8ab5a2f80ce2d83fc964b4b25d951e216e2e1",
+          "request_tokens": 4835,
+          "response_tokens": 5506,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 420,
+              "response_tokens": 193,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 429,
+              "response_tokens": 577,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 429,
+              "response_tokens": 551,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 420,
+              "response_tokens": 213,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 423,
+              "response_tokens": 213,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_rules_catalog",
+              "request_tokens": 421,
+              "response_tokens": 1583,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 425,
+              "response_tokens": 433,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 419,
+              "response_tokens": 413,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 721,
+              "response_tokens": 1118,
+              "ok": false
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 728,
+              "response_tokens": 212,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "cross_panel_scale_lock",
+          "prompt": "先为 Fig2a 和 Fig2b 主视图建立自动联合纵轴标度组。采纳后再用 prepared/retest.csv 的时间、信号两列（标签 Signal）通过 revise 换入 Fig2b，确认 Fig2a 一并联动，保留其数据。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_table_inspect",
+            "sciplot_study_impact",
+            "sciplot_panel_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_panel_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_impact",
+            "sciplot_panel_inspect",
+            "sciplot_study_impact",
+            "sciplot_panel_inspect"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 4,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 187407,
+              "cached_input_tokens": 170752,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 927,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "facts": {
+            "domain": [
+              -5.0,
+              60.0
+            ],
+            "ticks": [
+              0.0,
+              10,
+              20,
+              30,
+              40,
+              50,
+              60.0
+            ]
+          },
+          "proposal_attempts": [
+            true,
+            true
+          ],
+          "events": [
+            "group_linked",
+            "linked_scale_sync"
+          ],
+          "payload_tokens": 13624,
+          "latency_ms": 45650.676,
+          "trace_sha256": "c32389839e8706bba8a9f713da78b07d217d8b5228c68771cda78d2fd799f32e",
+          "request_tokens": 7744,
+          "response_tokens": 5880,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 434,
+              "response_tokens": 1785,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 471,
+              "response_tokens": 315,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 469,
+              "response_tokens": 335,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 539,
+              "response_tokens": 272,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 429,
+              "response_tokens": 322,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 441,
+              "response_tokens": 406,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 435,
+              "response_tokens": 123,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 440,
+              "response_tokens": 238,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 441,
+              "response_tokens": 238,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 441,
+              "response_tokens": 167,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 527,
+              "response_tokens": 284,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 430,
+              "response_tokens": 320,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 470,
+              "response_tokens": 333,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 434,
+              "response_tokens": 123,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 467,
+              "response_tokens": 333,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 433,
+              "response_tokens": 115,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 443,
+              "response_tokens": 171,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "illustrator_live_link",
+          "prompt": "查看 Fig1a，仅将样品 A 的曲线线宽改为 1.65 pt，保持其余样式和数据。审定后由审阅者检查 Illustrator 的 PDF 和 SVG 链接更新与手改保护。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_panel_inspect",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_brief"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 1,
+          "audited_panels": 1,
+          "local": true,
+          "completed": true,
+          "turns": 1,
+          "host_usage": [
+            {
+              "input_tokens": 138532,
+              "cached_input_tokens": 123394,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 482,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true
+          ],
+          "events": [
+            "protected_svg"
+          ],
+          "payload_tokens": 5858,
+          "latency_ms": 32239.318,
+          "trace_sha256": "494fcf34e8848f98efa0127df6671ca603720deb29cf7fc8e645e2deaded4a13",
+          "request_tokens": 2158,
+          "response_tokens": 3700,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 409,
+              "response_tokens": 366,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_panel_inspect",
+              "request_tokens": 422,
+              "response_tokens": 299,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 412,
+              "response_tokens": 2053,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 503,
+              "response_tokens": 438,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 412,
+              "response_tokens": 544,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "case": "rebuttal_milestone_diff",
+          "prompt": "一投已封存为 R0。用 prepared/revised.csv 和 prepared/values.csv 替换主图 Fig1a 为 Strength 均值与样本 SD 柱图（Control、Foam、新增对照 Blank）。再用 prepared/check.csv 两列时间与电压在已有回复组 Reply 新建回复图 FigR1。采纳后查整稿账本，以 Control 为基线提取相对 R0 的样品与数值变化，交审阅者导出回复包并对比主图。",
+          "tools": [
+            "sciplot_study_brief",
+            "sciplot_study_brief",
+            "sciplot_study_impact",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_table_inspect",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_study_propose",
+            "sciplot_study_brief",
+            "sciplot_manuscript_ledger"
+          ],
+          "attempts": [
+            true
+          ],
+          "unexpected_drift": [],
+          "verified_reports": 0,
+          "audited_panels": 2,
+          "local": false,
+          "completed": true,
+          "turns": 1,
+          "facts": {
+            "added": "Blank",
+            "Foam_mean": [
+              12,
+              15
+            ]
+          },
+          "host_usage": [
+            {
+              "input_tokens": 188153,
+              "cached_input_tokens": 170484,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 1135,
+              "reasoning_output_tokens": 0
+            }
+          ],
+          "proposal_attempts": [
+            true,
+            true
+          ],
+          "events": [
+            "ledger_read",
+            "main_replaced",
+            "r0_diff",
+            "rebuttal_isolated",
+            "reply_created"
+          ],
+          "payload_tokens": 17855,
+          "latency_ms": 49862.215,
+          "trace_sha256": "4423e0cd0a2b0c5d0ef4dfa914d5bc5783acde3eef60575824754edbc2a92a42",
+          "request_tokens": 5080,
+          "response_tokens": 12775,
+          "exchanges": [
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 429,
+              "response_tokens": 312,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 430,
+              "response_tokens": 1850,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_impact",
+              "request_tokens": 429,
+              "response_tokens": 139,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 429,
+              "response_tokens": 484,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 429,
+              "response_tokens": 393,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_table_inspect",
+              "request_tokens": 433,
+              "response_tokens": 412,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 638,
+              "response_tokens": 207,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 426,
+              "response_tokens": 2034,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_propose",
+              "request_tokens": 577,
+              "response_tokens": 212,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_study_brief",
+              "request_tokens": 422,
+              "response_tokens": 2170,
+              "ok": true
+            },
+            {
+              "turn": 1,
+              "tool": "sciplot_manuscript_ledger",
+              "request_tokens": 438,
+              "response_tokens": 4562,
+              "ok": true
+            }
+          ]
+        }
+      ],
+      "mode": "codex",
+      "client": "codex exec",
+      "codex_version": "codex-cli 0.180.0-alpha.5.1",
+      "host_usage_totals": {
+        "input_tokens": 4134070,
+        "cached_input_tokens": 3700141,
+        "output_tokens": 19268
+      },
+      "finished_at": "2026-12-26T19:20:03.761668+00:00",
+      "request_tokens": 98553,
+      "response_tokens": 131240,
+      "verified_tool_calls": 209,
+      "tool_errors": 16,
+      "host_turns": 28,
+      "first_pass_without_tool_errors": 13
+    }
+  ],
+  "diagnostics": {
+    "completion_rate": 1,
+    "first_pass_rate": 1,
+    "mean_correction_turns": 0,
+    "unintended_change_rate": 0.0,
+    "local_tasks": 1,
+    "token_and_latency_budget": {
+      "payload_tokens": 23725,
+      "median_latency_ms": 38906.103,
+      "base_payload_tokens": 5231,
+      "encoding": "o200k_base"
+    },
+    "passed": false,
+    "tasks": [
+      {
+        "case": "toughness",
+        "prompt": "在 Fig1a 拉伸主图右上角加韧性统计插图，用 prepared/summary.csv 与 prepared/raw.csv 的 A、B，沿用主图颜色。",
+        "tools": [
+          "sciplot_study_brief",
+          "sciplot_panel_inspect",
+          "sciplot_table_inspect",
+          "sciplot_table_inspect",
+          "sciplot_study_propose"
+        ],
+        "attempts": [
+          true
+        ],
+        "unexpected_drift": [],
+        "verified_reports": 1,
+        "audited_panels": 1,
+        "local": true,
+        "completed": true,
+        "turns": 1,
+        "host_usage": [
+          {
+            "input_tokens": 100376,
+            "cached_input_tokens": 84739,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 654,
+            "reasoning_output_tokens": 0
+          }
+        ],
+        "proposal_attempts": [
+          true
+        ],
+        "events": [],
+        "payload_tokens": 5231,
+        "latency_ms": 32788.021,
+        "trace_sha256": "6bec54105f2b92c0f17a1b10344783b4afcf06f86fa67c0b26eb82161071b01e",
+        "request_tokens": 2379,
+        "response_tokens": 2852,
+        "exchanges": [
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 414,
+            "response_tokens": 368,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_panel_inspect",
+            "request_tokens": 421,
+            "response_tokens": 674,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 417,
+            "response_tokens": 510,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 418,
+            "response_tokens": 395,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_propose",
+            "request_tokens": 709,
+            "response_tokens": 905,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "case": "xrd_reference_sticks",
+        "prompt": "用 prepared/scan.csv 的第 2、3 列画双样品 A、B 的 Fig1a XRD 错位谱。在下方加 prepared/card.csv 的 JCPDS 参考条码轨，标为 JCPDS。在 B 实测曲线 20° 和 30° 两个峰用 peak_callout 标 (110) 和 (220)，卡片不计入实验。",
+        "tools": [
+          "sciplot_study_brief",
+          "sciplot_table_inspect",
+          "sciplot_table_inspect",
+          "sciplot_rules_catalog",
+          "sciplot_rules_catalog",
+          "sciplot_table_inspect",
+          "sciplot_table_inspect",
+          "sciplot_study_brief",
+          "sciplot_study_propose",
+          "sciplot_study_brief"
+        ],
+        "attempts": [
+          true
+        ],
+        "unexpected_drift": [],
+        "verified_reports": 0,
+        "audited_panels": 1,
+        "local": false,
+        "completed": true,
+        "turns": 1,
+        "host_usage": [
+          {
+            "input_tokens": 140386,
+            "cached_input_tokens": 125229,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 885,
+            "reasoning_output_tokens": 8
+          }
+        ],
+        "proposal_attempts": [
+          true
+        ],
+        "events": [
+          "measurements_only",
+          "missing_column"
+        ],
+        "payload_tokens": 10426,
+        "latency_ms": 42039.295,
+        "trace_sha256": "4be9040f21da1b1b67a59d08ef9c761542d6ff8032348a156fe53217457caf97",
+        "request_tokens": 4538,
+        "response_tokens": 5888,
+        "exchanges": [
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 420,
+            "response_tokens": 192,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 430,
+            "response_tokens": 577,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 428,
+            "response_tokens": 551,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_rules_catalog",
+            "request_tokens": 425,
+            "response_tokens": 213,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_rules_catalog",
+            "request_tokens": 423,
+            "response_tokens": 1583,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 427,
+            "response_tokens": 433,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 421,
+            "response_tokens": 413,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 424,
+            "response_tokens": 1324,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_propose",
+            "request_tokens": 714,
+            "response_tokens": 230,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 426,
+            "response_tokens": 372,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "case": "clone_cross_study",
+        "prompt": "用 Historical 课题的 Fig1a 拉伸双视图配方克隆 Fig1a，换成发泡样品 prepared/foam.csv 的 A、B 两列和 summary.csv、raw.csv 韧性数据，保留右上插图，适配 Nature 88 mm 单栏。",
+        "tools": [
+          "sciplot_study_brief",
+          "sciplot_panel_recipe",
+          "sciplot_table_inspect",
+          "sciplot_table_inspect",
+          "sciplot_table_inspect",
+          "sciplot_study_propose",
+          "sciplot_study_brief"
+        ],
+        "attempts": [
+          true
+        ],
+        "unexpected_drift": [],
+        "verified_reports": 0,
+        "audited_panels": 1,
+        "local": false,
+        "completed": true,
+        "turns": 1,
+        "host_usage": [
+          {
+            "input_tokens": 125916,
+            "cached_input_tokens": 109495,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 769,
+            "reasoning_output_tokens": 16
+          }
+        ],
+        "proposal_attempts": [
+          true
+        ],
+        "events": [
+          "ambiguous_column",
+          "recipe"
+        ],
+        "payload_tokens": 8068,
+        "latency_ms": 38906.103,
+        "trace_sha256": "77dc2098e06e7d1908362051e5a09672165afa328908501a846a6bf32ad6ef1a",
+        "request_tokens": 3435,
+        "response_tokens": 4633,
+        "exchanges": [
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 442,
+            "response_tokens": 192,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_panel_recipe",
+            "request_tokens": 450,
+            "response_tokens": 2306,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 458,
+            "response_tokens": 539,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 449,
+            "response_tokens": 508,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_table_inspect",
+            "request_tokens": 445,
+            "response_tokens": 399,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_propose",
+            "request_tokens": 743,
+            "response_tokens": 311,
+            "ok": true
+          },
+          {
+            "turn": 1,
+            "tool": "sciplot_study_brief",
+            "request_tokens": 448,
+            "response_tokens": 378,
+            "ok": true
+          }
+        ]
+      }
+    ],
+    "mode": "codex",
+    "client": "codex exec",
+    "codex_version": "codex-cli 0.180.0-alpha.5.1",
+    "host_usage_totals": {
+      "input_tokens": 366678,
+      "cached_input_tokens": 319463,
+      "output_tokens": 2308
+    },
+    "finished_at": "2026-12-26T19:25:04.993006+00:00",
+    "request_tokens": 10352,
+    "response_tokens": 13373,
+    "verified_tool_calls": 22,
+    "tool_errors": 0,
+    "host_turns": 3,
+    "first_pass_without_tool_errors": 3,
+    "scope": "Supplemental layout retest only. The CLI reserves passed for the full 20-task gate."
+  },
+  "analysis_by_case": {
+    "sheets": "逐页按拉伸规则预检。排除了应力列单位为秒的页，未作单位换算。",
+    "pin": "读 Pin 与图层样式后一次移动插图并改两组柱及误差棒，主图保持不变。",
+    "toughness": "初测插图横轴标题超出下边界，修复提示引导保留样品名并为轴文字留白。首轮全套复测又把 top-right 写为 upper-right，枚举提示后修正。",
+    "annotations": "按两个装饰地址分别更新括号与文字位置，箭头落点未动。",
+    "review": "初测在一次有效 refresh 中合并了上游和复核表，缺少独立待复核阶段，反复查询不能补回该证据。补充分步刷新、查 drift、单独复核及 rebuild 核对顺序。",
+    "cycles": "预检查到两次折返，回读七个原始横坐标保持行序。",
+    "axes": "按精确坐标轴地址改范围与主刻度，未动测量列。",
+    "pair": "查询两图样品及图层，合并提交四条曲线线宽修改。",
+    "calibration": "初测把 add_layer 的目标写在 view，随后把规则视图的 marks 写成数组。补充语义地址、绑定先后及单值线型说明，错误定位到 ops 下标。",
+    "remove": "读插图地址后按 remove_view 删除，复核主图、图例与绑定。",
+    "derivation_audit": "初测核验到了正确试样卡，但单一分类图使用 bar 视图名，原评分器按 main 寻址，仍计失败。补充主视图命名习惯，保留原核验条件。",
+    "clone_cross_study": "初测遗漏显式样品的 marker、color，期刊仅传到 paper_config，反复收窄插图又导致标题超界。说明继承样式与克隆图 overrides 的期刊、宽度位置。",
+    "custom_domain_offline": "初测为已识别的 Stress 另建同义量，保存后无法覆盖，退回通用规则无法通过离线核验。引导先查已有量和规则，只定义新量。",
+    "batch_pin_queue": "先看概况和跨图队列，再合并五条 Pin。核对未标注子树。",
+    "ledger_fact_check": "只读账本，核验交换图号、相对对照百分比、SD 与 SEM 和影响范围。",
+    "arrhenius_top_axis": "查规则与测量列，按主轴双射配置摄氏顶轴，原生回读四根刻度。",
+    "xrd_reference_sticks": "初测将峰标上移量压到 2 mm，两处实际净距约 1.050256 mm，低于 1.5 mm。补充默认偏移与冲突对说明。标准卡排除出实验工作簿。",
+    "cross_panel_scale_lock": "先建组再重测，前后检查两图轴与影响范围。验证同域、同刻度及联动图原测量列。",
+    "illustrator_live_link": "核对局部线宽、两个稳定路径和摘要，以外部改写 SVG 验证拒绝覆盖。",
+    "rebuttal_milestone_diff": "主图替换和回复分图创建分步审定。核验 R0 账本中新对照和均值变化，再实导比较校样并对读两份工作簿。"
+  },
+  "protocol": {
+    "data": "Synthetic only. Fresh isolated studies per run. No reference actions supplied to the model.",
+    "host": "Local codex exec, authenticated default model, read-only. No shell or other MCP servers. Up to three turns.",
+    "review": "Only the evaluator may accept or reject pending proposals. Dependent stages are reviewed separately in the same task.",
+    "metrics": "First pass requires completion, one host turn and attempts == [true]. proposal_attempts retains individual submissions and the ledger answer. Tool errors are counted separately.",
+    "evidence": "Recounted every compact tools/call params and complete result or error with o200k_base. SHA-256 records identify the private temporary JSONL traces. No host logs or local paths are published."
+  }
+}

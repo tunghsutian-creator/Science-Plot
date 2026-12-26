@@ -3,7 +3,7 @@
 
 ## 选规则与读表
 无参调用 `sciplot_rules_catalog` 可查看领域概览。传 domain 查包，query 支持 Raman、XPS、NMR、EIS、CV、GCD 和 BET 等关键词。XPS、NMR 横轴降序，Nyquist 的阻抗单位一致且固定等比例。循环加卸载、循环伏安、充放电和吸脱附表保留行序，series 或 mappings 可指定 cycle 和 branch 列，分支间不连线。相对压力必须在 0 到 1 之间。
-用户明确要求安装实验室包时才用 `sciplot_domain_save`。传入 domain，含唯一 domain_id、quantities 和 rules。物理量指定 label、内置 dimension 和规范 unit，规则指定 x、y，网格另给 z。文件保存在 `~/.sciplot/domains/`，使用过的包按 SHA-256 随工程冻结。
+用户明确要求安装实验室包时才用 `sciplot_domain_save`。传入 domain，含唯一 domain_id、quantities 和 rules。只为新物理量指定 label、内置 dimension 和规范 unit。表头已识别的量沿用 rules_catalog 中的 ID（如 Stress 用 stress），不要另起同义 ID。规则指定 x、y，网格另给 z。保存后不可覆盖，先确认全部标识。文件保存在 `~/.sciplot/domains/`，使用过的包按 SHA-256 随工程冻结。
 
 - 有专用测量规则时使用它。例如拉伸用 tensile_curve，广角衍射用 xrd_pattern。ordinary_xy 适合一般二维测量。物理量有歧义时核实试验类型。应力不能靠改标签换成另一种应力，频率与角频率须先换算。
 - 数值列给唯一表头或从零开始的列号。表头可附括号单位，Excel 明确 sheet。需要时指定 x_unit、y_unit、unit_row 和 sample_row。单位转换要同时处理区间和统计，保留脚本。
@@ -14,7 +14,7 @@
 {"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
 ```
 
-具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。paper.samples 提供颜色、点形和显示名。全稿复用 ID，区分样品与试样。
+具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。显式 paper.samples 每项必填 color 和 marker，可选 label。使用默认配色时可省略整个样品表。全稿复用 ID，区分样品与试样。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 
 ## 规格、领域与局部操作
@@ -22,7 +22,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
 
 ## 组合视图
-复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。每个绑定有独立 ID，给 source 或已核验的 table，二选一。需要时给 sheet、sample_id、specimen_id。
+复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。需要时给 sheet、sample_id、specimen_id。
 同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层写 layers，每项指定 binding_id、mappings 和 marks。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json
 {
@@ -38,13 +38,13 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 ```
 
 - 格子用 placement.row、column，均从零起算。grid 可设 row_weights、column_weights、gap_x_mm、gap_y_mm。stack.share 取 x 或 y，weights 控制净绘图区比例。axis_break 在一个视图内指明 axis、range 和可选 weights。
-- 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor、padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
+- 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor（top-right、top-left、bottom-right、bottom-left 或 auto）和 padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
 - `"share_scales":[{"axis":"x","views":["map","top"],"align":true}]` 对齐净轴框。相同物理量、单位、方向与范围方可共轴。热图与边际图共用空间轴，连续色阶可指定相同 color_scale_id。
 - 同图 samples 可设 legend_label、category_label、color、bar_fill。显式颜色优先，其余继承 paper.samples 或主题色板。shared_legend 在 anchor_view 指定角落 location 或占用独立 cell，order 每个样品恰好一次。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
 ## 统计与原始观测
-用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
+分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
 {
   "name":"Fig2b","panel_size":"90x55",
@@ -76,7 +76,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
   {"type":"bracket","x1":1,"x2":4,"y":8,"text":"***","tip_mm":1.1,"derived":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}
 ]}
 ```
-- 参考卡设 series_role=reference，从实验试样与 Source Data 排除。reference_tracks（或 reference_sticks）在主谱下共享 X，给绑定 ID 数组或含 source、x、y、label 的对象数组。独立条码 marks 用 {"type":"stick","base":0}。峰标 decoration 用 type=peak_callout、id、x、text、target_layer 或显示 y、guide=tick/drop_dashed/arrow、offset_mm=[右移,上移]。从显示曲线拾取，按 decoration:main:峰标ID 微调。
+- 参考卡设 series_role=reference，从实验试样与 Source Data 排除。reference_tracks（或 reference_sticks）在主谱下共享 X，给绑定 ID 数组或含 source、x、y、label 的对象数组。独立条码 marks 用 {"type":"stick","base":0}。峰标 decoration 用 type=peak_callout、id、x、text、target_layer 或显示 y、guide=tick/drop_dashed/arrow、offset_mm=[右移,上移]。先省略位移，使用默认 [0,3.5] mm 自动避让。按净距回执再调，不改峰位。从显示曲线拾取，按 decoration:main:峰标ID 微调。
 ## 特殊坐标与媒体
 - coordinate.kind=ternary 绑定 a、b、c，三者同单位、非负且和为正。给三项 labels。polar 绑定 theta、r，给 unit=deg 或 rad、radius，跨缝连接需明确 wrap 方向。radar 绑定 spoke、value 和有序 axes，逐轴指定单位、量程和优劣方向。兼容的分量尺度用 coordinate.scale_id 关联。
 - 在 assets 中声明 source、provenance 和可选 sha256。支持灰度或 RGB 的 PNG、JPEG、单页 TIFF，以及有 viewBox 的静态 SVG。避开外链、脚本、字体依赖和嵌套图像。
@@ -85,7 +85,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 
 ## 派生结果复核
 派生图层的 derived.inputs 写上游绑定 ID，method 写方法，params 写真实参数。用 visible=false 保留不直接展示的观测层。KDE、拟合、外部汇总和显著性结果要保留输入与输出证据。禁止把推导结果当成原始观测。
-遇到 statistics_pending，先按 issues 定位变化，再复算并用一次 revise 更新上游和结果绑定。保留原输入 ID 和单位。仅在确已核对时，按返回的装饰 ID 显式确认方法和参数。下例适用于已有 main 视图且第一项装饰是该括号的情形。
+外部派生数据遇到 statistics_pending，先按 issues 定位变化，再复算并用一次 revise 更新上游和结果绑定。具名表 review_with 的独立复核按工作流分步进行。保留原输入 ID 和单位。仅在确已核对时，按返回的装饰 ID 显式确认方法和参数。下例适用于已有 main 视图且第一项装饰是该括号的情形。
 ```json
 {"op":"propose","kind":"revise","panel":"Fig3a","prepared":{"bindings":{"raw_stats":{"source":"prepared/updated.csv"}},"derived":{"view:main:decoration:0":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}}}
 ```

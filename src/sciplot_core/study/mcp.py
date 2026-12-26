@@ -87,7 +87,7 @@ TOOLS = [
     ),
     tool(
         "study_impact",
-        "Trace one dependency through tables, panels, reviews and locks.",
+        "Trace one dependency through tables, panels, reviews and locks. For review_panels requiring separate verification, refresh the upstream table alone first. Recheck drift after acceptance before submitting reviewed results.",
         dict.fromkeys(("raw_id", "script_id", "table", "sample_id", "panel"), STRING),
     ),
     tool(
@@ -117,10 +117,25 @@ TOOLS = [
             agent=STRING,
             note=STRING,
             base_generation=dict(type=["string", "null"]),
-            paper_config=OBJECT,
+            paper_config=dict(
+                OBJECT,
+                description=(
+                    "Paper-wide tables, samples, scale_groups and color_groups. Each explicit paper sample "
+                    "needs both marker and color. Omit samples when inheriting the palette. "
+                    "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
+                ),
+            ),
             theme=STRING,
             journal=STRING,
-            figures=ROWS,
+            figures=dict(
+                ROWS,
+                description=(
+                    "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
+                    "bindings + views for composition. Use id=main for the primary view, including "
+                    "single categorical views, to keep stable inspection and specimen addresses. "
+                    "For a recipe use name, clone_from, new bindings and overrides."
+                ),
+            ),
             preference=OBJECT,
             resolve_pins=dict(
                 type="array",
@@ -129,19 +144,43 @@ TOOLS = [
                 description="For adjust/replace/revise, retire only these pin IDs on acceptance. Omit for all reviewed pins on changed panels.",
             ),
             panel=STRING,
-            prepared=OBJECT,
+            prepared=dict(
+                OBJECT,
+                description="With revise and panel, supply a replacement measurement binding with source and column selectors such as x and y. Retain the existing units, series labels and sample identity.",
+            ),
             panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
             renames=dict(type="object", additionalProperties=STRING),
             edits=OBJECT,
             patch=OBJECT,
-            ops=ROWS,
-            grid_target=STRING,
+            ops=dict(
+                ROWS,
+                description=(
+                    "Ordered adjust operations. Use {target,set} for properties. New data: "
+                    '{"op":"add_binding","id":"aux","binding":{"source":"prepared/input.csv","x":0,"y":1}} '
+                    'then {"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}. '
+                    "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new inset. "
+                    "Use placement.anchor top-right, top-left, bottom-right, bottom-left or auto. Reserve bottom and left margins for tick labels and titles. For categorical insets with explicit "
+                    "sample labels, omit the generic x title via axis_layout.x.label_visible=false."
+                ),
+            ),
+            grid_target=dict(
+                type="string",
+                description="For create, existing group ID for the new panels, e.g. a rebuttal group. Omit to use the first group. Replace retains the existing group.",
+            ),
             base_grid_hash=STRING,
             group=STRING,
             cells=ROWS,
             tracks=OBJECT,
             grid=ROWS,
-            refresh=ROWS,
+            refresh=dict(
+                ROWS,
+                description=(
+                    "Named tables only. When an independently reviewed table depends on upstream data "
+                    "via review_with, propose the upstream refresh first, then after acceptance read "
+                    "study_brief drift and submit the reviewed dependents with {table,review:true}. "
+                    "Verify accepted refreshes via study_rebuild status=current."
+                ),
+            ),
             steps=ROWS,
             profiles=ROWS,
             request=OBJECT,
@@ -166,7 +205,7 @@ TOOLS = [
     ),
     tool(
         "panel_inspect",
-        "Read compact topology and styles. Supply an exact target or prefix (layer:main:) for edit fields, full for pins and properties. Optional watch such as {layer:main:A:[{i:0}]}.",
+        "Read compact topology and styles. For repeated edits across panels use the same primary view ID (main). Supply an exact target or prefix (layer:main:) for edit fields, full for pins and properties. Optional watch such as {layer:main:A:[{i:0}]}.",
         dict(
             panel=STRING,
             watch=OBJECT,
@@ -177,7 +216,9 @@ TOOLS = [
     ),
     tool(
         "panel_recipe",
-        "Read an accepted panel as a data-free recipe with binding slots. Optional source_paper is an absolute v4 folder or recent title.",
+        "Read the donor's data-free recipe. Use source_paper (recent title or v4 folder) "
+        "with panel. Preserve binding slot names. For a different journal set both "
+        "overrides.journal and overrides.panel_size on the clone. Inherit other view settings.",
         dict(panel=STRING, source_paper=STRING),
         ["panel"],
     ),
@@ -188,7 +229,9 @@ TOOLS = [
     ),
     tool(
         "domain_save",
-        "Validate and save a new local measurement domain. Embedded copies remain unchanged.",
+        "Save once under a new domain_id. Define only novel quantities (label, dimension, unit). "
+        "Reuse canonical IDs for recognized headers, e.g. stress, time, temperature. "
+        "Check existing axes via rules_catalog before saving. Rule and quantity IDs cannot be overwritten.",
         dict(domain=OBJECT),
         ["domain"],
     ),

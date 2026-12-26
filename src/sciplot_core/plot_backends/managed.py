@@ -25,6 +25,39 @@ class RenderError(ValueError):
     reason_code = "renderer_failed"
 
 
+class NativeLayoutConflict(RenderError):
+    """Keep the exact native bounds available for a corrected proposal."""
+
+    reason_code = "native_layout_conflict"
+
+    def __init__(self, issues, ir_hash):
+        self.issues = issues
+        self.ir_hash = ir_hash
+
+        def describe(issue):
+            target = issue.get("semantic_id", "panel")
+            if issue.get("other_id"):
+                target += f" and {issue['other_id']}"
+            if "gap_mm" in issue and "threshold_mm" in issue:
+                target += f" (gap {issue['gap_mm']} mm, minimum {issue['threshold_mm']} mm)"
+            return f"{target} ({issue['code']})"
+
+        objects = ", ".join(describe(i) for i in issues[:6])
+        hint = "Increase the available plot area or move the conflicting elements."
+        if any(i["code"] == "spectral_clearance" for i in issues):
+            hint = (
+                "Check the measured pair, gap_mm and threshold_mm. For peak_callout use the default "
+                "offset_mm or increase its upward component. Keep the measured peak fixed."
+            )
+        if any(i["code"] in {"axis_label_clipping", "tick_label_clipping"} for i in issues):
+            hint = (
+                "Allow space for axis text. For an inset increase placement.margins_mm "
+                "[left, top, right, bottom] and size_mm together. For a redundant category "
+                "title use axis_layout.x.label_visible=false, retaining the sample labels."
+            )
+        super().__init__(f"Native layout failed for {objects}. {hint} See issues for bounds in mm.")
+
+
 class NativeCategoryOmission(RenderError):
     """A native text measurement, never inferred from a renderer log."""
 
@@ -283,6 +316,18 @@ class Renderer:
         if status == b"-":
             if ir is None:
                 raise RenderError(result["error"])
+            if result.get("kind") == NativeLayoutConflict.reason_code:
+                issues = result.get("issues")
+                if (
+                    result.get("ir_hash") != ir["ir_hash"]
+                    or not isinstance(issues, list)
+                    or not issues
+                    or not all(
+                        isinstance(i, dict) and isinstance(i.get("code"), str) for i in issues
+                    )
+                ):
+                    raise RenderError("Native failure receipt does not match the plot.")
+                raise NativeLayoutConflict(issues, ir["ir_hash"])
             if (
                 result.get("kind") != NativeCategoryOmission.reason_code
                 or result.get("ir_hash") != ir["ir_hash"]
