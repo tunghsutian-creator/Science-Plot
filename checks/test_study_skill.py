@@ -15,7 +15,7 @@ def test_study_only_routes():
     files = [root, *sorted((SKILL / "references").glob("*.md"))]
     assert [f.name for f in files[1:]] == ["figure-authoring.md", "study-workflow.md"]
     assert len(root.read_text().splitlines()) <= 25
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 350
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 280
     for file in files:
         body = file.read_text()
         assert not re.search(
@@ -42,6 +42,13 @@ def test_study_only_routes():
             schema.validate(req)
     assert len(kinds) == 9 and all(f'"kind":"{k}"' in workflow for k in kinds)
     assert "112.5" in root.read_text()
+    for term in (
+        "derivation.json",
+        "sciplot_manuscript_ledger",
+        "since_generation",
+        "baseline_sample",
+    ):
+        assert term in workflow
     for word in (
         "bracket",
         "polygon",

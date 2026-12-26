@@ -11,5 +11,6 @@ description: Use SciPlot Study to prepare, revise, review and deliver scientific
 2. 用 `sciplot_table_inspect` 预检 prepared/ 的工作表、列、单位和折返。按需用 `sciplot_rules_catalog` 查规则。保留原件和脚本，核对实测值。切勿猜测、补点或靠改标签换算。
 3. 单排优先 60 × 55、90 × 55、120 × 55 mm，双排优先 120 × 112.5 mm。继承主题色板，多边形填充不透明度默认 0.34，上限 0.45。
 4. 检查预览与警告，交给用户在 MCP App 或 `sciplot serve <目录>` 审定。不得代为采纳、解锁或直接改工程。
+5. 外部汇总附同名 `<stem>.derivation.json`，按试样核验 SD 或 SEM。交稿前用 `sciplot_manuscript_ledger` 对读图号和数值。
 
 [工作流、提案与投稿](references/study-workflow.md) · [建图语法与图元](references/figure-authoring.md)

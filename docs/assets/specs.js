@@ -1,5 +1,27 @@
 const requests = [
   {
+    "op": "register",
+    "raw": [
+      {
+        "id": "peel_test",
+        "path": "raw/peel.csv",
+        "kind": "peel"
+      }
+    ],
+    "scripts": [
+      {
+        "id": "peel",
+        "path": "scripts/summarize.py",
+        "inputs": [
+          "peel_test"
+        ],
+        "outputs": [
+          "prepared/tension/wide.csv"
+        ]
+      }
+    ]
+  },
+  {
     "op": "propose",
     "kind": "create",
     "figures": [

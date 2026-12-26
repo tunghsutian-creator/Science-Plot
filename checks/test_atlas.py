@@ -15,7 +15,7 @@ import pymupdf
 
 from sciplot_core import __version__
 from sciplot_core.plot_backends.managed import Renderer
-from sciplot_core.study import handle
+from sciplot_core.study import handle, Study
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "docs/assets"
@@ -50,20 +50,22 @@ def test_kit_is_self_contained():
         assert __version__ in guide and "sciplot study" in guide
         assert len(names) == len(set(names))
         assert all(
-            name == "README.md"
+            name in ("README.md", "raw/peel.csv")
             or name.startswith(("prepared/", "scripts/"))
             or (name.endswith(".json") and name in guide)
             for name in names
         )
         steps = re.findall(r"sciplot study \. --request ([a-z0-9-]+\.json)", guide)
         assert steps == [
+            "register.json",
             "create.json",
             "adjust.json",
             "grid.json",
             "compose.json",
             "compose-2.json",
         ]
-        for name in steps:
+        assert json.loads(archive.read(steps[0]))["op"] == "register"
+        for name in steps[1:]:
             assert json.loads(archive.read(name))["op"] == "propose"
 
 
@@ -97,16 +99,21 @@ def test_published_atlas(tmp_path, study_home):
         for member in archive.namelist():
             path = Path(member)
             assert not path.is_absolute() and ".." not in path.parts
+        registration = json.loads(archive.read("register.json"))
         steps = [
             json.loads(archive.read(name + ".json"))
             for name in ("create", "adjust", "grid", "compose", "compose-2")
         ]
         archive.extractall(tmp_path)
     specs = (ASSETS / "specs.js").read_text()
-    assert json.loads(specs.removeprefix("const requests = ").removesuffix(";\n")) == steps
+    assert json.loads(specs.removeprefix("const requests = ").removesuffix(";\n")) == [
+        registration,
+        *steps,
+    ]
 
     with Renderer() as engine:
         handle(tmp_path, dict(op="init", title="Composite Films"), renderer=engine)
+        handle(tmp_path, registration, renderer=engine)
         for step in steps:
             proposal = handle(tmp_path, step, renderer=engine)
             assert proposal["layout_ok"] and not proposal["soft_warnings"]
@@ -115,6 +122,29 @@ def test_published_atlas(tmp_path, study_home):
             )
         handle(tmp_path, dict(op="export", formats=["pdf", "svg"]), renderer=engine)
 
+    doc, _ = Study(tmp_path).view_document()
+    assert (tmp_path / "Paper.sciplot").read_bytes().startswith(b"SciPlot\x00v4\n")
+    assert {f["spec"]["rendering_contract"]["contract_id"] for f in doc["figures"]} == {
+        "sciplot-house-style-v4"
+    }
+    report = handle(tmp_path, dict(op="manuscript_ledger", baseline_sample="A"))
+    assert not report["drift"]
+    assert not report["figure_mapping"]["unplaced"]
+    rows = [r for r in report["quantitative_facts"] if r["quantity"] == "Peel force"]
+    assert len(rows) == 8
+    for panel, definition in (("Fig1a", "SD"), ("Fig1d", "IQR")):
+        sample = {r["sample_id"]: r for r in rows if r["panel"] == panel}
+        assert set(sample) == set("ABCD")
+        assert all(r["n"] == 29 and r["error_definition"] == definition for r in sample.values())
+        assert round(sample["D"]["comparisons"][0]["pct_change"], 2) == 311.22
+    assert any(
+        row["code"] == "different_y_ranges" and row["quantity"] == "peel force"
+        for row in report["cross_panel_consistency"]
+    )
+    (card,) = handle(tmp_path, dict(op="derivation", panel="Fig1a", target="layer:bar:bars-A"))[
+        "cards"
+    ]
+    assert card["verified"] and len(card["specimens"]) == 29 and card["trace_panels"] == ["Fig1d"]
     folder = tmp_path / "exports/submission"
     names = [fig["name"] for fig in steps[0]["figures"]]
     for key, (asset, width, _) in zip(names, PANELS, strict=True):

@@ -89,9 +89,23 @@ The 120 × 55 mm heatmap shares both axes with its marginal sums and keeps a sep
 
 ## How it works
 
-1. **Start a Study.** Even for one panel, ask the AI to initialize a study or read the existing brief. Review the proposed figure and its size, palette, fill and resolution warnings. Use `adjust` for display edits and `revise` for data updates.
-2. **Review in the workbench.** Zoom to 400%, pin a comment and compare revisions side by side or with a swipe. Review a structural change with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
+1. **Start a Study.** Even for one panel, ask the AI to initialize a study or read the existing brief. Review the proposed figure and its size, palette, fill and resolution warnings. Use `adjust` for local edits to views, layers and styling and `revise` for data updates.
+2. **Review in the workbench.** Zoom to 400%, pin a comment and compare revisions side by side or with a swipe. Review a whole-panel redesign with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
 3. **Publish.** Place panels on 30 mm columns or specify journal widths. A 120 × 112.5 mm panel aligns with two 55 mm rows and their 2.5 mm gap. Export layered SVG, PDF and `Source Data.xlsx`. The violin sheet keeps all 116 observations and omits density vertices.
+
+## Check what each number means
+
+SciPlot 8.0.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
+
+- **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. Personal, study and domain or rule preferences apply in order, with explicit panel settings taking precedence. A preference proposal takes effect after acceptance in the local workbench.
+- **Trace a result.** Keep raw files and the external script that produced the summary. Register them with `sciplot_study_register`. A matching `prepared/<stem>.derivation.json` lets SciPlot verify hashes, specimen IDs, means and SD or SEM against the plotted values. Click a bar in the lightbox to see the underlying evidence. A stale chain blocks submission. The checks do not establish the scientific validity of the method.
+- **Review a revision.** A Pin identifies the SVG target and position. Inspect the `adjust` invariance report and highlighted areas before accepting a change. Use the read-only `sciplot_manuscript_ledger` with a control sample or a previous generation to check renamed figures, sample labels, units, intervals and updated values. Your AI client can compare those facts with the manuscript. Finish complex layouts in Illustrator.
+
+Try the read-only request after accepting the atlas panels.
+
+```sh
+sciplot study . --request '{"op":"manuscript_ledger","baseline_sample":"A"}' --json
+```
 
 ## Quick start
 
@@ -142,6 +156,7 @@ Open `docs/index.html` locally to browse the figures. To rebuild them, start in 
 mkdir Atlas && cd Atlas
 unzip ../docs/assets/atlas.zip
 sciplot study . --request '{"op":"init","title":"Composite Films"}' --json
+sciplot study . --request register.json --json
 sciplot study . --request create.json --json
 sciplot serve . --no-open
 ```

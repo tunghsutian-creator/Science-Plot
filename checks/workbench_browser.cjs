@@ -1285,12 +1285,21 @@ async function derivationReview(){
   const stats={quantity:'Strength',unit:'MPa',summary:{source:'prepared/summary.csv',sample_id:0,mean:1,sd:2,n:3},
     replicates:{source:'prepared/values.csv',sample_id:0,specimen_id:1,value:2}}
   const proposal=study(root,'propose',{kind:'create',figures:[{name:'Bars',panel_size:'90x55',
-    bindings:{stats},views:[{id:'main',rule_id:'categorical',bindings:['stats']}]}]})
+    bindings:{stats},views:[{id:'main',rule_id:'categorical',bindings:['stats'],decorations:[
+      {type:'bracket',id:'pair',x1:1,x2:2,y:10,text:'*',tip_mm:1.1,
+        derived:{inputs:['stats'],method:'External comparison',params:{}}}
+    ]}]}]})
   study(root,'accept',{proposal_id:proposal.proposal_id})
   await start(root)
   try{
     await p.goto(url)
     await p.click('[data-panel=Bars]')
+    await p.locator('#photo [data-target="decoration:main:pair"] text').first().click()
+    await p.waitForSelector('#evidence:visible')
+    assert.equal(await p.locator('#evidence section').count(),2)
+    const pair=await p.innerText('#evidence')
+    assert(pair.includes('A1')&&pair.includes('B3'),pair)
+    await p.click('#evidence .row button')
     await p.locator('#photo [data-target="layer:main:bars-A"]').first().click()
     await p.waitForSelector('#evidence:visible')
     const body=await p.innerText('#evidence')
@@ -1304,7 +1313,7 @@ async function derivationReview(){
     assert(await p.locator('#evidence').isHidden())
     const card=(await call('app',{paper:root,action:'derivation',panel:'Bars',target:'layer:main:bars-B'})).structuredContent
     assert.equal(card.cards[0].summary.mean,7)
-    console.log('PASS: verified per-bar specimen card, method, exclusions, raw hash, source trace jump and MCP App')
+    console.log('PASS: verified bracket endpoints, per-bar specimen card, method, exclusions, raw hash, source trace jump and MCP App')
   }finally{await p.close();await stop()}
 }
 

@@ -474,7 +474,8 @@ def cards(study, panel, target, expected=None):
     issues = drift(study, state, doc, links, {})
     result = []
     for view in fig["spec"]["views"]:
-        bracket = target.startswith(f"decoration:{view['id']}:") and item["type"] == "bracket"
+        view_id = view["id"].removeprefix("view:")
+        bracket = target.startswith(f"decoration:{view_id}:") and item["type"] == "bracket"
         ids = {
             layer["dataset_id"]
             for layer in view["layers"]

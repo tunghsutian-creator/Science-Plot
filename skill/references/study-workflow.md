@@ -13,20 +13,17 @@
 
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
 优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 给出当前声明。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
-
 用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
 检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
 
 ## 准备和追溯数据
 
 先用 `sciplot_table_inspect`，只传课题内 prepared/ 相对路径。CLI 等价请求如下。
-
 ```json
 {"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
 ```
 
 遇到 selection_required，从 sheets 选择工作表，再传 sheet。列索引和元数据行号从 0 开始，表头下一行是 unit_row=1，其后可有 sample_row=2。核对原始表头、单位、取值范围、空值和 turns。折返数据应保留采集顺序。只有 diagnostics 为空时才使用 mapping，并保留输入 sha256，不通过改标签换算单位。
-
 原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。
 
 ```json
@@ -47,13 +44,11 @@
 ```
 
 **adjust 局部编辑**。从 inspect 的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，线宽可用 `layer:main:*.line_width_pt`。插图用 add_binding 和 add_view，图层及装饰项可增删。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
-
 ```json
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","layer:main:A.line_width_pt":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 
 **revise 改数据或全稿样品**。刷新先查影响。同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
-
 ```json
 {"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}
 ```
@@ -61,26 +56,22 @@
 {"op":"propose","kind":"revise","profiles":[{"sample_id":"A","label":"Control","color":"#206d88","marker":"square"}]}
 ```
 
-**replace 原位换图**。增减视图、换图种或改组分覆盖时，提供同名的完整声明。保留 plot_id 和顺序，revision 增一。尺寸变化时检查 returned_to_tray 并重新安排空位。
-
+**replace 原位换图**。换图种、重组数据或整体重做时，提供同名的完整声明。保留 plot_id 和顺序，revision 增一。尺寸变化时检查 returned_to_tray 并重新安排空位。
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"120x55"}]}
 ```
 
 **remove 移除分图**。同时核查 review_with 依赖。保留依赖图时先替换其引用。原拼版格恢复同跨度空格。清空后可以从原课题重新建图。
-
 ```json
 {"op":"propose","kind":"remove","panels":["Fig2c","FigS3"]}
 ```
 
 **rename 改号或交换图名**。新名称忽略大小写后须唯一。核对批注、焦点、图组、拼版和已核验图件随图移动。
-
 ```json
 {"op":"propose","kind":"rename","renames":{"Fig1b":"Fig2a","Fig2a":"Fig1b"}}
 ```
 
 **grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。
-
 ```json
 {"op":"propose","kind":"grid","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a","Fig1b","Fig1c"]}]}
 ```
@@ -103,7 +94,6 @@
 ```
 
 还支持 frame_closed、legend.frame_visible、line_width_pt、offset_fraction。新课题可设默认 journal 和 theme。已有图保持原样，明确要求同步时用 apply_to 指定分图名，期刊或主题整体切换走 revise。隐藏散点仍交付全部复测值。
-
 用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。用 overrides.views 按视图 ID 覆盖样式。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
 
 ```json
@@ -116,6 +106,19 @@
 - statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有关联 review_with 的汇总或拟合表，核验后在同一 refresh 中加入上游表和带 review=true 的结果表。
 - 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
 - 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
+
+## 外部计算证据
+
+峰值提取、积分、单位换算等交给课题外部脚本。为 prepared/summary.csv 同时写出 prepared/summary.derivation.json。先在 raw/ 保留原件，在 scripts/ 保存实际执行的脚本，再用 register 一并登记原件、脚本、inputs 和汇总表 outputs。脚本不由 SciPlot 运行。
+
+- 证据给 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs（每项含 raw_id、path、sha256）、method（title、formula、parameters）、specimens、excluded、summaries。摘要取文件实际字节的 SHA-256，推荐再给 output_sha256。可参考公开复现包的 scripts/summarize.py。
+- 每条试样含 sample_id、唯一 specimen_id、value、布尔 included。可附 window 的 x_min、x_max、x_unit 和 trace_ref 的 panel、source。剔除须给 reason。每组 summaries 提供 sample_id、n、mean、sd、sem。只计纳入试样，至少两条，SD 使用 n−1，SEM 使用 SD/√n。直接绑定上下界时默认 SD，其他口径显式给 error_definition 为 SEM 或 min_max。
+- 在灯箱点击柱子查看试样、剔除和哈希，Pin 模式另作批注。CLI 可发 `{"op":"derivation","panel":"Fig1a","target":"layer:bar:bars-A"}`。见 derivation_stale 时检查文件、重跑外部脚本、重新登记并提案复核，数据不变而仅证据变化也要 replace。证据自洽不能证明方法正确。
+
+## 整稿核对
+
+交稿前和补实验后调用只读 `sciplot_manuscript_ledger`。例如 `{"op":"manuscript_ledger","baseline_sample":"A"}`。since_generation 可给历史工程摘要，省略时改数对照上次主动投稿导出。比较基线不存在时看 comparison_available。
+按 figure_mapping 和 sample_dictionary 查正文、SI 的旧图号、名称和个别覆盖。按 quantitative_facts 查单位、n、error_definition、对照差值、pct_change 和 fold_change。不要把 point_count 当试样数。零基线不报比例。逐条复核 cross_panel_consistency、impacted_by_recent_updates 和 drift。正文、图注和表格由外部 AI 对读。
 
 ## 交付
 

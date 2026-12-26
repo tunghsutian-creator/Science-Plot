@@ -109,6 +109,26 @@ def accept(root, **req):
     return op(root, "accept", proposal_id=proposal["proposal_id"])["generation"]
 
 
+def test_bracket_resolves_both_endpoints(tmp_path):
+    figures, *_ = setup(tmp_path)
+    figures[1]["views"][0]["decorations"] = [
+        dict(
+            id="pair",
+            type="bracket",
+            x1=1,
+            x2=2,
+            y=10,
+            text="*",
+            tip_mm=1.1,
+            derived=dict(inputs=["stats"], method="External comparison", params={}),
+        ),
+    ]
+    accept(tmp_path, kind="create", figures=figures)
+    pair = op(tmp_path, "derivation", panel="Bars", target="decoration:main:pair")["cards"]
+    assert {r["sample_id"] for r in pair} == {"A", "B"}
+    assert len(pair) == 2 and all(r["verified"] and len(r["specimens"]) == 3 for r in pair)
+
+
 @pytest.mark.parametrize("error", ["sd", "sem"])
 def test_provenance(tmp_path, error):
     figures, manifest, _, _ = setup(tmp_path, error=error)

@@ -89,9 +89,23 @@
 
 ## 工作流程
 
-1. **从课题开始。** 即使只画一张图，也让 AI 新建课题或读取已有课题摘要。审阅提案时核对尺寸、色板、填充和分辨率提示。改显示用 `adjust`，更新数据用 `revise`。
-2. **在工作台审图。** 放大到 400%，用 Pin 标注图元，并排或卷帘对比修订。换图种或结构用 `replace`，删除分图用 `remove`，改名或交换图号用 `rename`。逐项采纳或拒绝，定稿后锁定。
+1. **从课题开始。** 即使只画一张图，也让 AI 新建课题或读取已有课题摘要。审阅提案时核对尺寸、色板、填充和分辨率提示。局部增删视图、图层或改样式用 `adjust`，更新数据用 `revise`。
+2. **在工作台审图。** 放大到 400%，用 Pin 标注图元，并排或卷帘对比修订。换图种或重做整图用 `replace`，删除分图用 `remove`，改名或交换图号用 `rename`。逐项采纳或拒绝，定稿后锁定。
 3. **拼版与投稿。** 按 30 mm 列网格或期刊指定栏宽排版。120 × 112.5 mm 跨行图与两行 55 mm 分图及 2.5 mm 行距齐平。导出分层 SVG、PDF 和 `Source Data.xlsx`。小提琴图工作表保留 116 个观测值，排除密度轮廓顶点。
+
+## 核对图上每个数字
+
+SciPlot 8.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+
+- **复用审定图。** 用 `sciplot_panel_recipe` 读取结构，在 `clone_from` 中提供新绑定。个人、课题、领域或图种偏好逐级覆盖，单图显式设置优先。偏好提案经本机工作台采纳后生效。
+- **查试样来源。** 保留原件与实际生成汇总表的外部脚本，用 `sciplot_study_register` 登记。配套的 `prepared/<stem>.derivation.json` 让 SciPlot 核对文件摘要、试样身份、均值及 SD 或 SEM。点击灯箱里的柱子可查计算证据。证据过期时阻止交稿。核验通过仍需研究者判断方法是否合理。
+- **核对返修。** Pin 标记 SVG 图元和位置，采纳前检查 `adjust` 的不变性核验表和高亮区域。只读工具 `sciplot_manuscript_ledger` 可按对照样品或历史代次核对改号、样品名、单位、误差口径和改动数值。外部 AI 据此对读论文。复杂终版拼图在 Illustrator 完成。
+
+采纳图鉴分图后，可在课题目录运行只读请求。
+
+```sh
+sciplot study . --request '{"op":"manuscript_ledger","baseline_sample":"A"}' --json
+```
 
 ## 快速上手
 
@@ -142,6 +156,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 mkdir Atlas && cd Atlas
 unzip ../docs/assets/atlas.zip
 sciplot study . --request '{"op":"init","title":"Composite Films"}' --json
+sciplot study . --request register.json --json
 sciplot study . --request create.json --json
 sciplot serve . --no-open
 ```

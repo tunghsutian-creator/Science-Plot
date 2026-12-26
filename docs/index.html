@@ -109,11 +109,11 @@ dialog{box-shadow:var(--lift)}
 <div aria-live="polite">
 <span class="overline" id="dimensions"></span><h3 id="title"></h3><p id="summary"></p>
 <div class="links"><a class="pill" download id="svg">SVG</a><a class="pill" download id="pdf">PDF</a><a class="pill" href="assets/Source%20Data.xlsx" download>Data</a></div>
-<details><summary>View drawing requests</summary><pre id="code" tabindex="0"></pre></details>
+<details><summary>View Study requests</summary><pre id="code" tabindex="0"></pre></details>
 </div></div>
 </section>
 <section id="bench">
-<div><h2>Review the work.</h2><p>Pin a comment to a curve. Compare a replacement with the original, review a panel swap and lock the panels you want to keep. The kit includes the five Study requests and a step-by-step guide.</p>
+<div><h2>Trace a result.</h2><p>Open Fig. 1a in the workbench. Click an inset bar to see its 29 peel tests, the sample SD and the verified source files. Follow the link to Fig. 1d to compare the distributions.</p><p>The v4 kit uses VisualTheme v4. Register the evidence and review five proposals. Then use the manuscript ledger to compare each film with control A and check the two vertical ranges.</p>
 <div class="links"><a class="pill primary" download href="assets/atlas.zip">Reproduction kit</a><a class="pill" download href="assets/Source%20Data.xlsx">Source Data</a></div></div>
 <img src="assets/workbench-en-light.png" width="2160" alt="Nine panels in the workbench with a pinned note on Fig1a and Fig1b locked">
 </section>
@@ -129,9 +129,9 @@ function appearance(mode){
 }
 appearance(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
 $('#theme').onclick=()=>appearance(root.dataset.mode==='light'?'dark':'light')
-const [create,adjust,grid,...plates]=requests
+const [registration,create,adjust,grid,...plates]=requests
 const panels=[
- ['Tension','tension','Two tests, one legend','The four stress–strain curves use the same colors as the inset. Each bar shows the mean and sample SD of 29 independent peel measurements.'],
+ ['Tension','tension','Two tests, one legend','The four stress–strain curves use the same colors as the inset. Each bar shows the mean and sample SD of 29 independent peel measurements. The mean rises from 1.526 N for A to 6.276 N for D, a 311.22% increase using the unrounded means.'],
  ['Spectra','spectra','A shift in the spectrum','Each synthetic spectrum has 601 values. A constant offset separates the traces and a shaded interval marks the shifting peak.'],
  ['Viscosity','rheology','Four decades of frequency','Each formulation has 17 values of complex viscosity. The logarithmic axes preserve the low-frequency plateau and the onset of shear thinning.'],
  ['Peel','violin','Behind the error bars','These are the same 116 observations summarized in Fig. 1a. The open circles mark medians, boxes span the quartiles and the dots show every observation. Density vertices are excluded from the workbook.'],
@@ -156,6 +156,7 @@ function select(i){
  $('#summary').textContent=description
  const edits=figure&&adjust.edits[figure.name]
  const steps=figure?[{...create,figures:[figure]}]:[grid,plates[page]]
+ if(i===0)steps.unshift(registration)
  if(edits)steps.push({...adjust,edits:{[figure.name]:edits}})
  $('#code').textContent=steps.map(step=>JSON.stringify(step,null,2)).join('\n\n')
  $('details').open=false

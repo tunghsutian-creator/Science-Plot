@@ -5,7 +5,6 @@
 ## 选规则与读表
 
 无参调用 `sciplot_rules_catalog` 可查看领域概览。传 domain 查包，query 支持 Raman、XPS、NMR、EIS、CV、GCD 和 BET 等关键词。XPS、NMR 横轴降序，Nyquist 的阻抗单位一致且固定等比例。循环加卸载、循环伏安、充放电和吸脱附表保留行序，series 或 mappings 可指定 cycle 和 branch 列，分支间不连线。相对压力必须在 0 到 1 之间。
-
 用户明确要求安装实验室包时才用 `sciplot_domain_save`。传入 domain，含唯一 domain_id、quantities 和 rules。物理量指定 label、内置 dimension 和规范 unit，规则指定 x、y，网格另给 z。文件保存在 `~/.sciplot/domains/`，使用过的包按 SHA-256 随工程冻结。
 
 - 有专用测量规则时使用它。例如拉伸用 tensile_curve，广角衍射用 xrd_pattern。ordinary_xy 适合一般二维测量。物理量有歧义时核实试验类型。应力不能靠改标签换成另一种应力，频率与角频率须先换算。
@@ -13,13 +12,17 @@
 - series 中每条曲线可有独立 source、x、y、label、sample_id。额外 low、high 是绝对上下界，连续区间可用 interval_style=band。对数轴要求正值。
 - 实测层与拟合层显式区分。拟合线用 series_role=fit，分峰用 fit_component，基线用 baseline。离散标记用 flagged 或 masked。保持断点和测量顺序。不要从列名、颜色或峰数猜角色。
 - 偏移 DSC 的 offset_heat_flow 需另绑同单位未平移 Heat flow 观测列 raw_y。核对正负方向、常量平移和端点，无法验证时停下源数据导出。
-
 ```json
 {"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
 ```
 
 具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。paper.samples 提供颜色、点形和显示名。全稿复用 ID，区分样品与试样。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
+
+## 规格、领域与局部操作
+
+paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏宽选规格，再选 VisualTheme v4。投稿前核对目标期刊当前指南。内置领域为 general、mechanics、rheology_dma、thermal、spectroscopy_scattering、cellular_spatial、electrochemistry_porosity。实验室包按摘要随工程冻结。
+用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved、unexpected_drift、highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
 
 ## 组合视图
 
@@ -47,7 +50,7 @@
 
 ## 统计与原始观测
 
-用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 至少绑定 sample_id、mean、sd、n，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值和样本 SD，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
+用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 
 ```json
 {

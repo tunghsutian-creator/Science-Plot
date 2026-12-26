@@ -20,10 +20,8 @@ ftir_output/
 # Internal notes and research projects stay outside the release.
 /AGENTS.md
 /DEVELOPMENT_LOG.md
-/local_reference_data/
-/reference_data/
-/private_data/
-/TTS_processed_package/
+/*_data/
+/*_processed_package/
 /tests/fixtures/rendering_profiles/
 /docs/*
 !/docs/ARCHITECTURE.md
