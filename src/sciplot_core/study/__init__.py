@@ -5,9 +5,9 @@ from sciplot_core.plot_grammar.views import layers as all_layers
 from sciplot_core.current import feedback, figure, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.addresses import catalog
-from sciplot_core.current.scene import Panel
 from sciplot_core.rendering_contract.profiles import available
 from . import composer, history, lineage, plate_labels, preflight, previews, proposals
+from .inspection import inspect_panel, resolve_pins
 from .state import Study, read
 
 
@@ -64,11 +64,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
     for name, fig in figures.items():
         objects = catalog(fig["declaration"])
         targets[name] = list(objects)
-        for pin in ctx["panel_pins"].get(name, []):
-            target = pin.get("target", "panel")
-            pin["resolved_target"] = dict(
-                target=target, config=objects.get(target), data_at=pin.get("data_at")
-            )
+        resolve_pins(objects, ctx["panel_pins"].get(name, []))
     result = dict(
         targets=targets,
         journal=doc.get("paper", {}).get("journal", "house"),
@@ -266,28 +262,7 @@ def operate(study, request, renderer=None, *, interactive=False):
     if op == "inspect":
         _, ctx, doc, gen = study.snapshot()
         name = request["panel"]
-        objects = catalog(previews.panels(doc)[name]["declaration"])
-        pins = ctx.get("panel_pins", {}).get(name, [])
-        for pin in pins:
-            target = pin.get("target", "panel")
-            pin["resolved_target"] = dict(
-                target=target, config=objects.get(target), data_at=pin.get("data_at")
-            )
-        if request.get("full"):
-            return dict(
-                generation=gen,
-                targets=list(objects),
-                pins=pins,
-                **figure.summary(previews.panels(doc)[request["panel"]], full=True),
-            )
-        panel = Panel(previews.panels(doc)[request["panel"]])
-        _, points = panel.observe(request.get("watch", {}))
-        return dict(
-            **panel.overview(),
-            targets=list(objects),
-            pins=pins,
-            generation=gen,
-            watch=points,
-            properties=proposals.properties(panel.fig),
+        return inspect_panel(
+            previews.panels(doc)[name], gen, ctx.get("panel_pins", {}).get(name, []), request
         )
     raise ValueError("Unknown study operation.")

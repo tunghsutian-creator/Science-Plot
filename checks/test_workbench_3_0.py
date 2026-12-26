@@ -354,7 +354,11 @@ def test_mcp_stdio_tools(paper):
     assert text["context"]["panel_notes"] == {"Fig1a": "note"}
     assert text["generation"] == view["generation"]
     assert proposal["proposal_id"] == pending["proposal_id"]
-    assert links == impact and panel == info and len(index["domains"]) == 7
+    assert links == impact and len(index["domains"]) == 7
+    assert all(panel[k] == info[k] for k in ("panel", "size_mm", "targets", "watch"))
+    assert set(panel["layers"]) == set(info["layers"]) and set(panel["axes"]) == set(info["axes"])
+    assert len(json.dumps(panel)) < len(json.dumps(info))
+    assert "axes" in info and "layers" in info and not {"pins", "properties"} & info.keys()
     assert "multi_view" in index["hint"]
     assert "grid" not in view and pending["layout_ok"]
     assert view["context"]["panel_pins"] == pins and view["context"]["panel_notes"] == {

@@ -68,7 +68,10 @@ def test_semantic_addresses_and_pin(tmp_path):
     )
     assert all(not key.startswith("s1") for key in inspected["layers"])
     resolved = brief["context"]["panel_pins"]["Fig1a"][0]["resolved_target"]
-    assert resolved["config"] == before["declaration"]["views"][0]["layers"][0]
+    layer = before["declaration"]["views"][0]["layers"][0]
+    assert resolved["config"]["label"] == layer["label"]
+    assert resolved["config"]["line.color"] == layer["marks"][0]["style"]["line_color"]
+    assert not {"dataset_id", "scale_id", "mappings", "binding_id"} & resolved["config"].keys()
     assert resolved["data_at"] == pin["data_at"]
 
 

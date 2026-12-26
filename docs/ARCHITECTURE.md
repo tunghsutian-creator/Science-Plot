@@ -40,6 +40,7 @@
 - JournalProfile 提供 house、Nature、Wiley、ACS 和 Elsevier 的纸面尺寸、字号、线宽和角标约束。VisualTheme v4 管理视觉样式。配置与目标期刊最新指南仍须人工核对。等比例坐标按物理单位布局，循环数据保留分支与采集次序。
 - `study/preferences.py` 处理个人、课题、领域、图种四级默认值，单图显式配置优先。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
+- `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 
 ## 外部计算与试样溯源
 

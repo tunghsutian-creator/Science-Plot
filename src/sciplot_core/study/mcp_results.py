@@ -125,3 +125,110 @@ def bounded(result, op, cursor, *, paper):
     if len(encode_json_line(reply)) >= BUDGET:
         raise ValueError("Individual field path exceeds response budget.")
     return reply
+
+
+def warning_summary(by_panel):
+    """Group repeated palette hints. The full receipt retains per-mark provenance."""
+    out = {}
+    for panel, rows in by_panel.items():
+        groups = {}
+        hints = []
+        for row in rows:
+            if row["code"] != "off_palette_color":
+                hints.append(row)
+                continue
+            colors = groups.setdefault(row["palette_id"], {})
+            colors.setdefault(row["mark_id"], {}).update(
+                dict.fromkeys(row["channels"], row["color"])
+            )
+        hints.extend(
+            dict(code="off_palette_color", palette_id=key, marks=colors)
+            for key, colors in groups.items()
+        )
+        out[panel] = hints
+    return out
+
+
+def summarized(data, body):
+    """Keep text-only clients actionable without mirroring the structured payload."""
+    return answer(
+        data, json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    )
+
+
+def panel_answer(data):
+    body = {
+        k: data[k]
+        for k in ("panel", "size_mm", "targets", "watch", "config", "configs")
+        if data.get(k)
+    }
+    if "layers" in data:
+        body["layers"] = {
+            k: [v["label"], v["sample_id"], *v["marks"]] for k, v in data["layers"].items()
+        }
+        body["axes"] = {k: [v["label"], v["scale"], *v["domain"]] for k, v in data["axes"].items()}
+    return summarized(data, body)
+
+
+def table_answer(data):
+    body = {
+        k: data[k]
+        for k in ("sheets", "sheet", "selection_required", "row_count", "diagnostics", "mapping")
+        if data.get(k)
+    }
+    if "columns" in data:
+        body["columns"] = [
+            {
+                k: c[k]
+                for k in ("raw_header", "canonical_unit", "turns", "blank_count", "invalid_count")
+                if c[k] or k in ("raw_header", "turns")
+            }
+            for c in data["columns"]
+        ]
+    return summarized(data, body)
+
+
+def review_answer(data):
+    body = {
+        k: v
+        for k, v in data.items()
+        if (v or k in {"generation", "figure_count", "layout_ok"})
+        and k
+        not in {
+            "targets",
+            "project_file",
+            "app",
+            "soft_warnings",
+            "invariance_report",
+            "context",
+            "drift",
+            "samples",
+            "grid",
+            "preflight",
+        }
+    }
+    if "context" in data:
+        body["context"] = {k: v for k, v in data["context"].items() if v or k == "selected_panel"}
+    if "grid" in data:
+        body["panels"] = [p["name"] for g in data["grid"] for p in g["panels"]]
+    if data.get("drift"):
+        body["drift"] = [
+            {k: v for k, v in row.items() if v and k not in ("actual", "expected")}
+            for row in data["drift"]
+        ]
+    if data.get("soft_warnings"):
+        body["soft_warnings"] = {
+            k: sorted({h["code"] for h in v}) for k, v in data["soft_warnings"].items()
+        }
+    if data.get("invariance_report"):
+        body["invariance_report"] = {}
+        for panel, proof in data["invariance_report"].items():
+            summary = dict(
+                proof,
+                modified=[
+                    [d["target"], d["property"], d.get("delta_mm", d.get("after"))]
+                    for d in proof["modified"]
+                ],
+            )
+            body["invariance_report"][panel] = summary
+    return summarized(data, body)

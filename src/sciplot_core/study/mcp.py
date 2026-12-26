@@ -8,7 +8,8 @@ from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
-from .mcp_results import answer, bounded
+from .mcp_results import answer, bounded, review_answer, panel_answer, table_answer, warning_summary
+from .invariance import compact
 from .state import read
 from . import app_resource, Study, brief, operate, recent, previews, proposals
 
@@ -134,8 +135,13 @@ TOOLS = [
     ),
     tool(
         "panel_inspect",
-        "Read axes, legend and layers. Optional watch such as {layer:main:A:[{i:0}]}.",
-        dict(panel=STRING, watch=OBJECT),
+        "Read compact topology and styles. Supply an exact target or prefix (layer:main:) for edit fields, full for pins and properties. Optional watch such as {layer:main:A:[{i:0}]}.",
+        dict(
+            panel=STRING,
+            watch=OBJECT,
+            target=dict(type="string", minLength=1),
+            detail=dict(enum=["compact", "full"], default="compact"),
+        ),
         ["panel"],
     ),
     tool(
@@ -397,11 +403,9 @@ def invoke(study, worker, op, args, server):
             return answer(data)
         if args.get("scope") != "full":
             data.pop("project_file")
-        ctx = data["context"]
-        body = {k: v for k, v in data.items() if v or k in ("generation", "figure_count")}
-        body["context"] = {k: v for k, v in ctx.items() if v or k == "selected_panel"}
-        data["app"] = dict(paper=str(study.root), panel=ctx["selected_panel"])
-        return dict(answer(body), structuredContent=data)
+            data["soft_warnings"] = warning_summary(data["soft_warnings"])
+        data["app"] = dict(paper=str(study.root), panel=data["context"]["selected_panel"])
+        return review_answer(data)
     if "paper_config" in args:
         args["paper"] = args.pop("paper_config")
     data = operate(study, {**args, "op": op}, renderer=worker)
@@ -430,9 +434,17 @@ def invoke(study, worker, op, args, server):
             if k in data and (k != "warnings" or data[k])
         }
         data["panels"] = panels
-        body = {k: v for k, v in data.items() if v and k != "layout_ok"}
         data["app"] = app
-        return dict(answer(body), structuredContent=data)
+        if "invariance_report" in data:
+            data["invariance_report"] = {
+                n: compact(proof) for n, proof in data["invariance_report"].items()
+            }
+        data["soft_warnings"] = warning_summary(data["soft_warnings"])
+        return review_answer(data)
+    if op == "inspect":
+        return panel_answer(data)
+    if op == "table_inspect":
+        return table_answer(data)
     return answer(data)
 
 

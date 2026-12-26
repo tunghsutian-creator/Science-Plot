@@ -15,7 +15,7 @@ from traceback import format_exc
 from unittest.mock import patch
 
 from sciplot_core.plot_backends.managed import Renderer
-from sciplot_core.study import Study, handle, mcp, proposals
+from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
 from .agent_cases import NONLOCAL, PANEL, TASKS, seed, statistics, verify
 
@@ -89,8 +89,11 @@ class Trial:
         )
         self.row["attempts"][-1] = bool(clean)
         if kind == "adjust":
-            proofs = data["invariance_report"]
-            assert proofs.keys() == entry["panels"].keys() and proofs == entry["invariance_report"]
+            proofs = entry["invariance_report"]
+            assert proofs.keys() == entry["panels"].keys()
+            assert data["invariance_report"] == {
+                k: invariance.compact(v) for k, v in proofs.items()
+            }
             for proof in proofs.values():
                 self.row["unexpected_drift"].extend(proof["unexpected_drift"])
                 if any(
@@ -270,6 +273,13 @@ def run(scratch, agent=reference, *, counter=None):
     result = report(rows)
     result["client"] = "scripted_reference" if agent is reference else "injected_agent"
     result["token_and_latency_budget"]["encoding"] = encoding
+    if agent is reference and encoding == "o200k_base":
+        costs = {r["case"]: r["payload_tokens"] for r in rows}
+        result["passed"] &= (
+            result["first_pass_rate"] == 1
+            and sum(costs.values()) <= 22_000
+            and max(costs["pin"], costs["toughness"]) <= 3_800
+        )
     return result
 
 

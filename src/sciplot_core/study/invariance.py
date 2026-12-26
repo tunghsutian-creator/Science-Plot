@@ -209,3 +209,42 @@ def proof(before, after, authorized, grid, new_grid, old_png, new_png):
         highlight_boxes_mm=boxes(old_png, new_png, mm),
         panel_mm=mm,
     )
+
+
+def compact(report):
+    """Project the sealed proof for MCP. The workbench reads the original report."""
+    modified = []
+    declared = {(d["target"], d["property"]) for d in report["modified"]}
+    for delta in report["modified"]:
+        target, prop = delta["target"], delta["property"]
+        if prop == "object":
+            # Structural edits already name every affected object in the catalog.
+            modified.append(
+                dict(target=target, property="added" if delta["before"] is None else "removed")
+            )
+        elif prop == "resolved_axis":
+            # Limits live on scales, not axes. Preserve real changes even for auto ticks.
+            for field in ("domain", "ticks", "labels", "direction", "transform"):
+                key = {"domain": "limits", "labels": "tick_labels"}.get(field, field)
+                left, right = delta["before"][field], delta["after"][field]
+                if left != right and (target, key) not in declared:
+                    modified.append(dict(target=target, property=key, before=left, after=right))
+        elif prop == "marks.bar.width_data" and (target, "marks.bar.panel_fraction") in declared:
+            continue
+        else:
+            modified.append(delta)
+    checks = report["checks"]
+    preserved = dict(
+        data_unchanged=all(v["before"] == v["after"] for v in report["data_sha256"].values())
+        and not any(
+            d["property"] in ("added", "removed") and d["target"].startswith("layer:")
+            for d in modified
+        ),
+        plate="identical" if report["preserved"]["plate_position"] else "changed",
+    )
+    for key, counts in checks.items():
+        preserved["axes" if key == "domains" else key] = f"{counts['matched']}/{counts['total']}"
+    result = dict(modified=modified, preserved=preserved)
+    if report["unexpected_drift"]:
+        result["unexpected_drift"] = report["unexpected_drift"]
+    return result

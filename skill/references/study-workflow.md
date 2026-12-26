@@ -12,8 +12,8 @@
 ## 看清返修目标
 
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
-优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 给出当前声明。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
-用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
+优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 仅给出本节点属性，children 列出子地址。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
+用 `sciplot_panel_inspect` 传 `panel` 默认读紧凑拓扑，传 `target` 精确地址或前缀（如 `layer:main:`）读配置，`detail=full` 追加属性与 Pin。可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
 检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
 
 ## 准备和追溯数据
