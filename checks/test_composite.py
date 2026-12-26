@@ -210,6 +210,13 @@ def test_semantic_svg_and_pdf(paper):
         assert {prefix + "Sample-ref", prefix + "axes"} <= ids
         if path.stem == "Fig1a":
             assert any(i.startswith("main-zoom__Sample-") for i in ids)
+            # The same data fit the parent axes but cross the zoom window.
+            main = svg.find(".//{*}g[@id='main__Sample-ref']")
+            zoom = svg.find(".//{*}g[@id='main-zoom__Sample-ref']")
+            assert not main.get("clip-path") and not main.findall(".//*[@clip-path]")
+            assert zoom.get("clip-path") in {
+                f"url(#{c.get('id')})" for c in svg.findall("./{*}defs/{*}clipPath")
+            }
             assert any(i.startswith("main__") and i.endswith("guides") for i in ids)
         else:
             assert {"legend", "Sample-test"} <= ids

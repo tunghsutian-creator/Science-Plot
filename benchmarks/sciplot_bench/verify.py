@@ -61,13 +61,13 @@ def geometry(folder, published=False):
     root = vector(folder / ("showcase_plate" if published else "plates/Figure1"), 180, 170)
     assert "".join(root.find("./*[@id='labels']").itertext()) == "abcde"
     for key, cell, width in zip("abcde", CELLS, WIDTHS, strict=True):
-        node = root.find(f"./*[@id='panel-{key}']")[0]
-        for axis, mm in zip(
-            ("x", "y", "width", "height"),
-            (cell["col"] * 30, cell["row"] * 57.5, width, 55),
-            strict=True,
-        ):
-            assert isclose(float(node.get(axis)), mm * PT, abs_tol=1e-5)
+        node = root.find(f"./{{*}}g[@id='panel-{key}']")
+        assert node.get("data-panel") == cell["panel"] and not node.findall(".//{*}svg")
+        x, y = cell["col"] * 30 * PT, cell["row"] * 57.5 * PT
+        assert node.get("transform") == (f"translate({x:.6f},{y:.6f})" if x or y else None)
+        paper = node.find(".//{*}g[@data-target='panel']/{*}rect")
+        for axis, mm in (("width", width), ("height", 55)):
+            assert isclose(float(paper.get(axis)), mm * PT, abs_tol=1e-5)
 
 
 def source_data(folder, prepared):

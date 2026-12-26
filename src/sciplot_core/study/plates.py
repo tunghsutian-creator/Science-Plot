@@ -1,6 +1,7 @@
 """Assemble audited panels at their native point sizes. Only translate the artwork."""
 
 from io import BytesIO
+from math import isfinite
 import re
 from xml.etree import ElementTree as ET
 
@@ -63,6 +64,7 @@ def svg(items, panels, spec):
         height=f"{mm:.14g}mm",
         viewBox=f"0 0 {width(items) * PT:.6f} {mm * PT:.6f}",
     )
+    definitions = ET.Element("defs")
     ET.SubElement(page, "rect", id="paper", width="100%", height="100%", fill="#ffffff")
     frames = ET.Element("g", id="placeholders")
     labels = ET.Element(
@@ -75,10 +77,12 @@ def svg(items, panels, spec):
         if c["kind"] == "panel":
             artwork = ET.fromstring(panels[c["panel"]])
             if any(
-                abs(float(v) - d) > 0.001
+                not isfinite(float(v)) or abs(float(v) - d) > 0.001
                 for v, d in zip(artwork.get("viewBox").split(), (0, 0, w, h), strict=True)
             ):
                 raise ValueError("Panel size differs from its plate slot.")
+            if artwork.findall(".//{*}svg"):
+                raise ValueError("Expected single-viewport panel artwork.")
             for el in artwork.iter():
                 el.tag = el.tag.removeprefix("{" + NS + "}")
                 # Keep the original plate prefix even when another serializer
@@ -91,11 +95,29 @@ def svg(items, panels, spec):
                 for k, value in el.items():
                     if "url(#" in value:
                         el.set(k, value.replace("url(#", "url(#" + label + "-"))
-            artwork.set("x", f"{x:.6f}")
-            artwork.set("y", f"{y:.6f}")
-            artwork.set("width", artwork.get("viewBox").split()[2])
-            artwork.set("height", artwork.get("viewBox").split()[3])
-            ET.SubElement(page, "g", id="panel-" + label).append(artwork)
+                    elif k in ("href", "ns0:href") and value.startswith("#"):
+                        el.set(k, "#" + label + "-" + value[1:])
+                if el.tag == "rect":
+                    # Percentages would otherwise refer to the entire plate viewport.
+                    for dim, size in (("width", w), ("height", h)):
+                        if el.get(dim) == "100%":
+                            el.set(dim, f"{size:.6f}")
+            attrs = {
+                k: v
+                for k, v in artwork.items()
+                if k not in ("width", "height", "viewBox", "id", "x", "y")
+            }
+            attrs["id"] = "panel-" + label
+            attrs["data-panel"] = c["panel"]
+            if x or y:
+                shift = f"translate({x:.6f},{y:.6f})"
+                attrs["transform"] = (shift + " " + attrs.get("transform", "")).rstrip()
+            layer = ET.SubElement(page, "g", attrs)
+            for child in artwork:
+                if child.tag == "defs":
+                    definitions.extend(child)
+                else:
+                    layer.append(child)
         elif c["kind"] == "placeholder":
             rect = ET.SubElement(
                 frames,
@@ -114,6 +136,8 @@ def svg(items, panels, spec):
         ET.SubElement(labels, "text", x=str(lx), y=str(ly)).text = plate_labels.format_label(
             label, spec
         )
+    if len(definitions):
+        page.insert(0, definitions)
     if len(frames):
         page.append(frames)
     page.append(labels)

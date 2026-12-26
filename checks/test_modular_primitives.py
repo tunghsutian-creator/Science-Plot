@@ -97,9 +97,12 @@ def test_plate_native_size(tmp_path, worker, w, h, col, span, tracks):
     xml = ET.fromstring(plates.svg(items, {"Bars": svg}, label))
     expected = 171.25 if tracks else 180
     assert float(xml.get("width").removesuffix("mm")) == expected
-    art = xml.find(".//{*}svg")
-    assert [float(art.get(k)) * MM for k in ("x", "width", "height")] == pytest.approx(
-        [x, w, h], abs=1e-5
+    assert not xml.findall(".//{*}svg")
+    art = xml.find("./{*}g[@data-panel='Bars']")
+    assert art.get("transform") == f"translate({x / MM:.6f},0.000000)"
+    paper = art.find(".//{*}g[@data-target='panel']/{*}rect")
+    assert [float(paper.get(k)) * MM for k in ("width", "height")] == pytest.approx(
+        [w, h], abs=1e-5
     )
     with (
         pymupdf.open(stream=output, filetype="pdf") as sheet,

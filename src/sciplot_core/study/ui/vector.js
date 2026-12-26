@@ -4,7 +4,7 @@ import { $ } from './common.js'
 // Admit only the semantic writer's drawing vocabulary into the live document.
 function drawing(raw) {
   const root=new DOMParser().parseFromString(raw,'image/svg+xml').documentElement
-  const tags=new Set(['svg','defs','clipPath','g','path','rect','polyline','polygon','ellipse','circle','line','image','text','tspan'])
+  const tags=new Set(['svg','defs','clipPath','g','path','rect','polyline','polygon','ellipse','circle','line','image','text','tspan','title'])
   if(root.localName!=='svg'||!root.viewBox?.baseVal.width)throw Error(t('无效矢量图'))
   for(const el of [root,...root.querySelectorAll('*')]){
     if(el.namespaceURI!=='http://www.w3.org/2000/svg'||!tags.has(el.localName))throw Error(t('非绘图元素'))

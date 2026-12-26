@@ -4,7 +4,7 @@ from functools import lru_cache
 import re
 import xml.etree.ElementTree as ET
 
-FORMAT = "3"
+FORMAT = "4"
 
 
 def current(raw):
@@ -38,6 +38,6 @@ def serialize(root):
 
 
 def upgrade(raw):
-    if current(raw) or b'data-sciplot-svg="2"' in raw[:512]:
+    if current(raw) or re.search(rb'data-sciplot-svg="[23]"', raw[:512]):
         return raw
     return serialize(ET.fromstring(raw))

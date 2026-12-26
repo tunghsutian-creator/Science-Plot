@@ -8,6 +8,7 @@ from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_backends.figure_marks import graph_path
 from sciplot_core.studio_core.native_export_adapter import EXPORT_DPI
 from sciplot_core.studio_core.svg_markers import serialize
+from . import svg_clips
 
 
 def groups(ir, names):
@@ -251,9 +252,8 @@ def _document(raw, layers, mm, *, metadata):
     defs = source.find("defs")
     drawing = source.find("g")
     targets = {}
-    full = {f"url(#{el.get('id')})" for el in defs if el[0].get("d", "").startswith("m0,0l")}
+    rectangles = {f"url(#{el.get('id')})": svg_clips.rectangle(el) for el in defs}
     used = set()
-    clips = {}
     counts = {}
 
     def unique(key):
@@ -307,14 +307,15 @@ def _document(raw, layers, mm, *, metadata):
                         },
                     )
                 parent = target
-            if clip := item.attrib.pop("clip-path", None):
-                if clip in full:
-                    parent.append(item)
-                    continue
+            clip = item.attrib.pop("clip-path", None)
+            if clip and not svg_clips.contained(item, rectangles.get(clip)):
                 used.add(clip)
-                if (parent, clip) not in clips:
-                    clips[parent, clip] = ET.SubElement(parent, "g", {"clip-path": clip})
-                parent = clips[parent, clip]
+                # Never move a clipped shape across an intervening painted sibling.
+                attrs = {"clip-path": clip}
+                if len(parent) and parent[-1].tag == "g" and parent[-1].attrib == attrs:
+                    parent = parent[-1]
+                else:
+                    parent = ET.SubElement(parent, "g", attrs)
             parent.append(item)
     for g in targets.values():
         if len(g) == 1 and g[0].tag == "g" and "id" not in g[0].attrib:
