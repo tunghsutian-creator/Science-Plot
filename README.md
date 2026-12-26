@@ -160,4 +160,4 @@ Choose **Export for Submission** with SVG and PDF. The workbook has 17,580 rows 
 
 ## Documentation
 
-[Architecture](docs/ARCHITECTURE.md) · [Study workflow](skill/references/study.md) · [Standalone plots](skill/references/standalone.md) · [Tests](checks/README.md) · [Benchmarks](benchmarks/sciplot_bench/README.md) · [License](LICENSE) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Study workflow](skill/references/study-workflow.md) · [Figure authoring](skill/references/figure-authoring.md) · [Tests](checks/README.md) · [Benchmarks](benchmarks/sciplot_bench/README.md) · [License](LICENSE) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)

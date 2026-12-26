@@ -80,6 +80,51 @@ def inputs(study, data):
                 inputs(study, value)
 
 
+def proposal_fields(kind, body, existing=None):
+    """Give the same correction for a malformed proposal in both transports."""
+    fields = {
+        "create": "figures",
+        "replace": "figures",
+        "adjust": "edits",
+        "remove": "panels",
+        "rename": "renames",
+        "grid": "grid",
+        "compose": "cells",
+    }
+    if not isinstance(kind, str):
+        raise ValueError("Choose a proposal kind such as create, adjust or revise.")
+    key = fields.get(kind)
+    if not key:
+        if kind != "revise":
+            raise ValueError(
+                "Choose create, adjust, revise, replace, remove, rename, grid or compose."
+            )
+        return
+    mapping = key in {"edits", "renames"}
+    if (
+        not isinstance(body, dict)
+        or not isinstance(body.get(key), dict if mapping else list)
+        or (not body[key] and key != "cells")
+    ):
+        shape = "object" if mapping else "array"
+        raise ValueError(f"Use kind='{kind}' with {key} as an {shape}.")
+    if kind == "compose" and "group" not in body:
+        raise ValueError("Use kind='compose' with group and cells.")
+    if kind == "create" and existing is not None:
+        known = {name.casefold() for name in existing}
+        for item in body["figures"]:
+            if not isinstance(item, dict):
+                raise ValueError("Every entry in figures must be a figure object.")
+            name = item.get("name")
+            if not isinstance(name, str):
+                continue
+            if name.casefold() in known:
+                raise ValueError(
+                    f"Panel {name} already exists. Use kind='adjust' for display edits, kind='revise' for data updates, or kind='replace' to rebuild its structure."
+                )
+            known.add(name.casefold())
+
+
 def draw(study, doc, gen, req, grid, paths, state):
     kind = req["kind"]
     body = deepcopy(
@@ -103,6 +148,7 @@ def draw(study, doc, gen, req, grid, paths, state):
         )
     )
     existing = previews.panels(doc)
+    proposal_fields(kind, body, existing)
     if kind in {"replace", "rename", "remove"}:
         names = lifecycle.select(kind, body, existing, state, grid)
     if kind == "remove":
@@ -410,6 +456,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     doc, grid = rebuild[0] if rebuild else deepcopy(base), deepcopy(state["grid"])
     paths = {k: v["path"] for k, v in state["tables"].items()}
     if req["kind"] == "adjust":
+        proposal_fields("adjust", req.get("request", req))
         check_locks(state, req.get("request", req)["edits"], grid)
     if req["kind"] == "rollback":
         doc, row = history.restore(study, req["history_id"], base)

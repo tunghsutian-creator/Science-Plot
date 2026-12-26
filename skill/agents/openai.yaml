@@ -1,3 +1,3 @@
 display_name: SciPlot Materials Analysis
-short_description: Draw and revise prepared scientific figures with the local CLI.
-default_prompt: Follow SKILL.md. Prepare data and calculations with a reproducible external script. Select the exact rule and columns. Reopen the same .sciplot for edits and export only the requested figures. Check units, measured values, preview and export evidence.
+short_description: Create and revise scientific figures in a local SciPlot study.
+default_prompt: Follow SKILL.md. Inspect the active study or initialize a new one. Check rules, measurements and units, propose the change, then show the user the workbench for review.

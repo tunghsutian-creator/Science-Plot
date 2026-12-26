@@ -89,7 +89,7 @@
 
 ## 工作流程
 
-1. **AI 规划并提案。** 独立绘图走 `plan → draw`，原生测量文字和毫米净距。课题用 `propose` 提交待审变更，`soft_warnings` 单列画布、色卡、填充和光栅分辨率提示。
+1. **AI 规划并提案。** 建图语法走 `plan → draw`，原生测量文字和毫米净距。课题用 `propose` 提交待审变更，`soft_warnings` 单列画布、色卡、填充和光栅分辨率提示。
 2. **本地工作台审图。** 矢量灯箱可放大到 400%，用 Pin 在图元上批注，并排或卷帘对比修订，确认后锁定分图。
 3. **拼版与投稿。** 按 30 mm 列网格或期刊指定栏宽排版，导出分层 SVG、PDF 和按分图编号组织的 `Source Data.xlsx`。例如小提琴图的工作表保留 116 个观测值，排除密度轮廓顶点。
 
@@ -160,4 +160,4 @@ sciplot study . --request compose-2.json --json
 
 ## 文档索引
 
-[架构](docs/ARCHITECTURE.md) · [课题工作流](skill/references/study.md) · [独立绘图](skill/references/standalone.md) · [测试](checks/README.md) · [基准测试](benchmarks/sciplot_bench/README.md) · [许可证](LICENSE) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)
+[架构](docs/ARCHITECTURE.md) · [课题工作流](skill/references/study-workflow.md) · [建图语法](skill/references/figure-authoring.md) · [测试](checks/README.md) · [基准测试](benchmarks/sciplot_bench/README.md) · [许可证](LICENSE) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)

@@ -1,0 +1,99 @@
+# 课题工作流与投稿
+
+## 找到课题
+
+每篇论文用一个目录，单张图也可单独建课题。先核对根目录、AGENTS.md 和本机诊断。只读当前 v3 工程。旧版本请保留原件，在新目录用标准表重新建图。
+
+- 有 MCP 时用 `sciplot_study_list` 找课题，`sciplot_study_switch` 切换，或在工具参数 `paper` 中传绝对目录。新目录才调用 `sciplot_study_init`。
+- 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。
+- MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
+- 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。已有同目标待审项时先核对它。
+
+## 看清返修目标
+
+`context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
+若有 `target`，优先沿 SVG 的 `series-…`、`axes`、`legend`、`guides`、`inset` 或带视图前缀的标识定位。换算前先看视图边界、轴方向和对数变换。
+
+用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"s1":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
+检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
+
+## 准备和追溯数据
+
+原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。
+
+```json
+{"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
+```
+
+改动已有数据前，先用 `{"op":"impact","raw_id":"tensile"}`。也可单选 script_id、table、panel、sample_id。按 direct_panels、review_panels、affected_scripts 和锁定范围决定复核对象。
+先查清 raw_changed 和 script_changed 的来源，再重算、复核和更新登记。具名表用稳定 ID，同名独立表用完整相对路径。禁止凭文件名猜测来源。
+
+## 选择提案
+
+所有绘图改动都用 `sciplot_study_propose`。建议从最新 brief 带回 base_generation，修改拼版时同时传 base_grid_hash。用 title 讲清目的，note 标明涉及的数据、假设和例外。下面每个请求独立使用。
+
+**create 添加新图**。下例要求标准表有 Sample、Strain (%) 和 Tensile stress (MPa) 列。首次采纳后才有 Paper.sciplot。更多输入见[建图手册](figure-authoring.md)。
+
+```json
+{"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
+```
+
+**adjust 改显示**。核对 inspect 给出的轴、系列和图例，按图名提交尺寸、量程、字线、刻度或参考线。用 `null` 将手动轴端点恢复为自动。
+
+```json
+{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","s1.width":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
+```
+
+**revise 改数据或全稿样品**。刷新先查影响。同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
+
+```json
+{"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}
+```
+```json
+{"op":"propose","kind":"revise","profiles":[{"sample_id":"A","label":"Control","color":"#206d88","marker":"square"}]}
+```
+
+**replace 原位换图**。增减视图、换图种或改组分覆盖时，提供同名的完整声明。保留 plot_id 和顺序，revision 增一。尺寸变化时检查 returned_to_tray 并重新安排空位。
+
+```json
+{"op":"propose","kind":"replace","figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"120x55"}]}
+```
+
+**remove 移除分图**。同时核查 review_with 依赖。保留依赖图时先替换其引用。原拼版格恢复同跨度空格。清空后可以从原课题重新建图。
+
+```json
+{"op":"propose","kind":"remove","panels":["Fig2c","FigS3"]}
+```
+
+**rename 改号或交换图名**。新名称忽略大小写后须唯一。核对批注、焦点、图组、拼版和已核验图件随图移动。
+
+```json
+{"op":"propose","kind":"rename","renames":{"Fig1b":"Fig2a","Fig2a":"Fig1b"}}
+```
+
+**grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。
+
+```json
+{"op":"propose","kind":"grid","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a","Fig1b","Fig1c"]}]}
+```
+
+**compose 排整页**。从零计行列，默认六列，每列 30 mm、每行 55 mm、行距 2.5 mm。在下例中 Fig1a、Fig1b 各 60 × 55 mm，Fig1c 为 120 × 112.5 mm，顶底齐平。
+
+```json
+{"op":"propose","kind":"compose","group":"Fig1","cells":[{"row":0,"col":0,"kind":"panel","panel":"Fig1a"},{"row":1,"col":0,"kind":"panel","panel":"Fig1b"},{"row":0,"col":2,"kind":"panel","panel":"Fig1c"}]}
+```
+
+可给 tracks.columns_mm 和 tracks.rows_mm。宽度精确匹配连续列宽之和。跨 k 行的高度加 (k−1) × 2.5 mm，三行共 170 mm。110 mm 双排仍按原高顶对齐。
+分图自动定跨度，外部素材用 placeholder 和 col_span、row_span、note。空位省略，cells 传空数组清除该组拼版。整页按阅读顺序编号，包括中间空位。末尾全空行会裁除。
+
+## 增量重建与审定
+
+- 标准表变更后调用 `sciplot_study_rebuild` 或发送 `{"op":"rebuild"}`。current 表示本轮无需重画。pending 会生成提案。locked_conflict 或 blocked 时先处理相应的锁或文件。
+- statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有关联 review_with 的汇总或拟合表，核验后在同一 refresh 中加入上游表和带 review=true 的结果表。
+- 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
+- 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
+
+## 交付
+
+确认已采纳版本、无漂移、无待复核统计。用 Study 的 `{"op":"export","formats":["pdf","svg","tiff"]}` 生成 exports/submission/。至少一种矢量格式，TIFF 为 300 dpi。核对 plates/、图号、单位与 Source Data.xlsx。单独导出用 source_data 和课题外未占用的绝对 output 路径。
+用 `{"op":"deliver","output_dir":"delivery","tiff":false}` 生成并复验整稿，保存 generation、verified 和 manifest_sha256。若已交付文件被编辑，保留改稿并换空目录。投稿只交审定图与源数据。internal/trace.xlsx、脚本、工程归档和审阅记录留在内部。

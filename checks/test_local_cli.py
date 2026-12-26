@@ -434,7 +434,14 @@ def paper_roundtrip(folder):
     )
     bound = call("bind", request=plan["apply_request"])
     after = full(c)
-    assert before["figure_spec"] == after["figure_spec"] and before["datasets"] == after["datasets"]
+    # Explicit identity must propagate to the graph without changing the drawing.
+    expected = before["figure_spec"]
+    (layer,) = expected["views"][0]["layers"]
+    assert "sample_id" not in layer and layer["label"] == "E2"
+    layer["sample_id"] = "Other-lot"
+    assert after["figure_spec"] == expected
+    assert after["datasets"] == before["datasets"]
+    assert after["sources"][0]["sample_id"] == "Other-lot"
     found = call("impact", "--sample-id", "E2")
     assert [m["plot_id"] for m in found["matches"]] == [a, b, d]
     assert [m["plot_id"] for m in found["also_named"]] == [c]

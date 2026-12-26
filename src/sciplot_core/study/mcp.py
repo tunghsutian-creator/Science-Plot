@@ -22,7 +22,7 @@ def tool(name, description, properties=None, required=()):
             cursor=dict(
                 type="string",
                 pattern=r"^[0-9a-f]{64}:[0-9]+$",
-                description="Use next_cursor with the original query.",
+                description="Reuse query with next_cursor.",
             ),
         )
     schema = dict(type="object", properties=properties or {}, additionalProperties=False)
@@ -40,7 +40,7 @@ TOOLS = [
     ),
     tool(
         "study_brief",
-        "Read active panel, panel_notes, panel_pins (normalized x/y from top left, optional SVG target), locks, drift and pending proposals. Use scope=full for all samples and panels.",
+        "Read focus, notes, pins, locks and drift. Use full for the paper.",
         dict(scope=dict(enum=["focus", "full", "registry"])),
     ),
     tool(
@@ -55,11 +55,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Check per-panel soft_warnings for non-blocking print advice. "
-        "Create or replace with figures and optional paper_config, remove with panels, rename with renames (old to new). Adjust with edits by panel, "
-        "revise with refresh or profiles, or supply the complete grid of {id,title,panels}. "
-        "For compose supply group ID and cells. Zero-based row,col. Default 6 columns of 30×55 mm. Optional tracks with columns_mm and rows_mm arrays of positive lengths. Slots must fit exactly. "
-        "Use kind panel with panel name (auto size) or placeholder with col_span,row_span,note. Omit blanks.",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, edits for adjust, refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Check soft_warnings.",
         dict(
             kind=dict(
                 type="string",
@@ -81,6 +77,8 @@ TOOLS = [
             paper_config=OBJECT,
             theme=STRING,
             figures=ROWS,
+            panel=STRING,
+            prepared=OBJECT,
             panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
             renames=dict(type="object", additionalProperties=STRING),
             edits=OBJECT,
@@ -346,7 +344,7 @@ def invoke(study, worker, op, args, server):
                 "renames",
                 "warnings",
             )
-            if k in data
+            if k in data and (k != "warnings" or data[k])
         }
         data["panels"] = panels
         body = {k: v for k, v in data.items() if v and k != "layout_ok"}
@@ -365,6 +363,12 @@ def call(path, worker, params, server=None):
     args = params.get("arguments", {})
     error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
     if error:
+        if name == "sciplot_study_propose" and isinstance(args, dict):
+            proposals.proposal_fields(args.get("kind"), args.get("request", args))
+            if isinstance(args.get("paper"), dict):
+                raise ValueError(
+                    "Pass the study path in paper and table or sample definitions in paper_config."
+                )
         raise ValueError(error.message)
     args = args.copy()
     cursor = args.pop("cursor", None)

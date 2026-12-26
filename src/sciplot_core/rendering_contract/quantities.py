@@ -14,10 +14,13 @@ def catalog():
     data["rules"]["composite_plot"] = COMPOSITE
     data["multi_view"] = dict(
         marks="views",
-        keywords="polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
+        keywords="waterfall contour decorations bracket region rule annotation 瀑布 等高线 显著性 polygon segment group_id coordinate ternary polar radar scalar_grid heatmap media_view shared_legend 多边形 线段 三元 极坐标 雷达 热图 媒体 共享图例",
         description="One managed FigureSpec v3. Declare a measurement rule, primitive layers, or a media asset per view.",
-        bindings="Map IDs to prepared source/sheet/columns with sample_id and specimen_id or a summary + replicates binding.",
+        bindings="Use source or a verified paper.tables ID in table. Bind columns and sample_id/specimen_id, or pair summary + replicates.",
         views="Each has id, rule_id and bindings or layers with binding_id. A zoom reuses its parent using zoom.view/x/y.",
+        waterfall="View with two or more lines. offset_fraction, labels inline/right, reverse. Offset DSC requires raw_y for export.",
+        contour="Geometry mark. Bind x,y,z or a,b,c,z and triangles, supply levels, color_range and z_label. Per-view colorbar.",
+        decorations="View array of bracket, region, rule or annotation. For derived brackets give inputs as binding IDs, method and params. Confirm changes via prepared.derived.",
         placement="cell row/column or inset parent_view with size_mm and anchor, box_mm or box. Margins are left, top, right, bottom.",
         statistics="summary: sample_id, mean, sd, n. replicates: sample_id, specimen_id, value. Declare quantity and unit. Projection toggles bar, errorbar, points, box.",
         sharing=["share_scales", "shared_legend", "samples", "color_scale_id"],

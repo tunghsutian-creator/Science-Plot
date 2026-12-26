@@ -1,0 +1,100 @@
+# 建图语法与图元
+
+本页的分图对象放进 [Study 提案](study-workflow.md) 的 figures。只用已核验的表、原始单位和样品身份。具体字段以本机 `sciplot_rules_catalog` 为准。先按 query 找图种，再按 rule_id 取契约。任一入口都生成 FigureSpec v3。
+
+## 选规则与读表
+
+- 有专用测量规则时使用它。例如拉伸用 tensile_curve，广角衍射用 xrd_pattern。ordinary_xy 适合一般二维测量。物理量有歧义时核实试验类型。应力不能靠改标签换成另一种应力，频率与角频率须先换算。
+- 数值列给唯一表头或从零开始的列号。表头可附括号单位，Excel 明确 sheet。需要时指定 x_unit、y_unit、unit_row 和 sample_row。单位转换要同时处理区间和统计，保留脚本。
+- series 中每条曲线可有独立 source、x、y、label、sample_id。额外 low、high 是绝对上下界，连续区间可用 interval_style=band。对数轴要求正值。
+- 实测层与拟合层显式区分。拟合线用 series_role=fit，分峰用 fit_component，基线用 baseline。离散标记用 flagged 或 masked。保持断点和测量顺序。不要从列名、颜色或峰数猜角色。
+- 偏移 DSC 的 offset_heat_flow 需另绑同单位未平移 Heat flow 观测列 raw_y。核对正负方向、常量平移和端点，无法验证时停下源数据导出。
+
+```json
+{"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
+```
+
+具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。paper.samples 提供颜色、点形和显示名。全稿复用 ID，区分样品与试样。
+记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
+
+## 组合视图
+
+复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。每个绑定有独立 ID，给 source 或已核验的 table，二选一。需要时给 sheet、sample_id、specimen_id。
+同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层写 layers，每项指定 binding_id、mappings 和 marks。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
+
+```json
+{
+  "name":"Fig2a","panel_size":"120x55",
+  "bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
+  "views":[
+    {"id":"main","rule_id":"ordinary_xy","bindings":["signal"],"marks":"line"},
+    {"id":"detail","zoom":{"view":"main","x":[1,2],"y":[2,3]},
+     "placement":{"parent_view":"main","anchor":"auto","size_mm":[32,18],"margins_mm":[9,2,3,6]},
+     "axis_layout":{"x":{"label_visible":false},"y":{"label_visible":false}}}
+  ]
+}
+```
+
+- 格子用 placement.row、column，均从零起算。grid 可设 row_weights、column_weights、gap_x_mm、gap_y_mm。stack.share 取 x 或 y，weights 控制净绘图区比例。axis_break 在一个视图内指明 axis、range 和可选 weights。
+- 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor、padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
+- `"share_scales":[{"axis":"x","views":["map","top"],"align":true}]` 对齐净轴框。相同物理量、单位、方向与范围方可共轴。热图与边际图共用空间轴，连续色阶可指定相同 color_scale_id。
+- 同图 samples 可设 legend_label、category_label、color、bar_fill。显式颜色优先，其余继承 paper.samples 或主题色板。shared_legend 在 anchor_view 指定角落 location 或占用独立 cell，order 每个样品恰好一次。
+- container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
+
+## 统计与原始观测
+
+用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 至少绑定 sample_id、mean、sd、n，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值和样本 SD，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
+
+```json
+{
+  "name":"Fig2b","panel_size":"90x55",
+  "bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],
+    "summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
+    "replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},
+  "views":[{"id":"bars","rule_id":"categorical","bindings":["strength"],
+    "projection":{"bar":true,"errorbar":true,"points":false}}]
+}
+```
+
+箱线投影 box 要提供与复测相符的 boxes。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
+
+## 二维图元与视图装饰
+
+- line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band、errorbar 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
+- polygon 的 group_id 区分多边形，ring_id 区分外环和孔，order 排顶点。每组首环为外边界，余环为孔。单环和单组可省对应列，省略 order 时沿用行序。默认描边与填充同色，style.fill_opacity 默认 0.34，范围 0 至 0.45。
+- segment 映射 x0、y0、x1、y1。arrow 可为 none、start、end、both，head_length_mm 和 head_width_mm 是毫米。布局坐标 space=layout 无量纲。
+- waterfall 放在视图级，同一线性 Y 轴上至少两条可见线。例 `"waterfall":{"offset_fraction":0.85,"labels":"right","reverse":false}`。labels 也可为 inline。位移只作用于显示，数据集保留实测值。
+- contour 是 marks 条目。矩形网格绑定 x、y、z，三元网格绑定 a、b、c、z 并给 triangles 的零基顶点三元组。levels 为升序内部等值，color_range 覆盖实测范围，z_label 标明量与单位。每个视图给自己的色条留位。
+- decorations 用数据坐标。region 标区间，rule 标参考值，annotation 给文字和可选箭头，bracket 标显著性。单图 reference_lines 采用同一套 rule 语义。括号文字和显著性由已复核结果提供。
+
+```json
+{"id":"field","layers":[{"binding_id":"grid","mappings":{"x":0,"y":1,"z":2},"marks":[{"type":"contour","levels":[1,2,3],"color_range":[0,4],"z_label":"Signal (V)"}]}]}
+```
+```json
+{"decorations":[
+  {"type":"region","axis":"x","range":[1,2]},
+  {"type":"rule","axis":"y","value":0,"line_style":"dashed"},
+  {"type":"annotation","text":"Peak","at":[3,4],"arrow_to":[2,3]},
+  {"type":"bracket","x1":1,"x2":4,"y":8,"text":"***","tip_mm":1.1,"derived":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}
+]}
+```
+
+## 特殊坐标与媒体
+
+- coordinate.kind=ternary 绑定 a、b、c，三者同单位、非负且和为正。给三项 labels。polar 绑定 theta、r，给 unit=deg 或 rad、radius，跨缝连接需明确 wrap 方向。radar 绑定 spoke、value 和有序 axes，逐轴指定单位、量程和优劣方向。兼容的分量尺度用 coordinate.scale_id 关联。
+- 在 assets 中声明 source、provenance 和可选 sha256。支持灰度或 RGB 的 PNG、JPEG、单页 TIFF，以及有 viewBox 的静态 SVG。避开外链、脚本、字体依赖和嵌套图像。
+- 视图用 kind=media_view 和 asset_id，可给 width_mm 或 height_mm，按原比例排版。核对 effective_dpi，低于 300 dpi 需说明。实体标尺依赖 calibration 的 units_per_pixel、unit 与 evidence，不能从印刷 DPI 推算。
+- 例如资产有 `"calibration":{"units_per_pixel":0.05,"unit":"µm","evidence":"Calibration record 1"}`，视图可放 `"scale_bar":{"length":10,"unit":"µm","at":[675,690],"color":"#ffffff"}`。锚点从定向后图像左上角算，SVG 使用 viewBox 单位。
+
+## 派生结果复核
+
+派生图层的 derived.inputs 写上游绑定 ID，method 写方法，params 写真实参数。用 visible=false 保留不直接展示的观测层。KDE、拟合、外部汇总和显著性结果要保留输入与输出证据。禁止把推导结果当成原始观测。
+遇到 statistics_pending，先按 issues 定位变化，再复算并用一次 revise 更新上游和结果绑定。保留原输入 ID 和单位。仅在确已核对时，按返回的装饰 ID 显式确认方法和参数。下例适用于已有 main 视图且第一项装饰是该括号的情形。
+
+```json
+{"op":"propose","kind":"revise","panel":"Fig3a","prepared":{"bindings":{"raw_stats":{"source":"prepared/updated.csv"}},"derived":{"view:main:decoration:0":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}}}
+```
+
+## 图层简写
+
+单个坐标系叠层可用 rule_id=composite_plot 和 layers。scatter、line、fit、polygon、bar、box、band、errorbar、contour 是数据层。region、rule、annotation、bracket 为装饰。inset 声明 x、y 放大范围。stack.facets[].layers 里的数字从 1 开始，仅计数据层。入口会将其转成相同的绑定和视图。需要多个独立坐标系、内嵌统计、共享图例或多条色条时，直接声明 views。

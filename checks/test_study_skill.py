@@ -1,0 +1,110 @@
+"""The study front door, live catalog and error recovery agree."""
+
+from pathlib import Path
+import json
+import re
+import pytest
+from sciplot_core.study import mcp, Study, handle
+from test_mcp_results import create_panel
+
+SKILL = Path(__file__).resolve().parents[1] / "skill"
+
+
+def test_study_only_routes():
+    root = SKILL / "SKILL.md"
+    files = [root, *sorted((SKILL / "references").glob("*.md"))]
+    assert [f.name for f in files[1:]] == ["figure-authoring.md", "study-workflow.md"]
+    assert len(root.read_text().splitlines()) <= 25
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 350
+    for file in files:
+        body = file.read_text()
+        assert not re.search(
+            r"sciplot (?:plot |draw |plan |create |manuscript |dialogue |rebuild |portable )|standalone\.md",
+            body,
+        )
+        for link in re.findall(r"\]\(([^)]+)\)", body):
+            assert (file.parent / link.split("#")[0]).is_file()
+        for snippet in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", body, re.S):
+            json.loads(snippet)
+    workflow = files[2].read_text()
+    tool = next(s for s in mcp.TOOLS if s["name"] == "sciplot_study_propose")
+    kinds = tool["inputSchema"]["properties"]["kind"]["enum"]
+    from jsonschema import Draft202012Validator
+
+    schema = Draft202012Validator(tool["inputSchema"])
+    for p in files[1:]:
+        for snippet in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", p.read_text(), re.S):
+            req = json.loads(snippet)
+            if req.pop("op", None) != "propose":
+                continue
+            if "paper" in req:
+                req["paper_config"] = req.pop("paper")
+            schema.validate(req)
+    assert len(kinds) == 8 and all(f'"kind":"{k}"' in workflow for k in kinds)
+    assert "112.5" in root.read_text()
+    for word in (
+        "bracket",
+        "polygon",
+        "media_view",
+        "share_scales",
+        "shared_legend",
+        "contour",
+        "waterfall",
+        "replicates",
+    ):
+        assert word in files[1].read_text()
+
+
+@pytest.mark.usefixtures("study_home")
+def test_precise_proposal_recovery(tmp_path):
+    study = Study(tmp_path)
+    study.init("Synthetic")
+    create_panel(tmp_path)
+    for opts, fields in [
+        (
+            dict(kind="create", figures=[dict(name="Fig1a")]),
+            ["Panel Fig1a already exists.", "kind='adjust'", "kind='revise'", "kind='replace'"],
+        ),
+        (dict(kind="replace", figure={}), ["figures"]),
+        (dict(kind="rename", panels=["Fig1a"]), ["renames"]),
+        (dict(kind="remove", panel="Fig1a"), ["panels"]),
+    ]:
+        with pytest.raises(ValueError) as err:
+            handle(tmp_path, dict(op="propose", **opts))
+        assert all(s in str(err.value) for s in fields)
+        try:
+            r = mcp.call(tmp_path, None, dict(name="sciplot_study_propose", arguments=opts))
+        except ValueError as exc:
+            msg = str(exc)
+        else:
+            assert r["isError"]
+            msg = r["structuredContent"]["message"]
+        assert all(s in msg for s in fields)
+    assert not list(study.proposals.iterdir())
+
+
+def test_catalog_reveals_view_primitives():
+    for term in ["waterfall", "contour", "decorations", "bracket"]:
+        result = mcp.rules(dict(query=term))["rules"]
+        found = [r["contract"] for r in result if r["rule_id"] == "multi_view"]
+        assert len(found) == 1 and "table" in found[0]["bindings"] and term in str(found[0])
+
+
+@pytest.mark.usefixtures("study_home")
+def test_review_examples_execute(tmp_path):
+    study = Study(tmp_path)
+    study.init("Examples")
+    src = tmp_path / "prepared"
+    (src / "curves.csv").write_text(
+        "Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,5\nA,2,7\nA,3,6\n"
+    )
+    for block in re.findall(
+        r"\x60{3}json\n(.*?)\n\x60{3}", (SKILL / "references/study-workflow.md").read_text(), re.S
+    ):
+        req = json.loads(block)
+        if req.get("kind") not in ("create", "adjust", "replace"):
+            continue
+        prop = handle(tmp_path, req)
+        assert prop["layout_ok"]
+        handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+    assert len(study.document()[0]["figures"]) == 1
