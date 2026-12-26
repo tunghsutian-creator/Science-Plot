@@ -245,12 +245,12 @@ function figures() {
     visible=groups.flatMap(g=>g.panels.map(p=>p.name))
     return finder.view(groups,state,preview)
   }
-  return [false,true].map(si=>{
-    const rows=groups.filter(g=>g.si===si)
+  return ['body','si','rebuttal'].map(area=>{
+    const rows=groups.filter(g=>g.area===area)
     if(!rows.length)return ''
     const fold=rows[0].folded
     if(!fold)visible.push(...rows.flatMap(g=>g.panels.map(p=>p.name)))
-    const toggle=si&&finder.canFold() ? `<button data-action="fold" aria-expanded="${!fold}">
+    const toggle=area==='rebuttal'?`<h2>${t('审稿回复信')}</h2>`:area==='si'&&finder.canFold() ? `<button data-action="fold" aria-expanded="${!fold}">
       ${t('补充材料')} ${icon(fold ? 'down' : 'up')}</button>` : ''
     return `<section class="group">${toggle}${fold?'':finder.view(rows,state,preview)}</section>`
   }).join('')
@@ -439,6 +439,7 @@ document.addEventListener('compositionend',() => {
 })
 document.addEventListener('change',e => {
   const input = e.target
+  if(input.closest('#rebuttal-kit'))$('#kit-error').textContent=''
   if(input.closest('.formats'))$('#options [role=alert]').textContent=''
   if (input.id==='style-preset') perform(input,async()=>{
     $('#options').hidePopover()
@@ -499,9 +500,24 @@ document.addEventListener('click',e => {
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)
     $('#options').hidePopover()
   })
+  if(button.id==='export-rebuttal'){
+    const params={base_generation:state.generation,base_grid_hash:state.grid_hash}
+    const milestone=$('#compare-round')?.value
+    const panels=Array.from(document.querySelectorAll('#compare-list input:checked'),el=>el.value)
+    if(milestone&&!panels.length || !milestone&&panels.length){
+      $('#kit-error').textContent=t('请选择封存轮次和至少一张对比分图。')
+      return
+    }
+    if(milestone)Object.assign(params,{compare_milestone:milestone,compare_panels:panels})
+    return perform(button,async()=>{
+      $('#options').hidePopover()
+      await publishing($('#more'),t('正在导出回复信图件…'),'export_rebuttal',params)
+      return ()=>notify(t('回复信图件已导出')+' · exports/rebuttal','rebuttal')
+    })
+  }
   if(button.dataset.output){
     const archive=button.dataset.output==='archive'
-    const formats=Array.from(document.querySelectorAll('#options input:checked'),el=>el.value)
+    const formats=Array.from(document.querySelectorAll('#options .formats input:checked'),el=>el.value)
     if(!archive&&!formats.some(f=>f!=='tiff')){
       $('#options [role=alert]').textContent=t('请至少选择一种矢量格式')
       return

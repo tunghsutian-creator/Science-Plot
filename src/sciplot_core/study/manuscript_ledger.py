@@ -2,19 +2,21 @@
 
 from collections import defaultdict
 from decimal import Decimal, localcontext
-import re
 from statistics import mean, median, stdev
 
 from sciplot_core.current import observations, project, samples
 from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.rendering_contract.quantities import header
-from . import history, lineage, plates, source_data
+from . import history, lineage, plates, source_data, sections
 from .state import read
 
 
 def mapping(doc, grid):
     plan = plates.planned(grid)
     numbers = source_data.numbers(grid, plan)
+    replies = plates.planned(grid, rebuttal=True)
+    numbers.update(source_data.numbers(grid, replies, rebuttal=True))
+    plan.update(replies)
     placed = {
         c["panel"]: (code, letter, c["row"], c["col"])
         for code, items in plan.items()
@@ -23,27 +25,27 @@ def mapping(doc, grid):
     }
     by_name = {f["name"]: f["plot_id"] for f in doc["figures"]}
     result = {}
-    for i, g in enumerate(grid, 1):
-        si = bool(
-            re.match(
-                r"^(?:si(?:$|[\s_.\d-])|(?:fig(?:ure)?\s*)?s\d|supplement|supporting|补充|附图)",
-                g["id"],
-                re.I,
-            )
-            or re.match(r"^(?:si\b|supplement|supporting|补充|附图)", g["title"], re.I)
-        )
+    order = {False: 0, True: 0}
+    for g in grid:
+        scope = sections.section(g)
+        reply = scope == "rebuttal"
+        order[reply] += 1
         for pos, name in enumerate(g["panels"], 1):
             code, letter, row, col = placed.get(name, (None, None, None, None))
             result[by_name[name]] = dict(
                 panel=name,
                 group=g["id"],
-                section="SI" if si else "main",
-                group_order=i,
+                section="SI" if scope == "si" else scope,
+                group_order=order[reply],
                 panel_order=pos,
                 placed=name in placed,
                 row=row,
                 col=col,
-                figure=f"Fig. {code}{letter}" if code else None,
+                figure=f"Fig. {code}{letter}"
+                if code
+                else numbers[name].replace("Fig ", "Fig. ", 1)
+                if reply
+                else None,
                 source_data=numbers[name],
             )
     return result
@@ -391,10 +393,13 @@ def dictionary(doc):
     return result
 
 
-def audit(doc, facts):
+def audit(doc, facts, full_doc=None):
     from sciplot_core.current import scale_groups
 
-    yield from scale_groups.audit(doc)
+    included = {f["name"] for f in doc["figures"]}
+    for check in scale_groups.audit(full_doc or doc):
+        if set(check["panels"]) <= included:
+            yield check
     quantities = defaultdict(lambda: defaultdict(set))
     ranges = defaultdict(lambda: defaultdict(set))
     for f in facts:
@@ -543,6 +548,10 @@ def transitions(timeline):
             )
 
 
+def main_mapping(all_panels):
+    return {pid: row for pid, row in all_panels.items() if row["section"] != "rebuttal"}
+
+
 def ledger(study, baseline_sample=None, since_generation=None, since_milestone=None):
     if since_milestone is not None and since_generation is not None:
         raise ValueError("Choose since_generation or since_milestone, not both.")
@@ -572,7 +581,19 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
             raise ValueError("Unknown since_generation for this study.")
         start = next(i for i, t in enumerate(timeline) if t["generation"] == since_generation)
         timeline = timeline[start:]
+    full_doc = doc
+    doc = sections.manuscript(doc, grid)
     standard = dictionary(doc)
+    replies = []
+    if doc is not full_doc:
+        standard = {sid: row for sid, row in standard.items() if row["panels"]}
+        figures = {f["plot_id"]: f for f in full_doc["figures"]}
+        for pid, row in timeline[-1]["mapping"].items():
+            if row["section"] == "rebuttal":
+                observations = list(panel_facts(figures[pid]))
+                comparisons(observations, baseline_sample)
+                replies.append(dict(plot_id=pid, **row, quantitative_facts=observations))
+    timeline = [dict(t, mapping=main_mapping(t["mapping"])) for t in timeline]
     if baseline_sample is not None and (
         not isinstance(baseline_sample, str)
         or baseline_sample not in standard
@@ -583,7 +604,19 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
     comparisons(facts, baseline_sample)
     current = timeline[-1]["mapping"]
     prior = log["facts"].get(reference) if reference else None
-    links = lineage.graph(state, doc)
+    if prior is not None:
+        # Grid-only changes do not change the v4 generation. Use the grouping
+        # reviewed at export when comparing with the last formal submission.
+        reference_grid = None
+        if since_generation is None and since_milestone is None:
+            reference_grid = state.get("last_export_grid", state.get("submission_grid"))
+        candidates = [t for t in timeline if t["generation"] == reference]
+        if candidates:
+            before = next(
+                (t for t in candidates if t["grid_hash"] == reference_grid), candidates[0]
+            )
+            prior = [r for r in prior if r["plot_id"] in before["mapping"]]
+    links = lineage.graph(state, full_doc)
     extra = {}
     if since_milestone is not None:
         extra = dict(
@@ -607,11 +640,12 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
         ),
         sample_dictionary=standard,
         quantitative_facts=facts,
-        cross_panel_consistency=list(audit(doc, facts)),
+        rebuttal_figures=replies,
+        cross_panel_consistency=list(audit(doc, facts, full_doc)),
         impacted_by_recent_updates=list(changes(prior, compact(facts)))
         if prior is not None
         else [],
-        drift=lineage.detect_drift(study, state, doc, links),
+        drift=lineage.detect_drift(study, state, full_doc, links),
     )
 
 
@@ -717,7 +751,8 @@ def numeric_changes(old, new):
 def milestone_diff(info, past, doc, current, facts, baseline):
     from .milestones import number
 
-    old = mapping(past, info["grid"])
+    old = main_mapping(mapping(past, info["grid"]))
+    past = sections.manuscript(past, info["grid"])
     moves = []
     for pid in dict.fromkeys([*old, *current]):
         a, b = old.get(pid), current.get(pid)

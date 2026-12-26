@@ -111,7 +111,8 @@ export function composer() {
     groupID=group.id
     const cells=group.plate||state.initial_plate
     let c=cells.find(t=>t.id===selected)||cells[0]
-    const panels=state.grid.flatMap(g=>g.panels)
+    const reply=group.section==='rebuttal'
+    const panels=state.grid.filter(g=>(g.section==='rebuttal')===reply).flatMap(g=>g.panels)
     const placed=new Set(state.grid.flatMap(g=>(g.plate||[]).map(t=>t.panel)))
     const available=panels.filter(p=>!placed.has(p.name))
     const dropdown=(id,label,options)=>`<div class="select"><select id="${id}" aria-label="${label}">${options}</select>${icon('down')}</div>`
@@ -138,11 +139,11 @@ export function composer() {
           ${edit}`
     }
     const pages=cells.filter(item=>item.kind==='panel').map(item=>item.panel)
-    const canExport=exportPage&&cells.some(item=>item.kind!=='empty')
+    const canExport=!reply&&exportPage&&cells.some(item=>item.kind!=='empty')
     root.innerHTML=`<section class="composer">
       <div class="desk">
         <div class="row between desk-top">
-          ${dropdown('figure-group',t('拼版图组'),state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.title)}</option>`).join(''))}
+          ${dropdown('figure-group',t('拼版图组'),state.grid.map(g=>`<option value="${html(g.id)}" ${g===group?'selected':''}>${html(g.figure?g.figure+' · '+g.title:g.title)}</option>`).join(''))}
           <small>${sum(columns(spec))} × ${paperHeight(plateHeight(cells),spec)} mm</small>
           <div class="row">${prior?action('undo',t('撤销'),'undo'):''}${editableRows&&plateHeight(cells)>3?action('trim',t('减行')):''}${editableRows?action('append',t('加行'),'add'):''}
             ${canExport?action('export',t('导出本页')):''}</div>
@@ -179,6 +180,7 @@ export function composer() {
         if(result.cells.length)group.plate=result.cells
         else delete group.plate
         state.grid_hash=result.grid_hash
+        if(result.reply_numbers)for(const p of panels)p.figure=result.reply_numbers[p.name]
         if(groupID===group.id)selected=edit.ids[0]
         if(active.state===state&&active.section.isConnected)active.redraw()
       }catch(err){if(owner===session)report(err)}

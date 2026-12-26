@@ -15,6 +15,18 @@ def test_control_process_has_no_qt(tmp_path, study_home, mode):
 
     entry = seed(tmp_path)
     op(tmp_path, "accept", proposal_id=entry["proposal_id"])
+    if mode == "serve":
+        from test_derivation import accept
+
+        op(tmp_path, "milestone", action="create", milestone_id="R0")
+        accept(
+            tmp_path,
+            kind="grid",
+            grid=[
+                dict(id="Fig1", title="Body", panels=["Fig1a", "Fig1c"]),
+                dict(id="R1", title="Controls", panels=["Fig1b"]),
+            ],
+        )
     subprocess.run([sys.executable, "-B", __file__, mode, str(tmp_path)], check=True, timeout=100)
 
 
@@ -53,6 +65,9 @@ def exercise(mode, path):
                 results = list(pool.map(fetch, jobs))
             assert results[-1] == results[-4]
             assert (Path(results[2]["path"]) / "plates/Figure1.tiff").is_file()
+            kit = fetch(("export_rebuttal", dict(compare_milestone="R0", compare_panels=["Fig1a"])))
+            assert (Path(kit["path"]) / "comparisons/Fig1a.png").is_file()
+            assert kit["panels"] == 1 and results[2]["panels"] == 2
     else:
         with Renderer() as worker:
 

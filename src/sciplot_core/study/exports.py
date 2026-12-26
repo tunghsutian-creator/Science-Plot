@@ -10,7 +10,16 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from io import BytesIO
 
 from sciplot_core.current import publication, project, workbook
-from . import composer, ensure_current, lineage, plate_labels, plates, previews, source_data
+from . import (
+    composer,
+    ensure_current,
+    lineage,
+    plate_labels,
+    plates,
+    previews,
+    source_data,
+    sections,
+)
 from .state import install, read
 
 
@@ -87,6 +96,13 @@ def reveal(study, target, stem=None):
         if folder.resolve() != folder or not folder.is_dir():
             raise ValueError("请选择论文中的现有目录。")
         return folder
+    if target == "rebuttal":
+        from .rebuttal import destination
+
+        path = destination(study, state)
+        if not path.is_dir() or not state.get("rebuttal_files"):
+            raise ValueError("Export the rebuttal kit first.")
+        return path
     if target == "archive":
         path = location(study, state, "archive")
         if not state.get("archive_hash") or archive_hash(path) != state["archive_hash"]:
@@ -133,14 +149,15 @@ def page_export(study, req, renderer):
     if req["base_generation"] != gen or req["base_grid_hash"] != project.digest(grid):
         raise project.Conflict("论文或拼版已更新，请刷新后重试。")
     group = composer.find_group(grid, req["group"])
-    code = plates.figure_id(group, grid.index(group) + 1)
+    composer.check_unique(grid)
+    if sections.reply(group):
+        raise ValueError("Use export_rebuttal for a rebuttal plate.")
+    numbered = list(sections.numbered(grid))
+    code = next(n for g, n in numbered if g is group)
     items = composer.items(group)
     if not items:
         raise ValueError("请先放入分图或外部占位。")
-    if any(
-        g is not group and plates.figure_id(g, i) == code and composer.labeled(g.get("plate", []))
-        for i, g in enumerate(grid, 1)
-    ):
+    if any(g is not group and n == code and composer.items(g) for g, n in numbered):
         raise ValueError("请选择不同的 Figure 编号。")
     names = [c["panel"] for _, c in items if c["kind"] == "panel"]
     figures = previews.panels(doc)
@@ -259,7 +276,7 @@ class Publication:
         self.formats, self.root, self.previous = formats, root, previous
         self.plan = plates.planned(state["grid"])
         self.mapping = source_data.numbers(state["grid"], self.plan)
-        self.figures = previews.panels(doc)
+        self.figures = previews.panels(sections.manuscript(doc, state["grid"]))
         self.spec = plate_labels.style(doc)
         self.outputs = {}
         self.receipts = state["renders"]
@@ -277,7 +294,7 @@ class Publication:
             key = old.get(BOOK if path == BOOK else stem)
             if key:
                 reuse[key, fmt] = path
-        self.files = {BOOK}
+        self.files = {BOOK} if self.sheets else set()
         for stem in self.keys.keys() - {BOOK}:
             self.files.update(stem + "." + fmt for fmt in formats)
         self.known = {}
@@ -451,6 +468,15 @@ class Publication:
                 stem: previews.pdf_path(self.study, self.doc, self.figures[name]).stem
                 for name, stem in self.stems.items()
             }
+            for fig in self.doc["figures"]:
+                if fig["name"] in self.figures:
+                    continue
+                for locate in (previews.pdf_path, previews.svg_path):
+                    path = locate(self.study, self.doc, fig)
+                    data = previews.link_bytes(path, self.receipts[fig["name"]])
+                    if data is None:
+                        raise project.Conflict(f"Missing {path.name}. Sync first.")
+                    z.writestr("figures/" + path.name, data)
             for path in sorted(self.files):
                 stem, _, fmt = path.rpartition(".")
                 dest = f"figures/{native[stem]}.{fmt}" if stem in native else path
@@ -512,7 +538,10 @@ def publish(study, req, renderer):
     if req.get("base_generation", gen) != gen or req.get("base_grid_hash", grid) != grid:
         raise project.Conflict("论文已更新，请重新导出。")
     scanned = ensure_current(study, state, doc)
-    for fig in doc["figures"]:
+    scope = doc if bundle else sections.manuscript(doc, state["grid"])
+    if not scope["figures"]:
+        raise ValueError("No manuscript panels. Use export_rebuttal.")
+    for fig in scope["figures"]:
         previews.check_receipt(fig, state["renders"][fig["name"]])
     root = location(study, state, "submission")
     target = location(study, state, "archive") if bundle else root
@@ -535,7 +564,10 @@ def publish(study, req, renderer):
         formats.update(state.get("submission_formats", []))
     job = Publication(study, state, doc, formats, root, previous)
     result = dict(
-        path=str(target), panels=len(job.figures), plates=len(job.plan), formats=sorted(formats)
+        path=str(target),
+        panels=len(scope["figures"]),
+        plates=len(job.plan),
+        formats=sorted(formats),
     )
     with publication.worker(renderer) as worker:
         job.build(worker)
@@ -551,6 +583,7 @@ def publish(study, req, renderer):
         if reused and state.get("last_export_generation") == gen:
             return dict(result, reused=True)
         update["last_export_generation"] = gen
+        update["last_export_grid"] = grid
     with study.locked():
         latest = read(study.state)
         if (
@@ -751,10 +784,24 @@ def deliver(study, req):
 
     state, _, doc, gen = study.snapshot()
     ensure_current(study, state, doc)
+    full_doc = doc
+    doc = sections.manuscript(doc, state["grid"])
     dest = study.root / Path(req.get("output_dir", "delivery"))
     if (
         dest.parent != study.root
-        or dest.name in {".", "..", "raw", "scripts", "prepared", "figures", ".sciplot"}
+        or dest.name
+        in {
+            ".",
+            "..",
+            "raw",
+            "scripts",
+            "prepared",
+            "figures",
+            ".sciplot",
+            "exports",
+            "投稿文件",
+            "拼版导出",
+        }
         or dest.is_symlink()
         or dest.exists()
         and not dest.is_dir()
@@ -767,6 +814,7 @@ def deliver(study, req):
         previous = receipt(dest, old["manifest_sha256"])
         if (
             old["generation"] == gen
+            and previous["panels"].keys() == previews.panels(doc).keys()
             and previous["tiff"] == req.get("tiff", False)
             and old.get("workbook_schema") == workbook_schema
         ):
@@ -776,9 +824,13 @@ def deliver(study, req):
                 validate_saved_units(fig)
             with study.locked():
                 latest = read(study.state)
-                if study.document()[1] != gen or latest.get("delivery") != old:
+                if (
+                    study.document()[1] != gen
+                    or latest["grid"] != state["grid"]
+                    or latest.get("delivery") != old
+                ):
                     raise project.Conflict("Delivery changed during verification.")
-                ensure_current(study, latest, doc)
+                ensure_current(study, latest, full_doc)
                 return dict(old, reused=True)
         if previous["panels"].keys() <= previews.panels(doc).keys():
             baseline = dict(since=dest, manifest_sha256=old["manifest_sha256"])
@@ -789,15 +841,20 @@ def deliver(study, req):
         result = dict(
             generation=gen,
             verified=verified,
+            excluded_rebuttal=sections.excluded(state["grid"]),
             delivery=str(dest),
             manifest_sha256=digest,
             workbook_schema=workbook_schema,
         )
         with study.locked(), study.publish():
             latest = read(study.state)
-            if study.document()[1] != gen or latest.get("delivery", {}) != old:
+            if (
+                study.document()[1] != gen
+                or latest["grid"] != state["grid"]
+                or latest.get("delivery", {}) != old
+            ):
                 raise project.Conflict("Recheck the latest project before delivery.")
-            ensure_current(study, latest, doc)
+            ensure_current(study, latest, full_doc)
             if dest.is_symlink():
                 raise ValueError("Linked delivery directory.")
             if dest.exists() and any(dest.iterdir()):

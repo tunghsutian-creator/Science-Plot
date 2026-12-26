@@ -143,7 +143,7 @@ export function reviewMessages(p){
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 
 export function groupChange(p){
-  const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
+  const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.section?' · '+html(g.section):''}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
   if(!p.before_grid)return ''
   const before=groupList(p.before_grid), after=groupList(p.grid)
   return before===after?'':`<section class="columns"><div class="card"><h3>${p.stale?t('原图组'):t('当前图组')}</h3>${before}</div>

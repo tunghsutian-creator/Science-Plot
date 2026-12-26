@@ -6,6 +6,7 @@ from pathlib import Path
 
 from sciplot_core.current.snapshot import read_manifest
 from .state import read
+from .sections import excluded, manuscript
 
 
 CHANNELS = {"line": ("line_color",), "point": ("marker", "marker_color"), "bar": ("fill_color",)}
@@ -51,7 +52,11 @@ def conflicts(doc, palette):
 
 def delivery(study, state, generation):
     record = state.get("delivery")
-    if not record or record["generation"] != generation:
+    if (
+        not record
+        or record["generation"] != generation
+        or record.get("excluded_rebuttal", []) != excluded(state.get("grid", []))
+    ):
         return {}
     root = Path(record["delivery"])
     if root.parent != study.root or root.name == ".." or root.is_symlink():
@@ -76,13 +81,13 @@ def proof(study):
         return raw
 
 
-def contract_errors(doc, gen, drift):
+def contract_errors(doc, gen, drift, grid=()):
     errors = []
     if gen and not any(d["code"] == "statistics_pending" for d in drift):
         try:
             from .exports import proof_panels
 
-            proof_panels(doc, gen)
+            proof_panels(manuscript(doc, grid), gen)
         except ValueError as exc:
             errors.append(str(exc))
     return errors

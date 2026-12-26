@@ -344,6 +344,9 @@ class Renderer:
             exact=True,
         )[0]
 
+    def pdf_png_300(self, pdf_bytes, width_mm, height_mm):
+        return self.pdf_job("pdf_png_300", [pdf_bytes], width=width_mm, height=height_mm)[0]
+
     def pdf_tiff(self, pdf_bytes, width_mm, height_mm):
         return self.pdf_job("pdf_tiff", [pdf_bytes], width=width_mm, height=height_mm)[0]
 

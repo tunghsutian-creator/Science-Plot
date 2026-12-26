@@ -264,6 +264,11 @@ def ledger_answer(data):
         dict(
             generation=data["generation"],
             quantitative_facts=facts,
+            **(
+                {"rebuttal_figures": data["rebuttal_figures"]}
+                if data.get("rebuttal_figures")
+                else {}
+            ),
             **({"milestone_diff": data["milestone_diff"]} if "milestone_diff" in data else {}),
             impacted_panels=sorted({r["panel"] for r in data["impacted_by_recent_updates"]}),
             drift=data["drift"],

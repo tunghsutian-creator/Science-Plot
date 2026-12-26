@@ -124,6 +124,7 @@ class Sidebar:
                 state["scripts"],
                 state["tables"],
                 state.get("equivalent_inputs"),
+                state["grid"],
                 signature(study, inputs_only=True),
             )
             if not self.snapshot or self.snapshot[0] != key:
@@ -135,7 +136,7 @@ class Sidebar:
                         links,
                         drift,
                         lineage.untracked(study, state, links),
-                        preflight.contract_errors(doc, gen, drift),
+                        preflight.contract_errors(doc, gen, drift, state["grid"]),
                     ),
                 )
             links, drift, untracked, errors = self.snapshot[1]
@@ -451,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 if "base_grid_hash" in data:
                     req["base_grid_hash"] = data["base_grid_hash"]
+            case ["api", "export_rebuttal"]:
+                req = dict(data, op="export_rebuttal")
             case ["api", "export"]:
                 req = dict(
                     op="export",

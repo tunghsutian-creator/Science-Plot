@@ -11,14 +11,14 @@ function pinEntry(name,pin,index) {
 }
 
 function panelCard(p,state,anchor,src,list,expanded) {
-  const name=p.name, locked=state.locked_panels.includes(name)
+  const name=p.name, caption=p.figure?p.figure+' · '+name:name, locked=state.locked_panels.includes(name)
   const note=state.context.panel_notes[name]||'', pins=state.context.panel_pins[name]||[]
   const hasNote=!!note.trim(), annotated=hasNote||pins.length>0
   const status={stale:t('待刷新'),statistics_pending:t('待复核')}[p.status]
-  const label=[name,locked&&t('已锁定'),annotated&&t('有批注'),status].filter(Boolean).join(' · ')
+  const label=[caption,locked&&t('已锁定'),annotated&&t('有批注'),status].filter(Boolean).join(' · ')
   const tile=`<button class="tile" data-panel="${html(name)}" ${anchor} title="${html(name)}" aria-label="${html(label)}">
     <img loading="lazy" data-generation="${html(state.generation)}" alt="" draggable="false" ${src?`src="${html(src)}"`:''}>
-    <span class="caption row"><b>${html(name)}</b>${locked?icon('lock'):''}
+    <span class="caption row"><b>${html(caption)}</b>${locked?icon('lock'):''}
       ${status?`<span class="danger">${status}</span>`:''}</span></button>`
   if(!list){
     const shortcut=annotated?`<button class="annotation-link" data-comment="${html(name)}"
@@ -79,7 +79,7 @@ export function navigate(tile,key) {
 
 const isSI = g => /^(si($|[\s_.\d-])|s\d|fig(?:ure)?\s*s\d|supplement|supporting|补充|附图)/i.test(g.id) ||
   /^(si\b|supplement|supporting|补充|附图)/i.test(g.title)
-const label = g => g.id.replace(/^fig(?:ure)?\s*(s?\d+)$/i,'Fig $1')
+const label = g => g.figure || g.id.replace(/^fig(?:ure)?\s*(s?\d+)$/i,'Fig $1')
 const normalize = s => s.toLowerCase().replace(/\s+/g,'')
 
 // Keep a single indicator across renders. Only a new selection slides;
@@ -163,7 +163,7 @@ export function galleryControls(change,jump) {
   }
   let scope='all', query=''
   row.innerHTML='<div class="scope"><button data-scope="all"><span data-label>全部</span></button>'+
-    '<button data-scope="body"><span data-label>正文</span></button><button data-scope="si">SI</button></div>'+
+    '<button data-scope="body"><span data-label>正文</span></button><button data-scope="si">SI</button><button data-scope="rebuttal" hidden><span data-label>回复信</span></button></div>'+
     '<button id="group-picker" popovertarget="group-menu">'+icon('layers')+'<span></span>'+icon('down')+'</button>'+
     '<div class="filters"><button data-flag="note"></button><button data-flag="lock"></button></div>'
   bindLabels(row)
@@ -258,28 +258,30 @@ export function galleryControls(change,jump) {
   }
   function results(state,collapsed=false,current){
     const focus=document.activeElement
-    const groups=state.grid.map((g,index)=>({...g,index,si:isSI(g)})).filter(g=>g.panels.length)
+    const groups=state.grid.map((g,index)=>({...g,index,area:g.section==='rebuttal'?'rebuttal':(g.section?g.section==='si':isSI(g))?'si':'body'})).filter(g=>g.panels.length)
     if(!groups.length){hide();return []}
     tools.hidden=false
     expand(!search.parentElement.hidden)
-    const scopes=groups.some(g=>g.si)&&groups.some(g=>!g.si)
-    if(!scopes)scope='all'
+    const areas=new Set(groups.map(g=>g.area))
+    const scopes=areas.size>1
+    if(!scopes||!areas.has(scope))scope='all'
+    for(const b of row.querySelectorAll('[data-scope]'))b.hidden=b.dataset.scope!=='all'&&!areas.has(b.dataset.scope)
     const text=normalize(query)
     const {panel_notes, panel_pins}=state.context
     let count=0
     const shown=[]
     for(const g of groups){
-      if(scope!=='all' && g.si!==(scope==='si'))continue
+      if(scope!=='all' && g.area!==scope)continue
       const panels=g.panels.filter(p=>{
         if(flags.has('lock')&&!state.locked_panels.includes(p.name))return false
         const note=panel_notes[p.name]?.trim(), pins=panel_pins[p.name]||[]
-        if(text && !normalize([g.title,g.id,p.name,p.rule_id,note,...pins.flatMap(pin=>[pin.text,pinLabel(pin.target)]),...p.samples,
+        if(text && !normalize([g.title,g.id,p.figure,p.name,p.rule_id,note,...pins.flatMap(pin=>[pin.text,pinLabel(pin.target)]),...p.samples,
           ...p.samples.map(id=>state.samples?.[id]?.label)].join(' ')).includes(text))return false
         const annotated=!!(note||pins.length)
         if(annotated)count++
         return !flags.has('note')||annotated
       })
-      if(panels.length)shown.push({...g,panels,folded:collapsed&&g.si&&!query&&!flags.size})
+      if(panels.length)shown.push({...g,panels,folded:collapsed&&g.area==='si'&&!query&&!flags.size})
     }
     tools.classList.toggle('filtered',!!query)
     row.querySelector('.scope').hidden=!scopes

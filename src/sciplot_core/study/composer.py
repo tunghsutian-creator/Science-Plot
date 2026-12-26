@@ -4,6 +4,7 @@ from math import fsum, isclose
 
 from sciplot_core.current import project
 from .state import read
+from .sections import reply, section
 
 DEFAULT_COLUMNS = (30.0,) * 6
 DEFAULT_ROWS = (55.0,) * 100
@@ -239,10 +240,14 @@ def validate(grid, doc):
 
 
 def check_unique(grid):
+    owners = {n: reply(g) for g in grid for n in g["panels"]}
     used = set()
     for group in grid:
         cells = group.get("plate", [])
         names = {c["panel"] for c in cells if c["kind"] == "panel"}
+        is_reply = reply(group)
+        if any(owners.get(n) != is_reply for n in names):
+            raise ValueError("Keep rebuttal panels and manuscript plates separate.")
         if used & names:
             raise ValueError("同一分图只能放入一张拼版。")
         used.update(names)
@@ -304,6 +309,11 @@ def change_journal(grid, doc, previous):
 
 
 def positions(groups):
+    ordered = [
+        (i, g)
+        for scope in (False, True)
+        for i, g in enumerate(g for g in groups if reply(g) == scope)
+    ]
     placed = {
         c["panel"]: (
             index,
@@ -314,13 +324,13 @@ def positions(groups):
             bounds(c),
             box(c, g.get("tracks", {})),
         )
-        for index, g in enumerate(groups)
+        for index, g in ordered
         for letter, c in labeled(g.get("plate", []))
         if c["kind"] == "panel"
     }
     return {
-        name: (index, g["id"], i, placed.get(name))
-        for index, g in enumerate(groups)
+        name: (index, g["id"], i, placed.get(name), section(g))
+        for index, g in ordered
         for i, name in enumerate(g["panels"])
     }
 
@@ -362,11 +372,16 @@ def save(study, data):
         else:
             cells = compose(grid, data["group"], data["cells"], doc)
         current = project.digest(grid)
+        result = dict(grid_hash=current, cells=cells)
+        if reply(find_group(grid, data["group"])):
+            from .source_data import reply_numbers
+
+            result["reply_numbers"] = reply_numbers(grid)
         if base != current:
             check_locks(state["locked_panels"], before, grid)
             with study.publish():
                 study.commit({study.state: state})
-        return dict(grid_hash=current, cells=cells)
+        return result
 
 
 def edit(plate, dimensions, action, ids, *, panel=None, note="", tracks=None):

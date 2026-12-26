@@ -43,6 +43,23 @@ function preferenceMenu(state){
   return actions+(fields?'<details><summary>'+t('查看分图偏好来源')+'</summary>'+fields+'</details>':'')
 }
 
+function responseMenu(state){
+  if(!state.grid.some(g=>g.section==='rebuttal'&&g.panels.length))return ''
+  const rounds=state.milestone_ids
+  return `<div class="menu-section" id="rebuttal-kit">
+    <b>${t('审稿回复信')}</b><p>PDF · SVG · PNG 300 dpi<br>Rebuttal Source Data.xlsx</p>
+    ${rounds.length?`<details><summary>${t('附加原稿与修订稿对比图')}</summary>
+      <select id="compare-round" aria-label="${t('轮次编号')}">
+        <option value="">${t('不附对比图')}</option>
+        ${rounds.map(id=>`<option>${html(id)}</option>`).join('')}
+      </select>
+      <div id="compare-list">${state.grid.flatMap(g=>g.panels).map(p=>
+        `<label><input type="checkbox" value="${html(p.name)}">${html(p.name)}</label>`).join('')}</div>
+    </details>`:''}
+    <p id="kit-error" role="alert"></p>
+    <button class="save" id="export-rebuttal">${t('导出回复信图件')}</button></div>`
+}
+
 export function menu(state) {
   return `<div class="menu-section">
     <button id="source-data" class="save">${t('单独导出 Source Data.xlsx')}</button>
@@ -51,6 +68,7 @@ export function menu(state) {
     <p role="alert"></p>
     <button id="publish" class="save" title="${t('包含 Source Data.xlsx')}" data-output="submission">${t('导出投稿文件')}</button>
   </div>
+  ${responseMenu(state)}
   <button data-output="archive">${icon('layers')}${t('导出完整工程包')}</button>
   <div class="row between preset"><span>${t('出版风格')}</span>
     <div class="select"><select id="style-preset" aria-label="${t('切换出版风格')}" title="${t('预览全稿风格')}">

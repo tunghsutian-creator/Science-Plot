@@ -255,18 +255,23 @@ def pdf_image(data, size, options=None):
         doc.close()
 
 
-def raster(data, target, height, width=180):
+def raster(data, target, height, width=180, *, png=False):
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QImage
     from PIL import Image
 
     size = QSize(round(width * 300 / 25.4), round(height * 300 / 25.4))
+    if png and size.width() * size.height() > 64_000_000:
+        raise ValueError("Split this large rebuttal plate before rendering at 300 dpi.")
     image = pdf_image(data, size).convertToFormat(QImage.Format.Format_RGBA8888)
     raw = image.constBits().asstring(image.sizeInBytes())
     overlay = Image.frombytes("RGBA", (size.width(), size.height()), raw)
     canvas = Image.new("RGB", overlay.size, "white")
     canvas.paste(overlay, mask=overlay.getchannel("A"))
-    canvas.save(target, format="TIFF", dpi=(300, 300), compression="tiff_lzw")
+    if png:
+        canvas.save(target, format="PNG", dpi=(300, 300))
+    else:
+        canvas.save(target, format="TIFF", dpi=(300, 300), compression="tiff_lzw")
 
 
 def pdf_view(data, viewport):
@@ -359,6 +364,8 @@ def perform(folder, job):
                     )
                 )
             out.write_bytes(png)
+        case "pdf_png_300":
+            raster(paths[0].read_bytes(), out, png=True, **options)
         case "pdf_tiff":
             raster(paths[0].read_bytes(), out, **options)
         case "plate_labels":

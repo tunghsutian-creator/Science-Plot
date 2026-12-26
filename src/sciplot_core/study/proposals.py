@@ -24,6 +24,7 @@ from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
 from . import (
     revisions,
+    sections,
     preferences,
     adjust,
     composer,
@@ -328,11 +329,15 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None):
     else:
         raise ValueError("Choose create, adjust, revise, replace, remove, rename, compose or grid.")
     validate_grid(grid, doc)
+    if kind == "grid":
+        for g in grid:
+            if sections.reply(g):
+                g["section"] = "rebuttal"
 
 
 def validate_grid(grid, doc):
     if not grid or any(
-        set(g) - {"plate", "tracks"} != {"id", "title", "panels"}
+        set(g) - {"plate", "tracks", "section"} != {"id", "title", "panels"}
         or not isinstance(g["panels"], list)
         or not all(isinstance(g[k], str) and g[k].strip() for k in ("id", "title"))
         for g in grid
@@ -427,7 +432,7 @@ def compare(base, doc, *, restoring=False):
 
 
 def panel_groups(grid):
-    return [{k: g[k] for k in ("id", "title", "panels")} for g in grid]
+    return [{k: g[k] for k in ("id", "title", "panels", "section") if k in g} for g in grid]
 
 
 def submission_target(state, obj):

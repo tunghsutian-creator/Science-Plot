@@ -847,6 +847,80 @@ async function embedded(){
   if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'dense-app.png'),animations:'disabled'})
   await p.close()
 }
+async function rebuttalKit(){
+  const root=path.join(tmp,'Response'),p=await page()
+  setup(root,'Reviewer response','Y')
+  const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
+  const seal=path.join(root,'.sciplot/milestones/R0')
+  study(root,'milestone',{action:'create',milestone_id:'R0'})
+  const formal=study(root,'export').path
+  const before=fs.readFileSync(formal+'/Source Data.xlsx')
+  accept({kind:'grid',grid:[{id:'Fig1',title:'Main',panels:['Fig1a']},
+    {id:'Control',title:'Controls',section:'rebuttal',panels:[]}]})
+  accept({kind:'create',grid_target:'Control',figures:[{name:'Extra',panel_size:'60x55',
+    rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Z',layers:[{type:'line'}]}]})
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.click('[data-scope=rebuttal]')
+    assert.equal(await p.locator('.tile').count(),1)
+    assert.match(await p.innerText('.tile'),/Fig\. R1 · Extra/)
+    await p.click('[data-scope=body]')
+    assert.equal(await p.locator('.tile').count(),1)
+    assert.equal(await p.getAttribute('.tile','data-panel'),'Fig1a')
+    await p.click('[data-tab=compose]')
+    assert.equal(await p.locator('[data-artwork=Extra]').count(),0)
+    await p.selectOption('#figure-group','Control')
+    await p.waitForSelector('[data-artwork=Extra]')
+    assert.equal(await p.locator('[data-artwork=Fig1a]').count(),0)
+    await p.click('[data-artwork=Extra]')
+    await p.waitForSelector('.slot.panel')
+    assert.equal(await p.locator('[data-op=export]').count(),0)
+    await p.click('[data-tab=figures]')
+    await p.click('[data-scope=rebuttal]')
+    await p.waitForSelector('.tile[data-panel=Extra]')
+    assert.match(await p.innerText('.tile'),/Fig\. R1a/)
+    await p.setViewportSize({width:420,height:850})
+    const kit=root+'/exports/rebuttal'
+    const send=async()=>{
+      const result=p.waitForResponse(r=>r.url().endsWith('/api/export_rebuttal'))
+      await p.click('#export-rebuttal')
+      const response=await result
+      assert.equal(response.status(),200,await response.text())
+      await p.waitForFunction(()=>document.querySelector('#toast')?.innerText.includes('exports/rebuttal'))
+      return await response.json()
+    }
+    await p.click('#more')
+    assert.equal((await send()).comparisons,0)
+    for(const stem of ['figures/FigR1a','plates/FigureR1']){
+      for(const ext of ['pdf','svg','png'])assert(fs.statSync(kit+'/'+stem+'.'+ext).size>500)
+    }
+    assert(fs.existsSync(kit+'/Rebuttal Source Data.xlsx'))
+    await p.click('#more')
+    await p.click('#rebuttal-kit summary')
+    await p.selectOption('#compare-round','R0')
+    await p.click('#export-rebuttal')
+    await p.waitForSelector('#kit-error')
+    await p.check('#compare-list [value=Fig1a]')
+    assert(await p.evaluate(()=>document.querySelector('#options').scrollWidth<=document.querySelector('#options').clientWidth+1))
+    assert.equal((await send()).comparisons,1)
+    assert(fs.existsSync(kit+'/comparisons/Fig1a.pdf'))
+    assert(fs.existsSync(kit+'/comparisons/Fig1a.png'))
+    const {structuredContent:report}=await call('manuscript_ledger',{paper:root,since_milestone:'R0'})
+    assert.deepEqual(report.rebuttal_figures.map(r=>r.figure),['Fig. R1a'])
+    await p.click('#more')
+    const submitted=p.waitForResponse(r=>r.url().endsWith('/api/export'))
+    await p.click('#publish')
+    assert.equal((await (await submitted).json()).panels,1)
+    assert(before.equals(fs.readFileSync(formal+'/Source Data.xlsx')))
+    assert.deepEqual(fs.readdirSync(formal+'/figures').sort(),['Fig1a.pdf','Fig1a.svg'])
+    assert(!fs.existsSync(formal+'/plates/FigureR1.pdf'))
+    console.log('PASS: reviewer scope, disjoint trays, one-click kit, sealed comparison and unchanged manuscript')
+  }finally{
+    await p.close();await stop()
+    if(fs.existsSync(seal))fs.chmodSync(seal,0o700)
+  }
+}
 async function milestoneReview(){
   const root=path.join(tmp,'Milestones'),p=await page()
   setup(root,'Milestones','Y')
@@ -1534,6 +1608,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await rebuttalKit()
   await milestoneReview()
   await liveLinks()
   await linkedScaleReview()

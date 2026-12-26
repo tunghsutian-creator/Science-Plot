@@ -63,7 +63,9 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         links = lineage.graph(state, doc)
         drift = lineage.detect_drift(study, state, doc, links)
         untracked = None if focus else lineage.untracked(study, state, links)
-        errors = preflight.contract_errors(doc, gen, drift) if sidebar or focus else None
+        errors = (
+            preflight.contract_errors(doc, gen, drift, state["grid"]) if sidebar or focus else None
+        )
     locked = state["locked_panels"]
     figures = previews.panels(doc)
     targets = {}
@@ -131,7 +133,13 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     if sidebar:
         from .rebuild import signature
 
-        from . import preferences
+        from . import preferences, sections, source_data
+
+        numbering = source_data.reply_numbers(state["grid"])
+        for group, code in sections.numbered(grid, rebuttal=True):
+            group.update(section="rebuttal", figure="Fig. " + code)
+            for panel in group["panels"]:
+                panel["figure"] = numbering[panel["name"]]
 
         try:
             result["preferences"] = preferences.summary(doc)
@@ -139,6 +147,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             result["preferences"] = {"error": str(exc)}
         key = signature(state, gen, drift) if drift else None
         result.update(
+            milestone_ids=sorted(state.get("milestones", {})),
             single_mm=journal_profile(result["journal"])["single_mm"],
             rebuild_key=key,
             history=recent,
@@ -168,7 +177,9 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             figures_path=str(study.root / "figures"),
             delivery=preflight.delivery(study, state, gen),
         )
-        result["preflight"] = preflight.inspect(doc, result, errors)
+        result["preflight"] = preflight.inspect(
+            sections.manuscript(doc, state["grid"]), result, errors
+        )
     return result
 
 
@@ -278,6 +289,10 @@ def operate(study, request, renderer=None, *, interactive=False):
         from .source_data import export
 
         return export(study, request)
+    if op == "export_rebuttal":
+        from .rebuttal import export
+
+        return export(study, request, renderer)
     if op == "export":
         from .exports import export
 

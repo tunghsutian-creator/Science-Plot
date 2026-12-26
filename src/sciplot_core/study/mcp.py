@@ -97,7 +97,7 @@ TOOLS = [
     ),
     tool(
         "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping, group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping (section main/si/rebuttal, R or FigR prefix routes to rebuttal), group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
         dict(
             kind=dict(
                 type="string",

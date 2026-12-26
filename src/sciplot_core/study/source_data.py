@@ -4,10 +4,10 @@ import re
 from io import BytesIO
 from pathlib import Path
 from sciplot_core.current import project, public_data, workbook
-from . import composer, plates
+from . import composer, plates, sections
 
 
-def numbers(grid, plan):
+def numbers(grid, plan, *, rebuttal=False):
     used = set()
     mapping = {}
     for code, items in plan.items():
@@ -16,13 +16,17 @@ def numbers(grid, plan):
             used.add(number)
             if item["kind"] == "panel":
                 mapping[item["panel"]] = number
-    for index, g in enumerate(grid, 1):
-        code = plates.figure_id(g, index)
+    for g, code in sections.numbered(grid, rebuttal=rebuttal):
         for name in g["panels"]:
             if name in mapping:
                 continue
             match = re.fullmatch(r"(?:Fig(?:ure)?\s*)?(S?\d+[a-z]+)", name)
-            number = f"Fig {match[1]}" if match else None
+            if rebuttal:
+                number = f"Fig {code}" if len(g["panels"]) == 1 and code not in plan else None
+            elif match and (match[1].startswith("S") == code.startswith("S") or "section" not in g):
+                number = f"Fig {match[1]}"
+            else:
+                number = None
             i = 0
             while not number or number in used:
                 i += 1
@@ -30,6 +34,13 @@ def numbers(grid, plan):
             used.add(number)
             mapping[name] = number
     return mapping
+
+
+def reply_numbers(grid):
+    if not sections.excluded(grid):
+        return {}
+    mapping = numbers(grid, plates.planned(grid, rebuttal=True), rebuttal=True)
+    return {n: title.replace("Fig ", "Fig. ", 1) for n, title in mapping.items()}
 
 
 def sheets(figures, mapping):
@@ -46,6 +57,8 @@ def download(study, expected=None, grid_hash=None):
         raise project.Conflict("论文已更新，请重新导出。")
     ensure_current(study, state, doc)
     mapping = numbers(grid, plates.planned(grid))
+    if not mapping:
+        raise ValueError("No manuscript panels. Use export_rebuttal.")
     tables = sheets(previews.panels(doc), mapping)
     out = BytesIO()
     write(out, tables)

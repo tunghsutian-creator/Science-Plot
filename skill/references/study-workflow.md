@@ -64,7 +64,7 @@
 {"op":"propose","kind":"rename","renames":{"Fig1b":"Fig2a","Fig2a":"Fig1b"}}
 ```
 
-**grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。
+**grid 排列图组**。每次提供全部组和全部分图，每图恰好一次。组 ID 稳定，格子另用 compose 提交。可指定 `section` 为 `main`、`si` 或 `rebuttal`。以 R、FigR、Rebuttal 或“回复”开头的组 ID 保留给回复信。回复图单独编号为 Fig. R1、Fig. R1a 等，见台账 `rebuttal_figures`。
 ```json
 {"op":"propose","kind":"grid","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a","Fig1b","Fig1c"]}]}
 ```
@@ -105,8 +105,8 @@
 投稿前确认无漂移，用工作台或 `sciplot_study_milestone` 的 `{"action":"create","milestone_id":"R0","title":"初投"}` 永久封存审定稿。list 列出轮次，inspect 按 ID 核对。不可覆盖。返修时给账本传 `since_milestone="R0"` 和 baseline_sample，按 milestone_diff 逐一核对图号、样品及定量前后值。
 交稿前和补实验后调用只读 `sciplot_manuscript_ledger`。例如 `{"op":"manuscript_ledger","baseline_sample":"A"}`。since_generation 可给历史工程摘要，省略时改数对照上次主动投稿导出。比较基线不存在时看 comparison_available。
 按 figure_mapping 和 sample_dictionary 查正文、SI 的旧图号、名称和个别覆盖。按 quantitative_facts 查单位、n、error_definition、对照差值、pct_change 和 fold_change。不要把 point_count 当试样数。零基线不报比例。逐条复核 cross_panel_consistency、impacted_by_recent_updates 和 drift。正文、图注和表格由外部 AI 对读。
-
 ## 交付
 在工作台分图卡或灯箱复制 Illustrator 链接路径，用“置入 → 链接”引用 figures/ 下同名 PDF 或 SVG。采纳后原地更新，改名后需重新链接。旧工程用 `{"op":"sync"}` 补齐缺件。外部手改触发冲突时请先另存，只有用户明确选择“恢复标准输出”才会覆盖。用实体尺校准菜单中 50 mm 标尺，在灯箱和提案中切换“1:1 印刷”。
 确认已采纳版本、无漂移、无待复核统计。用 Study 的 `{"op":"export","formats":["pdf","svg","tiff"]}` 生成 exports/submission/。至少一种矢量格式，TIFF 为 300 dpi。核对 plates/、图号、单位与 Source Data.xlsx。单独导出用 source_data 和课题外未占用的绝对 output 路径。
+在工作台选择“导出回复信图件”或发送 `{"op":"export_rebuttal"}`。可附加 `"compare_milestone":"R0","compare_panels":["Fig2a"]`，用当前图名指定要对照的分图。核对 exports/rebuttal/ 的拼版、独立图、300 dpi PNG、对比图与 Rebuttal Source Data.xlsx。再次导出会整包更新，需保留的上轮文件请先另存。
 用 `{"op":"deliver","output_dir":"delivery","tiff":false}` 生成并复验整稿，保存 generation、verified 和 manifest_sha256。若已交付文件被编辑，保留改稿并换空目录。投稿只交审定图与源数据。internal/trace.xlsx、脚本、工程归档和审阅记录留在内部。

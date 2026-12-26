@@ -1,4 +1,12 @@
 const english={
+  "回复信":"Reply",
+  "审稿回复信":"Reviewer response",
+  "导出回复信图件":"Export rebuttal figures",
+  "附加原稿与修订稿对比图":"Include original vs. revised figures",
+  "不附对比图":"No comparison",
+  "请选择封存轮次和至少一张对比分图。":"Choose a milestone and at least one panel to compare.",
+  "正在导出回复信图件…":"Exporting rebuttal figures…",
+  "回复信图件已导出":"Rebuttal figures exported",
   "投稿里程碑封存":"Submission milestones",
   "封存当前审定稿及图号。封存后只读，无法覆盖或撤销。":"Seal the approved figures and numbering. This read-only snapshot cannot be overwritten or undone.",
   "轮次编号":"Milestone ID",

@@ -2,7 +2,6 @@
 
 from io import BytesIO
 from math import isfinite
-import re
 from xml.etree import ElementTree as ET
 
 from pypdf import PdfReader, PdfWriter
@@ -16,24 +15,24 @@ from pypdf.generic import (
 )
 
 from .composer import bounds, height_mm, items as group_items, box, DEFAULT_COLUMNS
-from . import plate_labels
+from . import plate_labels, sections
 from .plate_labels import PT
 
 NS = "http://www.w3.org/2000/svg"
 XLINK = "http://www.w3.org/1999/xlink"
 
 
-def figure_id(group, index):
-    match = re.fullmatch(r"(?:Fig(?:ure)?\s*)?(S?\d+)", group["id"])
-    return match[1] if match else str(index)
+figure_id = sections.figure_id
 
 
-def planned(grid):
+def planned(grid, *, rebuttal=False):
+    from .composer import check_unique
+
+    check_unique(grid)
     result = {}
-    for index, g in enumerate(grid, 1):
+    for g, code in sections.numbered(grid, rebuttal=rebuttal):
         items = group_items(g)
         if items:
-            code = figure_id(g, index)
             if code in result:
                 raise ValueError("请选择不同的 Figure 编号。")
             result[code] = items
@@ -144,7 +143,7 @@ def svg(items, panels, spec):
     return ET.tostring(page, encoding="utf-8", xml_declaration=True)
 
 
-def pdf(items, panels, spec, renderer=None):
+def pdf(items, panels, spec, renderer=None, *, headings=None):
     def dictionary(**fields):
         return DictionaryObject({NameObject("/" + k): v for k, v in fields.items()})
 
@@ -196,7 +195,12 @@ def pdf(items, panels, spec, renderer=None):
             )
         elif c["kind"] == "placeholder":
             frames.append(f"{x + 0.5:.5f} {top - y - h + 0.5:.5f} {w - 1:.5f} {h - 1:.5f} re S")
-        labels.append((plate_labels.format_label(label, spec), *plate_labels.position(spec, x, y)))
+        if headings:
+            labels.append((headings[label], x + spec["left"], spec["size"] * 1.6))
+        else:
+            labels.append(
+                (plate_labels.format_label(label, spec), *plate_labels.position(spec, x, y))
+            )
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
     overlay = form_object(
