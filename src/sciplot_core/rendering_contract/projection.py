@@ -82,7 +82,7 @@ def resolved_style_defaults(
 def style_provenance(
     kind: str, series_index: int = 0, *, binding: dict[str, Any] | None = None
 ) -> dict[str, dict[str, Any]]:
-    kind = {"segment": "rule"}.get(kind, kind)
+    kind = {"segment": "rule", "stick": "rule"}.get(kind, kind)
     if series_index < 0:
         raise ValueError("Series style ordinal cannot be negative.")
     contract = require_binding(binding) if binding is not None else load_contract()

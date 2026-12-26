@@ -17,7 +17,9 @@ def layer_style(obj):
     for mark in obj["marks"]:
         style = mark["style"]
         for key, (kind, field) in STYLES.items():
-            if kind == mark["type"] and field in style:
+            if (
+                kind == mark["type"] or kind == "line" and mark["type"] == "stick"
+            ) and field in style:
                 result[key.removeprefix("style.")] = style[field]
         if mark["type"] == "bar" and "panel_fraction" in mark:
             result["bar_panel_fraction"] = mark["panel_fraction"]

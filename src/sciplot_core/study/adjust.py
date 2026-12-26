@@ -70,6 +70,13 @@ def style(layer, key, value):
         kind = "line" if key == "line_opacity" else "point"
         prop = key
     for mark in layer["marks"]:
+        if (
+            mark["type"] == "stick"
+            and kind == "line"
+            and prop in {"line_color", "line_width_pt", "line_style"}
+        ):
+            mark["style"][prop] = value
+            return
         if mark["type"] != kind:
             continue
         if kind == "errorbar" and prop == "line_color":
@@ -138,6 +145,13 @@ def assign(ast, target, obj, fields):
         raise ValueError("Supply nonempty properties in set.")
     for key, value in fields.items():
         first, _, rest = key.partition(".")
+        if (
+            target.startswith("decoration:")
+            and obj["type"] == "peak_callout"
+            and key in {"x", "y", "guide", "offset_mm", "target_layer", "text"}
+        ):
+            obj[key] = value
+            continue
         if (target.startswith("layer:") and first in {"y", "x_column", "z", "sheet"}) or first in {
             "source",
             "table",

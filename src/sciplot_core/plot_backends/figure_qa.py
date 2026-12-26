@@ -41,7 +41,7 @@ class _MarkerOptions(TypedDict, total=False):
     equalarea: bool
 
 
-_PATH_MARKS = {"polygon", "segment", "line", "bar", "band", "errorbar", "boxplot"}
+_PATH_MARKS = {"polygon", "stick", "segment", "line", "bar", "band", "errorbar", "boxplot"}
 _NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
@@ -297,6 +297,7 @@ def native_publication_qa(
         v["id"]: Ink(ir, v, panels[v["id"]]["plot_mm"]) for v in ir["views"] if v["id"] in parents
     }
     measure_views(ir, result, observations, ink)
+    spectral_clearance(ir, result, observations, panels)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:
@@ -392,7 +393,7 @@ def _native_mark_geometry(
         elif node["type"] == "boxplot":
             parts = mark_data_geometry(coordinates(ir, layer), mark)
         elif node["type"] == "line":
-            if mark["type"] in {"segment", "rule"}:
+            if mark["type"] in {"segment", "stick", "rule"}:
                 stroke_radius = physical_size_points(settings["Line/width"]) * PT_MM / 2
             points: tuple[Point, ...] = (
                 (settings["xPos"][0], settings["yPos"][0]),
@@ -443,3 +444,55 @@ def _displayed_vertices(ir: dict[str, Any], layer: dict[str, Any]) -> Iterator[t
         for geometry in mark_data_geometry(data, mark)
         for point in geometry.points
     )
+
+
+def spectral_clearance(ir, report, observations, panels):
+    """Test the measured 720 dpi labels against real display paths, labels and leaders."""
+    from .key_layout import Ink
+    from sciplot_core.plot_layout.publication import _rectangle_gap
+    from sciplot_core.foundation.rectangle_geometry import segment_box_distance
+
+    pairs = []
+    for view in ir["views"]:
+        key = view["id"]
+        prefix = f"decoration:{key[5:].partition(':segment:')[0]}:"
+        targets = {prefix + k for k in view.get("peak_callouts", {})}
+        if view.get("reference_track"):
+            targets.add(view["layers"][0]["id"])
+        if not targets:
+            continue
+        ink = Ink(ir, view, panels[key]["plot_mm"])
+        marks = list(ink.per_mark())
+        for text in observations:
+            identity = text["semantic_id"]
+            if identity not in targets or text.get("view_id") != key:
+                continue
+            bounds = text["bounds_mm"]
+            x, y, w, h = bounds
+            gaps = [(other, shape.gaps(bounds)[1]) for other, shape in marks]
+            gaps.extend(
+                (other["semantic_id"], _rectangle_gap(bounds, other["bounds_mm"]))
+                for other in observations
+                if other["semantic_id"] != identity and other.get("view_id") == key
+            )
+            for name, plan in view.get("peak_callouts", {}).items():
+                if prefix + name != identity:
+                    distance = (
+                        segment_box_distance(*plan["leader_mm"], [x, y, x + w, y + h]) - 0.3 * PT_MM
+                    )
+                    gaps.append((prefix + name + ":guide", distance))
+            for other, gap in gaps:
+                row = dict(
+                    semantic_id=identity,
+                    other_id=other,
+                    gap_mm=round(gap, 6),
+                    threshold_mm=ink.gap,
+                    deficit_mm=round(max(0, ink.gap - gap), 6),
+                )
+                pairs.append(row)
+                if gap < ink.gap:
+                    report["hard"].append(dict(code="spectral_clearance", **row))
+                    report["status"] = "failed"
+    if pairs:
+        report["measurement"]["spectral_clearance"] = pairs
+        report["checks"].append("spectral_clearance")

@@ -45,7 +45,7 @@ PAPER = {"journal", "theme"}
 # Create marks and projections before styling them, regardless of JSON key order.
 ORDER = ("marks", "projection.points", "offset_fraction", "frame_closed", "inset.frame_closed")
 MARK_STYLE = {
-    "line_width_pt": ({"line"}, "line_width_pt"),
+    "line_width_pt": ({"line", "stick"}, "line_width_pt"),
     "line.opacity": ({"line"}, "line_opacity"),
     "marker.size_pt": ({"point"}, "marker_size_pt"),
     "bar.fill_opacity": ({"bar", "polygon"}, "fill_opacity"),
@@ -249,6 +249,7 @@ def curve_style(view, fig, value):
             "masked",
             "flagged",
             "baseline",
+            "reference",
         }:
             continue
         marks = layer["marks"]

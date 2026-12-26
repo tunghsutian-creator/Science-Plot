@@ -23,6 +23,7 @@ def grammar_capabilities() -> dict[str, Any]:
         "marks": [
             "polygon",
             "segment",
+            "stick",
             "line",
             "point",
             "bar",
@@ -448,6 +449,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         if {
             "coordinate",
             "decorations",
+            "reference_track",
             "waterfall",
             "color_key",
             "highlights",
@@ -534,7 +536,7 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
                         "Border/width": number_unit(values["border_width_pt"], "pt"),
                     }
                 )
-            elif kind in {"segment", "line", "rule", "errorbar"}:
+            elif kind in {"stick", "segment", "line", "rule", "errorbar"}:
                 settings.update(
                     {
                         "mode": "point-to-point",

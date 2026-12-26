@@ -119,6 +119,8 @@ def grid_values(cols, *, profiles=False, sparse=False):
 
 
 def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):
+    if kind == "stick":
+        return [dict(id=identifier + ":stick", type="stick", style={}, base=0.0)]
     if grid:
         from sciplot_core.policy.visual_identity import field_palette, published_palette
 
@@ -452,11 +454,11 @@ def _mark_kind(req, rule, link, cats):
                 "Supply measured points and external boxes, or marks=bar for an already summarized table."
             )
     elif "marks" in req:
-        if req["marks"] not in {"line", "point_line", "point"} or kind in {
+        if req["marks"] not in {"line", "point_line", "point", "stick"} or kind in {
             "grid",
             "bar",
         }:
-            raise ValueError("Only curves support line, point_line and point.")
+            raise ValueError("Only curves support line, point_line, point and stick.")
         kind = req["marks"]
     if req.get("line_only"):
         if kind not in {"line", "point_line"}:
@@ -529,6 +531,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                     ident,
                     {**req, "boxes": record["boxes"]} if link and kind == "box" else req,
                     {
+                        "reference": "stick",
                         "baseline": "line",
                         "fit": "line",
                         "fit_component": "line",
@@ -601,7 +604,12 @@ def _linked_guides(req, layers, link, guides, kind, cats, contract):
 
 
 def _figure_guides(req, rule, layers, link, grid, kind, cats, contract):
-    stacked = req.get("stack", rule.get("stack", False) and len(layers) > 1)
+    stacked = req.get(
+        "stack",
+        rule.get("stack", False)
+        and len(layers) > 1
+        and all(layer["marks"][0]["type"] == "line" for layer in layers),
+    )
     if stacked and (kind != "line" or len(layers) < 2):
         raise ValueError("A stack needs multiple lines.")
     guides = (

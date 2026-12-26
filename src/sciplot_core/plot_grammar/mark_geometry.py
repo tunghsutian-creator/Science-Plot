@@ -211,6 +211,10 @@ def mark_data_geometry(
         if not result:
             raise ValueError("No drawable path.")
         return result
+    if kind == "stick":
+        from .sticks import stems
+
+        return stems(data, mark)
     if kind == "segment":
         for x, y, u, v in zip(*(data[k] for k in ("x", "y", "x_end", "y_end")), strict=True):
             if None in (x, y, u, v) or (x, y) == (u, v):

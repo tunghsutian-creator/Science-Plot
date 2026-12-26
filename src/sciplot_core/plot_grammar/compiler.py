@@ -327,6 +327,7 @@ def _project_views(spec, scales, scopes, resolver):
                 k: view[k]
                 for k in (
                     "decorations",
+                    "reference_track",
                     "waterfall",
                     "contour",
                     "closed_lines",
@@ -735,4 +736,7 @@ def _compile_projected(
     from .isolines import contour_parts
 
     contour_parts(ir)
+    from .peak_annotations import resolve_callouts
+
+    resolve_callouts(ir)
     return _seal_compiled_figure(ir, display, scalar_grids)

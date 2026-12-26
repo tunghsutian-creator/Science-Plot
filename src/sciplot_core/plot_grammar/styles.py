@@ -39,6 +39,7 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
         **FILL,
         "fill_opacity": {**FILL["fill_opacity"], "maximum": contract_value("fill.maximum_opacity")},
     },
+    "stick": {key: value for key, value in LINE.items() if key != "line_join"},
     "segment": {key: value for key, value in LINE.items() if key != "line_join"},
     "band": FILL,
     "boxplot": {
@@ -89,6 +90,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "marker_line_width_pt": 0.5,
     },
     "bar": _BASE_FILL,
+    "stick": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "segment": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "band": {**_BASE_FILL, "fill_opacity": 0.25},
     "scalar_grid": {},
@@ -104,6 +106,7 @@ POINT_MARKER_DENSITY = "style.point.marker_density"
 MARK_TYPES = (
     "polygon",
     "segment",
+    "stick",
     "line",
     "point",
     "bar",

@@ -47,7 +47,12 @@ def validate_decorations(view, scales, panel):
     h = panel["plot_mm"][3]
     domains = [s["domain"] for s in scales]
     for d in view.get("decorations", []):
-        if d["type"] == "bracket":
+        if d["type"] == "peak_callout":
+            if not d["text"].strip() or "y" not in d and "target_layer" not in d:
+                raise ValueError(f"{d['id']} needs text and a target_layer or display y.")
+            if d.get("offset_mm", [0, 3.5])[1] <= 0:
+                raise ValueError(f"{d['id']} requires positive vertical clearance.")
+        elif d["type"] == "bracket":
             from .mark_geometry import fraction
 
             a, b = interval([d["x1"], d["x2"]])

@@ -10,6 +10,8 @@ from .prepare import only_keys
 
 
 def identities(src):
+    if src.get("series_role") == "reference":
+        return
     if "row_samples" in src.get("link", {}):
         for sid in src["link"]["row_samples"]:
             yield sid, sid, "sample_id"

@@ -76,7 +76,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
   {"type":"bracket","x1":1,"x2":4,"y":8,"text":"***","tip_mm":1.1,"derived":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}
 ]}
 ```
-
+- 参考卡设 series_role=reference，从实验试样与 Source Data 排除。reference_tracks（或 reference_sticks）在主谱下共享 X，给绑定 ID 数组或含 source、x、y、label 的对象数组。独立条码 marks 用 {"type":"stick","base":0}。峰标 decoration 用 type=peak_callout、id、x、text、target_layer 或显示 y、guide=tick/drop_dashed/arrow、offset_mm=[右移,上移]。从显示曲线拾取，按 decoration:main:峰标ID 微调。
 ## 特殊坐标与媒体
 - coordinate.kind=ternary 绑定 a、b、c，三者同单位、非负且和为正。给三项 labels。polar 绑定 theta、r，给 unit=deg 或 rad、radius，跨缝连接需明确 wrap 方向。radar 绑定 spoke、value 和有序 axes，逐轴指定单位、量程和优劣方向。兼容的分量尺度用 coordinate.scale_id 关联。
 - 在 assets 中声明 source、provenance 和可选 sha256。支持灰度或 RGB 的 PNG、JPEG、单页 TIFF，以及有 viewBox 的静态 SVG。避开外链、脚本、字体依赖和嵌套图像。

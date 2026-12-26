@@ -45,7 +45,12 @@ def projection(spec, properties, *, view, plot_size=None):
     if not spec.get("publication_spacing"):
         return None
     layers = [layer for layer in view["layers"] if layer.get("visible", True)]
-    if not layers or view.get("display_stack") or "spokes" in layers[0]:
+    if (
+        not layers
+        or view.get("display_stack")
+        and not any(d["type"] == "peak_callout" for d in view.get("decorations", []))
+        or "spokes" in layers[0]
+    ):
         return None
     marks = {m["type"] for layer in layers for m in layer["marks"]}
     if "scalar_grid" in marks:
@@ -144,6 +149,13 @@ def projection(spec, properties, *, view, plot_size=None):
         )
         for j in (2 * i, 2 * i + 1):
             pad[j] = max(pad[j], half_axis + gap + pt * ink)
+    if view.get("reference_track"):
+        # A fixed strip above the strongest stick holds the native card title.
+        pad[2:] = [0.6, 5.1]
+    peaks = [d for d in view.get("decorations", []) if d["type"] == "peak_callout"]
+    if peaks:
+        headroom = max(d.get("offset_mm", [0, 3.5])[1] for d in peaks)
+        pad[3] = max(pad[3], headroom + 3.2 + min(3, len(peaks) - 1) * 3.8)
     bridges = [d for d in view.get("decorations", []) if d["type"] == "bracket"]
     for bridge in bridges:
         pad[3] = max(pad[3], bridge.get("tip_mm", 1.1) + 3.8)

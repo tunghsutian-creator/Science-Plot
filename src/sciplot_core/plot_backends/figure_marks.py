@@ -112,6 +112,12 @@ def mark_geometry(
         xs, ys = (cols[layer["mappings"][k]]["values"] for k in "xy")
         close = (xs[0], ys[0]) != (xs[-1], ys[-1])
         return [dict(xData=xs + xs[: int(close)], yData=ys + ys[: int(close)])]
+    if kind == "stick":
+        return [
+            dict(xPos=[a[0]], yPos=[a[1]], xPos2=[b[0]], yPos2=[b[1]])
+            for part in mark_data_geometry(coordinates(ir, layer), mark)
+            for a, b in [part.points]
+        ]
     if kind in ("polygon", "segment") or (
         kind == "line"
         and (
@@ -337,6 +343,7 @@ def mark_nodes(
         "band": "polygon",
         "rule": "line",
         "segment": "line",
+        "stick": "line",
         "polygon": "polygon",
         "errorbar": "line",
         "text": "label",
@@ -395,7 +402,7 @@ def mark_nodes(
                     "Line/hide": style["border_width_pt"] == 0,
                 }
             )
-        elif kind in {"rule", "errorbar", "segment"}:
+        elif kind in {"rule", "errorbar", "segment", "stick"}:
             base.update(
                 {
                     "mode": "point-to-point",

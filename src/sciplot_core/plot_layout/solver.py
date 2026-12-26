@@ -182,6 +182,23 @@ def solve_layout(
                                 style["tick_length_pt"], style["font_size_pt"] / 2
                             )
                         resolved[side] = min(resolved[side], reserve)
+            # A reference lane shares the host spine. Only the bottom lane
+            # owns x labels, so the adjoining edges require no axis gutters.
+            if view.get("reference_track"):
+                resolved["top"] = 0.0
+            if any(
+                v.get("reference_track")
+                and v["layers"][0]["x_scale"] == view["layers"][0]["x_scale"]
+                for v in views
+            ):
+                cell = next(c for c in layout["cells"] if c["view_id"] == view_id)
+                if any(
+                    c["row"] == cell["row"] + cell["row_span"]
+                    and by_id[c["view_id"]].get("reference_track")
+                    and by_id[c["view_id"]]["layers"][0]["x_scale"] == view["layers"][0]["x_scale"]
+                    for c in layout["cells"]
+                ):
+                    resolved["bottom"] = 0.0
             budgets[view_id] = resolved
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [

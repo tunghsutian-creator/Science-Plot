@@ -115,6 +115,13 @@ def ornaments(ir, view, panel, graphs, foreground):
             )
         )
 
+    if view.get("reference_track"):
+        layer = view["layers"][0]
+        if layer.get("visible", True):
+            label("reference-card", layer["label"], [x + 2.2, y + 2.6], "left", role="annotation")
+            foreground[-1].update(
+                semantic_id=layer["id"], reference_layer=layer["id"], allowed_bounds_mm=frame
+            )
     if "coordinate" in view:
         from .coordinate_axes import grid
 
@@ -181,6 +188,23 @@ def ornaments(ir, view, panel, graphs, foreground):
     for d in view.get("decorations", []):
         address = f"decoration:{view['id'][5:]}:{d['id']}"
         name = "guide-" + d["id"]
+        if d["type"] == "peak_callout":
+            placement = view.get("peak_callouts", {}).get(d["id"])
+            if placement is None:
+                continue
+            guide = d.get("guide", "tick")
+            stroke(
+                name,
+                *placement["leader_mm"],
+                dash=guide == "drop_dashed",
+                arrow=guide == "arrow",
+                pen=0.6,
+            )
+            label(name, d["text"], placement["label_mm"], role="annotation")
+            foreground[-1].update(
+                semantic_id=address, decoration_target=address, allowed_bounds_mm=frame
+            )
+            continue
         if d["type"] == "bracket":
             left, base = point([d["x1"], d["y"]])
             right, _ = point([d["x2"], d["y"]])

@@ -46,7 +46,7 @@ def groups(ir, names):
                 }.get(m["type"], name)
                 marks[m["id"]] = (label, target, view["id"])
                 if (
-                    m["type"] in {"segment", "polygon", "text"}
+                    m["type"] in {"stick", "segment", "polygon", "text"}
                     or layer["mappings"].keys() & {"group_id", "order"}
                     or "parts" in m
                 ):
@@ -60,7 +60,9 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if node.get("decoration_target"):
+        if node.get("reference_layer"):
+            name, target = "reference-card", node["reference_layer"]
+        elif node.get("decoration_target"):
             target = node["decoration_target"]
             owner = "view:" + target.split(":")[1]
             name = "annotations"

@@ -97,6 +97,9 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
     guides = req.setdefault("guides", {})
     if "shared_legend" in req:
         guides["legend"] = req.pop("shared_legend")
+    from sciplot_core.plot_grammar.sticks import expand_tracks
+
+    expand_tracks(req)
     row = 0
     for view in req["views"]:
         rule = (
@@ -138,9 +141,23 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
         elif "bindings" in view:
             rule = rule_for(view.get("rule_id"))[1] if view.get("rule_id") else {}
             kind = view.get("marks", rule.get("marks", "line"))
-            kinds = ["line", "point"] if kind == "point_line" else [kind]
+            kinds = (
+                ["line", "point"]
+                if kind == "point_line"
+                else kind
+                if isinstance(kind, list)
+                else [kind]
+            )
             view["layers"] = [
-                dict(id=k, binding_id=k, role="data", marks=[dict(type=t, style={}) for t in kinds])
+                dict(
+                    id=k,
+                    binding_id=k,
+                    role="data",
+                    marks=[
+                        deepcopy(t) if isinstance(t, dict) else dict(type=t, style={})
+                        for t in kinds
+                    ],
+                )
                 for k in view["bindings"]
             ]
     req["schema_version"] = 4

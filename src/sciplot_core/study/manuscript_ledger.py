@@ -145,7 +145,11 @@ def panel_facts(fig):
         layers = defaultdict(list)
         for layer in view["layers"]:
             key = layer.get("dataset_id")
-            if key in sources and layer["role"] != "guide":
+            if (
+                key in sources
+                and layer["role"] != "guide"
+                and sources[key].get("series_role") != "reference"
+            ):
                 layers[key].append(layer)
         # Count measured distribution inputs once. Their derived polygons and jitter
         # coordinates are drawing geometry and never extra experimental replicates.
@@ -321,6 +325,7 @@ def dictionary(doc):
                 src = sources.get(layer.get("dataset_id"))
                 if (
                     not src
+                    or src.get("series_role") == "reference"
                     or layer["role"] == "guide"
                     or "media" in src
                     or not layer.get("visible", True)
@@ -392,7 +397,16 @@ def audit(doc, facts):
     for f in facts:
         quantities[f["quantity"].casefold()][f["unit"]].add(f["panel"])
     for fig in doc["figures"]:
+        experiment = {
+            layer[d + "_scale"]
+            for v in fig["spec"]["views"]
+            if not v.get("reference_track")
+            for layer in v["layers"]
+            for d in "xy"
+        }
         for scale in fig["spec"]["scales"]:
+            if scale["id"] not in experiment:
+                continue
             q = scale["quantity"].casefold()
             if q in ("category", "sample", "index", "layout"):
                 continue

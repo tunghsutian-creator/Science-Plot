@@ -52,6 +52,7 @@ def ir_schema() -> dict[str, Any]:
             "coordinate": coordinate_schema(),
             **primitives(),
             "color_key": {"type": "object"},
+            "peak_callouts": {"type": "object"},
             "container": container_schema(resolved=True),
             "axes": {"type": "array", "items": axis_schema(resolved=True)},
             "layers": {"type": "array", "minItems": 1, "items": layer_schema(resolved=True)},

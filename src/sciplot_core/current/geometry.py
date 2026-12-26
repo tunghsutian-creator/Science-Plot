@@ -144,6 +144,11 @@ def marks(entry, src, columns, contract):
     for opt in entry["marks"]:
         mark = dict(type=opt) if isinstance(opt, str) else dict(opt)
         kind = mark["type"]
+        if kind == "stick":
+            from sciplot_core.plot_grammar.sticks import stick
+
+            result.append(stick(mark))
+            continue
         if kind == "contour":
             only_keys(mark, {"type", "levels", "color_range", "triangles", "z_label"})
             if "z" not in columns or any(v is None for v in columns["z"]["values"]):
@@ -340,7 +345,7 @@ def component(options, bindings, contract, cache):
             )
         ):
             raise ValueError("Declare bounds and transforms on the coordinate system.")
-        if any(m["type"] == "segment" for layer in layers for m in layer["marks"]):
+        if any(m["type"] in {"segment", "stick"} for layer in layers for m in layer["marks"]):
             raise ValueError(
                 "A segment needs Cartesian endpoints. Project a bound line for this coordinate system."
             )

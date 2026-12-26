@@ -109,7 +109,9 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     ["points"],
                 ),
             }
-        if kind == "segment":
+        if kind == "stick":
+            fields["base"] = NUMBER
+        elif kind == "segment":
             fields.update(
                 arrow={"enum": ["none", "start", "end", "both"]},
                 head_length_mm=POSITIVE,
@@ -675,10 +677,24 @@ def primitives():
             "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": PAIR},
         },
         closed_lines={"type": "array", "items": IDENTIFIER},
+        reference_track=BOOL,
         decorations={
             "type": "array",
             "items": {
                 "oneOf": [
+                    closed(
+                        dict(
+                            id=IDENTIFIER,
+                            type={"const": "peak_callout"},
+                            x=NUMBER,
+                            y=NUMBER,
+                            text=TEXT,
+                            target_layer=IDENTIFIER,
+                            guide={"enum": ["tick", "drop_dashed", "arrow"]},
+                            offset_mm=PAIR,
+                        ),
+                        ["type", "x", "text"],
+                    ),
                     closed(
                         dict(
                             id=IDENTIFIER,

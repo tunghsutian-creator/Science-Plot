@@ -213,7 +213,9 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     continue
                 base_name = native_name("mark", layer["id"] + "/" + mark["id"])
                 geometry = mark_geometry(ir, view, layer, mark)
-                if mark["type"] in {"polygon", "segment", "text"} or layer["mappings"].keys() & {
+                if mark["type"] in {"polygon", "stick", "segment", "text"} or layer[
+                    "mappings"
+                ].keys() & {
                     "order",
                     "group_id",
                     "cycle_id",
@@ -305,7 +307,7 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
             for k, v in node["settings"].items()
         ):
             raise ValueError(f"Changed native appearance for {mark['id']}.")
-    if mark["type"] not in {"polygon", "segment", "line"} or "parts" in mark:
+    if mark["type"] not in {"polygon", "stick", "segment", "line"} or "parts" in mark:
         return
     columns = ir["datasets"][layer["dataset_id"]]["columns"]
     data = {k: columns[v]["values"] for k, v in layer["mappings"].items()}
@@ -318,6 +320,14 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
     def vertices(i, suffix="Pos"):
         return list(zip(channel(i, "x" + suffix), channel(i, "y" + suffix), strict=True))
 
+    if mark["type"] == "stick":
+        for i, (x, y) in enumerate(rows):
+            if any(
+                channel(i, key) != [expected]
+                for key, expected in dict(xPos=x, xPos2=x, yPos=mark["base"], yPos2=y).items()
+            ):
+                raise ValueError(f"Changed reference stick {mark['id']} at row {i}.")
+        return
     if mark["type"] == "segment":
         frame = next(p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
         scales = {s["id"]: s for s in ir["scales"]}

@@ -70,7 +70,7 @@ def _contract(req, doc, binding):
 
 def _style(kind, profile, contract):
     base = profile["color"]
-    if kind in ("segment", "line"):
+    if kind in ("segment", "line", "stick"):
         return {"line_color": base}
     if kind == "point":
         return {
@@ -166,7 +166,17 @@ def _component(options, bindings, profiles, doc, cache, contract):
             for k in keys
         ]
     opts.setdefault("legend", False)
+    from sciplot_core.plot_grammar.sticks import stick
+
+    mark = opts.get("marks")
+    if isinstance(mark, list) and len(mark) == 1:
+        mark = mark[0]
+    if mark == "stick" or isinstance(mark, dict) and mark.get("type") == "stick":
+        opts["marks"] = "stick"
     part = rule_component(opts, doc, cache, contract, options.get("links"))
+    if opts.get("marks") == "stick":
+        for layer in sole_view(part["spec"])["layers"]:
+            layer["marks"][0].update(stick(mark))
     if "color_scale_id" in options:
         grids = [
             m
@@ -475,6 +485,7 @@ def bind_views(req, doc, cache):
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
     queue = []
+    spectral_marks = {}
     coupled = {}
     declared = {}
     for raw in req["views"]:
@@ -507,6 +518,20 @@ def bind_views(req, doc, cache):
             entries = item.pop("layers")
             if "bindings" in item or not isinstance(entries, list):
                 raise ValueError("Declare either layers or a list of binding IDs.")
+            if item.get("rule_id", "geometry") != "geometry":
+                for entry in entries:
+                    if "marks" in entry:
+                        marks = entry.pop("marks")
+                        if not isinstance(marks, list) or len(marks) != 1:
+                            raise ValueError("Use one stick mark for a spectrum card.")
+                        from sciplot_core.plot_grammar.sticks import stick
+
+                        if marks[0] == "line" or marks[0] == {"type": "line"}:
+                            if bindings[entry["binding_id"]].get("series_role") == "reference":
+                                raise ValueError("Use a stick for a reference spectrum.")
+                            item["marks"] = "line"
+                        else:
+                            spectral_marks[item["id"], entry["binding_id"]] = stick(marks[0])
             if any("marks" in entry for entry in entries):
                 if (
                     any("marks" not in entry for entry in entries)
@@ -545,7 +570,14 @@ def bind_views(req, doc, cache):
                 continue
             extensions = {
                 k: item.pop(k)
-                for k in ("waterfall", "decorations", "closed_lines", "aspect", "trajectory")
+                for k in (
+                    "waterfall",
+                    "decorations",
+                    "closed_lines",
+                    "aspect",
+                    "trajectory",
+                    "reference_track",
+                )
                 if k in item
             }
             if "zoom" in item:
@@ -601,6 +633,9 @@ def bind_views(req, doc, cache):
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
                 _window(part["spec"]["scales"], item.get("limits", {}))
+            for layer in view["layers"]:
+                if mark := spectral_marks.get((name, layer["binding_id"])):
+                    layer["marks"] = [mark]
             view.update(deepcopy(extensions))
             if any(
                 layer["mappings"].keys() & {"cycle_id", "branch_id"} for layer in view["layers"]

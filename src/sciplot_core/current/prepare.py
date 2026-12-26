@@ -325,7 +325,14 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 if cell.strip() or rule.get(role) != "custom":
                     observed.append(cell)
             if role in ("x", "y"):
-                coord = bound_axis(request, name, rule, opts, role, h, observed)
+                axis_rule = rule
+                if (
+                    name == "ftir_spectrum"
+                    and opts.get("series_role") == "reference"
+                    and role == "y"
+                ):
+                    axis_rule = dict(rule, y="intensity", y_options=["intensity"])
+                coord = bound_axis(request, name, axis_rule, opts, role, h, observed)
                 units[role], axes[role] = coord["unit"], coord
             else:
                 if role == "z" and rule.get("z") and rule["y"] != "category":
@@ -362,12 +369,13 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             )
         role = opts.get("series_role", "data")
         if (
-            role not in ("data", "fit", "fit_component", "baseline", "flagged", "masked")
+            role
+            not in ("data", "fit", "fit_component", "baseline", "flagged", "masked", "reference")
             or role != "data"
             and (grid or rule["x"] == "category" or "y_low" in cols)
         ):
             raise ValueError(
-                "Use data or a prepared XY fit, fit_component, baseline, masked or flagged series."
+                "Use data, reference or a prepared XY fit, fit_component, baseline, masked or flagged series."
             )
         dictionaries = {}
         values, region, labels = dataset(
@@ -380,7 +388,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             unit_row=ur,
             categorical=rule["x"] == "category",
             single_point=bool(
-                role in ("masked", "flagged")
+                role in ("masked", "flagged", "reference")
                 or (
                     table.selection
                     and role not in ("fit", "fit_component", "baseline")
