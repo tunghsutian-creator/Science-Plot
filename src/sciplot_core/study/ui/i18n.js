@@ -1,4 +1,8 @@
 const english={
+  "将被移除": "Will be removed",
+  "重命名分图": "Rename panels",
+  "尺寸已变，已移回待排托盘。": "was resized and returned to the tray.",
+
   "排版提示": "Print advice",
   "仅供参考": "Advisory only",
   "超出常用论文画幅，建议优先考虑": "Larger than typical paper panels. Consider",
@@ -111,7 +115,6 @@ const english={
   "当前版": "Current",
   "新方案": "Proposed",
   "无此分图": "No panel",
-  "移除分图": "Removed",
   "新增分图": "Added",
   "含数据更新": "Data changed",
   "空": "Empty",

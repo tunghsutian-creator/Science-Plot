@@ -1142,11 +1142,84 @@ async function operationOrder(){
   await p.close()
   await stop()
 }
+async function panelLifecycle(){
+  const root=path.join(tmp,'Lifecycle'),p=await page()
+  setup(root,'Lifecycle','Y')
+  await start(root)
+  try{
+    async function accept(q,kind){
+      await p.goto(url)
+      await p.click('[data-tab=reviews]')
+      const review=p.locator('.review')
+      await review.locator('.proof img').first().waitFor()
+      const pics=review.locator('.proof img')
+      assert(await pics.evaluateAll(async imgs=>{
+        await Promise.all(imgs.map(img=>img.decode()))
+        return imgs.every(img=>img.naturalWidth>0)
+      }))
+      if(kind==='remove'){
+        assert.equal(await pics.count(),1)
+        assert.match(await review.innerText(),/将被移除|Will be removed/)
+      }
+      if(kind==='replace')assert.equal(await pics.count(),2)
+      if(kind==='rename')assert.match(await review.locator('.renames').innerText(),/Fig1a.*→.*Fig2b/)
+      if(kind==='replace')for(const lang of ['zh','en'])for(const width of [1280,420])for(const theme of ['light','dark']){
+        await p.evaluate(lang=>{const el=document.querySelector('#language');el.value=lang;el.dispatchEvent(new Event('change',{bubbles:true}))},lang)
+        await p.setViewportSize({width,height:860})
+        await p.emulateMedia({colorScheme:theme})
+        await p.waitForFunction(([lang,theme])=>document.documentElement.lang.startsWith(lang)&&document.documentElement.dataset.theme===theme,[lang,theme])
+        await p.locator('[data-action=accept]').waitFor()
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      }
+      const accepted=p.waitForResponse(r=>r.url().endsWith('/'+q.proposal_id+'/accept'))
+      await p.click('[data-action=accept]')
+      assert.equal((await accepted).status(),200)
+      await p.locator('[data-tab=reviews]').waitFor({state:'hidden'})
+    }
+    for(const request of [
+      {kind:'replace',figures:[{name:'Fig1a',rule_id:'ordinary_xy',panel_size:'90x55',source:'prepared/in.csv',x:0,y:2}]},
+      {kind:'rename',renames:{Fig1a:'Fig2b'}},
+      {kind:'remove',panels:['Fig1a']}
+    ]){
+      const q=(await call('study_propose',{paper:root,...request})).structuredContent
+      assert(q.layout_ok)
+      await accept(q,request.kind)
+      const history_id=study(root,'history').history[0].id
+      await accept(study(root,'rollback',{history_id}),'rollback')
+      assert.deepEqual(fs.readdirSync(root+'/figures').filter(n=>n.endsWith('.pdf')),['Fig1a.pdf'])
+    }
+    const submit=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
+    submit({kind:'create',figures:['60x55','120x112.5'].map((panel_size,i)=>({
+      name:i?'Tall':'Bottom',rule_id:'ordinary_xy',panel_size,source:'prepared/in.csv',x:0,y:1
+    }))})
+    submit({kind:'compose',group:'Fig1',cells:[
+      {kind:'panel',panel:'Fig1a',row:0,col:0},{kind:'panel',panel:'Bottom',row:1,col:0},
+      {kind:'panel',panel:'Tall',row:0,col:2}
+    ]})
+    await p.goto(url)
+    await p.locator('.tile[data-panel=Tall]').waitFor()
+    await p.click('[data-tab=compose]')
+    await p.locator('.board [data-art=Tall][src]').waitFor()
+    const edges=await p.evaluate(async()=>{
+      const imgs=['Fig1a','Bottom','Tall'].map(n=>document.querySelector('.board img[data-art="'+n+'"]'))
+      await Promise.all(imgs.map(im=>im.decode()))
+      const [a,b,t]=imgs.map(im=>im.getBoundingClientRect())
+      return [t.top-a.top,t.bottom-b.bottom,t.width/t.height]
+    })
+    assert(Math.abs(edges[0])<.1&&Math.abs(edges[1])<.1&&Math.abs(edges[2]-120/112.5)<.001,JSON.stringify(edges))
+    console.log('PASS: 120x112.5 flush, 1280/420 zh/en light/dark panel replace, rename, remove and rollback')
+  }finally{
+    await p.close()
+    await stop()
+  }
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await panelLifecycle()
   await printAdvice()
   await managedMedia()
   await filteredGallery()

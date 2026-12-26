@@ -81,7 +81,7 @@ def inspect(path, plot_id=None, *, full=False, index=False):
     }
 
 
-def assemble(doc, request, figures, origin=None, review=None, *, verified=None):
+def assemble(doc, request, figures, origin=None, review=None, *, verified=None, replacing=None):
     """Prepare one project in memory. Save or draw only after validation."""
     from .planning import Review
 
@@ -143,6 +143,9 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None):
                     )
                 )
             figure = build(item, doc, cache, link=link)
+            if replacing is not None:
+                old = replacing[figure["name"]]
+                figure.update(plot_id=old["plot_id"], revision=old["revision"] + 1)
             if review:
                 review.record(figure, item, doc)
             if origin:

@@ -39,7 +39,7 @@ def check_advice(items):
     by_code = {item["code"]: item for item in items}
     canvas = by_code["nonstandard_canvas"]
     assert [canvas["width_mm"], canvas["height_mm"]] == [195, 145]
-    assert canvas["suggested_sizes_mm"] == [[60, 55], [90, 55], [120, 55], [120, 110]]
+    assert canvas["suggested_sizes_mm"] == [[60, 55], [90, 55], [120, 55], [120, 112.5], [120, 110]]
     ratio = by_code["small_type_ratio"]
     assert ratio["type_height_ratio"] == pytest.approx(7 * 25.4 / 72 / 145)
     assert ratio["reference_ratio"] == 0.02
@@ -82,7 +82,18 @@ def test_plan_and_export_keep_custom_style(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "size", ["60x55", "90x55", "89.375x55", "120x110", "180x110", "180.01x110", "120x110.01"]
+    "size",
+    [
+        "60x55",
+        "90x55",
+        "89.375x55",
+        "120x110",
+        "180x110",
+        "180.01x110",
+        "120x110.01",
+        "120x112.5",
+        "120x112.51",
+    ],
 )
 def test_paper_range_and_explicit_paint(tmp_path, size):
     req = example(tmp_path)
@@ -98,7 +109,7 @@ def test_paper_range_and_explicit_paint(tmp_path, size):
     ink = rows.pop()
     assert ink["code"] == "off_palette_color" and ink["source"] == "mark override"
     assert ink["channels"] == ["fill_color"] and ink["color"] == "#c11fcc"
-    expected = ["nonstandard_canvas"] if size in {"180.01x110", "120x110.01"} else []
+    expected = ["nonstandard_canvas"] if size in {"180.01x110", "120x112.51"} else []
     assert [r["code"] for r in rows] == expected
 
 

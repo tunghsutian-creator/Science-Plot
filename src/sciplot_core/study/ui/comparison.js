@@ -85,7 +85,7 @@ function comparison(name, info, {key,title,mode,before,after,left=t('当前版')
     return `<figure${unit}><figcaption>${caption}${label}</figcaption>
       ${size?`<img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
-  const kind = !info.after_size ? t('移除分图') : !info.before_size ? t('新增分图') :
+  const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :
     info.change_kinds.includes('source') ? t('含数据更新') : ''
   const views=view('before',left,before)+view('after',right,after)
@@ -104,8 +104,10 @@ export { comparison, aligned }
 
 export function reviewMessages(p){
   const status=p.stale?`<p class="danger">${t('工程已更新，请基于最新版本重新提交。')}</p>`:''
-  const messages=new Set(p.warnings.filter(w=>['prepared_changed','statistics_pending'].includes(w.code)).map(w=>w.message))
-  return status+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
+  const moves=Object.entries(p.renames||{})
+  const renamed=moves.length?'<div class="card renames">'+moves.map(([a,b])=>'<p>'+html(a)+' → '+html(b)+'</p>').join('')+'</div>':''
+  const messages=new Set(p.warnings.filter(w=>['prepared_changed','statistics_pending','returned_to_tray'].includes(w.code)).map(w=>w.code==='returned_to_tray'?w.panel+' '+t('尺寸已变，已移回待排托盘。'):w.message))
+  return status+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 

@@ -56,12 +56,24 @@ TOOLS = [
     tool(
         "study_propose",
         "Submit for review. Check per-panel soft_warnings for non-blocking print advice. "
-        "Create with paper_config and figures, adjust with edits by panel, "
+        "Create or replace with figures and optional paper_config, remove with panels, rename with renames (old to new). Adjust with edits by panel, "
         "revise with refresh or profiles, or supply the complete grid of {id,title,panels}. "
         "For compose supply group ID and cells. Zero-based row,col. Default 6 columns of 30×55 mm. Optional tracks with columns_mm and rows_mm arrays of positive lengths. Slots must fit exactly. "
         "Use kind panel with panel name (auto size) or placeholder with col_span,row_span,note. Omit blanks.",
         dict(
-            kind=dict(type="string", enum=["create", "adjust", "revise", "grid", "compose"]),
+            kind=dict(
+                type="string",
+                enum=[
+                    "create",
+                    "adjust",
+                    "revise",
+                    "replace",
+                    "remove",
+                    "rename",
+                    "grid",
+                    "compose",
+                ],
+            ),
             title=STRING,
             agent=STRING,
             note=STRING,
@@ -69,6 +81,8 @@ TOOLS = [
             paper_config=OBJECT,
             theme=STRING,
             figures=ROWS,
+            panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
+            renames=dict(type="object", additionalProperties=STRING),
             edits=OBJECT,
             grid_target=STRING,
             base_grid_hash=STRING,
@@ -329,6 +343,8 @@ def invoke(study, worker, op, args, server):
                 "layout_issues",
                 "soft_warnings",
                 "review_panels",
+                "renames",
+                "warnings",
             )
             if k in data
         }

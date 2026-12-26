@@ -279,7 +279,13 @@ def token(figure):
             [
                 figure["rule_id"],
                 figure["datasets"],
-                figure["sources"],
+                # review_with holds the immutable ID. The panel name is a display alias.
+                [
+                    dict(s, link={k: v for k, v in s["link"].items() if k != "review_panel"})
+                    if "link" in s
+                    else s
+                    for s in figure["sources"]
+                ],
                 figure["statistics"],
                 figure["bindings"],
                 figure["script"],

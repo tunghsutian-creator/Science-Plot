@@ -39,6 +39,13 @@ def snapshot(study, state, proposal, base):
         grid=grid,
         paths={k: t["path"] for k, t in state["tables"].items()},
     )
+    removed = {n for n, info in proposal["panels"].items() if "removed" in info["change_kinds"]}
+    if removed:
+        ctx = read(study.context)
+        entry["annotations"] = {
+            key: {n: ctx[key][n] for n in removed if n in ctx.get(key, {})}
+            for key in ("panel_notes", "panel_pins")
+        }
     rows.insert(0, entry)
     expired = [project.digest(r) for r in rows[LIMIT:]]
     return {

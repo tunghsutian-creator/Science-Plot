@@ -14,7 +14,7 @@ export function samePlateSize(plate,spec) {
   const after=size('after')
   return size('before').every((mm,i)=>Math.abs(mm-after[i])<=1e-8)
 }
-const measure=(c,spec)=>`${sum(columns(spec),c.col,c.col_span)} × ${sum(heights(spec,c.row+c.row_span),c.row,c.row_span)+(c.kind==='panel'?0:(c.row_span-1)*spec.gap_mm)} mm`
+const measure=(c,spec)=>`${sum(columns(spec),c.col,c.col_span)} × ${c.height_mm??sum(heights(spec,c.row+c.row_span),c.row,c.row_span)+(c.kind==='panel'?0:(c.row_span-1)*spec.gap_mm)} mm`
 function plateLetter(i) {
   return i>26 ? plateLetter(Math.floor((i-1)/26))+plateLetter((i-1)%26+1) : String.fromCharCode(96+i)
 }
@@ -77,7 +77,7 @@ function joins(cells,c,spec) {
   return result.join('')
 }
 
-const plateKey=cells=>JSON.stringify(cells,['row','col','row_span','col_span','kind','panel','note'])
+const plateKey=cells=>JSON.stringify(cells,['row','col','row_span','col_span','kind','panel','note','height_mm'])
 
 export function composer() {
   let groupID,session,selected,active

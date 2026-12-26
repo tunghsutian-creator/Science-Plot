@@ -379,6 +379,46 @@ def _combine(fig, parts):
     return [p[1:] for p in parts if p]
 
 
+def covered_observations(fig, ids):
+    """A richer overlay can supply the same observation with its intervals or scalar."""
+    if fig.get("rule_id") != "multi_view":
+        return set()
+    by_id = {s["dataset_id"]: s for s in fig["sources"]}
+    keys = [key for key in ids if is_observation(fig, by_id[key])]
+    covered = set()
+    for key in keys:
+        data = fig["datasets"][key]
+        ref = data["provenance"]["sources"][0]
+        for other in keys:
+            richer = fig["datasets"][other]
+            if not data["columns"].keys() < richer["columns"].keys():
+                continue
+            base = richer["provenance"]["sources"][0]
+            if (
+                all(
+                    by_id[other].get(k) == by_id[key].get(k)
+                    for k in (
+                        "sample_id",
+                        "specimen_id",
+                        "relative_path",
+                        "file",
+                        "raw_y",
+                        "dictionaries",
+                    )
+                )
+                and ref["rows"] == base["rows"]
+                and ref["table_selection"]["sheet"] == base["table_selection"]["sheet"]
+                and all(c == richer["columns"][k] for k, c in data["columns"].items())
+                and (
+                    ref["sha256"] != base["sha256"]
+                    or ref["column_indices"].items() <= base["column_indices"].items()
+                )
+            ):
+                covered.add(key)
+                break
+    return covered
+
+
 def views(fig):
     """Yield independent views of original observations, before any display projection."""
     seen = set()
@@ -406,25 +446,12 @@ def views(fig):
             if layers
             else ((s, {}) for s in sources if not graph)
         )
+        covered = covered_observations(fig, layers)
         for src, layer in pairs:
-            if not is_observation(fig, src):
+            if src["dataset_id"] in covered or not is_observation(fig, src):
                 continue
             if graph:
                 ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
-                if (
-                    view.get("contour")
-                    and (owner := view["contour"]["binding_id"]) != src["binding_id"]
-                ):
-                    base = fig["datasets"][owner]["provenance"]["sources"][0]
-                    if (
-                        all(base[k] == ref[k] for k in ("sha256", "rows", "table_selection"))
-                        and ref["column_indices"].items() <= base["column_indices"].items()
-                        and all(
-                            by_id[owner].get(k) == src.get(k)
-                            for k in ("sample_id", "specimen_id", "relative_path", "file")
-                        )
-                    ):
-                        continue
                 identity = (origin_key(src, ref), tuple(ref["rows"]))
                 if identity in seen:
                     continue
@@ -472,8 +499,9 @@ def trace_graph_rows(fig):
     )
     yield headers + extras
     seen = set()
+    covered = covered_observations(fig, fig["datasets"])
     for _, src in unique_bindings(fig):
-        if not is_observation(fig, src):
+        if src["dataset_id"] in covered or not is_observation(fig, src):
             continue
         key = src["binding_id"]
         ds = fig["datasets"][src["dataset_id"]]

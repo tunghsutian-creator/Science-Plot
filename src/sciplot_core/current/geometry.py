@@ -34,7 +34,9 @@ def bind(key, raw, mapping, cache):
     )
     table = snapshot(raw["source"], raw.get("sheet"), cache)
     if raw.get("sha256", table.sha256) != table.sha256:
-        raise ValueError(f"Source digest differs for {key}.")
+        from .project import Conflict
+
+        raise Conflict(f"Source digest differs for {key}.")
     alias = {
         "a": "x",
         "b": "y",

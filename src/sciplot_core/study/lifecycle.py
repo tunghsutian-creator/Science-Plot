@@ -1,0 +1,120 @@
+"""Identity-preserving panel transactions on a private study snapshot."""
+
+from copy import deepcopy
+from sciplot_core.current import changes, project
+from . import composer, lineage, previews
+
+
+def select(kind, body, existing, state, grid):
+    names = (
+        body.get("panels")
+        if kind == "remove"
+        else list(body.get("renames", {}))
+        if kind == "rename"
+        else [f.get("name") for f in body.get("figures", [])]
+    )
+    if (
+        not isinstance(names, list)
+        or not names
+        or not all(isinstance(n, str) and n in existing for n in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("Select each existing panel once.")
+    composer.check_locks(state["locked_panels"], composer.positions(state["grid"]), grid, names)
+    return set(names)
+
+
+def clear(cell):
+    cell.pop("panel")
+    cell.pop("height_mm", None)
+    cell["kind"] = "empty"
+
+
+def remove(doc, grid, names, state):
+    for name, dependencies in lineage.graph(state, doc)["panels"].items():
+        if name not in names and (upstream := names.intersection(dependencies["reviews"])):
+            raise ValueError(
+                f"{name} depends on {sorted(upstream)} through review_with. Include it in remove or replace it first."
+            )
+    doc["figures"] = [f for f in doc["figures"] if f["name"] not in names]
+    for group in grid:
+        group["panels"] = [n for n in group["panels"] if n not in names]
+        for c in group.get("plate", []):
+            if c.get("panel") in names:
+                clear(c)
+    changes.finalize(doc)
+
+
+def restore_slots(doc, grid, existing, added):
+    by_name = {f["name"]: f for f in added}
+    doc["figures"] = [by_name.get(name, f) for name, f in existing.items()]
+    old = composer.sizes(dict(figures=list(existing.values())))
+    new = composer.sizes(doc)
+    for group in grid:
+        for cell in group.get("plate", []):
+            name = cell.get("panel")
+            if name in by_name and old[name] != new[name]:
+                clear(cell)
+    changes.finalize(doc)
+
+
+def rename(doc, grid, moves):
+    if not isinstance(moves, dict) or not all(
+        isinstance(n, str) and n and n == n.strip() and n != k for k, n in moves.items()
+    ):
+        raise ValueError("Map existing names to distinct, nonempty new panel names.")
+    for f in doc["figures"]:
+        f["name"] = moves.get(f["name"], f["name"])
+        for src in f["sources"]:
+            link = src.get("link", {})
+            if link.get("review_panel") in moves:
+                link["review_panel"] = moves[link["review_panel"]]
+    previews.panels(doc)
+    for group in grid:
+        group["panels"] = [moves.get(n, n) for n in group["panels"]]
+        for c in group.get("plate", []):
+            if c.get("panel") in moves:
+                c["panel"] = moves[c["panel"]]
+
+
+def renames(base, doc):
+    """Recognise a pure rename in either direction, including a history rollback."""
+    old = {f["plot_id"]: f["name"] for f in base["figures"]}
+    moves = {
+        old[f["plot_id"]]: f["name"]
+        for f in doc["figures"]
+        if f["plot_id"] in old and old[f["plot_id"]] != f["name"]
+    }
+    if not moves or len(old) != len(doc["figures"]):
+        return {}
+    renamed = deepcopy(base)
+    try:
+        rename(renamed, [], moves)
+    except ValueError:
+        return {}
+    return moves if renamed == doc else {}
+
+
+def context(ctx, moves):
+    for key in ("panel_notes", "panel_pins"):
+        ctx[key] = {moves.get(k, k): v for k, v in ctx.get(key, {}).items()}
+    ctx["selected_panel"] = moves.get(ctx["selected_panel"], ctx["selected_panel"])
+
+
+def reuse(study, base, previous, fig, state, worker, dest):
+    """Check all three accepted artifacts before resealing the changed panel name."""
+    receipt = state["renders"][previous["name"]]
+    previews.check_receipt(previous, receipt)
+    cached = previews.cached(study, worker, base, previous, receipt, False)
+    vector = previews.read_vector(
+        study, previews.vector_path(study, receipt), receipt, persist=False
+    )
+    if not cached or not vector:
+        raise project.Conflict("Missing verified panel artwork. Sync the panel before renaming.")
+    pdf, png, _ = cached
+    raw = vector.rpartition(previews.SEAL_PREFIX)[0]
+    if previews.sha(raw) != receipt.get("svg_sha256"):
+        raise project.Conflict("SVG changed since review.")
+    dest.with_suffix(".svg").write_bytes(raw)
+    binding = project.digest([project.digest(fig), receipt["ir_hash"], receipt["pdf_sha256"]])
+    return pdf, png, dict(receipt, binding=binding)

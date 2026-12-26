@@ -830,6 +830,20 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
 
         hit, sample = selection
         return replace_selected(doc, fig, hit, options, sample, cache, allow_equal=incremental)
+    if "bindings" not in options and fig["rule_id"] == "multi_view":
+        if len(fig["bindings"]) != 1:
+            raise ValueError("Use prepared.bindings to select sources by binding ID.")
+        key, meta = next(iter(fig["bindings"].items()))
+        raw = {k: v for k, v in options.items() if k not in ("script", "derived")}
+        if meta["rule_id"] == "geometry":
+            columns = dict(meta["input"]["columns"])
+            for role in columns:
+                if role in raw:
+                    columns[role] = raw.pop(role)
+            raw["columns"] = columns
+        options = dict(
+            bindings={key: raw}, **{k: options[k] for k in ("script", "derived") if k in options}
+        )
     if "bindings" not in options:
         from .service import replace_series
 
@@ -994,7 +1008,8 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         candidate["script"] = archive_script(doc, options["script"], cache)
     from .geometry import lineage
 
-    lineage(candidate, effective, reviews=options.get("derived", {}))
+    # Discovering a changed external output on disk does not certify its derivation.
+    lineage(candidate, set() if incremental else effective, reviews=options.get("derived", {}))
     validate_graph(candidate)
     fig.update(candidate)
 

@@ -21,7 +21,7 @@ from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import composer, gc, history, lineage, previews
+from . import composer, gc, history, lineage, previews, lifecycle
 from .state import install, now, read
 
 
@@ -103,7 +103,15 @@ def draw(study, doc, gen, req, grid, paths, state):
         )
     )
     existing = previews.panels(doc)
-    if kind == "create":
+    if kind in {"replace", "rename", "remove"}:
+        names = lifecycle.select(kind, body, existing, state, grid)
+    if kind == "remove":
+        lifecycle.remove(doc, grid, names, state)
+    elif kind == "rename":
+        lifecycle.rename(doc, grid, body["renames"])
+    elif kind in ("create", "replace"):
+        if kind == "replace" and "grid_target" in req:
+            raise ValueError("Replace preserves group order. Use grid to change the group.")
         config = body.get("paper", {})
         for key, table in config.get("tables", {}).items():
             if isinstance(table, str):
@@ -118,6 +126,13 @@ def draw(study, doc, gen, req, grid, paths, state):
             body["script"] = str(study.path(body["script"], "scripts"))
         inputs(study, body["figures"])
         for figure_req in body["figures"]:
+            keys = [figure_req.get("table")] + [
+                g.get("table") for g in figure_req.get("groups", []) if isinstance(g, dict)
+            ]
+            for name in keys:
+                if name in paths and name in doc.get("paper", {}).get("tables", {}):
+                    config = body.setdefault("paper", config)
+                    config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
             for binding in figure_req.get("bindings", {}).values():
                 for entry in [binding, binding.get("summary", {}), binding.get("replicates", {})]:
                     name = entry.get("table")
@@ -131,7 +146,12 @@ def draw(study, doc, gen, req, grid, paths, state):
                 raise ValueError(f"{key}: refresh the named table before changing its path.")
             paths[key] = path
         verified = lineage.verified_versions(state, doc)
-        added, _, _ = service.assemble(doc, body, body["figures"], verified=verified)
+        replacing = existing if kind == "replace" else None
+        if replacing:
+            doc["figures"] = [f for name, f in existing.items() if name not in names]
+        added, _, _ = service.assemble(
+            doc, body, body["figures"], verified=verified, replacing=replacing
+        )
         # Only promote a checked version when the new binding actually consumed it.
         promoted = {}
         for fig in added:
@@ -149,7 +169,10 @@ def draw(study, doc, gen, req, grid, paths, state):
         group = next((g for g in grid if g["id"] == target), None)
         if not group or not added:
             raise ValueError("Select a grid group and supply figures.")
-        group["panels"].extend(f["name"] for f in added)
+        if replacing:
+            lifecycle.restore_slots(doc, grid, existing, added)
+        else:
+            group["panels"].extend(f["name"] for f in added)
     elif kind == "adjust":
         steps = [
             dict(op="intent", **Panel(existing[name]).intent([edits]))
@@ -198,7 +221,7 @@ def draw(study, doc, gen, req, grid, paths, state):
                 matches[0]["tracks"] = old["tracks"]
         grid[:] = groups
     else:
-        raise ValueError("Choose create, adjust, revise, compose or grid.")
+        raise ValueError("Choose create, adjust, revise, replace, remove, rename, compose or grid.")
     validate_grid(grid, doc)
 
 
@@ -258,6 +281,12 @@ def difference(before, after):
 
 def compare(base, doc, *, restoring=False):
     old, new = previews.panels(base), previews.panels(doc)
+    if lifecycle.renames(base, doc):
+        return {
+            name: ["renamed"]
+            for name in sorted(old.keys() | new.keys())
+            if old.get(name) != new.get(name)
+        }
     changes = {name: ["removed"] for name in old if name not in new}
     for name, fig in new.items():
         before = old.get(name)
@@ -393,6 +422,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     elif not rebuild:
         draw(study, doc, gen, req, grid, paths, state)
     affected = compare(base, doc, restoring=req["kind"] == "rollback")
+    moves = lifecycle.renames(base, doc)
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
@@ -434,6 +464,23 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if moves:
+        record["renames"] = moves
+    if req["kind"] == "replace":
+        for k in affected:
+            affected[k] = ["replaced", *affected[k]]
+    if req["kind"] == "replace":
+        placed = {c["panel"] for g in grid for c in g.get("plate", []) if "panel" in c}
+        for g in state["grid"]:
+            for c in g.get("plate", []):
+                if (name := c.get("panel")) in affected and name not in placed:
+                    record["warnings"].append(
+                        dict(
+                            code="returned_to_tray",
+                            panel=name,
+                            message=f"{name} 尺寸已变，已移回待排托盘。",
+                        )
+                    )
     if rebuild:
         record["rebuild"] = rebuild[1]
         record["upstream_panels"] = sorted(
@@ -453,7 +500,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             record["inputs"].setdefault(v["path"], v["sha256"])
     if req["kind"] == "rollback":
         history.guard_inputs(study, record)
-    if req["kind"] in {"create", "revise"} and not rebuild:
+        if row.get("annotations"):
+            record["restore_annotations"] = {
+                key: {n: v for n, v in values.items() if affected.get(n) == ["added"]}
+                for key, values in row["annotations"].items()
+            }
+    if req["kind"] in {"create", "replace", "revise"} and not rebuild:
         _, _, inputs = dependency_files(dict(state, tables=tables), doc, affected)
         record["inputs"].update(inputs)
     if req["kind"] == "adjust":
@@ -472,7 +524,14 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         alternatives = lineage.alternatives(state, doc, tables, record["inputs"])
         if alternatives:
             record["equivalent_inputs"] = alternatives
-    if grid != state["grid"] and req["kind"] in ("grid", "rollback", "compose"):
+    if grid != state["grid"] and req["kind"] in (
+        "grid",
+        "rollback",
+        "compose",
+        "remove",
+        "rename",
+        "replace",
+    ):
         record["before_grid"] = state["grid"]
         if plates := composer.difference(state["grid"], grid):
             record["plates"] = plates
@@ -483,7 +542,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         from sciplot_core.current.measurement import resolve_automatic
 
         for fig in doc["figures"]:
-            if fig["name"] in affected and req["kind"] != "rollback":
+            if fig["name"] in affected and req["kind"] not in ("rollback", "rename"):
                 resolve_automatic(fig, worker)
         folder = Path(tmp) / "review"
         folder.mkdir()
@@ -492,12 +551,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 (folder / child).mkdir()
         if doc == base:
             record["generation"] = gen
-        elif doc["figures"]:
+        else:
             raw, record["generation"] = project.pack(doc)
             project.unpack(raw)
             (folder / "candidate.sciplot").write_bytes(raw)
-        else:
-            record["generation"] = None
         old, new = previews.panels(base), previews.panels(doc)
         formats = ()
         if target := submission_target(state, record):
@@ -514,6 +571,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             if not f:
                 return before, None
             dest = folder / "figures" / previews.pdf_path(study, doc, f).stem
+            if moves:
+                original = next(o for o in old.values() if o["plot_id"] == f["plot_id"])
+                return before, lifecycle.reuse(study, base, original, f, state, lane, dest)
             return before, previews.render(
                 study,
                 doc,
@@ -551,7 +611,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 change_kinds=kinds,
                 before_size=panel_size(prev) if prev else None,
                 after_size=panel_size(f),
-                changes=difference(prev, f),
+                changes=[] if moves else difference(prev, f),
                 before_png=before if prev else None,
                 before_sha256=before_hash if prev else None,
                 after_png=after,
@@ -644,7 +704,7 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         if gen != obj["base_generation"]:
             files[study.file] = raw
     validate_grid(obj["grid"], doc)
-    if obj["kind"] == "create":
+    if obj["kind"] in ("create", "replace"):
         for fig in doc["figures"]:
             if fig["name"] not in obj["panels"]:
                 continue
@@ -655,7 +715,10 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     if lineage.ambiguous(study, state, doc):
         raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
     expected = {n: r["change_kinds"] for n, r in obj["panels"].items()}
-    if compare(base, doc, restoring=obj["kind"] == "rollback") != expected:
+    actual = compare(base, doc, restoring=obj["kind"] == "rollback")
+    if obj["kind"] == "replace":
+        actual = {k: ["replaced", *v] for k, v in actual.items()}
+    if actual != expected or lifecycle.renames(base, doc) != obj.get("renames", {}):
         raise ValueError("Changed panels do not match the review.")
     figures = previews.panels(doc)
     old = previews.panels(base)
@@ -760,6 +823,9 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
             prepare_panel_files(study, state, base, doc, obj["panels"], files)
             if obj["base_generation"]:
                 files.update(history.snapshot(study, state, obj, base))
+            if moves := obj.get("renames"):
+                lifecycle.context(ctx, moves)
+                files[study.context] = ctx
             if ctx["selected_panel"] in obj["panels"] and ctx[
                 "selected_panel"
             ] not in previews.panels(doc):
@@ -771,14 +837,17 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False):
                 else:
                     state.get("renders", {}).pop(name, None)
             remaining = previews.panels(doc)
-            for name in () if "rebuild" in obj else obj["panels"]:
+            for name in () if "rebuild" in obj or moves else obj["panels"]:
                 if annotations(ctx, name) != obj.get("annotations", {}).get(name):
                     if name not in remaining:
                         raise project.Conflict(f"{name} 的批注已更新，请重新审阅删除操作。")
                     continue
                 resolved += int(ctx["panel_notes"].pop(name, None) is not None)
                 resolved += len(ctx.get("panel_pins", {}).pop(name, ()))
-            if resolved:
+            for field, items in obj.get("restore_annotations", {}).items():
+                for n, v in items.items():
+                    ctx.setdefault(field, {}).setdefault(n, v)
+            if resolved or obj.get("restore_annotations"):
                 files[study.context] = ctx
             state.update(grid=obj["grid"], tables=obj["tables"])
             if ctx["selected_group"] not in {g["id"] for g in state["grid"]}:

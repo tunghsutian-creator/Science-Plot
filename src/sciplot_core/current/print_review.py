@@ -3,7 +3,7 @@
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.rendering_contract.projection import tint
 
-PREFERRED_MM = ((60, 55), (90, 55), (120, 55), (120, 110))
+PREFERRED_MM = ((60, 55), (90, 55), (120, 55), (120, 112.5), (120, 110))
 MIN_TYPE_RATIO = 0.02
 TINT_KEYS = {
     ("bar", "fill_color"): ("bar.single_tint",),
@@ -29,12 +29,12 @@ def canvas(fig):
     )
     info = dict(width_mm=w, height_mm=h, suggested_sizes_mm=choices)
     out = []
-    if w > 180 or h > 110:
+    if w > 180 or h > 112.5:
         out.append(
             dict(
                 code="nonstandard_canvas",
                 **info,
-                message=f"Explicit {w:g}×{h:g} mm canvas exceeds the usual 180×110 mm paper range. "
+                message=f"Explicit {w:g}×{h:g} mm canvas exceeds the usual 180×112.5 mm paper range. "
                 + advice,
             )
         )

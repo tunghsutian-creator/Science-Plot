@@ -13,9 +13,10 @@ export function connectPapers(api,active,flush) {
       alert.textContent = err.message
     }
   }
+  // A fast form submission can report a draft conflict before toggle is delivered.
+  menu.onbeforetoggle = e => { if(e.newState==='open')alert.textContent='' }
   menu.ontoggle = async e => {
     if (e.newState!=='open') return
-    alert.textContent = ''
     $('#choices').replaceChildren()
     try {
       const {recent} = await api('recent')

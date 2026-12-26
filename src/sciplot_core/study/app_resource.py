@@ -95,6 +95,8 @@ def view(study):
                 proposal_id=row["proposal_id"],
                 title=row["title"],
                 rebuild=bool(row.get("rebuild")),
+                kind=row["kind"],
+                renames=row.get("renames", {}),
                 panels=panels,
                 stale=row["stale"],
                 warnings=row["warnings"],

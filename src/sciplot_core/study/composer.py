@@ -82,10 +82,12 @@ def stored_tracks(plate, tracks):
     return result
 
 
-def span(values, start, length):
+def span(values, start, length, *, gap=0.0):
     for count in range(1, len(values) - start + 1):
         extent = fsum(values[start : start + count])
-        if isclose(extent, length, rel_tol=0, abs_tol=1e-8):
+        if isclose(extent + (count - 1) * gap, length, rel_tol=0, abs_tol=1e-8) or isclose(
+            extent, length, rel_tol=0, abs_tol=1e-8
+        ):
             return count
         if extent > length:
             break
@@ -95,7 +97,7 @@ def span(values, start, length):
 def slot(dimensions, name, x, y, tracks):
     columns, rows = axes(tracks, capacity=True)
     width, height = dimensions[name]
-    return span(columns, x, width), span(rows, y, height)
+    return span(columns, x, width), span(rows, y, height, gap=ROW_GAP_MM)
 
 
 def box(c, tracks):
@@ -107,7 +109,7 @@ def box(c, tracks):
         fsum(columns[:x]),
         fsum(rows[:y]) + y * ROW_GAP_MM,
         fsum(columns[x:right]),
-        fsum(rows[y:bottom]) + gap,
+        c.get("height_mm", fsum(rows[y:bottom]) + gap),
     )
 
 
@@ -168,6 +170,13 @@ def layout(cells, dimensions, tracks=None):
             allowed.add("panel")
             fields["panel"] = name
             w, h = slot(dimensions, name, x, y, tracks)
+            if h > 1:
+                allowed.add("height_mm")
+                actual = dimensions[name][1]
+                if src.get("height_mm", actual) != actual:
+                    raise ValueError("The panel height is fixed by its figure.")
+                if actual != fsum(rows[y : y + h]):
+                    fields["height_mm"] = actual
             if src.get("col_span", w) != w or src.get("row_span", h) != h:
                 raise ValueError(
                     f"{name} 需要 {dimensions[name][0]} × {dimensions[name][1]} mm 的空位。"
