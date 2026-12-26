@@ -117,30 +117,7 @@ def test_published_atlas(tmp_path, study_home):
         for step in steps:
             proposal = handle(tmp_path, step, renderer=engine)
             assert proposal["layout_ok"]
-            # The unmodified 9.0 artwork has solid B/C lines of similar lightness
-            # and two insets with hidden category labels. Audit those exact pairs.
-            bars = [
-                ("bars-B", "bars-C", ["grayscale"]),
-                ("bars-B", "bars-D", ["tritanopia", "grayscale"]),
-                ("bars-C", "bars-D", ["grayscale"]),
-            ]
-            expected = {}
-            if step["kind"] in ("create", "adjust"):
-                expected["Fig1a"] = [("b", "c", ["grayscale"]), *bars]
-                expected["Fig2c"] = bars[:1]
-            if step["kind"] == "create":
-                expected["Fig1e"] = [("B", "C", ["grayscale"])]
-            assert {
-                name: [
-                    (*(k.rsplit(":", 1)[-1] for k in w["layers"]), w["vision_modes"]) for w in rows
-                ]
-                for name, rows in proposal["soft_warnings"].items()
-            } == expected
-            assert all(
-                w["code"] == "cvd_indistinguishable_series"
-                for rows in proposal["soft_warnings"].values()
-                for w in rows
-            )
+            assert not proposal["soft_warnings"]
             handle(
                 tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]), renderer=engine
             )
@@ -170,6 +147,20 @@ def test_published_atlas(tmp_path, study_home):
     ]
     assert card["verified"] and len(card["specimens"]) == 29 and card["trace_panels"] == ["Fig1d"]
     folder = tmp_path / "exports/submission"
+    filename = "Statistical_Reporting_Summary.md"
+    summary = (folder / filename).read_bytes()
+    assert summary == (ASSETS / filename).read_bytes()
+    assert handle(tmp_path, dict(op="statistical_summary"))["markdown"].encode() == summary
+    text = summary.decode()
+    assert f"SciPlot {__version__}" in text
+    rows = [line for line in text.splitlines() if line.startswith("| Fig.")]
+    assert len(rows) == len(PANELS)
+    assert "Peel force (N) — n = 29 per group (4 groups)" in rows[0]
+    assert "Mean ± SD (ddof=1)" in rows[0] and "4 traces shown" in rows[0]
+    assert "Peel force (N) | n = 29 per group (4 groups) | Median, IQR (Q1–Q3)" in rows[3]
+    assert "Amount | Not registered" in rows[6]
+    assert "3–29 specimens per group" in text and "In d, values are shown as the median" in text
+    assert "n = 116" not in text and "n = 232" not in text
     names = [fig["name"] for fig in steps[0]["figures"]]
     for key, (asset, width, _) in zip(names, PANELS, strict=True):
         check_artwork(folder / "figures" / key, asset, width)

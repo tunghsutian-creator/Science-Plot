@@ -4,6 +4,7 @@ from copy import deepcopy
 from importlib.util import find_spec
 
 import pytest
+from sciplot_core import __version__
 from sciplot_core.cli.entrypoint import commands
 from sciplot_core.current import project
 from sciplot_core.study import Study, handle
@@ -30,11 +31,12 @@ def test_control_plane():
 def test_incompatible_envelopes():
     assert project.MAGIC == b"SciPlot\x00v4\n"
     for data in (b"SciPlot\x00v3\n", b"unknown"):
-        with pytest.raises(
-            ValueError,
-            match=r"^Unsupported project version\. Recreate the study with SciPlot 9\.0\.0\.$",
-        ):
+        with pytest.raises(ValueError) as failure:
             project.unpack(data)
+        assert (
+            str(failure.value)
+            == f"Unsupported project version. Recreate the study with SciPlot {__version__}."
+        )
 
 
 def test_normalize_is_pure_and_idempotent():

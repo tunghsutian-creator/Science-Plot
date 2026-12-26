@@ -3,6 +3,7 @@
 import pytest
 from jsonschema.exceptions import ValidationError
 
+from sciplot_core import __version__
 from sciplot_core.current import project, figure, publication
 from sciplot_core.plot_backends import managed
 from sciplot_core.rendering_contract import registry as styles
@@ -28,10 +29,12 @@ def test_snapshot_is_self_contained(identity):
     "header", [b"SciPlot\x00v1\n", b"SciPlot\x00v2\n", b"SciPlot\x00v3\n", b"invalid"]
 )
 def test_truncated_historical_envelope_is_rejected(header):
-    with pytest.raises(
-        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 9\.0\.0\."
-    ):
+    with pytest.raises(ValueError) as failure:
         project.unpack(header)
+    assert (
+        str(failure.value)
+        == f"Unsupported project version. Recreate the study with SciPlot {__version__}."
+    )
 
 
 @pytest.mark.parametrize(

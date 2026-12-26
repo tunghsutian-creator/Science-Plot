@@ -31,19 +31,30 @@ const requests = [
         "samples": {
           "A": {
             "legend_label": "0 wt%",
-            "category_label": "0"
+            "category_label": "0",
+            "color": "#222222",
+            "bar_fill": "#222222",
+            "marker": "circle"
           },
           "B": {
             "legend_label": "1 wt%",
-            "category_label": "1"
+            "category_label": "1",
+            "color": "#3568C0",
+            "bar_fill": "#3568C0",
+            "marker": "square"
           },
           "C": {
             "legend_label": "2 wt%",
-            "category_label": "2"
+            "category_label": "2",
+            "color": "#2A9D8F",
+            "bar_fill": "#2A9D8F",
+            "marker": "triangle"
           },
           "D": {
             "legend_label": "3 wt%",
-            "category_label": "3"
+            "category_label": "3",
+            "color": "#D99A24",
+            "marker": "diamond"
           }
         },
         "bindings": {
@@ -109,7 +120,7 @@ const requests = [
               "c",
               "d"
             ],
-            "marks": "line",
+            "marks": "point_line",
             "limits": {
               "x": [
                 -9,
@@ -133,7 +144,9 @@ const requests = [
                 20,
                 30
               ]
-            }
+            },
+            "marker_every": 110,
+            "marker_size_pt": 1.45
           },
           {
             "id": "bar",
@@ -204,84 +217,201 @@ const requests = [
         }
       },
       {
-        "panel_size": "90x55",
-        "rule_id": "composite_plot",
-        "source": "prepared/spectra/spectra.csv",
-        "x": "Wavenumber",
-        "x_unit": "cm⁻¹",
-        "x_label": "Wavenumber (cm⁻¹)",
-        "y_label": "Intensity",
-        "legend": false,
-        "waterfall": {
-          "labels": "right",
-          "offset_fraction": 0.94
+        "bindings": {
+          "source:0": {
+            "source": "prepared/spectra/spectra.csv",
+            "y_quantity": "Intensity",
+            "x_unit": "cm⁻¹",
+            "label": "0 wt%",
+            "x_quantity": "abscissa",
+            "columns": {
+              "x": "Wavenumber",
+              "y": "A"
+            },
+            "sample_id": "A"
+          },
+          "source:1": {
+            "source": "prepared/spectra/spectra.csv",
+            "y_quantity": "Intensity",
+            "x_unit": "cm⁻¹",
+            "label": "1 wt%",
+            "x_quantity": "abscissa",
+            "columns": {
+              "x": "Wavenumber",
+              "y": "B"
+            },
+            "sample_id": "B"
+          },
+          "source:2": {
+            "source": "prepared/spectra/spectra.csv",
+            "y_quantity": "Intensity",
+            "x_unit": "cm⁻¹",
+            "label": "2 wt%",
+            "x_quantity": "abscissa",
+            "columns": {
+              "x": "Wavenumber",
+              "y": "C"
+            },
+            "sample_id": "C"
+          },
+          "source:3": {
+            "source": "prepared/spectra/spectra.csv",
+            "y_quantity": "Intensity",
+            "x_unit": "cm⁻¹",
+            "label": "3 wt%",
+            "x_quantity": "abscissa",
+            "columns": {
+              "x": "Wavenumber",
+              "y": "D"
+            },
+            "sample_id": "D"
+          }
         },
-        "layers": [
+        "views": [
           {
-            "type": "line",
-            "y": "A",
-            "label": "0 wt%"
-          },
-          {
-            "type": "line",
-            "y": "B",
-            "label": "1 wt%"
-          },
-          {
-            "type": "line",
-            "y": "C",
-            "label": "2 wt%"
-          },
-          {
-            "type": "line",
-            "y": "D",
-            "label": "3 wt%"
-          },
-          {
-            "type": "region",
-            "axis": "x",
-            "range": [
-              1544,
-              1612
+            "y_label": "Intensity",
+            "legend": false,
+            "waterfall": {
+              "labels": "right",
+              "offset_fraction": 0.94
+            },
+            "x_label": "Wavenumber (cm⁻¹)",
+            "id": "main",
+            "layers": [
+              {
+                "binding_id": "source:0",
+                "marks": [
+                  {
+                    "type": "line"
+                  }
+                ]
+              },
+              {
+                "binding_id": "source:1",
+                "marks": [
+                  {
+                    "type": "line"
+                  }
+                ]
+              },
+              {
+                "binding_id": "source:2",
+                "marks": [
+                  {
+                    "type": "line"
+                  }
+                ]
+              },
+              {
+                "binding_id": "source:3",
+                "marks": [
+                  {
+                    "type": "line"
+                  }
+                ]
+              }
+            ],
+            "decorations": [
+              {
+                "type": "region",
+                "axis": "x",
+                "range": [
+                  1544,
+                  1612
+                ]
+              }
             ]
           }
         ],
-        "name": "Fig1b"
+        "name": "Fig1b",
+        "panel_size": "90x55",
+        "samples": {
+          "A": {
+            "legend_label": "0 wt%",
+            "color": "#222222"
+          },
+          "B": {
+            "legend_label": "1 wt%",
+            "color": "#3568C0"
+          },
+          "C": {
+            "legend_label": "2 wt%",
+            "color": "#2A9D8F"
+          },
+          "D": {
+            "legend_label": "3 wt%",
+            "color": "#D99A24"
+          }
+        }
       },
       {
         "panel_size": "60x55",
-        "rule_id": "rheology_frequency_sweep",
-        "series": [
-          {
+        "name": "Fig1c",
+        "bindings": {
+          "A": {
             "source": "prepared/rheology/A.csv",
             "x": 0,
             "y": "complex_viscosity",
             "label": "0 wt%",
             "sample_id": "A"
           },
-          {
+          "B": {
             "source": "prepared/rheology/B.csv",
             "x": 0,
             "y": "complex_viscosity",
             "label": "1 wt%",
             "sample_id": "B"
           },
-          {
+          "C": {
             "source": "prepared/rheology/C.csv",
             "x": 0,
             "y": "complex_viscosity",
             "label": "2 wt%",
             "sample_id": "C"
           },
-          {
+          "D": {
             "source": "prepared/rheology/D.csv",
             "x": 0,
             "y": "complex_viscosity",
             "label": "3 wt%",
             "sample_id": "D"
           }
+        },
+        "views": [
+          {
+            "id": "main",
+            "rule_id": "rheology_frequency_sweep",
+            "bindings": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ],
+            "legend": true
+          }
         ],
-        "name": "Fig1c"
+        "samples": {
+          "A": {
+            "legend_label": "0 wt%",
+            "color": "#222222",
+            "marker": "circle"
+          },
+          "B": {
+            "legend_label": "1 wt%",
+            "color": "#3568C0",
+            "marker": "square"
+          },
+          "C": {
+            "legend_label": "2 wt%",
+            "color": "#2A9D8F",
+            "marker": "triangle"
+          },
+          "D": {
+            "legend_label": "3 wt%",
+            "color": "#D99A24",
+            "marker": "diamond"
+          }
+        }
       },
       {
         "name": "Fig1d",
@@ -586,16 +716,20 @@ const requests = [
         },
         "samples": {
           "A": {
-            "legend_label": "0 wt%"
+            "legend_label": "0 wt%",
+            "color": "#222222"
           },
           "B": {
-            "legend_label": "1 wt%"
+            "legend_label": "1 wt%",
+            "color": "#3568C0"
           },
           "C": {
-            "legend_label": "2 wt%"
+            "legend_label": "2 wt%",
+            "color": "#2A9D8F"
           },
           "D": {
-            "legend_label": "3 wt%"
+            "legend_label": "3 wt%",
+            "color": "#D99A24"
           }
         },
         "script": "scripts/compute.py",
@@ -927,39 +1061,75 @@ const requests = [
       },
       {
         "panel_size": "60x55",
-        "rule_id": "dma_temperature_sweep",
-        "line_only": true,
-        "series": [
-          {
+        "name": "Fig1e",
+        "bindings": {
+          "A": {
             "source": "prepared/damping/A.csv",
             "x": 0,
             "y": "tan",
             "label": "0 wt%",
             "sample_id": "A"
           },
-          {
+          "B": {
             "source": "prepared/damping/B.csv",
             "x": 0,
             "y": "tan",
             "label": "1 wt%",
             "sample_id": "B"
           },
-          {
+          "C": {
             "source": "prepared/damping/C.csv",
             "x": 0,
             "y": "tan",
             "label": "2 wt%",
             "sample_id": "C"
           },
-          {
+          "D": {
             "source": "prepared/damping/D.csv",
             "x": 0,
             "y": "tan",
             "label": "3 wt%",
             "sample_id": "D"
           }
+        },
+        "views": [
+          {
+            "id": "main",
+            "rule_id": "dma_temperature_sweep",
+            "bindings": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ],
+            "legend": true,
+            "marks": "point_line",
+            "marker_every": 27,
+            "marker_size_pt": 1.45
+          }
         ],
-        "name": "Fig1e"
+        "samples": {
+          "A": {
+            "legend_label": "0 wt%",
+            "color": "#222222",
+            "marker": "circle"
+          },
+          "B": {
+            "legend_label": "1 wt%",
+            "color": "#3568C0",
+            "marker": "square"
+          },
+          "C": {
+            "legend_label": "2 wt%",
+            "color": "#2A9D8F",
+            "marker": "triangle"
+          },
+          "D": {
+            "legend_label": "3 wt%",
+            "color": "#D99A24",
+            "marker": "diamond"
+          }
+        }
       },
       {
         "name": "Fig2a",
@@ -1544,15 +1714,21 @@ const requests = [
         "samples": {
           "A": {
             "legend_label": "1 h",
-            "category_label": "1"
+            "category_label": "1",
+            "color": "#222222",
+            "bar_fill": "#222222"
           },
           "B": {
             "legend_label": "2 h",
-            "category_label": "2"
+            "category_label": "2",
+            "color": "#3568C0",
+            "bar_fill": "#3568C0"
           },
           "C": {
             "legend_label": "3 h",
-            "category_label": "3"
+            "category_label": "3",
+            "color": "#2A9D8F",
+            "bar_fill": "#2A9D8F"
           }
         },
         "bindings": {

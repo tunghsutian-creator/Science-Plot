@@ -1,8 +1,8 @@
-<h1 align="center">SciPlot 9.0.0</h1>
+<h1 align="center">SciPlot 10.0.0</h1>
 
-<p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF and traceable Source Data.</p>
+<p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF, traceable Source Data and a statistical reporting summary.</p>
 
-<p align="center"><a href="README_CN.md">中文</a> · <a href="#quick-start">Quick start</a> · <a href="#capabilities-gallery">Gallery</a> · <a href="docs/assets/atlas.zip">Example kit</a> · <a href="docs/assets/showcase_plate.svg">Layered SVG</a> · <a href="docs/assets/showcase_plate.pdf">Plate PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a></p>
+<p align="center"><a href="README_CN.md">中文</a> · <a href="#quick-start">Quick start</a> · <a href="#capabilities-gallery">Gallery</a> · <a href="docs/assets/atlas.zip">Example kit</a> · <a href="docs/assets/showcase_plate.svg">Layered SVG</a> · <a href="docs/assets/showcase_plate.pdf">Plate PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a> · <a href="docs/assets/Statistical_Reporting_Summary.md">Statistical report</a></p>
 
 <p align="center">
   <img src="docs/assets/badge-macos.svg" alt="macOS · Apple silicon">
@@ -97,6 +97,12 @@ Open **Revision Queue** to see pins, panel notes and rejection reasons across th
 
 Layered SVG keeps scientific labels in editable text runs. Plate panels are translated groups in one viewport. Clipping remains where strokes can cross a plot boundary.
 
+## Review the evidence on the page
+
+- **Inspect the proof.** Request `return_preview=true` on a proposal or use `sciplot_proposal_preview` before acceptance. Check the returned scale. If peaks obscure a weak signal, retain the full trace and add a zoom. Use distinct markers or line patterns when color or grayscale checks flag a pair.
+- **Compare with published data.** Mark external points with `series_role="literature"`. Keep the reference column, supply any envelope as an externally computed polygon and use `point_labels` for leaders. An `iso_line` can show a constant ratio on log scales.
+- **Align experiments.** Use `orientation="vertical"` to place a voltage profile alongside a map with a shared time axis. For compositions, `stack_bars` can link categories with ribbons. With `composition_100` enabled, each total must be 99.85–100.15%. SciPlot leaves the measured values unchanged.
+
 ## From measurements to reviewer response
 
 - **Two physical scales.** Derive a top axis from measured X with `coupled_x`. Use stacked views with a shared X for independent quantities. Add reference cards with `reference_tracks` and label measured peaks with `peak_callout`. Reference sticks are excluded from experimental counts and Source Data.
@@ -106,24 +112,27 @@ Layered SVG keeps scientific labels in editable text runs. Plate panels are tran
 
 ## Check what each number means
 
-SciPlot 9.0.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
+SciPlot 10.0.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
 
 - **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. The [22 supported preferences](skill/references/study-workflow.md) cover curves, markers, statistics, axes, legends, insets and publication defaults. Personal, paper, domain and rule settings apply in that order. Explicit panel settings win and saved panels retain their resolved values offline. A preference proposal takes effect after acceptance in the local workbench.
 - **Trace a result.** Keep raw files and the external script that produced the summary. Register them with `sciplot_study_register`. A matching `prepared/<stem>.derivation.json` lets SciPlot verify hashes, specimen IDs, means and SD or SEM against the plotted values. Click a bar in the lightbox to see the underlying evidence. A stale chain blocks submission. The checks do not establish the scientific validity of the method.
 - **Review a revision.** A Pin identifies the SVG target and position. Inspect the `adjust` invariance report and highlighted areas before accepting a change. Use the read-only `sciplot_manuscript_ledger` with a control sample or a previous generation to check renamed figures, sample labels, units, intervals and updated values. Your AI client can compare those facts with the manuscript. Finish complex layouts in Illustrator.
 
-Try the read-only request after accepting the atlas panels.
+Use `sciplot_statistical_summary` or download the Markdown from the workbench. The submission and delivery packages pair the workbook with `Statistical_Reporting_Summary.md`. The report lists specimen counts, variability, registered tests and exclusions, then drafts Methods and legend text. Review pending items before publication. Counts marked “shown” describe the display only. In this example, panels 1a and 1d both use the same four groups of 29 specimens.
+
+Try these read-only requests after accepting the atlas panels.
 
 ```sh
 sciplot study . --request '{"op":"manuscript_ledger","baseline_sample":"A"}' --json
+sciplot study . --request '{"op":"statistical_summary"}' --json
 ```
 
 ## Quick start
 
-**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
+**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip"
 ```
 
 **2 · Connect your AI client.** Replace `codex` with `claude-code`, `cursor`, `claude` (Claude Desktop) or `antigravity` as needed.

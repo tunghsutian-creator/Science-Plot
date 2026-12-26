@@ -201,3 +201,28 @@ def test_related_trace_uses_review_with(tmp_path):
     assert "Related statistics — Fig. 1c" in rows[0]
     assert "Related statistics" not in rows[1]
     assert "n = 3 per group (2 groups)" in rows[2]
+
+
+def test_visible_derivations_preserve_only_their_upstream_evidence():
+    def layer(key, visible=False):
+        return dict(id=key, binding_id=key, visible=visible, marks=[dict(type="point")])
+
+    fig = dict(
+        spec=dict(
+            views=[
+                dict(
+                    layers=[
+                        layer("source"),
+                        layer("unused"),
+                        layer("middle"),
+                        layer("result", True),
+                    ]
+                )
+            ]
+        ),
+        bindings={
+            key: dict(input=dict(derived=dict(inputs=[dep])))
+            for key, dep in [("result", "middle"), ("middle", "source")]
+        },
+    )
+    assert set(report.reporting_marks(fig)) == {"source", "middle", "result"}

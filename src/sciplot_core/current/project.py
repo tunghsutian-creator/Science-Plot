@@ -13,6 +13,7 @@ import zlib
 from contextlib import contextmanager, nullcontext
 from uuid import uuid4
 
+from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json
 
 MAGIC = b"SciPlot\x00v4\n"
@@ -126,7 +127,9 @@ def referenced_scripts(figures):
 
 def unpack(blob):
     if not blob.startswith(MAGIC):
-        raise ValueError("Unsupported project version. Recreate the study with SciPlot 9.0.0.")
+        raise ValueError(
+            f"Unsupported project version. Recreate the study with SciPlot {__version__}."
+        )
     start = len(MAGIC)
     checksum = blob[start : start + 32]
     reader = zlib.decompressobj()

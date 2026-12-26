@@ -1,8 +1,8 @@
-<h1 align="center">SciPlot 9.0.0</h1>
+<h1 align="center">SciPlot 10.0.0</h1>
 
-<p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
+<p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="#快速上手">快速上手</a> · <a href="#能力图鉴">能力图鉴</a> · <a href="docs/assets/atlas.zip">复现包</a> · <a href="docs/assets/showcase_plate.svg">分层 SVG</a> · <a href="docs/assets/showcase_plate.pdf">整页 PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="#快速上手">快速上手</a> · <a href="#能力图鉴">能力图鉴</a> · <a href="docs/assets/atlas.zip">复现包</a> · <a href="docs/assets/showcase_plate.svg">分层 SVG</a> · <a href="docs/assets/showcase_plate.pdf">整页 PDF</a> · <a href="docs/assets/Source%20Data.xlsx">Source Data</a> · <a href="docs/assets/Statistical_Reporting_Summary.md">统计声明</a></p>
 
 <p align="center">
   <img src="docs/assets/badge-macos.svg" alt="macOS · Apple silicon">
@@ -93,6 +93,12 @@
 2. **在工作台审图。** 放大到 400%，用 Pin 标注图元，并排或卷帘对比修订。换图种或重做整图用 `replace`，删除分图用 `remove`，改名或交换图号用 `rename`。逐项采纳或拒绝，定稿后锁定。
 3. **拼版与投稿。** 按 30 mm 列网格或期刊指定栏宽排版。120 × 112.5 mm 跨行图与两行 55 mm 分图及 2.5 mm 行距齐平。导出分层 SVG、PDF 和 `Source Data.xlsx`。小提琴图工作表保留 116 个观测值，排除密度轮廓顶点。
 
+## 在图面上核对证据
+
+- **检查校样。** 提案传 `return_preview=true`，或在审定前调用 `sciplot_proposal_preview`。核对返回比例。强峰压扁弱信号时，保留全谱并添加局部放大图。遇到色觉或灰度提示，用点形或线型区分曲线。
+- **比较文献。** 用 `series_role="literature"` 标记文献点并保留出处列。包络多边形由外部脚本提供，用 `point_labels` 安排引线，用 `iso_line` 在双对数轴上标注等比线。
+- **对齐实验。** 用 `orientation="vertical"` 让电压曲线与热图共用时间纵轴。组分演变可用 `stack_bars` 配连接带。开启 `composition_100` 后逐柱核对总和是否在 99.85–100.15% 内，保持各组分实测值。
+
 ## 从测量到审稿回复
 
 - **物理坐标与谱图。** 用 `coupled_x` 从实测横轴换算顶轴。两个独立物理量采用上下共享横轴的分面。用 `reference_tracks` 放标准卡，用 `peak_callout` 标实测峰。参考条码不计入实验样本和源数据表。
@@ -102,7 +108,7 @@
 
 ## 核对图上每个数字
 
-SciPlot 9.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 10.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
 
 - **集中返修。** 顶栏的「待改意见」按图组汇总 Pin、整图批注和驳回原因。点 Pin 在灯箱定位，点击「复制 AI 返修指令」把课题路径和 `sciplot_study_brief(scope="revision_queue")` 请求复制到剪贴板，再粘贴给 AI。只处理部分 Pin 时用 `resolve_pins` 列出 ID。采纳后归档改动分图上已审阅的意见，保留后来的批注。历史回退可恢复已归档的 Pin。
 - **衔接 Illustrator。** 分层 SVG 用连续文字保留科学标签的字体和上下标。拼版的分图在同一视口按组平移，越界笔触保留裁剪。
@@ -110,18 +116,21 @@ SciPlot 9.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_tabl
 - **查试样来源。** 保留原件与实际生成汇总表的外部脚本，用 `sciplot_study_register` 登记。配套的 `prepared/<stem>.derivation.json` 让 SciPlot 核对文件摘要、试样身份、均值及 SD 或 SEM。点击灯箱里的柱子可查计算证据。证据过期时阻止交稿。核验通过仍需研究者判断方法是否合理。
 - **核对返修。** Pin 标记 SVG 图元和位置，采纳前检查 `adjust` 的不变性核验表和高亮区域。只读工具 `sciplot_manuscript_ledger` 可按对照样品或历史代次核对改号、样品名、单位、误差口径和改动数值。外部 AI 据此对读论文。复杂终版拼图在 Illustrator 完成。
 
+用 `sciplot_statistical_summary` 读取统计声明，或从工作台下载 Markdown。投稿和交付时，工作簿与 `Statistical_Reporting_Summary.md` 同步写出。声明列明试样数、离散程度、已登记检验与剔除，生成中英文方法段和英文图注。发表前逐项核实待确认内容。标明 shown 的数字只表示展示量。图鉴的 1a 与 1d 使用同一批试样，四组各 29 个。
+
 采纳图鉴分图后，可在课题目录运行只读请求。
 
 ```sh
 sciplot study . --request '{"op":"manuscript_ledger","baseline_sample":"A"}' --json
+sciplot study . --request '{"op":"statistical_summary"}' --json
 ```
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。

@@ -169,7 +169,8 @@ def test_view_metadata_is_usable_for_pins(panel, attr, value):
     [
         ("rheology", "axis:main:y"),
         ("rheology", "layer:main:A"),
-        ("rheology", "guide:legend"),
+        ("rheology", "guide:legend-main"),
+        ("tension", "guide:legend"),
         ("spectra", "decoration:main:region-1e88f8299bfc"),
     ],
 )

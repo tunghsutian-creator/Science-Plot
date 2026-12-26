@@ -3,14 +3,14 @@ name: sciplot-materials-analysis
 description: Use SciPlot Study to prepare, revise, review and deliver scientific figures from local measurements.
 ---
 
-# SciPlot 9.0.0
+# SciPlot 10.0.0
 
-先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 9.0.0 ready。每个任务都走 Study，优先使用 MCP 的 `sciplot_*` 工具。没有 MCP 时用 `sciplot study <目录> --request '<JSON>' --json`。
+先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 10.0.0 ready。每个任务都走 Study，优先使用 MCP 的 `sciplot_*` 工具。没有 MCP 时用 `sciplot study <目录> --request '<JSON>' --json`。
 
 1. 已有课题先查 `sciplot_study_brief`，核对当前分图、批注、锁和漂移。跨图返修读 `scope="revision_queue"`，按已处理的 Pin ID 提交 `resolve_pins`。新目录即使只画一张图，也先 `sciplot_study_init`，再 `sciplot_study_propose` 提交 `kind="create"`。
 2. 用 `sciplot_table_inspect` 预检 prepared/ 的工作表、列、单位和折返。按需用 `sciplot_rules_catalog` 查规则。保留原件和脚本，核对实测值。切勿猜测、补点或靠改标签换算。
 3. 单排优先 60 × 55、90 × 55、120 × 55 mm，双排优先 120 × 112.5 mm。继承主题色板，多边形填充不透明度默认 0.34，上限 0.45。
 4. 新建复杂多视图、绘制高密谱图或遇到感知类 `soft_warnings` 时，提案传 `return_preview=true`，已有待审提案用 `sciplot_proposal_preview` 按分图查看。核对 1:1 印刷校样与警告，若 `preview.scale` 小于 1 则分批复查。确认清晰无挤压后交给用户在 MCP App 或 `sciplot serve <目录>` 审定。不得代为采纳、解锁或直接改工程。关联表独立复核分两步，先刷新上游，采纳后核对待复核项再提交已复核结果，最后确认 rebuild 为 current。
-5. 外部汇总附同名 `<stem>.derivation.json`，按试样核验 SD 或 SEM。交稿前用 `sciplot_manuscript_ledger` 对读图号和数值，投稿封存后可按 `since_milestone` 核稿。
+5. 外部汇总附同名 `<stem>.derivation.json`，按试样核验 SD 或 SEM。交稿前用 `sciplot_manuscript_ledger` 对读图号和数值，用 `sciplot_statistical_summary` 核对图注、检验、剔除和待确认项。封存后按 `since_milestone` 核稿。
 
 [工作流、提案与投稿](references/study-workflow.md) · [建图语法与图元](references/figure-authoring.md) · 仅写外部脚本与 .derivation.json 时读[预处理范式](references/preprocessing-recipes.md)

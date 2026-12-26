@@ -170,18 +170,36 @@ def sizes(group):
     return ", ".join(f"{label}: n = {n}" for label, n in group.items())
 
 
+def reporting_marks(fig):
+    """Include measured inputs to displayed derivations, even when raw dots are hidden."""
+    layers = [layer for view in fig["spec"]["views"] for layer in view["layers"]]
+    dependencies = {
+        key: binding.get("input", {}).get("derived", {}).get("inputs", [])
+        for key, binding in fig["bindings"].items()
+    }
+    needed = set()
+    queue = [layer.get("binding_id") for layer in layers if layer.get("visible", True)]
+    while queue:
+        for source in dependencies.get(queue.pop(), []):
+            if source not in needed:
+                needed.add(source)
+                queue.append(source)
+    return {
+        layer["id"]: {m["type"] for m in layer["marks"]}
+        for layer in layers
+        if layer.get("visible", True) or layer.get("binding_id") in needed
+    }
+
+
 def audit_panel(fig, title, links):
     audit = Audit(title.replace("Fig ", "Fig. "))
     references(fig, audit)
     evidence(fig, audit)
-    marks = {
-        layer["id"]: {m["type"] for m in layer["marks"]}
-        for view in fig["spec"]["views"]
-        for layer in view["layers"]
-        if layer.get("visible", True)
-    }
+    marks = reporting_marks(fig)
     groups = defaultdict(dict)
     traces = defaultdict(set)
+    trace_units = []
+    sample_units = []
     unknown = set()
     samples = defaultdict(set)
     sources = {s["dataset_id"]: s for s in fig["sources"]}
@@ -232,24 +250,31 @@ def audit_panel(fig, title, links):
             or "z" in fig["datasets"][fact["dataset_id"]]["columns"]
         ):
             unknown.add(quantity)
-        elif fact["specimen_id"]:
-            samples[label].add(fact["specimen_id"])
         elif "line" in kinds:
+            trace_units.append(quantity)
             traces[label].add(fact["dataset_id"])
+        elif fact["specimen_id"]:
+            sample_units.append(quantity)
+            samples[label].add(fact["specimen_id"])
         elif fact["point_count"] == 1 and "point" in kinds and src.get("sample_id"):
+            sample_units.append(quantity)
             samples[label].add(fact["dataset_id"])
         else:
             unknown.add(quantity)
+    mixed = len(groups) + bool(traces) + bool(samples) + bool(unknown) > 1
     for (quantity, center, phrase), group in groups.items():
         count = sizes(group)
-        prefix = quantity + " — " if len(groups) > 1 else ""
+        prefix = quantity + " — " if mixed else ""
         audit.counts.append(prefix + count)
         audit.sizes.extend(group.values())
         audit.centers.append(prefix + center)
         statement = (
             "values are shown as " + phrase if phrase else "individual measurements are shown"
         )
-        audit.clauses.append(prefix + statement + f" ({count})")
+        if mixed:
+            statement = f"for {quantity}, {statement}"
+        legend_n = re.sub(r" per group \((\d+) groups\)$", r" in each of \1 groups", count)
+        audit.clauses.append(statement + f" ({legend_n})")
     if traces:
         total = sum(map(len, traces.values()))
         text = (
@@ -259,14 +284,21 @@ def audit_panel(fig, title, links):
             if all(len(g) == 1 for g in traces.values())
             else f"{total} traces shown"
         )
-        audit.counts.append(text)
-        audit.clauses.append("one representative trace is shown" if total == 1 else text)
+        prefix = unique(trace_units) + " — " if mixed else ""
+        audit.counts.append(prefix + text)
+        clause = (
+            "one representative trace is shown"
+            if total == 1
+            else text.replace("traces shown", "traces are shown")
+        )
+        audit.clauses.append(clause)
         if links:
             audit.notes.append("Related statistics — " + unique(links))
             audit.clauses.append("related statistics are given in " + unique(links))
     if samples:
         count = sizes({label: len(ids) for label, ids in samples.items()})
-        audit.counts.append(count + " shown")
+        prefix = unique(sample_units) + " — " if mixed else ""
+        audit.counts.append(prefix + count + " shown")
         audit.clauses.append(f"individual observations are shown ({count} shown)")
     if unknown:
         audit.counts.append("Not registered — " + unique(sorted(unknown)))

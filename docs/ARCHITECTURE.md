@@ -1,4 +1,4 @@
-# SciPlot 9.0.0 工程架构
+# SciPlot 10.0.0 工程架构
 
 ## 一条日常路径
 
@@ -26,7 +26,7 @@
 
 ### 工程版本与确定性回放
 
-`current/project.py` 保留 8.0.0、8.1.0 的 v4 容器头和第 4 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
+`current/project.py` 延续 8.0.0、8.1.0 和 9.0.0 的 v4 容器头和第 4 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
 
 `current/panel.py` 处理固定尺寸和自动选宽。拼版的跨行规则见下文。
 
@@ -57,6 +57,12 @@
 1. figure_mapping 按稳定 ID 关联正文、SI、未入版分图和历史变动。sample_dictionary 对比标准名、分类轴名、标记和颜色。
 2. quantitative_facts 逐视图报告单位、统计量与实际区间口径。曲线测点数与试样数分开。按可比组做两两或 baseline_sample 对照，十进制计算差值、百分比和倍数，分母为零时比例为空。
 3. cross_panel_consistency 提示混用单位或纵轴量程差异。impacted_by_recent_updates 默认对照上次主动投稿的回执，也可传 since_generation。自动更新输出副本不推进该基线。无可用基线时明确返回 comparison_available 为假。正文、图注和表格由外部客户端对读。
+
+## 统计声明与可复查范围
+
+`study/statistical_report.py` 与 `study/source_data.py` 共用正式出版图号和冻结快照。读路径由 `sciplot_statistical_summary`、Study 的 `statistical_summary` 和工作台下载复用。投稿和交付先在暂存区生成工作簿和 `Statistical_Reporting_Summary.md`，逐文件校验并记录摘要，再随整包发布。重建、重用和回滚按同一清单检查。
+
+逐图事实来自 `manuscript_ledger.panel_facts`。仅沿可见派生图层的输入追溯隐藏原始数据。箱线图按实际类别拆分，代表曲线标明展示量，复测数按组列出。标准卡、文献、基线、拟合和绘制几何不增加试样数，回复信图不进入正文与补充材料的统计。检验、剔除与参数逐项读取已核验的派生声明和证据卡。人工区间、无方法的括号和缺少的独立试样数交作者确认。
 
 ## 数据与写入边界
 
@@ -166,6 +172,12 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 - 参考谱绑定标为 `series_role=reference`，用 `stick` 表达条码。参考列从样品统计和投稿源数据中排除。`plot_grammar/peak_annotations.py` 根据显示坐标布置 `peak_callout`。原生回读检查文字、引线和图元之间的物理间距。
 - `current/scale_groups.py` 在工程层处理 `scale_groups` 和 `color_groups`。提案汇总受影响的分图，核对量纲、轴方向与范围，并将需要重绘的同组分图纳入一次审定。遇到锁图冲突即拒绝整组变更。同步显示标度不修改同伴分图的测量值。
 
+## 印刷校样和组合图
+
+- `study/mcp.py` 按提案身份读取候选 PDF。请求 `return_preview` 或只读 `sciplot_proposal_preview` 时按 150 dpi 栅格化并返回缩放比例。压缩动态范围、色觉模拟和灰度检查在实测布局与解析后的墨色上运行，保留软提示与硬性净距检查的区别。
+- `series_role=literature` 将文献点写入独立对照区。点标和引线使用物理边界，`label_offsets` 按零基行号定位。等值参考线在实际轴变换后裁剪，标签与线平行。包络顶点由外部提供。
+- `current/vertical.py` 在绑定后交换显示轴和区间通道，保留原始测量顺序。伴随视图和热图通过 `share_scales` 对齐净轴框。`plot_grammar/stacked_bars.py` 在生成矩形和连接带之前核对类别、单位、非负性和可选百分比总和。累加值只作显示，工作簿逐组分保留原值。
+
 ## 原生计划与交付复核
 
 `current/print_review.py` 产生独立的 `soft_warnings`。显式画幅宽 > 180 mm 或高 > 112.5 mm 时提示常用尺寸。用契约字号的标称高度（pt × 25.4 / 72）除以画布高度，低于 2% 提醒核对印刷比例。该比值只衡量物理比例，不评价墨迹覆盖率或留白。`color_review` 复用图元样式来源，比对工程绑定的色卡和多边形填充默认值，区分契约派生色与显式色。媒体按实际内容框计算有效 DPI，低于 300 时同步保留原 `warnings` 提示。测量与成品检查逐图返回提示，工作台从渲染记录向提案、分图库与 MCP 传递。提示不参与计划摘要、科学判定、采纳或交付拦截。图元透明度上限、数据一致性和原生净距仍按原契约校验。
@@ -178,7 +190,7 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 ## 代理评测与故障回执
 
-`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。离线 reference 校验接口、落盘结果与载荷预算。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、外部工具和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
+`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。25 道离线 reference 任务校验接口、落盘结果与载荷预算。负对照须由真实校验器拒收错误表且不落提案，其他失败调用单独记录。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、外部工具和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
 
 评测器核对待审身份、工程代次、锁、原生回执和题意。依赖前次采纳的步骤在同一轮中分别审阅。驳回意见随下一轮传回。工具参数与完整结果按 o200k_base 计数，独立保存宿主用量。原始 JSONL 和宿主日志含临时路径，只在隔离目录复核。公开的[真机记录](../benchmarks/sciplot_bench/live_codex_report.json)保留逐题结果与轨迹摘要。
 
