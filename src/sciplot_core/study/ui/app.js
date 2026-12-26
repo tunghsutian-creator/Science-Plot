@@ -490,12 +490,14 @@ document.addEventListener('click',e => {
     const p=await api('preferences',{level:button.dataset.level,action:button.dataset.preference,base_generation:state.generation})
     return ()=>choose(p.proposal_id)
   })
-  if(button.id==='source-data')return perform(button,async()=>{
-    const result=await fetch(`/api/source-data.xlsx?epoch=${state.study_epoch}&v=${state.generation}&grid=${state.grid_hash}`)
+  if(['source-data','statistical-summary'].includes(button.id))return perform(button,async()=>{
+    const stats=button.id==='statistical-summary'
+    const route=stats?'statistical-summary.md':'source-data.xlsx'
+    const result=await fetch(`/api/${route}?epoch=${state.study_epoch}&v=${state.generation}&grid=${state.grid_hash}`)
     if(!result.ok)throw Error((await result.json()).message)
     const link=document.createElement('a')
     link.href=URL.createObjectURL(await result.blob())
-    link.download='Source Data.xlsx'
+    link.download=stats?'Statistical_Reporting_Summary.md':'Source Data.xlsx'
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)
     $('#options').hidePopover()

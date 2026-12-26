@@ -206,6 +206,10 @@ def operate(study, request, renderer=None, *, interactive=False):
         from .milestones import manage
 
         return manage(study, request)
+    if op == "statistical_summary":
+        from .statistical_report import summary
+
+        return summary(study, request.get("base_generation"), request.get("base_grid_hash"))
     if op == "manuscript_ledger":
         from .manuscript_ledger import ledger
 

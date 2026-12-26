@@ -175,11 +175,25 @@ def panel_facts(fig):
             marks = {
                 m["type"] for p in parts + paired if p.get("visible", True) for m in p["marks"]
             }
-            for sid, category, indices in selected(src, cols):
+            # A geometry binding can contain multiple external boxes in one x/y table.
+            # Match their positions before measuring n or reading a summary.
+            by_position = {
+                m["position"]: m["summary"]
+                for p in parts + paired
+                for m in p["marks"]
+                if m["type"] == "boxplot" and "summary" in m and "position" in m
+            }
+            groups = selected(src, cols)
+            if len(by_position) > 1 and "categories" not in src:
+                groups = (
+                    (str(x), x, [i for i, v in enumerate(cols["x"]["values"]) if v == x])
+                    for x in by_position
+                )
+            for sid, category, indices in groups:
                 record, repeats, definition = statistics_for(
                     fig, src, category, verified.get((key, sid)), marks
                 )
-                boxes = src.get("boxes", {}).get(category)
+                boxes = src.get("boxes", {}).get(category) or by_position.get(category)
                 if not boxes:
                     boxes = next(
                         (

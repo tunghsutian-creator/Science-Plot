@@ -47,8 +47,8 @@ def sheets(figures, mapping):
     return {title: public_data.sheet(figures[name]) for name, title in mapping.items()}
 
 
-def download(study, expected=None, grid_hash=None):
-    """Return one verified workbook without starting a renderer or a publication transaction."""
+def read_publication(study, expected, grid_hash, build):
+    """Read one consistent manuscript revision without starting a publication transaction."""
     from . import ensure_current, previews
 
     state, _, doc, gen = study.snapshot(readonly=True)
@@ -59,15 +59,22 @@ def download(study, expected=None, grid_hash=None):
     mapping = numbers(grid, plates.planned(grid))
     if not mapping:
         raise ValueError("No manuscript panels. Use export_rebuttal.")
-    tables = sheets(previews.panels(doc), mapping)
-    out = BytesIO()
-    write(out, tables)
+    data = build(previews.panels(doc), mapping)
     latest, _, _, current = study.snapshot(readonly=True)
     if gen != current or any(
         state[k] != latest[k] for k in ("grid", "tables", "scripts", "raw_files")
     ):
         raise project.Conflict("论文已更新，请重新导出。")
-    return out.getvalue()
+    return gen, data
+
+
+def download(study, expected=None, grid_hash=None):
+    def build(figures, mapping):
+        out = BytesIO()
+        write(out, sheets(figures, mapping))
+        return out.getvalue()
+
+    return read_publication(study, expected, grid_hash, build)[1]
 
 
 def export(study, req):

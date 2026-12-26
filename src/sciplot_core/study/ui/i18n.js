@@ -221,6 +221,7 @@ const english={
   "历史记录": "History",
   "历史快照": "Snapshot",
   "投稿格式": "Submission formats",
+  "下载统计与复现声明（Markdown）": "Download statistical reporting summary (Markdown)",
   "单独导出 Source Data.xlsx": "Download Source Data.xlsx only",
   "包含 Source Data.xlsx": "Includes Source Data.xlsx",
   "导出投稿文件": "Export for Submission",

@@ -1,0 +1,390 @@
+"""Compile the accepted manuscript's reporting evidence without inferring tests or sample sizes."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from hashlib import sha256
+from html import escape
+import json
+import re
+
+from sciplot_core import __version__
+from sciplot_core.foundation.strict_json import decode_json
+from . import derivation, manuscript_ledger, source_data
+
+NAME = "Statistical_Reporting_Summary.md"
+DEFINITIONS = {
+    "SD": ("Mean ± SD (ddof=1)", "mean ± s.d.", "均值 ± 样本标准差"),
+    "SEM": ("Mean ± SEM", "mean ± s.e.m.", "均值 ± 均值标准误"),
+    "min_max": ("Mean, min–max", "the mean and range", "均值和极差范围"),
+    "IQR": ("Median, IQR (Q1–Q3)", "the median and interquartile range", "中位数和四分位距"),
+    "explicit_bounds": ("Explicit interval", "explicit intervals", "外部指定区间"),
+}
+
+
+def clean(value):
+    """Keep labels, methods and exclusion reasons inside one Markdown cell."""
+    text = escape(" ".join(str(value).split()), quote=False)
+    return re.sub(r"([\\|*\[\]\x60])", r"\\\1", text)
+
+
+def method_text(title, params):
+    def value(v):
+        return clean(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, sort_keys=True))
+
+    details = ", ".join(f"{clean(k)}={value(v)}" for k, v in sorted(params.items()))
+    return clean(title) + (f" ({details})" if details else "")
+
+
+def number(title):
+    match = re.fullmatch(r"Fig (S?)(\d+)([a-z]*)", title)
+    if not match:
+        raise ValueError("Invalid source data panel number.")
+    return match[1], int(match[2]), len(match[3]), match[3]
+
+
+@dataclass
+class Audit:
+    title: str
+    units: list = field(default_factory=list)
+    counts: list = field(default_factory=list)
+    centers: list = field(default_factory=list)
+    methods: list = field(default_factory=list)
+    tests: list = field(default_factory=list)
+    comparisons: list = field(default_factory=list)
+    excluded: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    pending: list = field(default_factory=list)
+    sizes: list = field(default_factory=list)
+    definitions: list = field(default_factory=list)
+    clauses: list = field(default_factory=list)
+
+    def cells(self):
+        excluded = f"{len(self.excluded)} ({', '.join(self.excluded)})" if self.excluded else "None"
+        return [
+            self.title,
+            unique(self.units),
+            unique(self.counts, "Not registered"),
+            unique(self.centers),
+            unique(self.tests, "Not registered"),
+            excluded,
+            unique(self.notes),
+        ]
+
+
+def unique(items, fallback="N/A"):
+    return " · ".join(dict.fromkeys(items)) or fallback
+
+
+def evidence(fig, audit):
+    """Keep external calculation methods separate from inferential test declarations."""
+    derivation.validate(fig)
+    excluded = {}
+    for item in fig.get("derivations", {}).values():
+        data = decode_json(item["text"])
+        method = data["method"]
+        parameters = method.get("parameters", {})
+        audit.methods.append(method_text(method["title"], parameters))
+        test = method.get("test", parameters.get("test"))
+        if isinstance(test, str) and test.strip():
+            description = method_text(test, {k: v for k, v in parameters.items() if k != "test"})
+            audit.tests.append(description)
+            audit.comparisons.append(description)
+        bound = {b["sample_id"] for b in item["bindings"]}
+        for row in [
+            *data.get("excluded", []),
+            *[s for s in data["specimens"] if not s["included"]],
+        ]:
+            key = row["sample_id"], row["specimen_id"]
+            if key[0] in bound and row.get("reason"):
+                excluded.setdefault(key, []).append(clean(row["reason"]))
+    for (sid, specimen), reasons in excluded.items():
+        audit.excluded.append(f"{clean(sid)}/{clean(specimen)} — {unique(reasons)}")
+    if audit.methods:
+        audit.notes.append("Derivation — " + unique(audit.methods))
+    for view in fig["declaration"]["views"]:
+        for d in view["decorations"]:
+            if d["type"] != "bracket":
+                continue
+            evidence = d.get("derived", {})
+            title = evidence.get("method", "").strip()
+            label = clean(d["text"])
+            if not title or title.casefold() in {"bracket", "significance", "unknown", "n/a"}:
+                audit.pending.append(
+                    f"Supply the statistical test and parameters for bracket {label}."
+                )
+                continue
+            params = evidence.get("params", {})
+            description = method_text(title, params)
+            audit.tests.append(f"{description} [{label}]")
+            audit.comparisons.append(description)
+            if not any(
+                k in params
+                for k in ("sidedness", "tails", "alternative", "tail", "sides", "two_sided")
+            ) and not re.search(r"(one|two)[ -](sided|tailed)", title, re.I):
+                audit.pending.append(f"Confirm parameters and sidedness for {clean(title)}.")
+
+
+def references(fig, audit):
+    literature = 0
+    roles = []
+    for s in fig["sources"]:
+        role = s.get("series_role")
+        if role == "reference":
+            raw = fig.get("bindings", {}).get(s["binding_id"], {}).get("input", {})
+            audit.notes.append("Reference — " + clean(raw.get("label") or s["sample"]))
+        elif role == "literature":
+            literature += len(fig["datasets"][s["dataset_id"]]["columns"]["x"]["values"])
+        elif role in {"fit", "fit_component", "baseline"}:
+            roles.append(role)
+    if literature:
+        audit.notes.append(
+            f"{literature} literature point{'s' if literature != 1 else ''} excluded from n"
+        )
+    if roles:
+        audit.notes.append("Excluded from n — " + unique(roles))
+
+
+def linked_summaries(figures, mapping):
+    links = defaultdict(list)
+    for name in mapping:
+        fig = figures[name]
+        ids = set()
+        for s in fig["sources"]:
+            for record in s.get("statistics", s.get("box_review", {})).values():
+                if "review_with" in record:
+                    ids.add(record["review_with"]["plot_id"])
+        for item in fig.get("derivations", {}).values():
+            ids.update(item["traces"].values())
+        for key in ids:
+            links[key].append(mapping[name].replace("Fig ", "Fig. "))
+    return links
+
+
+def sizes(group):
+    values = list(group.values())
+    if len(set(values)) == 1:
+        n = f"n = {values[0]}"
+        if len(group) > 1:
+            n += f" per group ({len(group)} groups)"
+        return n
+    return ", ".join(f"{label}: n = {n}" for label, n in group.items())
+
+
+def audit_panel(fig, title, links):
+    audit = Audit(title.replace("Fig ", "Fig. "))
+    references(fig, audit)
+    evidence(fig, audit)
+    marks = {
+        layer["id"]: {m["type"] for m in layer["marks"]}
+        for view in fig["spec"]["views"]
+        for layer in view["layers"]
+        if layer.get("visible", True)
+    }
+    groups = defaultdict(dict)
+    traces = defaultdict(set)
+    unknown = set()
+    samples = defaultdict(set)
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    for fact in manuscript_ledger.panel_facts(fig):
+        if fact["target"] not in marks:
+            continue
+        src = sources[fact["dataset_id"]]
+        label = " / ".join(
+            clean(fact[k]) for k in ("sample_id", "condition", "component") if fact[k] is not None
+        )
+        quantity = clean(fact["quantity"])
+        if fact["unit"]:
+            quantity += f" ({clean(fact['unit'])})"
+        audit.units.append(quantity)
+        definition = fact["error_definition"]
+        center, phrase, _ = DEFINITIONS.get(definition, ("N/A", "", ""))
+        if definition:
+            audit.definitions.append(definition)
+        if definition == "IQR" and (box := fact["box"]):
+            ends = box["whisker_low"], box["whisker_high"]
+            whiskers = (
+                "min–max whiskers" if ends == (fact["min"], fact["max"]) else "external whiskers"
+            )
+            center += ", " + whiskers
+            phrase += " with " + whiskers
+        if definition == "explicit_bounds":
+            audit.pending.append(
+                "Confirm interval definition and supply replicate or derivation evidence."
+            )
+        if fact["n"] is not None:
+            if not definition and (
+                src.get("statistic_role") == "summary"
+                or src.get("statistics")
+                or src.get("mean_evidence")
+            ):
+                center, phrase = "Mean", "the mean"
+            group = groups[quantity, center, phrase]
+            if label in group and group[label] != fact["n"]:
+                label += " / " + clean(fact["view_id"])
+            group[label] = fact["n"]
+            continue
+        if definition:
+            audit.centers.append(center)
+        kinds = marks[fact["target"]]
+        if (
+            "bar" in kinds
+            or fact["bounds"]
+            or "z" in fig["datasets"][fact["dataset_id"]]["columns"]
+        ):
+            unknown.add(quantity)
+        elif fact["specimen_id"]:
+            samples[label].add(fact["specimen_id"])
+        elif "line" in kinds:
+            traces[label].add(fact["dataset_id"])
+        elif fact["point_count"] == 1 and "point" in kinds and src.get("sample_id"):
+            samples[label].add(fact["dataset_id"])
+        else:
+            unknown.add(quantity)
+    for (quantity, center, phrase), group in groups.items():
+        count = sizes(group)
+        prefix = quantity + " — " if len(groups) > 1 else ""
+        audit.counts.append(prefix + count)
+        audit.sizes.extend(group.values())
+        audit.centers.append(prefix + center)
+        statement = (
+            "values are shown as " + phrase if phrase else "individual measurements are shown"
+        )
+        audit.clauses.append(prefix + statement + f" ({count})")
+    if traces:
+        total = sum(map(len, traces.values()))
+        text = (
+            "Representative trace (n = 1 shown)"
+            if total == 1
+            else f"{total} traces shown (one per group)"
+            if all(len(g) == 1 for g in traces.values())
+            else f"{total} traces shown"
+        )
+        audit.counts.append(text)
+        audit.clauses.append("one representative trace is shown" if total == 1 else text)
+        if links:
+            audit.notes.append("Related statistics — " + unique(links))
+            audit.clauses.append("related statistics are given in " + unique(links))
+    if samples:
+        count = sizes({label: len(ids) for label, ids in samples.items()})
+        audit.counts.append(count + " shown")
+        audit.clauses.append(f"individual observations are shown ({count} shown)")
+    if unknown:
+        audit.counts.append("Not registered — " + unique(sorted(unknown)))
+        audit.pending.append("Confirm independent n for " + unique(sorted(unknown)) + ".")
+    if audit.tests:
+        audit.clauses.append("comparisons used " + ", ".join(dict.fromkeys(audit.comparisons)))
+    return audit
+
+
+def methods(rows):
+    en, zh = [], []
+    definitions = list(dict.fromkeys(d for a in rows for d in a.definitions))
+    if definitions:
+        en.append(
+            "As indicated in the figure legends, data are presented as "
+            + " or ".join(DEFINITIONS[d][1] for d in definitions).rstrip(".")
+            + "."
+        )
+        zh.append("各图按图注采用" + "、".join(DEFINITIONS[d][2] for d in definitions) + "。")
+    counts = [n for a in rows for n in a.sizes]
+    if counts:
+        span = str(min(counts)) if min(counts) == max(counts) else f"{min(counts)}–{max(counts)}"
+        en.append(
+            f"For measurements with replicate data, sample sizes were {span} specimens per group."
+        )
+        zh.append(f"有复测记录的组每组纳入 {span} 个试样。")
+    tests = list(dict.fromkeys(t for a in rows for t in a.comparisons))
+    if tests:
+        en.append("Registered comparisons used " + ", ".join(tests) + ".")
+        zh.append("已登记的组间比较采用" + "、".join(tests) + "。")
+    if any(a.excluded for a in rows):
+        en.append(
+            "Excluded specimens and the reasons for exclusion are listed by panel in the statistical reporting summary."
+        )
+        zh.append("剔除试样及其原因按分图列于统计与复现声明中。")
+    en.append(
+        f"Figures were prepared with SciPlot {__version__}. The measurements are available in the accompanying source data."
+    )
+    zh.append(f"使用 SciPlot {__version__} 制图，绘图测量值见 Source Data.xlsx。")
+    return [" ".join(en), "".join(zh)]
+
+
+CHECKLIST = [
+    "Verify the number of independent units in every group and condition against Section 1.",
+    "Distinguish independent specimens from repeated measurements on each specimen.",
+    "Check each test, its sidedness and the methods for any nonstandard analyses.",
+    "List the covariates examined.",
+    "Describe assumptions, diagnostic checks and adjustments for multiple comparisons.",
+    "Check central estimates and definitions of variability or uncertainty against the legend.",
+    "Where relevant, report test statistics, degrees of freedom, confidence intervals and exact P values.",
+    "For Bayesian analyses, document priors and sampling settings.",
+    "For nested designs, report the analysis level and outcomes at each relevant level.",
+    "Describe effect size estimates and how they were obtained.",
+    "Confirm exclusions, software versions, replication, randomization and blinding where applicable.",
+]
+
+
+def compile_summary(figures, mapping):
+    ordered = sorted(mapping, key=lambda name: number(mapping[name]))
+    links = linked_summaries(figures, mapping)
+    rows = [
+        audit_panel(figures[name], mapping[name], links[figures[name]["plot_id"]])
+        for name in ordered
+    ]
+    lines = [
+        "# Statistical Reporting Summary · 统计与复现声明",
+        "",
+        "## 1. Per-Panel Statistical Audit Table · 逐分图统计口径",
+        "",
+        "| Figure / Panel | Measurement & Unit | Exact Sample Size (n) | Center & Error Bar Definition | Statistical Test & Parameters | Excluded Specimens | Notes |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *["| " + " | ".join(a.cells()) + " |" for a in rows],
+        "",
+        "Counts marked ‘shown’ describe the display only. None means no exclusion was recorded. "
+        "标注 shown 的数量仅指图中展示数，None 表示未登记剔除记录。检验仅转述冻结记录，未经重新计算。",
+        "",
+        "## 2. Methods — Statistical Analysis · 统计方法",
+        "",
+        "\n\n".join(methods(rows)),
+        "",
+        "## 3. Figure Legend Statistical Clauses · 整图图注",
+        "",
+    ]
+    figures_text = defaultdict(list)
+    for a in rows:
+        code = re.fullmatch(r"Fig\. (S?\d+)([a-z]*)", a.title)
+        lead = f"In {code[2]}, " if code[2] else ""
+        clauses = a.clauses or ["the source data are supplied separately"]
+        figures_text[code[1]].append(
+            lead
+            + ". ".join(
+                c if i == 0 and lead else c[:1].upper() + c[1:] for i, c in enumerate(clauses)
+            )
+            + "."
+        )
+    for key, clauses in figures_text.items():
+        lines.extend([f"**Figure {key}.** " + " ".join(clauses), ""])
+    lines.extend(
+        [
+            "## 4. Nature Portfolio Reporting Summary Checklist & Action Items · 作者核查",
+            "",
+            "Confirm applicable items in the manuscript before submission. [Reporting form](https://www.nature.com/documents/nr-reporting-summary.pdf)",
+            "",
+            *["- [ ] " + s for s in CHECKLIST],
+            "",
+            "### Pending Author Confirmation · 待作者确认",
+            "",
+        ]
+    )
+    pending = [f"- {a.title} — {msg}" for a in rows for msg in dict.fromkeys(a.pending)]
+    lines.extend(
+        pending or ["No additional panel-specific flags. Author review is still required."]
+    )
+    return ("\n".join(lines) + "\n").encode()
+
+
+def summary(study, expected=None, grid_hash=None):
+    gen, raw = source_data.read_publication(study, expected, grid_hash, compile_summary)
+    return dict(
+        generation=gen, filename=NAME, sha256=sha256(raw).hexdigest(), markdown=raw.decode()
+    )

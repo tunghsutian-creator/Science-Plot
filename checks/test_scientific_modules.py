@@ -503,5 +503,7 @@ def frozen_proof(file, stage):
         for f in doc["figures"]:
             with TemporaryDirectory(dir=file.parent) as tmp:
                 renders[f["name"]] = publication.render(f, Path(tmp), False, worker)
-    digest = exports.write_proof(dict(renders=renders), doc, gen, stage, False, None)
+    grid = [dict(id="Fig1", panels=list(renders))]
+    digest = exports.write_proof(dict(renders=renders, grid=grid), doc, gen, stage, False, None)
+    assert exports.SUMMARY in exports.receipt(stage, digest)["files"]
     return dict(exports.receipt(stage, digest), manifest_sha256=digest)

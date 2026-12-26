@@ -19,6 +19,7 @@ from . import (
     previews,
     source_data,
     sections,
+    statistical_report,
 )
 from .state import install, read
 
@@ -266,6 +267,7 @@ def page_key(items, spec, receipts):
 
 
 BOOK = "Source Data.xlsx"
+SUMMARY = statistical_report.NAME
 
 
 class Publication:
@@ -304,6 +306,11 @@ class Publication:
             if source:
                 self.known[path] = source
         self.missing = self.files - self.known.keys()
+        if self.sheets:
+            raw = statistical_report.compile_summary(self.figures, self.mapping)
+            self.files.add(SUMMARY)
+            self.keys[SUMMARY] = previews.sha(raw)
+            self.outputs[SUMMARY] = raw
 
     def get(self, path):
         if path in self.outputs:
@@ -423,6 +430,8 @@ class Publication:
         for path in self.files:
             source = self.known.get(path)
             digest = self.previous[source] if source else previews.sha(self.outputs[path])
+            if path == SUMMARY and digest != self.keys[path]:
+                raise project.Conflict("Statistical summary changed during export.")
             checks[path] = digest
             if digest != self.previous.get(path):
                 files[self.root / path] = self.get(path)
@@ -550,7 +559,9 @@ def publish(study, req, renderer):
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
         tables = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
-        key = project.digest([gen, grid, tables, workbook.SCHEMA, svg_markers.FORMAT])
+        from sciplot_core import __version__
+
+        key = project.digest([gen, grid, tables, workbook.SCHEMA, svg_markers.FORMAT, __version__])
         if old_archive and key == state.get("archive_key"):
             return dict(
                 path=str(target),
@@ -711,11 +722,17 @@ def receipt(root, digest):
     return state
 
 
+def proof_summary(state, doc):
+    mapping = source_data.numbers(state["grid"], plates.planned(state["grid"]))
+    return statistical_report.compile_summary(previews.panels(doc), mapping)
+
+
 def write_proof(state, doc, gen, stage, tiff, base):
     from sciplot_core.current.proof import proof
     from sciplot_core.current.publication import panel_files, expected_hashes, write_panel
     from sciplot_core.plot_backends.managed import RendererPool
 
+    summary = proof_summary(state, doc)
     panels = proof_panels(doc, gen)
     plan = public_data.scope(panels)
     for name in ("internal", "figures", "figures_svg", "data"):
@@ -763,6 +780,7 @@ def write_proof(state, doc, gen, stage, tiff, base):
         public_data.write(stage, panels, plan)
         public_data.verify(stage, panels, plan, {})
         proof(stage, records, base, renderer=renderer)
+    (stage / SUMMARY).write_bytes(summary)
     manifest = dict(
         format="sciplot-study-4",
         generation=gen,
@@ -772,6 +790,8 @@ def write_proof(state, doc, gen, stage, tiff, base):
         publication=plan,
         workbook_schema=workbook.SCHEMA,
     )
+    if manifest["files"].get(SUMMARY) != previews.sha(summary):
+        raise project.Conflict("Statistical summary changed during delivery.")
     raw = project.encode(manifest)
     (stage / "manifest.json").write_bytes(raw)
     digest = previews.sha(raw)
@@ -816,6 +836,7 @@ def deliver(study, req):
             old["generation"] == gen
             and previous["panels"].keys() == previews.panels(doc).keys()
             and previous["tiff"] == req.get("tiff", False)
+            and previous["files"].get(SUMMARY) == previews.sha(proof_summary(state, doc))
             and old.get("workbook_schema") == workbook_schema
         ):
             from sciplot_core.current.contracts import validate_saved_units

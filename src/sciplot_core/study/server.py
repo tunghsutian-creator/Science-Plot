@@ -305,6 +305,12 @@ class Handler(BaseHTTPRequestHandler):
             (panel,) = query["panel"]
             (target,) = query["target"]
             return self.send(200, encode_json_line(cards(w, panel, target, expected)))
+        if route == "/api/statistical-summary.md":
+            from .statistical_report import summary
+
+            (grid_hash,) = query.get("grid", [None])
+            raw = summary(w, expected, grid_hash)["markdown"].encode()
+            return self.send(200, raw, "text/markdown; charset=utf-8")
         if route == "/api/source-data.xlsx":
             from .source_data import download
 

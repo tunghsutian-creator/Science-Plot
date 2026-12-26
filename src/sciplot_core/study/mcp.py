@@ -32,6 +32,7 @@ def tool(name, description, properties=None, required=()):
         "study_list",
         "panel_inspect",
         "manuscript_ledger",
+        "statistical_summary",
         "study_milestone",
         "panel_recipe",
         "table_inspect",
@@ -67,6 +68,11 @@ TOOLS = [
             base_grid_hash=STRING,
         ),
         ["action"],
+    ),
+    tool(
+        "statistical_summary",
+        "Read the accepted manuscript statistical report as Markdown with its SHA-256. Includes exact recorded n, exclusions, tests, Methods, legends and pending confirmations. No file writes.",
+        dict(expected=STRING, grid_hash=STRING),
     ),
     tool(
         "manuscript_ledger",
@@ -343,6 +349,7 @@ for spec in TOOLS:
     if spec["name"] in (
         "sciplot_panel_recipe",
         "sciplot_manuscript_ledger",
+        "sciplot_statistical_summary",
         "sciplot_proposal_preview",
     ):
         spec["annotations"] = dict(readOnlyHint=True)
@@ -448,7 +455,7 @@ def bind_study(path, op, args, server):
     if op == "recipe" and "source_paper" in args:
         return None
     if (
-        op in ("table_inspect", "recipe", "ledger", "preview")
+        op in ("table_inspect", "recipe", "ledger", "summary", "preview")
         or op == "milestone"
         and args["action"] != "create"
     ) and (selector or not (server or path)):
@@ -468,6 +475,11 @@ def preview_blocks(study, worker, proposal_id, panels=None):
 
 
 def invoke(study, worker, op, args, server):
+    if op == "summary":
+        from .statistical_report import summary
+
+        data = summary(study, **args)
+        return answer(data, data["markdown"])
     if op == "ledger":
         from .manuscript_ledger import ledger
 
