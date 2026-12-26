@@ -56,13 +56,29 @@ def bound():
     return Study(selection["path"], publish=publish)
 
 
+def read_only_path(selector):
+    """Never acquire a lock, repair stale entries or create an MRU file during preflight."""
+    if selector and Path(selector).expanduser().is_absolute():
+        return resolve(selector)
+    path = Path.home() / ".sciplot/recent.json"
+    rows = read(path) if path.is_file() else []
+    active = [r for r in rows if (Path(r["path"]) / ".sciplot/study.json").is_file()]
+    if not selector and active:
+        return active[0]["path"]
+    return _match(active, selector)
+
+
 def resolve(selector):
     if not selector:
         return latest()
     path = Path(selector).expanduser()
     if path.is_absolute():
         return str(path.resolve())
-    matches = [r["path"] for r in papers() if selector in (r["title"], Path(r["path"]).name)]
+    return _match(papers(), selector)
+
+
+def _match(rows, selector):
+    matches = [r["path"] for r in rows if selector in (r["title"], Path(r["path"]).name)]
     if len(matches) != 1:
         raise ValueError("Choose one recent title, folder name or absolute paper path.")
     return matches[0]

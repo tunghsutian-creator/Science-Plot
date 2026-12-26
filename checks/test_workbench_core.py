@@ -224,7 +224,7 @@ def test_cli_delivery_and_protocol(tmp_path):
     hdr, data = out.split(b"\r\n\r\n", 1)
     size = int(hdr.split(b":")[1])
     tools = json.loads(data[:size])["result"]["tools"]
-    assert len(tools) == 13 and {"sciplot_study_rebuild", "sciplot_study_init"} <= {
+    assert len(tools) == 14 and {"sciplot_study_rebuild", "sciplot_study_init"} <= {
         t["name"] for t in tools
     }
     assert [

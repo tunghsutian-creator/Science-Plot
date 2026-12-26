@@ -191,6 +191,9 @@ def test_fresh_layer_guard_and_reversible_removal(tmp_path):
             ),
         ],
     )
+    # A third implicit line can renumber the first two via native luminance sorting.
+    proof = entry["invariance_report"]["Fig1a"]
+    assert proof["preserved"]["untouched_layers"] and not proof["unexpected_drift"]
     path.write_text(new + "6,6\n")
     with pytest.raises(project.Conflict):
         accept(tmp_path, entry)

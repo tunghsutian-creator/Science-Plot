@@ -9,6 +9,7 @@
 | 层 | 路径 | 责任 |
 | --- | --- | --- |
 | 图种、单位和表达 | `rendering_contract/rules.json`、`current/contracts.py` | 量名、别名、图种、单位、轴标题、方向、默认标记和允许的共轴组合 |
+| 只读表预检 | `study/table_inspect.py`、`current/tables.py` | 单次读取 prepared/ 字节，在同一份快照上列出工作表、诊断列并试绑轴。与创建共用单位和数值检查，避免触发课题初始化、缓存写入和 Qt 渲染 |
 | 创建和投影 | `current/tables.py`、`prepare.py`、`figure.py` | 读取确定的表格、绑定列、校验数值、经 current/declaration.py 和 view_graph.py 生成规范化声明，从冻结数据编译 FigureSpec v4。保存所选数据与来源摘要 |
 | 论文数据关系 | `current/linked.py`、`link_options.py`、`records.py`、`paper_style.py`、`samples.py` | 冻结具名表、样品条件、量和行号，按样品身份将风格映射到关联图层 |
 | 复核与差异 | current/observations.py、external_stats.py、revision.py | 无写入的数值比较供换表、计划和校样复用。外部统计按标识和上游测量摘要关联 |

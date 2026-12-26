@@ -12,12 +12,20 @@
 ## 看清返修目标
 
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
-若有 `target`，优先沿 SVG 的 `series-…`、`axes`、`legend`、`guides`、`inset` 或带视图前缀的标识定位。换算前先看视图边界、轴方向和对数变换。
+优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 给出当前声明。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
 
 用 `sciplot_panel_inspect` 传 `panel`，可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
 检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
 
 ## 准备和追溯数据
+
+先用 `sciplot_table_inspect`，只传课题内 prepared/ 相对路径。CLI 等价请求如下。
+
+```json
+{"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
+```
+
+遇到 selection_required，从 sheets 选择工作表，再传 sheet。列索引和元数据行号从 0 开始，表头下一行是 unit_row=1，其后可有 sample_row=2。核对原始表头、单位、取值范围、空值和 turns。折返数据应保留采集顺序。只有 diagnostics 为空时才使用 mapping，并保留输入 sha256，不通过改标签换算单位。
 
 原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。
 

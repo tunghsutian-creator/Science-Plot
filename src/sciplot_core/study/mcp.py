@@ -16,7 +16,14 @@ from . import app_resource, Study, brief, operate, recent, previews, proposals
 def tool(name, description, properties=None, required=()):
     if name not in ("rules_catalog", "study_list"):
         properties = dict(properties or {}, paper=STRING)
-    if name in {"study_brief", "rules_catalog", "study_list", "panel_inspect", "study_impact"}:
+    if name in {
+        "study_brief",
+        "rules_catalog",
+        "study_list",
+        "panel_inspect",
+        "table_inspect",
+        "study_impact",
+    }:
         properties = dict(
             properties or {},
             cursor=dict(
@@ -97,9 +104,25 @@ TOOLS = [
         ),
         ["kind"],
     ),
+    dict(
+        tool(
+            "table_inspect",
+            "Read a relative prepared/ table without changing the study. Choose a workbook sheet, "
+            "check units and turns, and optionally test a rule. Rows and columns are zero-based.",
+            dict(
+                source=STRING,
+                sheet=STRING,
+                rule_id=STRING,
+                unit_row=dict(type=["integer", "null"], minimum=1),
+                sample_row=dict(type=["integer", "null"], minimum=1),
+            ),
+            ["source"],
+        ),
+        annotations=dict(readOnlyHint=True),
+    ),
     tool(
         "panel_inspect",
-        "Read axes, legend and layers. Optional watch such as {s1:[{i:0}]}.",
+        "Read axes, legend and layers. Optional watch such as {layer:main:A:[{i:0}]}.",
         dict(panel=STRING, watch=OBJECT),
         ["panel"],
     ),
@@ -271,6 +294,8 @@ def bind_study(path, op, args, server):
         if not Path(selector).is_absolute():
             raise ValueError("Supply the absolute directory for the new study.")
         return Study(selector)
+    if op == "table_inspect" and (selector or not (server or path)):
+        return Study(recent.read_only_path(selector))
     if selector:
         return Study(recent.resolve(selector))
     if server:
@@ -375,7 +400,7 @@ def call(path, worker, params, server=None):
         raise ValueError(error.message)
     args = args.copy()
     cursor = args.pop("cursor", None)
-    op = name.split("_")[-1]
+    op = "table_inspect" if name == "sciplot_table_inspect" else name.split("_")[-1]
     try:
         action = args["action"] if op == "app" else op
         if "view_cursor" in args:

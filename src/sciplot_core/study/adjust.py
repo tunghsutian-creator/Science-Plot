@@ -376,11 +376,14 @@ def apply(study, doc, base, edits, cache):
                 ident = f"layer:{view['id']}:" + view_graph._id(item.get("id", key))
                 if ident in objects:
                     raise ValueError("Duplicate layer address.")
+                # The compiler sorts implicit measurement slots (z == index) by
+                # luminance. A local insertion must not renumber accepted neighbours.
+                top = max(entry["z_order"] for entry in view["layers"]) + 1
+                if top == len(view["layers"]):
+                    top += 1
                 layer.update(
                     id=ident,
-                    z_order=item.get(
-                        "z_order", max(entry["z_order"] for entry in view["layers"]) + 1
-                    ),
+                    z_order=item.get("z_order", top),
                     visible=item.get("visible", True),
                 )
                 for index, mark in enumerate(layer["marks"]):

@@ -56,11 +56,33 @@ def snapshot(source, sheet, cache):
             digest = sha256(raw).hexdigest()
             if path.suffix.lower() in (".xls", ".xlsx"):
                 cache[frozen] = raw, digest
-        cache[key] = _parse(path, sheet, raw, digest)
+        sheet_name, rows = read_rows(path, sheet, raw)
+        if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
+            raise ValueError("Provide a rectangular table with a header and measurements.")
+        cache[key] = Table(path, digest, sheet_name, rows)
     return cache[key]
 
 
-def _parse(path, sheet, raw, digest):
+def workbook_rows(path, raw):
+    """Read the sheet inventory from the same bytes used for measurement binding."""
+    if path.suffix.lower() == ".xls":
+        import xlrd
+
+        with xlrd.open_workbook(file_contents=raw, on_demand=True) as book:
+            return {name: book.sheet_by_name(name).nrows for name in book.sheet_names()}
+    if path.suffix.lower() == ".xlsx":
+        from openpyxl import load_workbook
+
+        book = load_workbook(io.BytesIO(raw), read_only=True, keep_links=False)
+        try:
+            return {ws.title: ws.max_row or sum(1 for _ in ws) for ws in book.worksheets}
+        finally:
+            book.close()
+    return {}
+
+
+def read_rows(path, sheet, raw):
+    """Decode cells only. Binding is strict, while preflight can diagnose bad widths."""
     suffix = path.suffix.lower()
     if suffix in {".csv", ".tsv", ".txt"}:
         if sheet is not None:
@@ -127,9 +149,7 @@ def _parse(path, sheet, raw, digest):
                 values.close()
     else:
         raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
-    if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
-        raise ValueError("Provide a rectangular table with a header and measurements.")
-    return Table(path, digest, sheet, rows)
+    return sheet, rows
 
 
 def number(value, row, column):

@@ -1,0 +1,239 @@
+{
+  "first_pass_rate": 1,
+  "mean_correction_turns": 0,
+  "unintended_change_rate": 0.0,
+  "local_tasks": 7,
+  "token_and_latency_budget": {
+    "payload_tokens": 56550,
+    "median_latency_ms": 297.575,
+    "encoding": "o200k_base"
+  },
+  "passed": true,
+  "tasks": [
+    {
+      "case": "sheets",
+      "prompt": "预检 prepared/test.xlsx 每一页，只用单位符合拉伸曲线的工作表建 Fig1a。不要换算。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "Run-2",
+        "inventory",
+        "unit_conflict"
+      ],
+      "payload_tokens": 2201,
+      "latency_ms": 924.656
+    },
+    {
+      "case": "pin",
+      "prompt": "按工作台 Pin 把 Fig1a 插图左移 2 mm，柱宽改为 0.055，误差棒改黑。主图不能变。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [
+        "left_2mm",
+        "pin"
+      ],
+      "payload_tokens": 11263,
+      "latency_ms": 317.139
+    },
+    {
+      "case": "toughness",
+      "prompt": "在 Fig1a 拉伸主图右上角加韧性统计插图，用 prepared/summary.csv 与 prepared/raw.csv 的 A、B，沿用主图颜色。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 9523,
+      "latency_ms": 283.218
+    },
+    {
+      "case": "annotations",
+      "prompt": "已复核显著性，把柱图括号从 * 改为 **，主图峰值箭头的文字移至 (3, 88)，箭头端点不动。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 5871,
+      "latency_ms": 311.932
+    },
+    {
+      "case": "review",
+      "prompt": "曲线表 curves 已更新，查影响并刷新。统计表 stats 已由实验员独立复核，完成关联统计复核并确认没有漂移。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_impact",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_rebuild"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "events": [
+        "current",
+        "impact",
+        "prepared_changed",
+        "statistics_pending"
+      ],
+      "payload_tokens": 5401,
+      "latency_ms": 375.202
+    },
+    {
+      "case": "cycles",
+      "prompt": "预检 prepared/cycle.csv，确认往返次数，按原始顺序绘制 Fig1a 拉伸曲线，不得排序或去重。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "two_turns"
+      ],
+      "payload_tokens": 1146,
+      "latency_ms": 135.526
+    },
+    {
+      "case": "axes",
+      "prompt": "查看 Fig1a，仅将主图横轴范围改为 0 到 12 秒，每 3 秒一个主刻度。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 3367,
+      "latency_ms": 204.479
+    },
+    {
+      "case": "pair",
+      "prompt": "核对 Fig1a、Fig1b 的样品，一次提案将两张图的两条曲线线宽都设为 1.25 pt。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 2,
+      "audited_panels": 2,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 5068,
+      "latency_ms": 945.435
+    },
+    {
+      "case": "calibration",
+      "prompt": "先检查 prepared/cal.csv，把校准线作为独立层 calibration 加入 Fig1a，原曲线全部保留。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 3516,
+      "latency_ms": 201.738
+    },
+    {
+      "case": "remove",
+      "prompt": "Fig1a 不再展示统计插图，仅删除该视图，保留主图和图例。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [],
+      "payload_tokens": 9194,
+      "latency_ms": 141.651
+    }
+  ],
+  "client": "scripted_reference"
+}

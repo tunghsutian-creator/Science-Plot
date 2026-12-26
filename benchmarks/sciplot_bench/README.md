@@ -1,6 +1,6 @@
 # SciPlot-Bench
 
-For the 7.0.0 candidate, use the package paths in [Mac build and checks](../../checks/README.md). All inputs are generated locally. Use a development environment with the dependencies from the repository root, including PyMuPDF for verification. The study fixture sets its own home and is deleted on exit.
+For a packaged candidate, use the package paths in [Mac build and checks](../../checks/README.md). All inputs are generated locally. Use a development environment with the dependencies from the repository root, including PyMuPDF for verification. The study fixture sets its own home and is deleted on exit.
 
 ```sh
 mkdir -p .tmp_verify
@@ -16,6 +16,22 @@ Earlier measurements on the development Apple silicon Mac used three interleaved
 |---|---:|---:|---:|---:|
 | 1 | 3.015 | 6.144 | 12/12 | 9/9 |
 | 4 | 2.759 | 6.467 | 12/12 | 9/9 |
+
+## Agent-Bench
+
+Run the ten Chinese requests against disposable synthetic studies. The default client replays scripted actions through the MCP JSON-RPC dispatcher. It reads the actual tool responses, including sheet choices, Pin targets and review state. A separate synthetic reviewer checks the audited proposal files before accepting. The command requires tiktoken with the o200k_base encoding. It never connects to an inference service.
+
+```sh
+mkdir -p .tmp_verify
+PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify > .tmp_verify/agent.json
+```
+
+The [Campaign 1 reference run](agent_bench_report.json) records workflow results. To assess a natural-language agent, call `agent_bench.run(scratch, agent=client)`. A client receives `(prompt, call)`, where `call("sciplot_study_brief")` returns structured tool output. Use the supplied callable for all requests. A rejected tool call raises ValueError and can be corrected by the client. The harness limits calls to the synthetic study. The pytest smoke run injects a length counter to stay offline. Use the command above for actual token measurements.
+
+- First pass counts the fraction of tasks whose first proposal passed compilation, scientific audit and native layout QA. The harness also checks final measurements and drawing properties separately.
+- Correction turns count rejected proposals per task. The two planned stages of the linked statistics review are both required.
+- Drift counts local tasks with any unexpected change across all proposals. Any drift, missing verification or incomplete task fails the command.
+- Payload tokens cover compact MCP request parameters and complete results, including structured content. Median wall time covers the task from prompt dispatch through the last tool call and simulated review. Fixture construction, final assertions and tokenization are outside the timer.
 
 ## MCP tokens
 

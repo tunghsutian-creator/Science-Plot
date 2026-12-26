@@ -93,7 +93,7 @@ def bounded(result, op, cursor, *, paper):
         if len(encode_json_line(answer(summary))) >= BUDGET:
             summary.pop("locked_panels", None)
         return answer(summary)
-    if op not in ("catalog", "list", "inspect", "impact", "brief"):
+    if op not in ("catalog", "list", "inspect", "table_inspect", "impact", "brief"):
         raise ValueError("Response exceeds 1 MiB. Request a smaller selection.")
     version = sha256(encoded).hexdigest()
     start = page_start(cursor, version)

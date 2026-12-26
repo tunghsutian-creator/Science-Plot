@@ -1,0 +1,265 @@
+"""Isolated inputs and acceptance criteria for the ten natural-language scenarios."""
+
+from copy import deepcopy
+from xml.etree import ElementTree
+
+from openpyxl import Workbook
+
+from sciplot_core.current import figure
+from sciplot_core.study import Study, handle, previews
+
+PANEL = "Fig1a"
+TASKS = {
+    "sheets": "预检 prepared/test.xlsx 每一页，只用单位符合拉伸曲线的工作表建 Fig1a。不要换算。",
+    "pin": "按工作台 Pin 把 Fig1a 插图左移 2 mm，柱宽改为 0.055，误差棒改黑。主图不能变。",
+    "toughness": "在 Fig1a 拉伸主图右上角加韧性统计插图，用 prepared/summary.csv 与 prepared/raw.csv 的 A、B，沿用主图颜色。",
+    "annotations": "已复核显著性，把柱图括号从 * 改为 **，主图峰值箭头的文字移至 (3, 88)，箭头端点不动。",
+    "review": "曲线表 curves 已更新，查影响并刷新。统计表 stats 已由实验员独立复核，完成关联统计复核并确认没有漂移。",
+    "cycles": "预检 prepared/cycle.csv，确认往返次数，按原始顺序绘制 Fig1a 拉伸曲线，不得排序或去重。",
+    "axes": "查看 Fig1a，仅将主图横轴范围改为 0 到 12 秒，每 3 秒一个主刻度。",
+    "pair": "核对 Fig1a、Fig1b 的样品，一次提案将两张图的两条曲线线宽都设为 1.25 pt。",
+    "calibration": "先检查 prepared/cal.csv，把校准线作为独立层 calibration 加入 Fig1a，原曲线全部保留。",
+    "remove": "Fig1a 不再展示统计插图，仅删除该视图，保留主图和图例。",
+}
+
+NONLOCAL = {"sheets", "cycles", "review"}
+
+
+def statistics():
+    binding = dict(
+        quantity="Toughness",
+        unit="MJ m⁻³",
+        order=["A", "B"],
+        summary=dict(source="prepared/summary.csv", sample_id=0, mean=1, sd=2, n=3),
+        replicates=dict(source="prepared/raw.csv", sample_id=0, specimen_id=1, value=2),
+    )
+    view = dict(
+        id="bar",
+        rule_id="categorical",
+        bindings=["stats"],
+        projection=dict(error_color="#222222"),
+        limits=dict(y=[0, 10]),
+        ticks=dict(y=[0, 5, 10]),
+        placement=dict(
+            parent_view="main",
+            anchor="top-right",
+            padding_mm=2.5,
+            size_mm=[48, 26],
+            margins_mm=[13, 2, 2, 2],
+        ),
+        axis_layout=dict(
+            x=dict(ticks_visible=False, tick_labels_visible=False, label_visible=False)
+        ),
+        container=dict(
+            background="transparent",
+            frame_sides=dict(top=False, right=False, bottom=True, left=True),
+        ),
+    )
+    return binding, view
+
+
+def graph(folder, case):
+    tensile = case == "toughness"
+    if tensile:
+        data = "Strain (%),Tensile stress (MPa),Tensile stress (MPa)\n0,0,0\n2,8,12\n5,18,21\n8,29,32\n10,31,37\n"
+    else:
+        data = "Time (s),Signal (V),Signal (V)\n0,62,68\n1,71,77\n2,67,73\n3,60,65\n5,56,61\n8,53,58\n10,51,56\n"
+    (folder / "curve.csv").write_text(data)
+    (folder / "cal.csv").write_text("Time (s),Signal (V)\n0,15\n4,17\n10,20\n")
+    (folder / "summary.csv").write_text("Sample,Mean (MJ/m3),SD (MJ/m3),n\nA,4,1,3\nB,7,2,3\n")
+    (folder / "raw.csv").write_text(
+        "Sample,ID,Value (MJ/m3)\nA,A1,3\nA,A2,4\nA,A3,5\nB,B1,5\nB,B2,7\nB,B3,9\n"
+    )
+    samples = dict(
+        A=dict(legend_label="Control", category_label="Alpha", color="#345CA4"),
+        B=dict(legend_label="Treated", category_label="Beta", color="#BD3841"),
+    )
+    bindings = {
+        sid.lower(): dict(
+            source="prepared/curve.csv", x=0, y=i, sample_id=sid, specimen_id=sid + "1"
+        )
+        for i, sid in enumerate(samples, 1)
+    }
+    main = dict(
+        id="main",
+        rule_id="tensile_curve" if tensile else "ordinary_xy",
+        bindings=["a", "b"],
+        marks="line",
+        limits=dict(x=[-0.5, 10.5], y=[0, 100]),
+        ticks=dict(x=[0, 2, 4, 6, 8, 10], y=[0, 20, 40, 60, 80, 100]),
+    )
+    panel = dict(name=PANEL, panel_size="150x85", samples=samples, bindings=bindings, views=[main])
+    if case != "calibration":
+        panel["shared_legend"] = dict(
+            anchor_view="main", location="top-left" if tensile else "top-right", order=["A", "B"]
+        )
+    if case in {"pin", "annotations", "remove"}:
+        bindings["stats"], inset = statistics()
+        inset["placement"] = dict(
+            parent_view="main", box_mm=[81, 40, 48, 26], margins_mm=[13, 2, 2, 2]
+        )
+        panel["views"].append(inset)
+        if case == "annotations":
+            main["decorations"] = [
+                dict(id="peak", type="annotation", text="Peak", at=[2, 88], arrow_to=[1, 77])
+            ]
+            inset.update(
+                limits=dict(y=[0, 16]),
+                ticks=dict(y=[0, 8, 16]),
+                decorations=[dict(id="sig", type="bracket", x1=1, x2=2, y=11, text="*")],
+            )
+    return panel
+
+
+def linked(folder):
+    (folder / "curves.csv").write_text(
+        "Sample,Strain (%),Tensile stress (MPa)\nA,0,0\nA,1,4\nA,2,8\nB,0,0\nB,1,5\nB,2,12\n"
+    )
+    (folder / "stats.csv").write_text(
+        "Sample,Statistic,Tensile strength (MPa)\n"
+        + "".join(
+            f"{sid},{stat},{value}\n"
+            for sid, v in (("A", 8), ("B", 12))
+            for stat, value in (
+                ("value", v - 1),
+                ("value", v),
+                ("value", v + 1),
+                ("sd", 1),
+                ("mean", v),
+            )
+        )
+    )
+    paper = dict(
+        samples=dict(
+            A=dict(color="#315b78", marker="circle"), B=dict(color="#c75330", marker="square")
+        ),
+        tables={
+            k: dict(source=f"prepared/{k}.csv", layout="records", samples=["A", "B"])
+            for k in ("curves", "stats")
+        },
+    )
+    return dict(
+        paper=paper,
+        figures=[
+            dict(name=PANEL, rule_id="tensile_curve", table="curves"),
+            dict(name="Fig1b", rule_id="tensile_strength", table="stats", review_with=PANEL),
+        ],
+    )
+
+
+def seed(root, worker, case):
+    root.mkdir()
+    handle(root, dict(op="init", title="Synthetic"))
+    folder = root / "prepared"
+    if case == "sheets":
+        book = Workbook()
+        for idx, unit in enumerate(("s", "MPa")):
+            page = book.active if idx == 0 else book.create_sheet()
+            page.title = f"Run-{idx + 1}"
+            page.append([f"Tensile stress ({unit})", "Strain (%)"])
+            for pair in [[0, 0], [4, 1], [8, 2], [7, 3]]:
+                page.append(pair)
+        book.save(folder / "test.xlsx")
+        return
+    if case == "cycles":
+        (folder / "cycle.csv").write_text(
+            "Strain (%),Tensile stress (MPa)\n0,0\n1,4\n2,8\n1,3\n0,0\n1,5\n2,9\n"
+        )
+        return
+    if case == "review":
+        setup = linked(folder)
+    else:
+        panel = graph(folder, case)
+        setup = dict(figures=[panel])
+        if case == "pair":
+            setup["figures"].append(dict(deepcopy(panel), name="Fig1b"))
+    pending = handle(root, dict(op="propose", kind="create", **setup), renderer=worker)
+    handle(root, dict(op="accept", proposal_id=pending["proposal_id"]), renderer=worker)
+    if case == "pin":
+        svg = ElementTree.fromstring(previews.svg(Study(root), worker, PANEL))
+        target = next(
+            node.get("data-target") for node in svg.iter() if node.get("data-target") == "view:bar"
+        )
+        pin = dict(x=105 / 150, y=53 / 85, at_mm=[105, 53], text=TASKS[case], target=target)
+        handle(root, dict(op="context", selected_panel=PANEL, add_pin=pin))
+    if case == "review":
+        src = folder / "curves.csv"
+        src.write_text(src.read_text().replace("A,1,4", "A,1,5"))
+    return Study(root).document()[0]["figures"][0]
+
+
+def verify(case, root, before, events):
+    panels = Study(root).document()[0]["figures"]
+    current = panels[0]
+    assert current["name"] == PANEL
+    views = current["declaration"]["views"]
+    if case in {"pin", "toughness", "remove"}:
+        assert views[0] == before["declaration"]["views"][0]
+        assert {k: current["datasets"][k] for k in ("a", "b")} == {
+            k: before["datasets"][k] for k in ("a", "b")
+        }
+    if case in {"sheets", "cycles"}:
+        assert current["rule_id"] == "tensile_curve"
+        columns = next(iter(current["datasets"].values()))["columns"]
+        if case == "sheets":
+            assert {"inventory", "unit_conflict", "Run-2"} <= events
+            assert columns["x"]["values"] == [0, 1, 2, 3] and columns["y"]["values"] == [0, 4, 8, 7]
+            provenance = next(iter(current["datasets"].values()))["provenance"]["sources"][0]
+            assert provenance["table_selection"]["sheet"] == "Run-2"
+        else:
+            assert "two_turns" in events and columns["x"]["values"] == [0, 1, 2, 1, 0, 1, 2]
+            assert columns["y"]["values"] == [0, 4, 8, 3, 0, 5, 9]
+    elif case == "pin":
+        assert {"pin", "left_2mm"} <= events
+        assert views[1]["placement"]["box_mm"] == [79, 40, 48, 26]
+        marks = [m for layer in views[1]["layers"] for m in layer["marks"]]
+        assert [m["panel_fraction"] for m in marks if m["type"] == "bar"] == [0.055, 0.055]
+        assert [m["style"]["line_color"] for m in marks if m["type"] == "errorbar"] == [
+            "#000000"
+        ] * 2
+    elif case == "toughness":
+        assert views[1]["placement"]["anchor"] == "top-right"
+        bars = {
+            layer["sample_id"]: m["style"]["border_color"]
+            for layer in views[1]["layers"]
+            for m in layer["marks"]
+            if m["type"] == "bar"
+        }
+        assert bars == {sid: record["color"] for sid, record in current["sample_contract"].items()}
+        assert bars == {
+            layer["sample_id"]: layer["marks"][0]["style"]["line_color"]
+            for layer in views[0]["layers"]
+        }
+        assert sorted(
+            (s["quantity"], s["unit"], s["mean"], s["sd"], s["n"])
+            for s in current["statistics"].values()
+        ) == [("Toughness", "MJ m⁻³", 4, 1, 3), ("Toughness", "MJ m⁻³", 7, 2, 3)]
+    elif case == "annotations":
+        note, bracket = (v["decorations"][0] for v in views)
+        assert note["at"] == [3, 88] and note["arrow_to"] == [1, 77] and bracket["text"] == "**"
+    elif case == "review":
+        assert {"statistics_pending", "impact", "current"} <= events
+        assert not handle(root, dict(op="brief"))["drift"]
+    elif case == "axes":
+        axis = figure.compile_plot(current)["views"][0]["axes"][0]
+        assert axis["ticks"] == [0, 3, 6, 9, 12] and current["datasets"] == before["datasets"]
+    elif case == "pair":
+        assert len(panels) == 2
+        assert [
+            layer["marks"][0]["style"]["line_width_pt"]
+            for p in panels
+            for layer in p["spec"]["views"][0]["layers"]
+        ] == [1.25] * 4
+    elif case == "calibration":
+        assert [layer["id"] for layer in views[0]["layers"]] == [
+            "layer:main:a",
+            "layer:main:b",
+            "layer:main:calibration",
+        ]
+        assert current["datasets"]["probe"]["columns"]["y"]["values"] == [15, 17, 20]
+    elif case == "remove":
+        assert len(views) == 1 and "stats" not in current["bindings"]
+        expected = deepcopy(before["declaration"]["guides"])
+        for key, ids in expected["legend"]["members"].items():
+            expected["legend"]["members"][key] = [i for i in ids if not i.startswith("layer:bar:")]
+        assert expected == current["declaration"]["guides"]

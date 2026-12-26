@@ -34,6 +34,10 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4"
 - 长测通过独立 CLI 进程逐张建图、撤走数据、重开核对数列、轴名和图元、输出 PDF 和 TIFF。核对原生回读摘要、像素、字体、物理尺寸和文件摘要，同时检查并发冲突、修改过期、输入错误、重复导出和破损文件。逐份读 PDF，检查嵌入字体和缺失字形，并核对代表性轴和色条的斜体、正体、字号和基线偏移。用例清单必须覆盖 rules 列表，任何失败或图面检查警告均不通过。三路并发，实际耗时依赖机器。
 - 数据为合成验证表，期望值单独记录在 data/cases.json，测试只读取 data/prepared。图种变化时独立复核这些预期。检查结果和图面概览位于 .tmp_verify/release，发布前复核图面和包摘要。自动检测不提供人工签名。
 
+## Agent-Bench
+
+在安装了 tiktoken 的开发环境里，运行 `.venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR"`。十项任务都必须完成，局部修改意外改动率必须为 0。载荷计数和自然语言任务说明见 [Agent-Bench](../benchmarks/sciplot_bench/README.md#agent-bench)。
+
 ## 文件身份与采纳
 
 test_study_paths.py 覆盖相同表名、相同或不同数据、跨目录搬动、旧记录歧义、具名表对照，以及在提案与采纳之间修改原件、脚本或表。
@@ -43,7 +47,7 @@ test_study_paths.py 覆盖相同表名、相同或不同数据、跨目录搬动
 按上面的开发环境设置运行以下定向检查。测试仅在临时目录写入合成工程。
 
 ```sh
-.venv/bin/python -B -m pytest -q -p no:cacheprovider checks/test_revision.py checks/test_local_cli.py checks/test_current_contracts.py checks/test_label_integrity.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider checks/test_revision.py checks/test_adjust_ast.py checks/test_table_inspect.py checks/test_current_contracts.py checks/test_label_integrity.py
 ```
 
 重点看 test_revision_roundtrip。三张图命中 E2，选择一条拉伸曲线和一组柱值，同时更新并重开。比较未选图的修订凭据、对照系列的完整数据和样式、改动后的轴范围、图例，以及随图数据和 PDF、TIFF 文件摘要。test_revision.py 覆盖错误输入、中断和同一样品多物理量。
@@ -58,7 +62,7 @@ test_study_paths.py 覆盖相同表名、相同或不同数据、跨目录搬动
 
 ## 工程写入与输出短验
 
-按上方设置候选包环境，用 `.venv/bin/python -B -m pytest -q -p no:cacheprovider checks/test_operations.py checks/test_local_cli.py` 检查同组编辑、请求失效、重复提交、并发写入、目录同步错误、跨工程版本固定、渲染进程轮换与中途失败。用候选入口的 `doctor --json` 核对实际加载包和 package_sha256。改动技能文档、启动脚本或实现后应重新构建候选包再测。
+按上方设置候选包环境，用 `.venv/bin/python -B -m pytest -q -p no:cacheprovider checks/test_operations.py checks/test_adjust_ast.py checks/test_table_inspect.py` 检查同组编辑、请求失效、重复提交、并发写入、目录同步错误、跨工程版本固定、渲染进程轮换与中途失败。用候选入口的 `doctor --json` 核对实际加载包和 package_sha256。改动技能文档、启动脚本或实现后应重新构建候选包再测。
 
 ## 单目录交付验收
 

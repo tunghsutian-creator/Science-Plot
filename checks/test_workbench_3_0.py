@@ -338,6 +338,7 @@ def test_mcp_stdio_tools(paper):
         "sciplot_study_rebuild",
         "sciplot_study_register",
         "sciplot_study_switch",
+        "sciplot_table_inspect",
     ]
     assert all(t["inputSchema"]["type"] == "object" for t in listing["tools"])
     assert all(not v["isError"] and v["content"][0]["type"] == "text" for v in results)

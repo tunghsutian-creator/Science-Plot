@@ -179,6 +179,10 @@ def handle(path, request, *, renderer=None):
 
 def operate(study, request, renderer=None):
     op = request.get("op", "brief")
+    if op == "table_inspect":
+        from .table_inspect import inspect_table
+
+        return inspect_table(study, request)
     if op == "init":
         return study.init(request.get("title"))
     if op in ("brief", "status"):
