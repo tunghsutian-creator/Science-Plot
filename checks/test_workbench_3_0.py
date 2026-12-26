@@ -327,6 +327,7 @@ def test_mcp_stdio_tools(paper):
     assert sorted(tool["name"] for tool in listing["tools"]) == [
         "sciplot_app",
         "sciplot_domain_save",
+        "sciplot_manuscript_ledger",
         "sciplot_open_workbench",
         "sciplot_panel_crop",
         "sciplot_panel_inspect",

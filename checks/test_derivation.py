@@ -6,7 +6,7 @@ from math import sqrt
 
 
 import pytest
-from sciplot_core.current import project
+from sciplot_core.current import project, figure
 from sciplot_core.study import Study, handle, mcp
 
 pytestmark = pytest.mark.usefixtures("study_home")
@@ -115,6 +115,13 @@ def test_provenance(tmp_path, error):
     gen = accept(tmp_path, kind="create", figures=figures)
     assert not op(tmp_path, "brief")["drift"]
     assert not op(tmp_path, "brief")["untracked_files"]
+    bars = Study(tmp_path).view_document()[0]["figures"][1]
+    digest = figure.token(bars)["scientific_hash"]
+    (record,) = bars["derivations"].values()
+    record["traces"]["Trace"] = "plot:another-project"
+    assert figure.token(bars)["scientific_hash"] == digest
+    record["text"] += " "
+    assert figure.token(bars)["scientific_hash"] != digest
     query = dict(panel="Bars", target="layer:main:bars-A", base_generation=gen)
     response = op(tmp_path, "derivation", **query)
     (card,) = response["cards"]

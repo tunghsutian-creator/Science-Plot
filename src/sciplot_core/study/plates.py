@@ -19,6 +19,7 @@ from . import plate_labels
 from .plate_labels import PT
 
 NS = "http://www.w3.org/2000/svg"
+XLINK = "http://www.w3.org/1999/xlink"
 
 
 def figure_id(group, index):
@@ -80,6 +81,11 @@ def svg(items, panels, spec):
                 raise ValueError("Panel size differs from its plate slot.")
             for el in artwork.iter():
                 el.tag = el.tag.removeprefix("{" + NS + "}")
+                # Keep the original plate prefix even when another serializer
+                # has changed ElementTree's process-wide namespace registry.
+                if f"{{{XLINK}}}href" in el.attrib:
+                    page.attrib = {"xmlns:ns0": XLINK, **page.attrib}
+                    el.attrib = {k.replace(f"{{{XLINK}}}", "ns0:"): v for k, v in el.items()}
                 if "id" in el.attrib:
                     el.set("id", label + "-" + el.get("id"))
                 for k, value in el.items():

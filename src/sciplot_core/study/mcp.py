@@ -21,6 +21,7 @@ def tool(name, description, properties=None, required=()):
         "rules_catalog",
         "study_list",
         "panel_inspect",
+        "manuscript_ledger",
         "panel_recipe",
         "table_inspect",
         "study_impact",
@@ -43,6 +44,13 @@ STRING = dict(type="string")
 OBJECT = dict(type="object")
 ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
+    tool(
+        "manuscript_ledger",
+        "Read accepted figure numbering, renames, sample identities, quantitative facts, changes since submission and consistency warnings. Optional control sample and prior generation.",
+        dict(
+            baseline_sample=STRING, since_generation=dict(type="string", pattern="^[0-9a-f]{64}$")
+        ),
+    ),
     tool(
         "study_rebuild", "Propose changed prepared measurements; report locks and stale statistics."
     ),
@@ -230,7 +238,7 @@ TOOLS.extend(
 for spec in TOOLS:
     if spec["name"] in ("sciplot_study_brief", "sciplot_study_propose", "sciplot_open_workbench"):
         spec["_meta"] = app_resource.LINK
-    if spec["name"] == "sciplot_panel_recipe":
+    if spec["name"] in ("sciplot_panel_recipe", "sciplot_manuscript_ledger"):
         spec["annotations"] = dict(readOnlyHint=True)
     if spec["name"] == "sciplot_app":
         spec["_meta"] = dict(ui=dict(visibility=["app"]))
@@ -333,7 +341,7 @@ def bind_study(path, op, args, server):
         return Study(selector)
     if op == "recipe" and "source_paper" in args:
         return None
-    if op in ("table_inspect", "recipe") and (selector or not (server or path)):
+    if op in ("table_inspect", "recipe", "ledger") and (selector or not (server or path)):
         return Study(recent.read_only_path(selector))
     if selector:
         return Study(recent.resolve(selector))
@@ -343,6 +351,10 @@ def bind_study(path, op, args, server):
 
 
 def invoke(study, worker, op, args, server):
+    if op == "ledger":
+        from .manuscript_ledger import ledger
+
+        return answer(ledger(study, **args))
     if op == "recipe":
         from . import recipes
 

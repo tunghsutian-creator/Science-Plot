@@ -1,0 +1,578 @@
+"""Read-only manuscript facts from accepted data, never from an image or manuscript text."""
+
+from collections import defaultdict
+from decimal import Decimal, localcontext
+import re
+from statistics import mean, median, stdev
+
+from sciplot_core.current import observations, project, samples
+from sciplot_core.foundation.strict_json import decode_json
+from sciplot_core.rendering_contract.quantities import header
+from . import history, lineage, plates, source_data
+from .state import read
+
+
+def mapping(doc, grid):
+    plan = plates.planned(grid)
+    numbers = source_data.numbers(grid, plan)
+    placed = {
+        c["panel"]: (code, letter, c["row"], c["col"])
+        for code, items in plan.items()
+        for letter, c in items
+        if c["kind"] == "panel"
+    }
+    by_name = {f["name"]: f["plot_id"] for f in doc["figures"]}
+    result = {}
+    for i, g in enumerate(grid, 1):
+        si = bool(
+            re.match(
+                r"^(?:si(?:$|[\s_.\d-])|(?:fig(?:ure)?\s*)?s\d|supplement|supporting|补充|附图)",
+                g["id"],
+                re.I,
+            )
+            or re.match(r"^(?:si\b|supplement|supporting|补充|附图)", g["title"], re.I)
+        )
+        for pos, name in enumerate(g["panels"], 1):
+            code, letter, row, col = placed.get(name, (None, None, None, None))
+            result[by_name[name]] = dict(
+                panel=name,
+                group=g["id"],
+                section="SI" if si else "main",
+                group_order=i,
+                panel_order=pos,
+                placed=name in placed,
+                row=row,
+                col=col,
+                figure=f"Fig. {code}{letter}" if code else None,
+                source_data=numbers[name],
+            )
+    return result
+
+
+def evidence(fig):
+    by_source = {}
+    for item in fig.get("derivations", {}).values():
+        data = decode_json(item["text"])
+        for b in item["bindings"]:
+            sid = b["sample_id"]
+            values = [
+                s["value"] for s in data["specimens"] if s["included"] and s["sample_id"] == sid
+            ]
+            by_source[b["dataset_id"], sid] = dict(
+                values=values, error_definition=b["error_definition"]
+            )
+    return by_source
+
+
+def selected(src, columns):
+    for pos, (category, sid, _) in enumerate(samples.identities(src), 1):
+        if "row_samples" in src.get("link", {}):
+            mask = "y"
+        elif "categories" in src and "link" not in src:
+            mask = "x"
+        else:
+            mask = None
+        if mask:
+            indices = [i for i, x in enumerate(columns[mask]["values"]) if x == pos]
+        else:
+            indices = range(len(next(iter(columns.values()))["values"]))
+        yield sid, category, indices
+
+
+def statistics_for(fig, src, category, extra, marks):
+    record = (
+        fig["statistics"].get(src.get("statistic_id"))
+        or src.get("statistics", {}).get(category)
+        or src.get("mean_evidence")
+    )
+    values = None
+    definition = None
+    if extra:
+        values = extra["values"]
+        definition = extra["error_definition"]
+    if record:
+        values = record["values"]
+        definition = "SEM" if "sem" in record else "SD"
+    if "boxplot" in marks:
+        definition = "IQR"
+    elif not marks.intersection({"errorbar", "band"}):
+        definition = None
+    elif not definition:
+        definition = "explicit_bounds"
+    return record or {}, values, definition
+
+
+def observations_for(fig, src, view, cols, indices):
+    link = src.get("link", {})
+    coord = view.get("coordinate", {})
+    if coord.get("kind") == "radar" or "radar_values" in src:
+        axes = coord.get("axes", link.get("axes"))
+        pairs = (
+            enumerate(src["radar_values"])
+            if "radar_values" in src
+            else ((int(cols["x"]["values"][i]) - 1, cols["y"]["values"][i]) for i in indices)
+        )
+        for j, value in pairs:
+            if value is not None:
+                yield f"spoke:{j}", axes[j]["name"], axes[j]["unit"], [value]
+        return
+    channels = ["z"] if "z" in cols else ["y"]
+    if coord.get("kind") in ("ternary", "polar"):
+        channels.insert(0, "x")
+    if "c" in cols:
+        channels.append("c")
+    for channel in channels:
+        if channel not in cols or channel in src.get("dictionaries", {}):
+            continue
+        col = cols[channel]
+        quantity = (
+            src["y_quantity"] if channel == "y" else link.get(channel) or header(col["label"])[0]
+        )
+        if quantity in ("X", "Y", "Z", "ordinate") and col.get("label"):
+            quantity = header(col["label"])[0]
+        if quantity == "offset_heat_flow" and "raw_y" in src:
+            quantity = "heat_flow"
+        values = src.get("raw_y", col["values"]) if channel == "y" else col["values"]
+        rows = [values[i] for i in indices if type(values[i]) in (float, int)]
+        if rows:
+            yield channel, quantity, col["unit"], rows
+
+
+def panel_facts(fig):
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    verified = evidence(fig)
+    for view in fig["spec"]["views"]:
+        layers = defaultdict(list)
+        for layer in view["layers"]:
+            key = layer.get("dataset_id")
+            if key in sources and layer["role"] != "guide":
+                layers[key].append(layer)
+        # Count measured distribution inputs once. Their derived polygons and jitter
+        # coordinates are drawing geometry and never extra experimental replicates.
+        distributions = defaultdict(set)
+        for key in layers:
+            binding = fig["bindings"].get(sources[key]["binding_id"], {}).get("input", {})
+            derived = binding.get("derived", {})
+            method = derived.get("method", "").casefold()
+            if method in {"kde", "quantiles", "violin"}:
+                for upstream in derived["inputs"]:
+                    distributions[upstream].add(method)
+        for key, parts in layers.items():
+            src = sources[key]
+            if src.get("statistic_role") == "replicates" or (
+                src.get("statistic_role") != "summary" and not observations.is_observation(fig, src)
+            ):
+                continue
+            link = src.get("link", {})
+            cols = fig["datasets"][key]["columns"]
+            paired = layers.get(src.get("statistic_id", "") + ":replicates", [])
+            marks = {
+                m["type"] for p in parts + paired if p.get("visible", True) for m in p["marks"]
+            }
+            for sid, category, indices in selected(src, cols):
+                record, repeats, definition = statistics_for(
+                    fig, src, category, verified.get((key, sid)), marks
+                )
+                boxes = src.get("boxes", {}).get(category)
+                if not boxes:
+                    boxes = next(
+                        (
+                            m["summary"]
+                            for p in parts + paired
+                            for m in p["marks"]
+                            if m["type"] == "boxplot" and "summary" in m
+                        ),
+                        None,
+                    )
+                for channel, quantity, unit, rows in observations_for(
+                    fig, src, view, cols, indices
+                ):
+                    values = repeats or rows
+                    distribution = distributions.get(src["binding_id"], set())
+                    population = bool(repeats or boxes or distribution)
+                    if "quantiles" in distribution and not definition:
+                        definition = "IQR"
+                    bounds = {}
+                    if "y_low" in cols and channel == "y":
+                        bounds = {
+                            k: [cols[k]["values"][i] for i in indices] for k in ("y_low", "y_high")
+                        }
+                    coords = {
+                        k: [cols[k]["values"][i] for i in indices]
+                        for k in ("x", "y")
+                        if k in cols
+                        and k != channel
+                        and not population
+                        and "categories" not in src
+                        and not view.get("coordinate")
+                    }
+                    sample_sd = stdev(values) if population and len(values) > 1 else None
+                    yield dict(
+                        plot_id=fig["plot_id"],
+                        panel=fig["name"],
+                        view_id=view["id"].removeprefix("view:"),
+                        target=parts[0]["id"],
+                        dataset_id=key,
+                        sample_id=sid,
+                        specimen_id=src.get("specimen_id"),
+                        condition=record.get("condition", link.get("condition")),
+                        component=record.get("component", link.get("component")),
+                        channel=channel,
+                        quantity=quantity,
+                        unit=unit,
+                        point_count=len(rows),
+                        scope="specimens" if population else "points" if len(rows) > 1 else "value",
+                        n=len(values) if population else None,
+                        error_definition=definition,
+                        mean=record.get("mean", mean(values)),
+                        sd=record.get("sd", sample_sd),
+                        sem=record.get(
+                            "sem", sample_sd / len(values) ** 0.5 if sample_sd is not None else None
+                        ),
+                        median=boxes["median"] if boxes else median(values),
+                        min=min(values),
+                        max=max(values),
+                        bounds=bounds,
+                        box=boxes,
+                        coordinate_sha256=project.digest(coords),
+                        values_sha256=project.digest([values, bounds, coords, boxes]),
+                    )
+
+
+def comparisons(facts, baseline):
+    """Compare means only within like-for-like groups. Never divide by a zero control."""
+    groups = defaultdict(list)
+    for fact in facts:
+        key = tuple(
+            fact[k]
+            for k in (
+                "plot_id",
+                "view_id",
+                "quantity",
+                "unit",
+                "channel",
+                "condition",
+                "component",
+                "scope",
+                "coordinate_sha256",
+            )
+        )
+        groups[key].append(fact)
+    for series in groups.values():
+        for f in series:
+            changes = f["comparisons"] = []
+            for ref in series:
+                if (
+                    f["sample_id"] == ref["sample_id"]
+                    or baseline is not None
+                    and ref["sample_id"] != baseline
+                ):
+                    continue
+                metrics = {
+                    k: contrast(ref[k], f[k])
+                    for k in ("mean", "median", "min", "max", "sd", "sem")
+                    if f[k] is not None and ref[k] is not None
+                }
+                changes.append(
+                    dict(
+                        baseline_sample=ref["sample_id"],
+                        baseline_target=ref["target"],
+                        statistic="mean",
+                        **metrics["mean"],
+                        by_statistic=metrics,
+                    )
+                )
+
+
+def contrast(before, after):
+    with localcontext() as context:
+        context.prec = 40
+        a, b = Decimal(str(before)), Decimal(str(after))
+        delta = b - a
+        return dict(
+            delta=float(delta),
+            pct_change=float(100 * delta / a) if a else None,
+            fold_change=float(b / a) if a else None,
+            **({} if a else {"reason": "zero_baseline"}),
+        )
+
+
+def dictionary(doc):
+    result = {}
+
+    def entry(sid, style):
+        label = style.get("label", sid)
+        return dict(
+            legend_label=style.get("legend_label", label),
+            category_label=style.get("category_label", label),
+            color=style.get("color"),
+            marker=style.get("marker"),
+            panels=[],
+            exceptions=[],
+        )
+
+    paper = doc.get("paper", {}).get("samples", {})
+    for sid, style in paper.items():
+        result[sid] = entry(sid, style)
+    for fig in doc["figures"]:
+        sources = {s["dataset_id"]: s for s in fig["sources"]}
+        for view in fig["spec"]["views"]:
+            for layer in view["layers"]:
+                src = sources.get(layer.get("dataset_id"))
+                if (
+                    not src
+                    or layer["role"] == "guide"
+                    or "media" in src
+                    or not layer.get("visible", True)
+                ):
+                    continue
+                styles = {m["type"]: m.get("style", {}) for m in layer["marks"]}
+                line = styles.get("line", {})
+                point = styles.get("point", {})
+                bar = styles.get("bar", {})
+                for cat, sid, _ in samples.identities(src):
+                    profile = fig.get("sample_contract", {}).get(sid, {})
+                    current = entry(sid, profile)
+                    if "link" not in src and cat is None and not src.get("statistic_role"):
+                        current["legend_label"] = (
+                            layer.get("legend", {}).get("label")
+                            or layer.get("label")
+                            or current["legend_label"]
+                        )
+                    if cat is not None and "link" not in src:
+                        labels = view["axes"][0].get("tick_labels", [])
+                        pos = src["categories"].index(cat)
+                        if pos < len(labels):
+                            current["category_label"] = labels[pos]
+                    color = (
+                        line.get("line_color")
+                        or bar.get("border_color")
+                        or point.get("marker_color")
+                    )
+                    if color and src.get("statistic_role") != "replicates":
+                        current["color"] = color
+                    if point.get("marker") and not src.get("statistic_role"):
+                        current["marker"] = point["marker"]
+                    item = result.setdefault(sid, entry(sid, current))
+                    if fig["name"] not in item["panels"]:
+                        item["panels"].append(fig["name"])
+                    for k in ("legend_label", "category_label", "color", "marker"):
+                        actual = current[k]
+                        if actual is None:
+                            continue
+                        standard = item[k]
+                        if standard is None:
+                            item[k] = actual
+                            continue
+                        if k == "color":
+                            condition = src.get("link", {}).get("condition")
+                            standard = (
+                                paper.get(sid, {}).get("conditions", {}).get(condition, standard)
+                            )
+                            if standard.casefold() == actual.casefold():
+                                continue
+                        if actual != standard:
+                            item["exceptions"].append(
+                                dict(
+                                    panel=fig["name"],
+                                    target=layer["id"],
+                                    field=k,
+                                    standard=standard,
+                                    actual=actual,
+                                )
+                            )
+    for item in result.values():
+        item["panels"].sort()
+    return result
+
+
+def audit(doc, facts):
+    quantities = defaultdict(lambda: defaultdict(set))
+    ranges = defaultdict(lambda: defaultdict(set))
+    for f in facts:
+        quantities[f["quantity"].casefold()][f["unit"]].add(f["panel"])
+    for fig in doc["figures"]:
+        for scale in fig["spec"]["scales"]:
+            q = scale["quantity"].casefold()
+            if q in ("category", "sample", "index", "layout"):
+                continue
+            unit = scale["unit"]
+            quantities[q][unit].add(fig["name"])
+            if scale["dimension"] == "y":
+                key = (tuple(scale["domain"]), scale["transform"], scale["direction"])
+                ranges[q, unit][key].add(fig["name"])
+    for q, units in sorted(quantities.items()):
+        if len(units) > 1 and len(set.union(*units.values())) > 1:
+            yield dict(
+                code="mixed_units",
+                quantity=q,
+                units={k: sorted(v) for k, v in sorted(units.items())},
+            )
+    for (q, unit), domains in sorted(ranges.items()):
+        if len(domains) > 1 and len(set.union(*domains.values())) > 1:
+            yield dict(
+                code="different_y_ranges",
+                quantity=q,
+                unit=unit,
+                ranges=[
+                    dict(domain=list(d), scale=t, direction=r, panels=sorted(panels))
+                    for (d, t, r), panels in sorted(domains.items())
+                ],
+            )
+
+
+def compact(facts):
+    return [{k: v for k, v in row.items() if k not in {"comparisons", "bounds"}} for row in facts]
+
+
+def changes(old, new):
+    def index(rows):
+        keys = (
+            "plot_id",
+            "view_id",
+            "sample_id",
+            "specimen_id",
+            "condition",
+            "component",
+            "channel",
+            "quantity",
+        )
+        grouped = defaultdict(list)
+        for row in rows:
+            grouped[tuple(row[k] for k in keys)].append(row)
+        return {(key, i): v for key, items in grouped.items() for i, v in enumerate(items)}
+
+    before, after = index(old), index(new)
+    for key in dict.fromkeys([*before, *after]):
+        a, b = before.get(key), after.get(key)
+        row = b or a
+        if (
+            a
+            and b
+            and all(a[k] == b[k] for k in ("values_sha256", "unit", "error_definition", "n"))
+        ):
+            continue
+        yield dict(
+            panel=row["panel"],
+            view_id=row["view_id"],
+            sample_id=row["sample_id"],
+            quantity=row["quantity"],
+            change="updated" if a and b else "added" if b else "removed",
+            before=a,
+            after=b,
+        )
+
+
+def remember(log, doc, grid, gen):
+    """Keep identifiers and numeric summaries after full undo snapshots expire."""
+    entry = dict(generation=gen, mapping=mapping(doc, grid), grid_hash=project.digest(grid))
+    if not log["timeline"] or entry != log["timeline"][-1]:
+        log["timeline"].append(entry)
+    if gen not in log["facts"]:
+        log["facts"][gen] = compact(r for fig in doc["figures"] for r in panel_facts(fig))
+
+
+def archive(study, state, doc):
+    path = study.path(".sciplot/history/ledger.json", ".sciplot", exists=False)
+    if "ledger_sha256" in state:
+        log = read(path)
+        if project.digest(log) != state["ledger_sha256"] or log["project_id"] != doc["project_id"]:
+            raise ValueError("Manuscript history does not match the accepted study.")
+    else:
+        log = dict(project_id=doc["project_id"], timeline=[], facts={})
+        for row in reversed(history.records(study)):
+            key = project.digest(row)
+            snapshot = study.path(f".sciplot/history/{key}.sciplot", ".sciplot")
+            past, gen = project.read(snapshot)
+            if gen != row["generation"] or past["project_id"] != doc["project_id"]:
+                raise ValueError("Invalid manuscript history snapshot.")
+            remember(log, past, row["grid"], gen)
+    return path, log
+
+
+def preserve(study, files):
+    """Called under the writer lease for both accepted proposals and manual plate edits."""
+    state = read(study.state)
+    if study.file not in files and state["grid"] == files[study.state]["grid"]:
+        return
+    doc, gen = study.view_document()
+    if gen is None:
+        return
+    path, log = archive(study, state, doc)
+    remember(log, doc, state["grid"], gen)
+    path.parent.mkdir(exist_ok=True)
+    files[path] = log
+    files[study.state]["ledger_sha256"] = project.digest(log)
+
+
+def transitions(timeline):
+    from itertools import pairwise
+
+    for left, right in pairwise(timeline):
+        for pid, before in left["mapping"].items():
+            after = right["mapping"].get(pid)
+            if after == before:
+                continue
+            yield dict(
+                plot_id=pid,
+                historical_panel=before["panel"],
+                panel=after["panel"] if after else None,
+                historical=before["figure"],
+                current=after["figure"] if after else None,
+                before=before,
+                after=after,
+                generation=right["generation"],
+                grid_hash=right["grid_hash"],
+            )
+
+
+def ledger(study, baseline_sample=None, since_generation=None):
+    with study.locked(readonly=True):
+        state = read(study.state)
+        doc, gen = study.view_document()
+        _, log = archive(study, state, doc)
+    grid = state["grid"]
+    remember(log, doc, grid, gen)
+    timeline = log["timeline"]
+    reference = (
+        since_generation
+        or state.get("last_export_generation")
+        or state.get("submission_generation")
+    )
+    if since_generation is not None:
+        if not isinstance(since_generation, str) or since_generation not in log["facts"]:
+            raise ValueError("Unknown since_generation for this study.")
+        start = next(i for i, t in enumerate(timeline) if t["generation"] == since_generation)
+        timeline = timeline[start:]
+    standard = dictionary(doc)
+    if baseline_sample is not None and (
+        not isinstance(baseline_sample, str) or baseline_sample not in standard
+    ):
+        raise ValueError("Unknown baseline_sample.")
+    facts = [r for fig in doc["figures"] for r in panel_facts(fig)]
+    comparisons(facts, baseline_sample)
+    current = timeline[-1]["mapping"]
+    prior = log["facts"].get(reference) if reference else None
+    links = lineage.graph(state, doc)
+    return dict(
+        generation=gen,
+        grid_hash=project.digest(grid),
+        baseline_sample=baseline_sample,
+        since_generation=reference,
+        comparison_available=prior is not None,
+        figure_mapping=dict(
+            current=sorted(
+                (dict(plot_id=pid, **r) for pid, r in current.items()),
+                key=lambda r: (r["group_order"], r["panel_order"]),
+            ),
+            unplaced=sorted(r["panel"] for r in current.values() if not r["placed"]),
+            history=list(transitions(timeline)),
+        ),
+        sample_dictionary=standard,
+        quantitative_facts=facts,
+        cross_panel_consistency=list(audit(doc, facts)),
+        impacted_by_recent_updates=list(changes(prior, compact(facts)))
+        if prior is not None
+        else [],
+        drift=lineage.detect_drift(study, state, doc, links),
+    )

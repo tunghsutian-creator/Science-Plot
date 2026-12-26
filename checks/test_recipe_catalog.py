@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sciplot_core.current import project, service
-from sciplot_core.study import recipes, Study
+from sciplot_core.study import recipes, Study, manuscript_ledger
 from test_media_views import media
 from test_view_graph import synthetic
 
@@ -66,6 +66,18 @@ def verify(root, req, bindings=None):
     loaded, _ = project.unpack(project.pack(target)[0])
     (clone,) = loaded["figures"]
     assert clone["plot_id"] != fig["plot_id"]
+    for panel in (fig, clone):
+        facts = list(manuscript_ledger.panel_facts(panel))
+        if not any("media" in v for v in panel["spec"]["views"]):
+            assert facts
+        manuscript_ledger.comparisons(facts, None)
+        project.encode(
+            [
+                facts,
+                manuscript_ledger.dictionary({"figures": [panel]}),
+                list(manuscript_ledger.audit({"figures": [panel]}, facts)),
+            ]
+        )
     assert recipe == recipes.extract(clone)
     assert set(fig["datasets"]) == set(clone["datasets"])
     for key, ds in fig["datasets"].items():

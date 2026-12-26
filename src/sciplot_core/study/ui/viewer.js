@@ -283,8 +283,11 @@ function evidencePanel(provenance,jump,report){
   function display(item){
     const body=add(card,'section','')
     const s=item.summary, kind=item.error_definition
-    add(body,'strong',s.sample_id+' · Mean'+(kind?' ± '+kind:'')+', n = '+s.n)
-    add(body,'p',s.mean+(kind?' ± '+s[kind.toLowerCase()]:'')+' '+item.unit)
+    const range=kind==='min_max', values=item.specimens.map(r=>r.value)
+    const error=range?' (min – max)':kind?' ± '+kind:''
+    const limits=range?' ('+Math.min(...values)+' – '+Math.max(...values)+')':kind?' ± '+s[kind.toLowerCase()]:''
+    add(body,'strong',s.sample_id+' · Mean'+error+', n = '+s.n)
+    add(body,'p',s.mean+limits+' '+item.unit)
     const table=add(body,'table','')
     for(const r of item.specimens){
       const row=add(table,'tr','')

@@ -268,6 +268,10 @@ class Study:
 
     def commit(self, files, *, retire=(), generation=None):
         """Save a user edit under the existing directory lease, with a single undo log."""
+        if self.state in files:
+            from .manuscript_ledger import preserve
+
+            preserve(self, files)
         install(self.meta, files, retire=retire, generation=generation)
         return generation
 

@@ -525,8 +525,11 @@ def publish(study, req, renderer):
         update = dict(archive_hash=previews.sha(data), archive_key=key)
     else:
         update = job.changes(gen, files)
-        if not files and all(state.get(k) == v for k, v in update.items()):
+        # A cascade regenerates working copies. Only an explicit submission advances the comparison.
+        reused = not files and all(state.get(k) == v for k, v in update.items())
+        if reused and state.get("last_export_generation") == gen:
             return dict(result, reused=True)
+        update["last_export_generation"] = gen
     with study.locked():
         latest = read(study.state)
         if (
@@ -547,7 +550,7 @@ def publish(study, req, renderer):
                     raise ValueError("输出目录不能是链接。")
                 folder.mkdir(exist_ok=True, parents=True)
             install(study.meta, {**files, study.state: dict(latest, **update)})
-    return dict(result, reused=False)
+    return dict(result, reused=False if bundle else reused)
 
 
 def verify_submission(study, state, restore):

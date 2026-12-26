@@ -7,6 +7,20 @@ import pytest
 from sciplot_core.study import composer as cm
 
 
+def test_plate_namespace_is_independent_of_marker_serializer():
+    from sciplot_core.studio_core import svg_markers
+    from sciplot_core.study import plates, plate_labels
+
+    items = [("a", cm.cell(0, 0, kind="panel", panel="A"))]
+    spec = plate_labels.style(dict(figures=[]))
+    w, h = plates.rectangle(items[0][1])[2:]
+    panel = f'<svg viewBox="0 0 {w} {h}" xmlns:xlink="{plates.XLINK}"><image xlink:href="data:example"/></svg>'
+    svg_markers.serialize(ET.fromstring(panel))
+    xml = plates.svg(items, {"A": panel}, spec)
+    assert b"xmlns:ns0=" in xml
+    assert ET.fromstring(xml).find(".//{*}image").get(f"{{{plates.XLINK}}}href") == "data:example"
+
+
 def test_grid():
     cells = cm.initial()
     assert len(cells) == 9 and sum(c["col_span"] for c in cells) == 18

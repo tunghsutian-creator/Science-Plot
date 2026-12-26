@@ -124,8 +124,8 @@ def groups(data):
         stats = dict(mean=mean(values), sd=sd, sem=sd / sqrt(n))
         for key, value in stats.items():
             match(sid, key, row.get(key), value)
-        if "error_definition" in row and row["error_definition"] not in ("SD", "SEM"):
-            raise ValueError(f"{sid}: specify SD or SEM.")
+        if "error_definition" in row and row["error_definition"] not in ("SD", "SEM", "min_max"):
+            raise ValueError(f"{sid}: specify SD, SEM or min_max.")
         result[sid] = dict(values=found[sid], **stats)
     if result.keys() != found.keys():
         raise ValueError("Every included sample needs a summary.")
@@ -244,18 +244,17 @@ def bindings(fig, key, data):
                 if definition and bound != definition:
                     raise ValueError(f"{sid}: expected {definition}, bound {bound}.")
                 definition = bound
-            if definition is not None and definition not in ("SD", "SEM"):
-                raise ValueError(f"{sid}: specify SD or SEM.")
+            if definition is not None and definition not in ("SD", "SEM", "min_max"):
+                raise ValueError(f"{sid}: specify SD, SEM or min_max.")
             if "y_low" in cols:
                 definition = definition or "SD"
-                spread = fact[definition.lower()]
-                for end, sign in (("y_low", -1), ("y_high", 1)):
-                    match(
-                        sid,
-                        f"{definition} {end}",
-                        cols[end]["values"][i],
-                        fact["mean"] + sign * spread,
-                    )
+                if definition == "min_max":
+                    ends = min(fact["values"].values()), max(fact["values"].values())
+                else:
+                    spread = fact[definition.lower()]
+                    ends = fact["mean"] - spread, fact["mean"] + spread
+                for end, value in zip(("y_low", "y_high"), ends, strict=True):
+                    match(sid, f"{definition} {end}", cols[end]["values"][i], value)
             else:
                 definition = None
             result.append(

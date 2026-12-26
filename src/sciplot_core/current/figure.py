@@ -258,6 +258,12 @@ def fit(fig, *, auto_columns=False):
 def token(figure):
     # Sample and specimen identity are already sealed in the scientific source.
     spec = figure["spec"]
+    # The manifest seals the trace name and source. A resolved plot UUID is local
+    # to this project and must not change an independent rebuild's SVG digest.
+    evidence = {
+        key: {k: v for k, v in item.items() if k != "traces"}
+        for key, item in figure.get("derivations", {}).items()
+    }
     visible = dict(
         spec,
         views=[
@@ -291,7 +297,7 @@ def token(figure):
                     for s in figure["sources"]
                 ],
                 figure["statistics"],
-                *([figure["derivations"]] if "derivations" in figure else []),
+                *([evidence] if evidence else []),
                 figure["bindings"],
                 figure["script"],
                 [[s["dimension"], s["quantity"], s["unit"]] for s in figure["spec"]["scales"]],
