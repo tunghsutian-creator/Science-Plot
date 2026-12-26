@@ -5,9 +5,10 @@ import { connectPapers } from './switcher.js'
 import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
 import { $, url, icon, installGlass } from './common.js'
-import { galleryTarget, navigate, galleryControls } from './gallery.js'
+import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
 bindLabels($('#recent'))
+const updateQueue=revisionQueue(openPanel,notify)
 const mountComposer=composer()
 const main = $('main')
 const viewer = $('#viewer')
@@ -192,6 +193,7 @@ function render(focus = document.activeElement.dataset) {
   if(!$('#options').matches(':popover-open'))$('#options').innerHTML=menu(state)
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
+  updateQueue(state)
   showUpstream()
   if(tab!=='figures')finder.hide()
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
@@ -290,12 +292,13 @@ function openPanel(name,order=visible,destination) {
   if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
 function closePanel(){
-  if(redrawGallery)render(opener||{})
+  if(redrawGallery)render(opener?.queue?{}:opener||{})
   else if(tab==='figures'&&opener)restoreFocus(opener,visible)
   if(tab==='compose'){
     if(main.dataset.grid!==state.grid_hash||main.dataset.generation!==String(state.generation))render()
     main.querySelector('.slot[aria-pressed=true]')?.focus({preventScroll:true})
   }
+  if(opener?.queue)$('#revision-queue').focus({preventScroll:true})
   current=opener=null
 }
 document.addEventListener('keydown', e => {

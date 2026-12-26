@@ -26,6 +26,7 @@ def content_hash(value: dict[str, Any]) -> str:
 
 CUSTOM_ID = "sciplot-custom-v4"
 PRESETS = {
+    "sciplot-composition-v4": "18cf161528a488716436a34fb49cec62527937c398583f4f0b77a60bba12cabe",
     "sciplot-enclosed-v4": "dfffca5a24d848b0ecbcbabc8b546d158289b2d00dc70d4a7d41b41228f032a9",
     "sciplot-minimal-v4": "cd67c643e4b505f8ddb0f3e8b31b77e136483e7a1b7f5550ed4f433309a98f97",
 }

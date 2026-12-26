@@ -312,3 +312,85 @@ export function galleryControls(change,jump) {
   }
   return {results,view,reset,hide,notes:()=>flags.has('note'),canFold:()=>!query&&!flags.size}
 }
+
+// The same drawer runs in the sidecar and the embedded workbench, independent
+// of search filters, collapsed sections and the currently visible group.
+export function revisionQueue(open,notify) {
+  const button=document.createElement('button'), drawer=document.createElement('aside')
+  button.id='revision-queue'
+  button.hidden=true
+  drawer.id='queue-drawer'
+  drawer.className='glass'
+  drawer.popover='auto'
+  drawer.setAttribute('aria-labelledby','queue-title')
+  drawer.innerHTML='<div class="row between"><h3 id="queue-title"></h3><button id="copy-revisions" class="save"></button></div>'+
+    '<textarea id="queue-prompt" readonly hidden rows="4"></textarea><div id="queue-list"></div>'
+  document.body.append(drawer)
+  button.popoverTargetElement=drawer
+  $('#tools').before(button)
+  const list=$('#queue-list'), copy=$('#copy-revisions'), fallback=$('#queue-prompt')
+  let rows=[],order=[],paper
+  function draw() {
+    const markup=rows.map(({name,note,reason,pins,locked})=>{
+      const entry=(label,value)=>value?`<button data-comment="${html(name)}">
+        <span class="pin-label">${t(label)}</span><span class="pin-summary">${html(value)}</span></button>`:''
+      return `<section><h3 class="row">${html(name)} ${locked?icon('lock')+t('已锁定'):''}</h3>
+        ${entry('整图批注',note)}${entry('驳回意见',reason)}
+        ${pins.map((pin,i)=>pinEntry(name,pin,i)).join('')}</section>`
+    }).join('')
+    if(markup!==list.innerHTML)list.innerHTML=markup
+  }
+  drawer.onbeforetoggle=e=>{
+    if(e.newState==='open')draw()
+    else {fallback.hidden=true;fallback.value='';list.replaceChildren()}
+  }
+  list.onclick=e=>{
+    const entry=e.target.closest('[data-comment]')
+    if(!entry)return
+    e.stopPropagation()
+    drawer.hidePopover()
+    open(entry.dataset.comment,order,{...entry.dataset,queue:true})
+  }
+  copy.onclick=async()=>{
+    const path=JSON.stringify(paper)
+    const command='sciplot_study_brief(scope="revision_queue", paper='+path+')'
+    const prompt=document.documentElement.lang==='en'?
+      'Call '+command+'. Address open comments on unlocked panels only. Preserve other content. Submit grouped proposals with resolve_pins for the IDs handled and leave acceptance to me.':
+      '调用 '+command+'。按待改意见返修，跳过锁定分图，保留其余内容。合并提交提案，resolve_pins 只列已处理的 ID，留给我采纳。'
+    const target=paper
+    try {
+      await navigator.clipboard.writeText(prompt)
+      if(target!==paper)return
+      if(drawer.matches(':popover-open'))drawer.hidePopover()
+      notify(t('已复制 AI 返修指令'))
+    }catch{
+      if(target!==paper||!drawer.matches(':popover-open'))return
+      fallback.hidden=false
+      fallback.setAttribute('aria-label',t('请手动复制返修指令'))
+      fallback.value=prompt
+      fallback.select()
+    }
+  }
+  return state=>{
+    const next=state.project_file.replace(/\/Paper\.sciplot$/,'')
+    if(paper!==next&&drawer.matches(':popover-open'))drawer.hidePopover()
+    paper=next
+    const ctx=state.context
+    order=state.grid.flatMap(g=>g.panels.map(p=>p.name))
+    rows=[]
+    let count=0
+    for(const name of order){
+      const note=ctx.panel_notes[name], reason=ctx.panel_feedback?.[name], pins=ctx.panel_pins[name]||[]
+      if(!note&&!reason&&!pins.length)continue
+      count+=Number(!!note)+Number(!!reason)+pins.length
+      rows.push({name,note,reason,pins,locked:state.locked_panels.includes(name)})
+    }
+    button.hidden=!count
+    button.title=t('待改意见')+' ('+count+')'
+    button.setAttribute('aria-label',button.title)
+    button.innerHTML=icon('pin')+'<span>'+t('待改意见')+'</span> ('+count+')'
+    $('#queue-title').textContent=t('待改意见')
+    copy.textContent=t('复制 AI 返修指令')
+    if(drawer.matches(':popover-open'))count?draw():drawer.hidePopover()
+  }
+}

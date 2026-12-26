@@ -65,8 +65,8 @@ TOOLS = [
     ),
     tool(
         "study_brief",
-        "Read focus, notes, pins, locks and drift. Use full for the paper.",
-        dict(scope=dict(enum=["focus", "full", "registry", "preferences"])),
+        "Read focus, notes, pins, locks and drift. Use revision_queue for open annotations in grid order, full for the paper.",
+        dict(scope=dict(enum=["focus", "full", "registry", "preferences", "revision_queue"])),
     ),
     tool(
         "study_impact",
@@ -105,6 +105,12 @@ TOOLS = [
             journal=STRING,
             figures=ROWS,
             preference=OBJECT,
+            resolve_pins=dict(
+                type="array",
+                items=STRING,
+                uniqueItems=True,
+                description="For adjust/replace/revise, retire only these pin IDs on acceptance. Omit for all reviewed pins on changed panels.",
+            ),
             panel=STRING,
             prepared=OBJECT,
             panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
@@ -303,7 +309,7 @@ def rules(args):
 
 
 def focus(study, scope):
-    if scope == "preferences":
+    if scope in {"preferences", "revision_queue"}:
         return operate(study, dict(op="brief", scope=scope))
     if scope == "registry":
         with study.locked():

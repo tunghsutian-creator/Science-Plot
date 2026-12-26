@@ -18,6 +18,7 @@ STYLE_FILES = frozenset(
         "sciplot-house-style-v4.json",
         "sciplot-enclosed-v4.json",
         "sciplot-minimal-v4.json",
+        "sciplot-composition-v4.json",
         "sciplot-figure-composition-v4.json",
     }
 )

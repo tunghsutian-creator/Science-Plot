@@ -155,15 +155,31 @@ def assign(ast, target, obj, fields):
                 (ast["layout"] if k.endswith("_mm") else ast["grid"])[k] = v
         elif target.startswith("axis:"):
             axis_change(ast, obj, key, value)
+            if obj["side"] == "left" and key in {
+                "ticks_visible",
+                "tick_labels_visible",
+                "label_visible",
+            }:
+                field = "y_axis.label_visible" if key == "label_visible" else "y_axis.ticks_visible"
+                ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
+                    field
+                ] = "panel"
         elif target.startswith("layer:"):
             style(obj, key, value)
             field = {
                 "line_width_pt": "line_width_pt",
-                "style.line.width_pt": "line_width_pt",
                 "line.width_pt": "line_width_pt",
-                "style.errorbar.color": "errorbar.color",
+                "line_opacity": "line.opacity",
+                "marker_size_pt": "marker.size_pt",
+                "point.size_pt": "marker.size_pt",
+                "marker_thin_factor": "marker.thin_factor",
+                "point.every": "marker.thin_factor",
                 "errorbar.color": "errorbar.color",
-            }.get(key)
+                "errorbar.width_pt": "errorbar.width_pt",
+                "bar_panel_fraction": "bar_panel_fraction",
+                "bar.opacity": "bar.fill_opacity",
+                "fill_opacity": "bar.fill_opacity",
+            }.get(key.removeprefix("marks.").removeprefix("style."))
             if field:
                 ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
                     field
@@ -175,11 +191,14 @@ def assign(ast, target, obj, fields):
             "waterfall",
             "aspect",
         }:
-            if first in ("waterfall", "container") and (
-                not rest or rest in ("offset_fraction", "frame_sides")
-            ):
-                field = "offset_fraction" if first == "waterfall" else "frame_closed"
-                ast.setdefault("preference_origin", {}).setdefault(obj["id"], {})[field] = "panel"
+            if first in ("waterfall", "container"):
+                origins = ast.setdefault("preference_origin", {}).setdefault(obj["id"], {})
+                if first == "waterfall":
+                    origins["offset_fraction"] = "panel"
+                elif not rest or rest == "frame_sides":
+                    origins["frame_closed"] = origins["inset.frame_closed"] = "panel"
+                if first == "container" and (not rest or rest == "background"):
+                    origins["inset.background"] = "panel"
             if first == "placement" and (
                 key == "placement.box_mm" or isinstance(value, dict) and "box_mm" in value
             ):
@@ -194,6 +213,11 @@ def assign(ast, target, obj, fields):
             else:
                 obj[first] = value
         elif target.startswith("guide:") and key in {"visible", "location", "columns", "order"}:
+            if key == "location" and obj.get("type") == "legend" and "view_id" in obj:
+                view_id = obj["view_id"].removeprefix("view:")
+                ast.setdefault("preference_origin", {}).setdefault(view_id, {})[
+                    "legend.location"
+                ] = "panel"
             if key == "order" and "members" in obj and set(value) == obj["members"].keys():
                 labels = {
                     layer["sample_id"]: layer["id"]

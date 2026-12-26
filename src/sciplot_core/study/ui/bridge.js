@@ -1,6 +1,12 @@
 import { t, languagePicker, bindLabels, applyLanguage, failure, reviewTitle } from './i18n.js'
 // Embedded workbench. The parent is the only transport, including for images.
 bindLabels($('header'))
+const updateQueue=revisionQueue(openDetail,message=>{
+  const notice=$('#notice')
+  $('#stage').before(notice)
+  notice.textContent=message
+  setTimeout(()=>{if(notice.textContent===message)notice.textContent=''},3800)
+})
 const mountAppComposer=composer()
 const imagesApp=new Map(), reasons=new Map()
 let compareMode='curtain'
@@ -98,6 +104,7 @@ function show(next) {
   presentApp.beforeRedraw()
   $('#notice').textContent=''
   $('h1').textContent=study.title
+  updateQueue(study)
   $('#review-count').textContent=study.reviews.length||''
   $('#review').hidden=!study.reviews.length
   for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.id===mode)
@@ -302,6 +309,7 @@ function closeDetail(){
     if(refreshCards)redrawCards(appOpener)
     else if(appOpener)galleryTarget($('#content'),appOpener)?.focus({preventScroll:true})
   }
+  if(appOpener?.queue)$('#revision-queue').focus({preventScroll:true})
   refreshCards=false
   appOpener=null
 }
@@ -336,6 +344,7 @@ function writeApp(data,done){
     $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
+    updateQueue(study)
     if(mode==='sheets' && (done||data.lock||data.unlock)){
       refreshCards=$('#viewer').open
       if(!refreshCards)redrawCards(document.activeElement.dataset)

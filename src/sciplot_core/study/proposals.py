@@ -21,7 +21,18 @@ from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.tables import ScopedSource
-from . import preferences, adjust, composer, gc, history, invariance, lineage, previews, lifecycle
+from . import (
+    revisions,
+    preferences,
+    adjust,
+    composer,
+    gc,
+    history,
+    invariance,
+    lineage,
+    previews,
+    lifecycle,
+)
 from .state import install, now, read
 
 
@@ -478,6 +489,17 @@ def annotations(ctx, name):
 
 def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     state, ctx, base, gen = study.snapshot()
+    body = req.get("request", req)
+    if "resolve_pins" in req or "resolve_pins" in body:
+        if req["kind"] not in revisions.KINDS or rebuild:
+            raise ValueError("resolve_pins requires adjust, replace or revise.")
+        req = deepcopy(req)
+        selection = req.pop("resolve_pins", None)
+        if "request" in req and "resolve_pins" in req["request"]:
+            selection = req["request"].pop("resolve_pins")
+        resolution = dict(resolve_pins=selection)
+    else:
+        resolution = {}
     if req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
     if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
@@ -555,6 +577,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if req["kind"] in revisions.KINDS and not rebuild:
+        if renew:
+            if "resolution" in renew:
+                record["resolution"] = renew["resolution"]
+        else:
+            record["resolution"] = revisions.freeze(ctx, affected, resolution)
     if req["kind"] == "preference":
         record["preference"] = authorized
     if req["kind"] in ("create", "replace"):
@@ -607,7 +635,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         history.guard_inputs(study, record)
         if row.get("annotations"):
             record["restore_annotations"] = {
-                key: {n: v for n, v in values.items() if affected.get(n) == ["added"]}
+                key: {n: v for n, v in values.items() if n in previews.panels(doc)}
                 for key, values in row["annotations"].items()
             }
     if req["kind"] in {"create", "replace", "revise"} and not rebuild:
@@ -961,15 +989,18 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                     state.get("renders", {}).pop(name, None)
             remaining = previews.panels(doc)
             for name in () if "rebuild" in obj or moves else obj["panels"]:
-                if annotations(ctx, name) != obj.get("annotations", {}).get(name):
-                    if name not in remaining:
+                if name not in remaining:
+                    if annotations(ctx, name) != obj.get("annotations", {}).get(name):
                         raise project.Conflict(f"{name} 的批注已更新，请重新审阅删除操作。")
-                    continue
-                resolved += int(ctx["panel_notes"].pop(name, None) is not None)
-                resolved += len(ctx.get("panel_pins", {}).pop(name, ()))
-            for field, items in obj.get("restore_annotations", {}).items():
-                for n, v in items.items():
-                    ctx.setdefault(field, {}).setdefault(n, v)
+                    resolved += revisions.retire(ctx, name)
+                elif "resolution" in obj:
+                    resolved += revisions.retire(ctx, name, obj["resolution"])
+                elif obj["kind"] in revisions.KINDS and annotations(ctx, name) == obj.get(
+                    "annotations", {}
+                ).get(name):
+                    # v4 proposals sealed before per-pin resolution.
+                    resolved += revisions.retire(ctx, name)
+            revisions.restore(ctx, obj.get("restore_annotations", {}))
             if resolved or obj.get("restore_annotations"):
                 files[study.context] = ctx
             state.update(grid=obj["grid"], tables=obj["tables"])
@@ -987,6 +1018,9 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
             files.update(dict.fromkeys(gc.orphans(study, state, doc)))
         elif reason:
             ctx["last_feedback"] = reason
+            existing = {n for group in state["grid"] for n in group["panels"]}
+            for name in existing.intersection(obj["panels"]):
+                ctx.setdefault("panel_feedback", {})[name] = reason
             files[study.context] = ctx
         if study.context in files:
             ctx["updated_at"] = now()

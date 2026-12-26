@@ -1223,6 +1223,83 @@ async function panelLifecycle(){
   }
 }
 
+async function revisionQueue(){
+  const root=path.join(tmp,'Review & feedback'),p=await page()
+  setup(root,'Feedback','Y')
+  const create=study(root,'propose',{kind:'create',figures:[
+    {name:'Fig2a',panel_size:'60x55',rule_id:'ordinary_xy',source:'prepared/in.csv',x:'X',y:'Z'}
+  ]})
+  study(root,'accept',{proposal_id:create.proposal_id})
+  const grid=study(root,'propose',{kind:'grid',grid:[
+    {id:'Fig1',title:'First',panels:['Fig1a']},{id:'Fig2',title:'Second',panels:['Fig2a']}
+  ]})
+  study(root,'accept',{proposal_id:grid.proposal_id})
+  study(root,'context',{selected_panel:'Fig1a',note:'Check <b> scale',lock:'Fig1a'})
+  for(const [x,text] of [[.34,'Keep'],[.77,'Extend axis']])
+    study(root,'context',{selected_panel:'Fig2a',add_pin:{x,y:.45,text,target:'axis:main:x'}})
+  await start(root)
+  try{
+    await p.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:url})
+    await p.goto(url)
+    const trigger=p.locator('#revision-queue'), drawer=p.locator('#queue-drawer')
+    await trigger.waitFor()
+    for(const [width,language,theme] of [[420,'en','dark'],[1280,'zh','light']]){
+      await p.setViewportSize({width,height:860})
+      await p.emulateMedia({colorScheme:theme})
+      await p.evaluate(lang=>{
+        const select=document.querySelector('#language')
+        select.value=lang
+        select.dispatchEvent(new Event('change',{bubbles:true}))
+      },language)
+      await p.waitForFunction(([lang,theme])=>document.documentElement.lang.startsWith(lang)&&document.documentElement.dataset.theme===theme,[language,theme])
+      assert.equal(await trigger.getAttribute('aria-label'),(language==='en'?'Revision Queue':'待改意见')+' (3)')
+      await trigger.click()
+      await drawer.waitFor()
+      assert.equal(await drawer.locator('section').count(),2)
+      assert.equal(await drawer.locator('section b').count(),0)
+      assert.match(await drawer.locator('section h3').first().textContent(),/Fig1a\s+(Locked|已锁定)/)
+      assert.match(await drawer.innerText(),/Fig2a/)
+      assert(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth&&document.body.scrollWidth<=innerWidth))
+      if(process.env.ART)await p.screenshot({path:path.join(process.env.ART,'queue-'+width+'.png')})
+      await p.click('#copy-revisions')
+      await p.locator('#toast').waitFor()
+      const prompt=await p.evaluate(()=>navigator.clipboard.readText())
+      assert(prompt.includes('sciplot_study_brief(scope="revision_queue"') && prompt.includes(root))
+      assert(!prompt.includes('Check <b>')&&!prompt.includes('Extend axis'))
+    }
+    await p.click('#tools')
+    await p.fill('#search','Fig1a')
+    await trigger.click()
+    await p.evaluate(()=>document.addEventListener('animationstart',e=>{
+      if(e.animationName==='pin-pulse'&&e.target.matches('.marker.active'))window.pulsed=e.target.textContent
+    }))
+    await drawer.locator('.pin-entry').filter({hasText:'Extend axis'}).click()
+    await p.waitForFunction(()=>window.pulsed==='2')
+    assert.equal(await p.inputValue('#pin-text'),'Extend axis')
+    assert.equal(await p.locator('#pin-target').textContent(),'坐标轴 · main · x')
+    await p.click('#exit-view')
+    await p.locator('#revision-queue:focus').waitFor()
+    const {revision_queue:rows}= (await call('study_brief',{scope:'revision_queue'})).structuredContent
+    const pin=rows[1].pins[1]
+    await call('study_propose',{kind:'adjust',panel:'Fig2a',patch:{'axis:main:x.limits':[0,5]},resolve_pins:[pin.id]})
+    await p.click('[data-tab=reviews]')
+    await p.click('[data-action=accept]')
+    await p.locator('#revision-queue[aria-label="待改意见 (2)"]').waitFor()
+    await trigger.click()
+    assert.doesNotMatch(await drawer.innerText(),/Extend axis/)
+    assert.match(await drawer.innerText(),/Keep/)
+    await p.keyboard.press('Escape')
+    const history_id=study(root,'history').history[0].id
+    study(root,'rollback',{history_id})
+    await p.click('[data-tab=reviews]')
+    await p.click('[data-action=accept]')
+    await p.locator('#revision-queue[aria-label="待改意见 (3)"]').waitFor()
+    await trigger.click()
+    assert.match(await drawer.innerText(),/Extend axis/)
+    console.log('PASS: revision queue, clipboard, filtered cross-panel pulse, selective acceptance and rollback')
+  }finally{await p.close();await stop()}
+}
+
 async function preferenceReview(){
   const root=path.join(tmp,'Preferences'), p=await page()
   setup(root,'Preferences','Y')
@@ -1230,12 +1307,13 @@ async function preferenceReview(){
   try {
     const saved=fs.readFileSync(root+'/Paper.sciplot')
     const file=path.join(tmp,'.sciplot','preferences.json')
-    const setting={level:'personal',set:{line_width_pt:1.25}}
+    const setting={level:'personal',set:{line_width_pt:1.25,'line.opacity':.8,'inset.background':'transparent','marker.thin_factor':'auto'}}
     const entry=await call('study_propose',{kind:'preference',preference:setting})
     assert.equal(entry.structuredContent.preference.level,'personal')
     assert(!fs.existsSync(file))
     await p.goto(url)
     await p.click('[data-tab=reviews]')
+    for(const key of Object.keys(setting.set))assert((await p.locator('.preference-review').innerText()).includes(key))
     assert.match(await p.locator('.preference-review').innerText(),/line_width_pt.*1\.25/)
     await p.click('[data-action=accept]')
     await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
@@ -1246,7 +1324,7 @@ async function preferenceReview(){
       await p.waitForSelector('.preference-review')
       await p.click('[data-action=accept]')
       await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
-      assert.equal(JSON.parse(fs.readFileSync(file)).defaults.line_width_pt,action==='undo'?1.25:undefined)
+      assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,action==='undo'?setting.set:{})
     }
     assert.deepEqual(fs.readFileSync(root+'/Paper.sciplot'),saved)
     const recipe=await call('panel_recipe',{panel:'Fig1a'})
@@ -1322,6 +1400,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await revisionQueue()
   await derivationReview()
   await panelLifecycle()
   await printAdvice()

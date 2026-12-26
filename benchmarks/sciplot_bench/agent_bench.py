@@ -117,6 +117,8 @@ class Trial:
         elif tool == "study_brief":
             self.events.update(d["code"] for d in data.get("drift", []))
             queue = data.get("context", {}).get("panel_pins", {})
+            if "revision_queue" in data:
+                queue = {r["panel"]: r["pins"] for r in data["revision_queue"]}
             if len(queue) == 3 and sum(map(len, queue.values())) == 5:
                 self.events.add("five_pins")
             for pin in queue.get(PANEL, []):
@@ -427,8 +429,9 @@ def advanced(case, brief, call):
         )
     elif case == "batch_pin_queue":
         edits = {}
-        for name, pins in brief["context"]["panel_pins"].items():
-            for pin in pins:
+        for row in brief["revision_queue"]:
+            name = row["panel"]
+            for pin in row["pins"]:
                 resolved = pin["resolved_target"]
                 target = resolved["target"]
                 if target.startswith("view:"):
@@ -460,7 +463,11 @@ def verify_ledger(output):
 def reference(prompt, call):
     """Reproducible scripted actions. Prompt interpretation by a model is a separate experiment."""
     case = next(k for k, v in TASKS.items() if prompt == v)
-    brief = call("study_brief")
+    brief = (
+        call("study_brief", scope="revision_queue")
+        if case == "batch_pin_queue"
+        else call("study_brief")
+    )
     if case not in BASE_CASES:
         return advanced(case, brief, call)
     if case in ("sheets", "cycles"):

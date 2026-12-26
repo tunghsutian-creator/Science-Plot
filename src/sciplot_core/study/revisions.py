@@ -1,0 +1,117 @@
+"""Review the whole paper in grid order. Only retire the annotations a proposal saw."""
+
+from sciplot_core.current import project
+from sciplot_core.current.addresses import catalog
+from .inspection import resolve_pins
+
+KINDS = {"adjust", "replace", "revise"}
+FIELDS = ("panel_notes", "panel_feedback", "panel_pins")
+
+
+def queue(state, ctx, figures=None):
+    rows = []
+    for group in state["grid"]:
+        for name in group["panels"]:
+            note, reason, pins = (ctx.get(key, {}).get(name) for key in FIELDS)
+            if not (note or reason or pins):
+                continue
+            row = dict(
+                panel=name,
+                group=group["id"],
+                locked=name in state["locked_panels"],
+                pins=pins or [],
+            )
+            if note:
+                row["panel_notes"] = note
+            if reason:
+                row["last_feedback"] = reason
+            if figures is not None and pins:
+                ast = figures[name]["declaration"]
+                layout = ast["layout"]
+                for pin in resolve_pins(catalog(ast), pins):
+                    # Markers follow normalized panel coordinates after a resize.
+                    pin["at_mm"] = [pin["x"] * layout["width_mm"], pin["y"] * layout["height_mm"]]
+                    pin.setdefault("data_at", None)
+            rows.append(row)
+    return rows
+
+
+def summary(rows):
+    return dict(
+        panel_count=len(rows),
+        pin_count=sum(len(row["pins"]) for row in rows),
+        panels=[row["panel"] for row in rows],
+    )
+
+
+def freeze(ctx, affected, req):
+    """Seal IDs and individual digests so an intervening edit never gets discarded."""
+    pins = {
+        pin["id"]: project.digest(pin)
+        for name in affected
+        for pin in ctx.get("panel_pins", {}).get(name, [])
+    }
+    if "resolve_pins" in req:
+        ids = req["resolve_pins"]
+        if (
+            not isinstance(ids, list)
+            or not all(isinstance(i, str) and i in pins for i in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise ValueError("Use unique resolve_pins IDs from panels changed by this revision.")
+        pins = {i: pins[i] for i in ids}
+    return dict(
+        pins=pins,
+        **{
+            key: {
+                name: project.digest(value)
+                for name, value in ctx.get(key, {}).items()
+                if name in affected
+            }
+            for key in FIELDS[:2]
+        },
+    )
+
+
+def retire(ctx, name, frozen=None):
+    count = 0
+    for key in FIELDS[:2]:
+        entries = ctx.get(key, {})
+        if name in entries and (
+            frozen is None or frozen[key].get(name) == project.digest(entries[name])
+        ):
+            value = entries.pop(name)
+            count += 1
+            if (
+                key == "panel_feedback"
+                and ctx.get("last_feedback") == value
+                and value not in entries.values()
+            ):
+                ctx.pop("last_feedback", None)
+    pins = ctx.get("panel_pins", {})
+    if name in pins:
+        before = pins.pop(name)
+        keep = [
+            p
+            for p in before
+            if frozen is not None and frozen["pins"].get(p["id"]) != project.digest(p)
+        ]
+        if keep:
+            pins[name] = keep
+        count += len(before) - len(keep)
+    return count
+
+
+def restore(ctx, archived):
+    """Keep edits made since acceptance and recover the original marker order by ID."""
+    for key, items in archived.items():
+        for name, value in items.items():
+            entries = ctx.setdefault(key, {})
+            if key == "panel_pins":
+                by_id = {p["id"]: p for p in value}
+                by_id.update({p["id"]: p for p in entries.get(name, [])})
+                entries[name] = list(by_id.values())
+            else:
+                entries.setdefault(name, value)
+                if key == "panel_feedback":
+                    ctx.setdefault("last_feedback", entries[name])

@@ -759,3 +759,33 @@ figcaption {margin-bottom:10px;font-weight:530}
 #evidence .verified {color:var(--accent)}
 #evidence .stale {color:var(--alert)}
 #evidence section button {margin-top:12px}
+
+/* Whole-paper annotations remain reachable while the gallery is filtered. */
+#revision-queue { width:auto; flex:none; gap:4px; white-space:nowrap; padding-inline:11px; font-weight:600;
+  border-radius:24px; color:var(--alert); background:color-mix(in srgb,currentColor 10%,transparent) }
+#revision-queue:hover,#revision-queue:focus-visible {background:color-mix(in srgb,currentColor 16%,transparent)}
+#revision-queue svg {width:15px;height:15px}
+#queue-drawer { inset:calc(var(--header) + 22px) max(var(--gap), (100vw - 1180px)/2) auto auto;
+  width:min(400px,100vw - 2 * var(--gap)); padding:14px; overflow:hidden }
+#queue-drawer>.row {padding:0 2px 12px;border-bottom:1px solid var(--line)}
+#queue-list {overflow:auto;overscroll-behavior:contain;max-height:calc(100dvh - var(--header) - 135px)}
+#queue-list section {padding:10px 0 4px}
+#queue-list section+section {border-top:1px solid var(--line)}
+#queue-list h3 {padding:3px 8px}
+#queue-list button {display:block;width:100%;padding:9px;text-align:left;background:none;font-weight:400;font-size:14px;overflow-wrap:anywhere}
+#queue-list button:hover {background:var(--soft)}
+#queue-prompt {width:100%;margin-top:8px;border-radius:8px}
+#queue-prompt:not([hidden])+#queue-list {max-height:calc(100dvh - var(--header) - 240px)}
+@media(min-width:701px) and (max-width:980px) {
+  header:has(#revision-queue:not([hidden])) {grid-template-columns:minmax(0,1fr) auto auto}
+}
+@media(max-width:880px) and (min-width:701px), (max-width:410px) {
+  #revision-queue span {display:none}
+}
+@media(max-width:500px) {
+  #revision-queue {font-size:12px;padding-inline:8px;margin-right:3px}
+  #revision-queue svg {display:none}
+}
+@media(max-width:410px) {
+  #revision-queue svg {display:block}
+}

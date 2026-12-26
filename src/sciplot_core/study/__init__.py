@@ -6,7 +6,7 @@ from sciplot_core.current import feedback, figure, project, samples
 from sciplot_core.current.panel import panel_size
 from sciplot_core.current.addresses import catalog
 from sciplot_core.rendering_contract.profiles import available
-from . import composer, history, lineage, plate_labels, preflight, previews, proposals
+from . import composer, history, lineage, plate_labels, preflight, previews, proposals, revisions
 from .inspection import inspect_panel, resolve_pins
 from .state import Study, read
 
@@ -41,11 +41,16 @@ def palette(doc, links):
     return profiles
 
 
-def brief(study, *, sidebar=False, focus=False, cache=None):
+def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     with study.locked():
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.view_document()
         study.selection(ctx, gen)
+        if queue:
+            rows = revisions.queue(state, ctx, previews.panels(doc))
+            return dict(
+                generation=gen, revision_queue=rows, revision_queue_summary=revisions.summary(rows)
+            )
         pending = proposals.listing(study, pending=True)
         if sidebar:
             recent = history.summary(study)
@@ -87,6 +92,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
         ],
     )
     if focus:
+        result["revision_queue_summary"] = revisions.summary(revisions.queue(state, ctx))
         result["context"] = {
             k: ctx[k] for k in ("selected_panel", "selected_proposal", "panel_notes", "panel_pins")
         }
@@ -206,7 +212,8 @@ def operate(study, request, renderer=None, *, interactive=False):
             from .preferences import summary
 
             return summary(study.snapshot(readonly=True)[2])
-        return brief(study)
+        scope = request.get("scope")
+        return brief(study, focus=scope == "focus", queue=scope == "revision_queue")
     if op == "rebuild":
         from .rebuild import rebuild
 

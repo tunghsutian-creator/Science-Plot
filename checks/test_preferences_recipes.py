@@ -459,3 +459,198 @@ def test_default_scope_never_repaints_unrelated_views(tmp_path):
         assert not p["panels"]
         review(server, p)
     assert doc["figures"] == Study(tmp_path).document()[0]["figures"]
+
+
+ALL_DEFAULTS = {
+    "journal": "house",
+    "theme": "composition",
+    "marks": "point_line",
+    "line_width_pt": 0.9,
+    "line.opacity": 0.84,
+    "marker.size_pt": 1.6,
+    "marker.thin_factor": 2,
+    "projection.points": True,
+    "bar_panel_fraction": 0.11,
+    "bar.fill_opacity": 0.22,
+    "box.cap_fraction": 0.72,
+    "errorbar.color": "#222233",
+    "errorbar.width_pt": 0.8,
+    "frame_closed": False,
+    "offset_fraction": 0.55,
+    "y_axis.ticks_visible": False,
+    "y_axis.label_visible": False,
+    "axis.minor_ticks_visible": False,
+    "legend.frame_visible": True,
+    "legend.location": "top-left",
+    "inset.frame_closed": True,
+    "inset.background": "white",
+}
+
+
+def test_all_preference_contracts():
+    from sciplot_core.study import preferences as prefs
+
+    assert set(ALL_DEFAULTS) == prefs.SWITCHES | prefs.BOUNDS.keys() | prefs.CHOICES.keys() | {
+        "errorbar.color",
+        "marker.thin_factor",
+    }
+    assert len(ALL_DEFAULTS) == 22
+    prefs.validate(ALL_DEFAULTS)
+    prefs.validate({"bar.fill_opacity": 0, "marker.thin_factor": "auto"})
+    for k, limit in prefs.BOUNDS.items():
+        prefs.validate({k: limit})
+        for bad in (True, limit + 0.01, -0.001, float("nan"), float("inf")):
+            with pytest.raises(ValueError):
+                prefs.validate({k: bad})
+        if k != "bar.fill_opacity":
+            with pytest.raises(ValueError):
+                prefs.validate({k: 0})
+    for k in ALL_DEFAULTS:
+        for bad in (None, [], {}, "nope"):
+            with pytest.raises(ValueError):
+                prefs.validate({k: bad})
+    for bad in [True, 0, 1.5]:
+        with pytest.raises(ValueError):
+            prefs.validate({"marker.thin_factor": bad})
+    for key in prefs.PAPER:
+        with pytest.raises(ValueError):
+            prefs.validate({key: ALL_DEFAULTS[key]}, scoped=True)
+
+
+def test_new_curve_defaults_and_explicit_exceptions(tmp_path):
+    new_project(tmp_path)
+    with running(tmp_path) as server:
+        review(server, propose(tmp_path, level="personal", set=ALL_DEFAULTS))
+        review(server, propose(tmp_path, level="paper", set={"line.opacity": 0.81}))
+        review(
+            server,
+            propose(
+                tmp_path,
+                level="personal",
+                scope=dict(domain="mechanics"),
+                set={"line.opacity": 0.7},
+            ),
+        )
+        review(
+            server,
+            propose(
+                tmp_path,
+                level="paper",
+                scope=dict(rule_id="tensile_curve"),
+                set={"line.opacity": 0.65},
+            ),
+        )
+    axes = {"y": dict(label_visible=True, ticks_visible=True, tick_labels_visible=True)}
+    docs = accept(
+        tmp_path,
+        run(
+            tmp_path,
+            "propose",
+            kind="create",
+            figures=[
+                plot(legend=True, panel_size="120x55"),
+                plot("Fig1b", marks="line", axis_layout=axes),
+                plot("Fig1c", marks="point_line", marker_size_pt=1.2, marker_every=1),
+                plot("Fig1d", marks="point"),
+            ],
+        ),
+    )
+    assert docs["paper"]["theme"] == "composition"
+    a, b, c, d = docs["figures"]
+    view = a["spec"]["views"][0]
+    line, point = view["layers"][0]["marks"]
+    assert line["style"]["line_opacity"] == 0.65
+    assert point["style"]["marker_size_pt"] == 1.6 and point["style"]["marker_thin_factor"] == 2
+    assert all(not axis["style"]["minor_ticks_visible"] for axis in view["axes"])
+    assert not view["axes"][1]["tick_labels_visible"] and not view["axes"][1]["label_visible"]
+    guide = a["spec"]["guides"][0]
+    assert guide["location"] == "top-left" and guide["style"]["frame_visible"]
+    assert (
+        a["declaration"]["preference_origin"]["main"]["line.opacity"]
+        == "paper.rule_id.tensile_curve"
+    )
+    assert b["spec"]["views"][0]["axes"][1]["label_visible"]
+    assert len(b["spec"]["views"][0]["layers"][0]["marks"]) == 1
+    point = c["spec"]["views"][0]["layers"][0]["marks"][1]["style"]
+    assert point["marker_size_pt"] == 1.2 and point["marker_thin_factor"] == 1
+    assert d["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["marker_thin_factor"] == 1
+    frozen = figure.compile_plot(a)
+    (Path.home() / ".sciplot/preferences.json").unlink()
+    assert figure.compile_plot(Study(tmp_path).document()[0]["figures"][0]) == frozen
+    with running(tmp_path) as server:
+        review(
+            server,
+            propose(
+                tmp_path,
+                level="paper",
+                set={"marker.thin_factor": "auto"},
+                apply_to=["Fig1a", "Fig1c"],
+            ),
+        )
+    updated = Study(tmp_path).document()[0]["figures"]
+    assert (
+        updated[0]["spec"]["views"][0]["layers"][0]["marks"][1]["style"]["marker_density"]
+        == "physical"
+    )
+    assert updated[2] == c
+
+
+def test_inset_statistic_preferences(tmp_path):
+    new_project(tmp_path)
+    req = graph(tmp_path)
+    req["views"][1].pop("container", None)
+    bar = req["views"][-1]
+    bar["projection"] = {}
+    keys = (
+        "bar_panel_fraction",
+        "bar.fill_opacity",
+        "projection.points",
+        "errorbar.width_pt",
+        "errorbar.color",
+        "inset.frame_closed",
+        "inset.background",
+        "box.cap_fraction",
+    )
+    with running(tmp_path) as server:
+        review(server, propose(tmp_path, level="paper", set={k: ALL_DEFAULTS[k] for k in keys}))
+    box = deepcopy(req)
+    box["name"] = "Fig1b"
+    box["views"][-1]["projection"] = dict(box=True, bar=False, errorbar=False)
+    box["bindings"]["stats"]["boxes"] = {
+        sid: dict(
+            whisker_low=mu - s,
+            q1=mu - s / 2,
+            median=mu,
+            q3=mu + s / 2,
+            whisker_high=mu + s,
+            mean=mu,
+        )
+        for sid, mu, s in [("A", 4, 1), ("B", 7, 2)]
+    }
+    a, b = accept(tmp_path, run(tmp_path, "propose", kind="create", figures=[req, box]))["figures"]
+    _, sensor, stats = a["spec"]["views"]
+    assert (
+        all(sensor["container"]["frame_sides"].values())
+        and sensor["container"]["background"] == "canvas"
+    )
+    assert (
+        not stats["container"]["frame_sides"]["top"]
+        and stats["container"]["background"] == "transparent"
+    )
+    marks = {
+        m["type"]: m
+        for layer in stats["layers"]
+        if layer.get("visible", True)
+        for m in layer["marks"]
+    }
+    assert "point" in marks and marks["bar"]["panel_fraction"] == 0.11
+    assert marks["bar"]["style"]["fill_opacity"] == 0.22
+    assert marks["errorbar"]["style"]["line_width_pt"] == 0.8
+    assert marks["errorbar"]["style"]["line_color"] == "#222233"
+    boxes = [
+        m
+        for layer in b["spec"]["views"][-1]["layers"]
+        for m in layer["marks"]
+        if m["type"] == "boxplot"
+    ]
+    assert boxes and all(m["style"]["cap_fraction"] == 0.72 for m in boxes)

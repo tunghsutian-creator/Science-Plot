@@ -8,16 +8,51 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from sciplot_core.current import project, figure, view_graph, themes
+from sciplot_core.current import project, figure, view_graph
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.rendering_contract import domains, journals
 from sciplot_core.rendering_contract.quantities import catalog
 from sciplot_core.rendering_contract.profiles import BUILTINS
 
-BOUNDS = {"line_width_pt": (0, 8), "offset_fraction": (0, 10), "bar_panel_fraction": (0, 1)}
-SWITCHES = {"frame_closed", "projection.points", "legend.frame_visible"}
+BOUNDS = {
+    "line_width_pt": 8,
+    "line.opacity": 1,
+    "marker.size_pt": 12,
+    "bar_panel_fraction": 0.4,
+    "bar.fill_opacity": 0.45,
+    "box.cap_fraction": 1,
+    "errorbar.width_pt": 4,
+    "offset_fraction": 10,
+}
+SWITCHES = {
+    "frame_closed",
+    "projection.points",
+    "legend.frame_visible",
+    "y_axis.ticks_visible",
+    "y_axis.label_visible",
+    "axis.minor_ticks_visible",
+    "inset.frame_closed",
+}
+CHOICES = {
+    "journal": journals.PROFILES,
+    "theme": BUILTINS,
+    "marks": {"line", "point_line", "point"},
+    "legend.location": {"inside-best", "top-left", "top-right", "bottom-left", "bottom-right"},
+    "inset.background": {"transparent", "white"},
+}
 PAPER = {"journal", "theme"}
+# Create marks and projections before styling them, regardless of JSON key order.
+ORDER = ("marks", "projection.points", "offset_fraction", "frame_closed", "inset.frame_closed")
+MARK_STYLE = {
+    "line_width_pt": ({"line"}, "line_width_pt"),
+    "line.opacity": ({"line"}, "line_opacity"),
+    "marker.size_pt": ({"point"}, "marker_size_pt"),
+    "bar.fill_opacity": ({"bar", "polygon"}, "fill_opacity"),
+    "box.cap_fraction": ({"boxplot"}, "cap_fraction"),
+    "errorbar.width_pt": ({"errorbar"}, "line_width_pt"),
+    "errorbar.color": ({"errorbar"}, "line_color"),
+}
 
 
 def empty():
@@ -31,16 +66,20 @@ def validate(settings, *, scoped=False):
         if key in PAPER and scoped:
             raise ValueError("Journal and theme are paper defaults.")
         if key in BOUNDS:
-            lo, hi = BOUNDS[key]
-            valid = type(value) in (float, int) and lo < value <= hi and math.isfinite(value)
+            valid = (
+                type(value) in (float, int)
+                and 0 <= value <= BOUNDS[key]
+                and (value > 0 or key == "bar.fill_opacity")
+                and math.isfinite(value)
+            )
         elif key in SWITCHES:
             valid = type(value) is bool
         elif key == "errorbar.color":
             valid = isinstance(value, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", value)
-        elif key == "journal":
-            valid = isinstance(value, str) and value in journals.PROFILES
-        elif key == "theme":
-            valid = isinstance(value, str) and themes.canonical(value) in BUILTINS
+        elif key == "marker.thin_factor":
+            valid = value == "auto" or type(value) is int and value >= 1
+        elif key in CHOICES:
+            valid = isinstance(value, str) and value in CHOICES[key]
         else:
             raise ValueError(f"Unsupported preference {key}.")
         if not valid:
@@ -154,26 +193,133 @@ def merge(stores, rule):
 
 
 def explicit(view):
-    result = set(view) & set(BOUNDS)
+    result = set(view) & (set(BOUNDS) | {"marks"})
+    if "line_only" in view:
+        result.add("marks")
+    if "marker_size_pt" in view:
+        result.add("marker.size_pt")
+    if "marker_every" in view:
+        result.add("marker.thin_factor")
     if view.get("container", {}).get("frame_sides"):
-        result.add("frame_closed")
+        result.update({"frame_closed", "inset.frame_closed"})
+    if "background" in view.get("container", {}):
+        result.add("inset.background")
     if "offset_fraction" in view.get("waterfall", {}):
         result.add("offset_fraction")
     if "points" in view.get("projection", {}):
         result.add("projection.points")
     if "error_color" in view.get("projection", {}):
         result.add("errorbar.color")
+    for side, axis in view.get("axes", {}).items():
+        if "minor_ticks_visible" in axis:
+            result.add("axis.minor_ticks_visible")
+        if side in {"y", "left"}:
+            if axis.keys() & {"ticks_visible", "tick_labels_visible"}:
+                result.add("y_axis.ticks_visible")
+            if "label_visible" in axis:
+                result.add("y_axis.label_visible")
+    for layer in view.get("layers", []):
+        for mark in layer.get("marks", []):
+            if isinstance(mark, str):
+                continue  # Geometry shorthand has no explicit style.
+            if "marker_thin_factor" in mark.get("style", {}):
+                result.add("marker.thin_factor")
+            for key, (types, field) in MARK_STYLE.items():
+                if mark["type"] in types and field in mark.get("style", {}):
+                    result.add(key)
     return result
+
+
+def curve_style(view, fig, value):
+    """Only quantitative XY measurements may change form. Keep intervals and identities."""
+    rule = catalog()["rules"].get(view["rule_id"])
+    if (
+        not rule
+        or rule.get("x") == "category"
+        or rule.get("y") == "category"
+        or rule.get("marks", "line") not in {"line", "point", "point_line"}
+        or {"coordinate", "waterfall", "display_stack", "trajectory", "media"} & view.keys()
+    ):
+        return False
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    changed = False
+    kinds = ["line", "point"] if value == "point_line" else [value]
+    for layer in view["layers"]:
+        if layer["role"] != "measurement" or sources[layer["dataset_id"]].get("series_role") in {
+            "masked",
+            "flagged",
+            "baseline",
+        }:
+            continue
+        marks = layer["marks"]
+        old = {m["type"]: m for m in marks if m["type"] in {"line", "point"}}
+        if not old:
+            continue
+        pair = []
+        for index, kind in enumerate(kinds):
+            mark = old.get(kind)
+            if mark is None:
+                style = (
+                    view_graph._style(
+                        kind,
+                        fig["sample_contract"][layer["sample_id"]],
+                        fig["spec"]["rendering_contract"],
+                    )
+                    if layer.get("sample_id") in fig["sample_contract"]
+                    else {}
+                )
+                mark = dict(type=kind, id=f"{layer['id']}:{kind}:{index}", style=style)
+            if kind == "point":
+                if value == "point":
+                    mark["style"].pop("marker_density", None)
+                    mark["style"]["marker_thin_factor"] = 1
+                elif "line" not in old or "point" not in old:
+                    mark["style"].update(marker_density="physical", marker_thin_factor=1)
+            pair.append(mark)
+        layer["marks"] = (
+            [m for m in marks if m["type"] == "band"]
+            + pair
+            + [m for m in marks if m["type"] not in {"line", "point", "band"}]
+        )
+        changed = True
+    return changed
 
 
 def style(view, fig, key, value):
     layers = view["layers"]
-    marks = [m for layer in layers for m in layer["marks"]]
-    if key == "frame_closed" and "coordinate" not in view and "media" not in view:
+    inset = "parent_view" in view.get("placement", {})
+    if key == "marks":
+        return curve_style(view, fig, value)
+    if key == "inset.background" and inset:
+        view.setdefault("container", {})["background"] = "canvas" if value == "white" else value
+        return True
+    if (
+        key in {"frame_closed", "inset.frame_closed"}
+        and (key == "frame_closed" or inset)
+        and "coordinate" not in view
+        and "media" not in view
+    ):
         view.setdefault("container", {})["frame_sides"] = dict(
             bottom=True, left=True, top=value, right=value
         )
         return True
+    if key.startswith(("axis.", "y_axis.")) and not {"coordinate", "media"} & view.keys():
+        changed = False
+        for axis in view["axes"]:
+            if key == "axis.minor_ticks_visible":
+                axis["style"]["minor_ticks_visible"] = value
+            elif axis["side"] != "left":
+                continue
+            elif key == "y_axis.label_visible":
+                axis["label_visible"] = value
+            elif "waterfall" not in view:
+                axis.update(ticks_visible=value, tick_labels_visible=value)
+                if value and not axis["ticks"]:
+                    axis["ticks_mode"] = "automatic"
+            else:
+                continue
+            changed = True
+        return changed
     if key == "offset_fraction":
         if "waterfall" not in view:
             if view["rule_id"] != "dsc_offset_curve" or len(layers) < 2:
@@ -190,40 +336,50 @@ def style(view, fig, key, value):
         from sciplot_core.rendering_contract.projection import specimen_style
 
         for layer in layers:
-            if not layer["binding_id"].endswith(":replicates"):
-                continue
             points = [m for m in layer["marks"] if m["type"] == "point"]
             boxes = [m for m in layer["marks"] if m["type"] == "boxplot"]
+            if not boxes and not layer["binding_id"].endswith(":replicates"):
+                continue
             if boxes:
-                layer["marks"] = boxes
-                if value:
-                    layer["marks"].extend(
-                        points
-                        or [
-                            dict(
-                                id=f"{layer['id']}:point:{len(boxes)}",
-                                type="point",
-                                style=specimen_style(fig["spec"]["rendering_contract"]),
+                if value and not points:
+                    binding = fig["spec"]["rendering_contract"]
+                    ink = specimen_style(binding)
+                    if layer.get("sample_id") in fig["sample_contract"]:
+                        ink.update(
+                            view_graph._style(
+                                "point", fig["sample_contract"][layer["sample_id"]], binding
                             )
-                        ]
+                        )
+                    layer["marks"].append(
+                        dict(id=f"{layer['id']}:point:{len(boxes)}", type="point", style=ink)
                     )
+                elif not value:
+                    layer["marks"] = [m for m in layer["marks"] if m["type"] != "point"]
             layer["visible"] = bool(value or boxes)
             changed = True
-    for mark in marks:
-        kind = mark["type"]
-        if key == "line_width_pt" and kind == "line":
-            mark["style"]["line_width_pt"] = value
-        elif key == "errorbar.color" and kind == "errorbar":
-            mark.pop("auto_contrast", None)
-            mark["style"]["line_color"] = value
-        elif key == "bar_panel_fraction" and kind == "bar":
-            mark["panel_fraction"] = value
-            mark["width_data"] = min(
-                catalog()["bar_style"]["max_slot_fraction"], len(view["axes"][0]["ticks"]) * value
-            )
-        else:
-            continue
-        changed = True
+    for layer in layers:
+        types = {m["type"] for m in layer["marks"]}
+        for mark in layer["marks"]:
+            kind = mark["type"]
+            if key in MARK_STYLE and kind in MARK_STYLE[key][0]:
+                if key == "errorbar.color":
+                    mark.pop("auto_contrast", None)
+                mark["style"][MARK_STYLE[key][1]] = value
+            elif key == "marker.thin_factor" and kind == "point" and "line" in types:
+                mark["style"].pop("marker_density", None)
+                if value == "auto":
+                    mark["style"].update(marker_density="physical", marker_thin_factor=1)
+                else:
+                    mark["style"]["marker_thin_factor"] = value
+            elif key == "bar_panel_fraction" and kind == "bar":
+                mark["panel_fraction"] = value
+                mark["width_data"] = min(
+                    catalog()["bar_style"]["max_slot_fraction"],
+                    len(view["axes"][0]["ticks"]) * value,
+                )
+            else:
+                continue
+            changed = True
     return changed
 
 
@@ -243,12 +399,22 @@ def materialize(fig, stores, definition=None, *, request=None):
         applied = origins.setdefault(name, {})
         for key in explicit(authored.get(name, {})):
             applied[key] = "panel"
-        for key, (value, owner) in merge(stores, view["rule_id"]).items():
+        choices = merge(stores, view["rule_id"])
+        for key in dict.fromkeys((*ORDER, *choices)):
+            if key not in choices:
+                continue
+            value, owner = choices[key]
             if request and key not in request["set"]:
                 continue
             if applied.get(key) == "panel" or key in PAPER:
                 continue
-            if key == "legend.frame_visible":
+            if (
+                key == "frame_closed"
+                and "parent_view" in view.get("placement", {})
+                and "inset.frame_closed" in choices
+            ):
+                continue
+            if key.startswith("legend."):
                 guides = [
                     g
                     for g in spec["guides"]
@@ -256,8 +422,14 @@ def materialize(fig, stores, definition=None, *, request=None):
                     and g.get("view_id", g.get("anchor_view", spec["views"][0]["id"])) == view["id"]
                 ]
                 for guide in guides:
-                    guide["style"]["frame_visible"] = value
-                if guides:
+                    if key == "legend.location":
+                        if guide.get("scope") == "figure" or "parent_view" in view.get(
+                            "placement", {}
+                        ):
+                            continue
+                        guide["location"] = value
+                    else:
+                        guide["style"]["frame_visible"] = value
                     applied[key] = owner
             elif style(view, fig, key, value):
                 applied[key] = owner

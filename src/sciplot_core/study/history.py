@@ -2,6 +2,7 @@
 
 from sciplot_core.current import project
 from .composer import positions
+from . import revisions
 from .state import now, read
 
 LIMIT = 15
@@ -40,12 +41,19 @@ def snapshot(study, state, proposal, base):
         paths={k: t["path"] for k, t in state["tables"].items()},
     )
     removed = {n for n, info in proposal["panels"].items() if "removed" in info["change_kinds"]}
-    if removed:
+    archived = (
+        set(proposal["panels"])
+        if proposal["kind"] in revisions.KINDS and "rebuild" not in proposal
+        else removed
+    )
+    if archived and not proposal.get("renames"):
         ctx = read(study.context)
-        entry["annotations"] = {
-            key: {n: ctx[key][n] for n in removed if n in ctx.get(key, {})}
-            for key in ("panel_notes", "panel_pins")
+        annotations = {
+            key: {n: ctx[key][n] for n in archived if n in ctx.get(key, {})}
+            for key in revisions.FIELDS
         }
+        if any(annotations.values()):
+            entry["annotations"] = annotations
     rows.insert(0, entry)
     expired = [project.digest(r) for r in rows[LIMIT:]]
     return {

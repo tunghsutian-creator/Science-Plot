@@ -4,7 +4,7 @@ import { $ } from './common.js'
 export function pinLabel(target) {
   if(!target)return ''
   const [kind,...segments]=target.split(':')
-  const label={axis:t('坐标轴'),decoration:t('辅助线'),guide:t('图例'),view:t('放大窗')}[kind]
+  const label={axis:t('坐标轴'),decoration:t('辅助线'),guide:t('图例'),view:t('视图'),layer:t('数据图层'),panel:t('整张分图')}[kind]
   return [label||kind,...segments].join(' · ')
 }
 
