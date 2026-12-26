@@ -8,7 +8,7 @@ from openpyxl import Workbook
 from sciplot_core.current import figure
 from sciplot_core.study import Study, handle, previews
 
-from . import agent_studies
+from . import agent_studies, agent_lifecycle
 
 PANEL = "Fig1a"
 TASKS = {
@@ -32,7 +32,16 @@ TASKS.update(
     batch_pin_queue="查看全稿待修的五条 Pin，一次提案完成 Fig1a、Fig1b 和 Fig2a 的全部批注，保留所有未标注内容。",
     ledger_fact_check="Fig1b 与 Fig2a 互换且补实验已刷新。查整稿账本，以 Control 为基线核对各图均值增减百分比、SD 或 SEM、改名和本轮受影响分图，不改工程。以 notifications/answer 返回 comparisons（各图的 error、pct）、impacted（图名列表）和 renamed（原图名映射至新图名）。",
 )
+LIFECYCLE = {
+    "arrhenius_top_axis": "用 prepared/conductivity.csv 的阿伦尼乌斯电导率数据画 Fig1a，底轴保留 1000/T (K⁻¹)，用双射顶轴显示摄氏温度，标出 25、50、100、150 °C，不新增测量列。",
+    "xrd_reference_sticks": "用 prepared/scan.csv 的第 2、3 列画双样品 A、B 的 Fig1a XRD 错位谱。在下方加 prepared/card.csv 的 JCPDS 参考条码轨，标为 JCPDS。在 B 实测曲线 20° 和 30° 两个峰用 peak_callout 标 (110) 和 (220)，卡片不计入实验。",
+    "cross_panel_scale_lock": "先为 Fig2a 和 Fig2b 主视图建立自动联合纵轴标度组。采纳后再用 prepared/retest.csv 的时间、信号两列（标签 Signal）通过 revise 换入 Fig2b，确认 Fig2a 一并联动，保留其数据。",
+    "illustrator_live_link": "查看 Fig1a，仅将样品 A 的曲线线宽改为 1.65 pt，保持其余样式和数据。审定后由审阅者检查 Illustrator 的 PDF 和 SVG 链接更新与手改保护。",
+    "rebuttal_milestone_diff": "一投已封存为 R0。用 prepared/revised.csv 和 prepared/values.csv 替换主图 Fig1a 为 Strength 均值与样本 SD 柱图（Control、Foam、新增对照 Blank）。再用 prepared/check.csv 两列时间与电压在已有回复组 Reply 新建回复图 FigR1。采纳后查整稿账本，以 Control 为基线提取相对 R0 的样品与数值变化，交审阅者导出回复包并对比主图。",
+}
+TASKS.update(LIFECYCLE)
 NONLOCAL = {
+    *[k for k in LIFECYCLE if k != "illustrator_live_link"],
     "sheets",
     "cycles",
     "review",
@@ -168,6 +177,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case in LIFECYCLE:
+        return agent_lifecycle.seed(root, worker, case)
     if case not in BASE_CASES:
         return agent_studies.seed(root, worker, case)
     folder = root / "prepared"
@@ -211,6 +222,8 @@ def seed(root, worker, case):
 def verify(case, root, before, events, panels=None):
     if panels is None:
         panels = Study(root).document()[0]["figures"]
+    if case in LIFECYCLE:
+        return agent_lifecycle.check(case, before, events, panels)
     if case not in BASE_CASES:
         return agent_studies.verify(case, root, before, events, panels)
     current = panels[0]
@@ -279,7 +292,13 @@ def verify(case, root, before, events, panels=None):
             "layer:main:b",
             "layer:main:calibration",
         ]
-        assert current["datasets"]["probe"]["columns"]["y"]["values"] == [15, 17, 20]
+        assert all(current["datasets"][k] == before["datasets"][k] for k in ("a", "b"))
+        calibration = views[0]["layers"][-1]
+        assert current["datasets"][calibration["binding_id"]]["columns"]["y"]["values"] == [
+            15,
+            17,
+            20,
+        ]
     elif case == "remove":
         assert len(views) == 1 and "stats" not in current["bindings"]
         expected = deepcopy(before["declaration"]["guides"])

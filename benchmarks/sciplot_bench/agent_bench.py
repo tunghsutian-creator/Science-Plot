@@ -5,6 +5,8 @@ Only the synthetic user harness can accept, and only after checking native recei
 """
 
 from argparse import ArgumentParser
+from concurrent.futures import ProcessPoolExecutor
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -19,26 +21,11 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
-from .agent_cases import BASE_CASES, NONLOCAL, PANEL, TASKS, seed, statistics, verify
-
-
+from . import agent_lifecycle, mcp_proxy
+from .agent_cases import BASE_CASES, LIFECYCLE, NONLOCAL, PANEL, TASKS, seed, statistics, verify
 from .agent_studies import PINS
 from .agent_external import External
-
-ALLOWED = {
-    "study_brief",
-    "table_inspect",
-    "panel_inspect",
-    "study_propose",
-    "study_impact",
-    "study_rebuild",
-    "rules_catalog",
-    "app",
-    "domain_save",
-    "study_register",
-    "panel_recipe",
-    "manuscript_ledger",
-}
+from .codex_adapter import Codex
 
 
 def report(tasks):
@@ -47,6 +34,7 @@ def report(tasks):
     local = [t for t in tasks if t["local"]]
     drift = sum(bool(t["unexpected_drift"]) for t in local)
     return dict(
+        completion_rate=mean(int(t["completed"]) for t in tasks),
         first_pass_rate=mean(
             int(
                 t["completed"]
@@ -71,9 +59,44 @@ def report(tasks):
     )
 
 
+def permitted_delta(case, target, field):
+    """The user's scope is independent of what the agent puts in its patch."""
+    if case == "pin":
+        return (target == "view:bar" and field in {"placement.box_mm", "plot_mm"}) or (
+            target in {"layer:bar:bars-A", "layer:bar:bars-B"}
+            and field
+            in {
+                "marks.bar.panel_fraction",
+                "marks.bar.width_data",
+                "marks.errorbar.style.line_color",
+            }
+        )
+    if case in {"toughness", "remove"}:
+        return (
+            (
+                field == "object"
+                and target.startswith(("view:", "layer:", "axis:"))
+                and target.split(":")[1] != "main"
+            )
+            or (target == "guide:legend" and field in {"members.A", "members.B"})
+            or (target, field) == ("panel", "grid.resolve")
+        )
+    if case == "annotations":
+        return (target, field) in {("decoration:bar:sig", "text"), ("decoration:main:peak", "at")}
+    if case == "axes":
+        return target == "axis:main:x" and field in {"resolved_axis", "ticks"}
+    if case == "calibration":
+        return (target, field) == ("layer:main:calibration", "object")
+    allowed = {"layer:main:a", "layer:main:b"} if case == "pair" else {"layer:main:a"}
+    return target in allowed and field == "marks.line.style.line_width_pt"
+
+
 class Trial:
     def __init__(self, root, worker, case):
         self.root, self.worker, self.case = root, worker, case
+        self.live = False
+        self.rejected = False
+        self.pending = None
         self.events = set()
         self.feedback = None
         self.payloads = []
@@ -92,6 +115,13 @@ class Trial:
     def observe(self, tool, data):
         if tool == "manuscript_ledger" and data["baseline_sample"] == "Control":
             self.events.add("ledger_read")
+            if (
+                self.case == "rebuttal_milestone_diff"
+                and data.get("milestone_diff")
+                and "reply_created" in self.events
+            ):
+                self.row["facts"] = agent_lifecycle.validate_diff(data)
+                self.events.add("r0_diff")
         elif tool == "domain_save":
             self.events.add("domain_saved")
         elif tool == "study_register" and "strength" in data["scripts"]:
@@ -127,11 +157,25 @@ class Trial:
 
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
-        if not self.row["local"] and self.case not in {"cycles", "sheets", "clone_cross_study"}:
+        if (
+            self.case not in LIFECYCLE
+            and not self.row["local"]
+            and self.case not in {"cycles", "sheets", "clone_cross_study"}
+        ):
             return None
         folder = proposals.proposal_dir(study, entry["proposal_id"])
         doc, generation = project.read(folder / "candidate.sciplot")
         assert generation == entry["generation"]
+        if self.row["local"] and self.case != "batch_pin_queue":
+            for name, proof in entry["invariance_report"].items():
+                extra = [
+                    d["target"] + "." + d["property"]
+                    for d in proof["modified"]
+                    if not permitted_delta(self.case, d["target"], d["property"])
+                ]
+                if extra:
+                    self.row["unexpected_drift"].extend(extra)
+                    return f"{name} 修改了未授权属性，请仅修改指定对象。"
         if self.case == "batch_pin_queue":
             for name, target, _ in PINS:
                 proof = entry["invariance_report"].get(name, {})
@@ -156,8 +200,23 @@ class Trial:
                     self.row["unexpected_drift"].extend(sorted(extra))
                     return f"{name} 改动了未标注对象，请只修改 Pin 目标。"
         try:
-            verify(self.case, self.root, self.before, self.events, doc["figures"])
+            if self.case in LIFECYCLE:
+                agent_lifecycle.check(
+                    self.case, self.before, self.events, doc["figures"], intermediate=True
+                )
+                if self.case == "cross_panel_scale_lock":
+                    assert doc["paper"]["scale_groups"]
+                    if "group_linked" in self.events:
+                        assert entry["panels"]["Fig2a"]["change_kinds"] == ["linked_scale_sync"]
+                if self.case == "rebuttal_milestone_diff" and "main_replaced" in self.events:
+                    assert any(
+                        g["id"] == "Reply" and g["panels"] == ["FigR1"] for g in entry["grid"]
+                    )
+            else:
+                verify(self.case, self.root, self.before, self.events, doc["figures"])
         except (AssertionError, IndexError, KeyError, ValueError):
+            if self.case in LIFECYCLE:
+                return "请复查测量列、目标、分组和提交顺序，保持未授权的数据与样式。"
             if self.case == "pin":
                 return "请复核 Fig1a 的 Pin，检查插图位移、全部柱宽和误差棒颜色。"
             if self.case == "batch_pin_queue":
@@ -169,6 +228,8 @@ class Trial:
         study = Study(self.root)
         key = data["proposal_id"]
         entry = proposals.load(study, key)
+        if entry["status"] != "pending" or entry["kind"] != kind or data["status"] != "pending":
+            raise ValueError("Only a fresh pending proposal can be reviewed.")
         receipts = [p["receipt"] for p in entry["panels"].values()]
         reason = None
         if (
@@ -201,8 +262,15 @@ class Trial:
             handle(self.root, dict(op="reject", proposal_id=key, reason=reason))
             self.feedback = reason
             self.events.add("rejected")
+            self.rejected = True
             return
         handle(self.root, dict(op="accept", proposal_id=key), renderer=self.worker)
+        if self.case == "cross_panel_scale_lock":
+            self.events.add(
+                "linked_scale_sync" if "group_linked" in self.events else "group_linked"
+            )
+        if self.case == "rebuttal_milestone_diff":
+            self.events.add("main_replaced" if kind == "replace" else "reply_created")
         self.row["attempts"][-1] = True
         self.row["audited_panels"] += len(receipts)
         if self.case == "custom_domain_offline" and kind == "create":
@@ -213,17 +281,6 @@ class Trial:
             self.events.add("offline")
 
     def scope(self, tool, args):
-        if (
-            tool not in ALLOWED
-            or not isinstance(args, dict)
-            or args.get("paper", str(self.root)) != str(self.root)
-        ):
-            raise ValueError("Use the current synthetic study only.")
-        if tool == "app":
-            if args.get("action") != "derivation":
-                raise ValueError("Only the reviewer can mutate the workbench.")
-            args["paper"] = str(self.root)
-
         def check_source(item):
             if isinstance(item, dict):
                 if "source_paper" in item and (
@@ -237,18 +294,24 @@ class Trial:
                     check_source(value)
 
         check_source(args)
-        if tool == "study_rebuild" and self.case != "review":
+        if tool == "study_rebuild" and (
+            self.case != "review" or handle(self.root, dict(op="brief"))["drift"]
+        ):
             raise ValueError("Do not rebuild unrelated data.")
         if tool == "study_propose":
+            if self.live and self.pending:
+                raise ValueError("A proposal is already pending. Wait for the reviewer.")
             if self.case == "ledger_fact_check":
                 raise ValueError("Read-only task.")
             expected = (
                 "adjust"
                 if self.row["local"] or "offline" in self.events
                 else "revise"
-                if self.case == "review"
+                if self.case in ("review", "cross_panel_scale_lock")
                 else "create"
             )
+            if self.case == "rebuttal_milestone_diff":
+                expected = "create" if "main_replaced" in self.events else "replace"
             if args.get("kind") != expected:
                 raise ValueError("This proposal kind is outside the task.")
         if tool == "domain_save" and (
@@ -262,42 +325,78 @@ class Trial:
         method = message["method"]
         if method in {"initialize", "ping", "notifications/initialized", "tools/list"}:
             reply = send(message)
-            if method == "tools/list" and reply:
-                data = reply["result"]
-                data["tools"] = [
-                    t for t in data["tools"] if t["name"].removeprefix("sciplot_") in ALLOWED
-                ]
-                for spec in data["tools"]:
-                    if spec["name"] == "sciplot_app":
-                        spec.pop("_meta", None)
-                        spec["inputSchema"]["properties"]["action"]["enum"] = ["derivation"]
-                        spec["description"] = "Read the specimen card for a panel and target."
-            return reply
+            return mcp_proxy.advertised(reply) if method == "tools/list" else reply
         if method != "tools/call" or "id" not in message:
             raise ValueError("Use a scoped MCP tools/call request.")
         params = message["params"]
+        message_original = message
+        message = deepcopy(message)
         tool = params["name"].removeprefix("sciplot_")
-        args = params.get("arguments", {})
+        args = message["params"].setdefault("arguments", {})
         if tool == "study_propose":
             self.row["attempts"].append(False)
         self.row["tools"].append(params["name"])
         try:
+            mcp_proxy.guard(params["name"], args, self.root)
             self.scope(tool, args)
+            if self.live and self.rejected:
+                raise ValueError("Review rejected. End this turn and wait for feedback.")
         except ValueError as exc:
             reply = dict(jsonrpc="2.0", id=message["id"], error=dict(code=-32602, message=str(exc)))
         else:
             reply = send(message)
         result = reply.get("result", reply.get("error"))
-        self.payloads.extend([params, result])
+        mcp_proxy.record(self, message_original, reply)
         if "error" in reply or result["isError"]:
-            if tool == "study_propose":
-                self.feedback = result.get("structuredContent", result)["message"]
+            self.row.setdefault("tool_errors", []).append(
+                dict(
+                    tool=tool,
+                    call=len(self.row["tools"]),
+                    message=result.get("structuredContent", result).get("message", "Tool failed."),
+                )
+            )
+            if tool == "study_propose" and not self.rejected:
+                self.feedback = self.row["tool_errors"][-1]["message"]
             return reply
         data = result["structuredContent"]
         self.observe(tool, data)
         if tool == "study_propose":
-            self.review(args["kind"], data)
+            self.feedback = None
+            if self.live:
+                self.review_submission(args["kind"], data)
+            else:
+                self.review(args["kind"], data)
         return reply
+
+    def guard_state(self, pending=None):
+        state, _, _, generation = Study(self.root).snapshot()
+        keys = [p["proposal_id"] for p in proposals.listing(Study(self.root), pending=True)]
+        current = (generation, state["locked_panels"])
+        if current != self.approved or keys != ([pending] if pending else []):
+            self.row["unexpected_drift"].append("reviewer_state")
+            raise ValueError("Unreviewed generation, lock or proposal change.")
+
+    def review_submission(self, kind, data):
+        self.guard_state(data["proposal_id"])
+        # An approved intermediate step is needed to observe the next state
+        # (offline edit, specimen card, linked revision or sealed ledger).
+        if self.case in {
+            "review",
+            "derivation_audit",
+            "custom_domain_offline",
+            "cross_panel_scale_lock",
+            "rebuttal_milestone_diff",
+        }:
+            self.finalize(kind, data)
+        else:
+            self.pending = (kind, data)
+
+    def finalize(self, kind, data):
+        self.guard_state(data["proposal_id"])
+        self.review(kind, data)
+        state, _, _, gen = Study(self.root).snapshot()
+        self.approved = gen, state["locked_panels"]
+        self.guard_state()
 
     def call(self, tool, **args):
         params = dict(name="sciplot_" + tool.removeprefix("sciplot_"), arguments=args)
@@ -322,6 +421,8 @@ class Trial:
         assert not self.row["local"] or self.row["verified_reports"]
         assert self.row["attempts"] and self.row["attempts"][-1]
         verify(self.case, self.root, self.before, self.events)
+        if self.case in LIFECYCLE:
+            agent_lifecycle.artifacts(self)
 
     def execute(self, agent, count):
         start = None
@@ -329,7 +430,8 @@ class Trial:
         try:
             self.before = seed(self.root, self.worker, self.case)
             start = perf_counter()
-            if isinstance(agent, External):
+            self.count = count
+            if isinstance(agent, (External, Codex)):
                 agent.run(self, TASKS[self.case])
             else:
                 output = agent(TASKS[self.case], self.call)
@@ -340,6 +442,12 @@ class Trial:
             if start is not None:
                 elapsed = perf_counter() - start
             self.row["failure"] = format_exc(limit=5)
+        if isinstance(agent, Codex):
+            self.row["proposal_attempts"] = self.row["attempts"]
+            self.row["attempts"] = self.row.get("turn_attempts", [])
+            if len(self.row["attempts"]) < self.row.get("turns", 1):
+                self.row["attempts"].append(False)
+            self.row.pop("turn_attempts", None)
         tokens = sum(
             count(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
             for obj in self.payloads
@@ -468,6 +576,8 @@ def reference(prompt, call):
         if case == "batch_pin_queue"
         else call("study_brief")
     )
+    if case in LIFECYCLE:
+        return agent_lifecycle.reference(case, call)
     if case not in BASE_CASES:
         return advanced(case, brief, call)
     if case in ("sheets", "cycles"):
@@ -549,7 +659,25 @@ def reference(prompt, call):
     call("study_propose", kind="adjust", panel=PANEL, ops=ops)
 
 
-def run(scratch, agent=reference, *, counter=None):
+def live_case(agent, case):
+    from .tokens import encoded
+
+    with (
+        Renderer() as worker,
+        TemporaryDirectory(dir=agent.scratch) as directory,
+        patch.dict(os.environ, HOME=directory),
+    ):
+        trial = Trial(Path(directory) / "Study", worker, case)
+        row = trial.execute(agent, encoded)
+        if hasattr(trial, "trace") and trial.trace.is_file():
+            from hashlib import sha256
+
+            row["trace_sha256"] = sha256(trial.trace.read_bytes()).hexdigest()
+        (agent.scratch / (case + ".json")).write_text(json.dumps(row, ensure_ascii=False, indent=2))
+        return row
+
+
+def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     if not __debug__:
         raise RuntimeError("Agent-Bench requires enabled acceptance assertions.")
     if counter is None:
@@ -560,17 +688,34 @@ def run(scratch, agent=reference, *, counter=None):
     else:
         encoding = "custom"
     rows = []
-    with Renderer() as worker:
-        for case in TASKS:
-            with (
-                TemporaryDirectory(dir=Path(scratch).resolve()) as directory,
-                patch.dict(os.environ, HOME=directory),
-            ):
-                rows.append(Trial(Path(directory) / "Study", worker, case).execute(agent, counter))
+    if isinstance(agent, Codex):
+        selected = list(cases or TASKS)
+        if len(selected) != len(set(selected)) or not set(selected) <= TASKS.keys():
+            raise ValueError("Require distinct known case ids.")
+        agent.scratch.mkdir(parents=True, exist_ok=True)
+        if any(
+            (agent.scratch / "audit" / c).exists() or (agent.scratch / (c + ".json")).exists()
+            for c in selected
+        ):
+            raise ValueError("Use a fresh directory for each live run.")
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            rows = list(pool.map(live_case, [agent] * len(selected), selected))
+    else:
+        with Renderer() as worker:
+            for case in TASKS:
+                with (
+                    TemporaryDirectory(dir=Path(scratch).resolve()) as directory,
+                    patch.dict(os.environ, HOME=directory),
+                ):
+                    rows.append(
+                        Trial(Path(directory) / "Study", worker, case).execute(agent, counter)
+                    )
     result = report(rows)
     result["mode"] = (
         "reference"
         if agent is reference
+        else "codex"
+        if isinstance(agent, Codex)
         else "external"
         if isinstance(agent, External)
         else "injected"
@@ -578,19 +723,29 @@ def run(scratch, agent=reference, *, counter=None):
     result["client"] = {
         "reference": "scripted_reference",
         "external": "external",
+        "codex": "codex exec",
         "injected": "injected_agent",
     }[result["mode"]]
     result["token_and_latency_budget"]["base_payload_tokens"] = sum(
         row["payload_tokens"] for row in rows if row["case"] in BASE_CASES
     )
     result["token_and_latency_budget"]["encoding"] = encoding
+    if isinstance(agent, Codex):
+        result["codex_version"] = agent.version
+        result["passed"] = (
+            len(rows) == 20
+            and result["completion_rate"] >= 0.95
+            and result["first_pass_rate"] >= 0.85
+            and not any(r["unexpected_drift"] for r in rows)
+        )
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 15
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 20
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
             sum(costs[k] for k in BASE_CASES) <= 22_000
-            and sum(costs.values()) <= 40_000
+            and sum(v for k, v in costs.items() if k not in LIFECYCLE) <= 40_000
+            and sum(costs.values()) <= 52_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result
@@ -599,13 +754,29 @@ def run(scratch, agent=reference, *, counter=None):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("scratch", type=Path)
-    parser.add_argument("--mode", choices=["reference", "external"], default="reference")
+    parser.add_argument("--mode", choices=["reference", "external", "codex"], default="reference")
     parser.add_argument(
         "--agent-cmd", help="External MCP client command, parsed as argv without a shell"
     )
     parser.add_argument("--max-turns", type=int, choices=[1, 2, 3], default=3)
     parser.add_argument("--timeout", type=int, default=180, help="Seconds per external turn")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        choices=range(1, 5),
+        default=1,
+        help="Independent Codex studies in flight",
+    )
+    parser.add_argument(
+        "--case",
+        action="append",
+        choices=TASKS,
+        help="Diagnostic Codex subset. Only a full run can pass the gate.",
+    )
     args = parser.parse_args()
+    if args.mode != "codex" and (args.case or args.jobs != 1):
+        parser.error("Use --case and --jobs with --mode codex.")
+
     if (args.mode == "external") != bool(args.agent_cmd) or args.timeout <= 0:
         parser.error(
             "Use --agent-cmd only and always with --mode external, and a positive timeout."
@@ -613,8 +784,10 @@ if __name__ == "__main__":
     agent = (
         External(args.agent_cmd, args.max_turns, args.timeout)
         if args.mode == "external"
+        else Codex(args.scratch, args.max_turns, args.timeout)
+        if args.mode == "codex"
         else reference
     )
-    result = run(args.scratch, agent=agent)
+    result = run(args.scratch, agent=agent, jobs=args.jobs, cases=args.case)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     raise SystemExit(0 if result["passed"] else 1)

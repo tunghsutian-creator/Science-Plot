@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 15
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 20
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -52,6 +52,12 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert rows["batch_pin_queue"]["tools"].count("sciplot_study_propose") == 1
     assert rows["ledger_fact_check"]["facts"]["impacted"] == ["Fig2a"]
     assert result["passed"] and result["unintended_change_rate"] == 0.0
+    assert rows["arrhenius_top_axis"]["facts"]["max_relative_error"] < 1e-4
+    assert "measurements_only" in rows["xrd_reference_sticks"]["events"]
+    assert rows["cross_panel_scale_lock"]["facts"]["domain"][1] >= 54
+    assert "protected_svg" in rows["illustrator_live_link"]["events"]
+    assert rows["rebuttal_milestone_diff"]["facts"]["Foam_mean"] == [12, 15]
+    assert "rebuttal_isolated" in rows["rebuttal_milestone_diff"]["events"]
     assert not any(tmp_path.iterdir())
 
 

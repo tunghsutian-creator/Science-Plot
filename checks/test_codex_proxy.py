@@ -1,0 +1,118 @@
+"""Audit authorization independently of the model or a paid Codex account."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from benchmarks.sciplot_bench import agent_bench as bench
+from benchmarks.sciplot_bench import codex_adapter, mcp_proxy
+
+
+def rpc(name, **args):
+    return dict(
+        jsonrpc="2.0",
+        id=7,
+        method="tools/call",
+        params=dict(name="sciplot_" + name, arguments=args),
+    )
+
+
+@pytest.mark.parametrize("action", ["accept", "reject", "unlock", "lock", "context", "plate"])
+def test_reviewer_only(tmp_path, action):
+    trial = bench.Trial(tmp_path / "Study", None, "axes")
+    trial.trace = tmp_path / "trace.jsonl"
+    trial.count = len
+    trial.row["turns"] = 1
+    for call in (
+        rpc("app", action=action),
+        rpc(action),
+        rpc("app", action="derivation", **{action: "Fig1a"}),
+        rpc("study_propose", kind="adjust", request={"op": action}),
+    ):
+        reply = trial.dispatch(call, lambda msg: pytest.fail("escaped to backend"))
+        assert reply["error"]["code"] == -32602
+    rows = [json.loads(x) for x in trial.trace.read_text().splitlines()]
+    assert len(rows) == 4
+    assert rows[-1]["request"] == call and rows[-1]["response"] == reply
+    assert sum(r["request_tokens"] + r["response_tokens"] for r in rows) == sum(
+        len(mcp_proxy.compact(p)) for p in trial.payloads
+    )
+
+
+def test_schema_scope_and_non_mutating_listing(tmp_path):
+    trial = bench.Trial(tmp_path / "Study", None, "axes")
+    listing = trial.dispatch(
+        dict(id=1, jsonrpc="2.0", method="tools/list"), lambda m: bench.mcp.reply(None, None, m)
+    )
+    tools = {t["name"]: t for t in listing["result"]["tools"]}
+    assert "sciplot_study_switch" not in tools
+    assert tools["sciplot_app"]["inputSchema"]["properties"].keys() <= mcp_proxy.CARD_FIELDS
+    assert tools["sciplot_study_milestone"]["inputSchema"]["properties"]["action"]["enum"] == [
+        "list",
+        "inspect",
+    ]
+    assert (
+        "unlock"
+        in next(t for t in bench.mcp.TOOLS if t["name"] == "sciplot_app")["inputSchema"][
+            "properties"
+        ]
+    )
+    for call in (
+        rpc("study_milestone", action="create"),
+        rpc("study_brief", paper="/elsewhere"),
+        rpc("panel_recipe", source_paper="Historical", panel="A"),
+    ):
+        assert "error" in trial.dispatch(call, lambda msg: pytest.fail("escaped"))
+
+
+def test_host_boundary(tmp_path):
+    root = tmp_path / "Study"
+    argv = codex_adapter.command("codex", root, tmp_path, "request")
+    assert argv[1] == "exec" and "--skip-git-repo-check" in argv
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert argv[argv.index("--cd") + 1] == str(root) and "--ignore-user-config" in argv
+    assert {"shell_tool", "unified_exec", "apps", "plugins"} <= {
+        argv[i + 1] for i, s in enumerate(argv) if s == "--disable"
+    }
+    assert "--trust" not in argv and argv[-1] == "request"
+    bad = [
+        dict(type="item.completed", item=dict(type="command_execution")),
+        dict(type="turn.completed", usage={}),
+    ]
+    (tmp_path / "events.jsonl").write_text("\n".join(map(json.dumps, bad)))
+    with pytest.raises(ValueError, match="host action"):
+        codex_adapter.answer(tmp_path, dict(unexpected_drift=[]))
+
+
+def test_pending_only_and_unauthorized_delta(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / "Study"
+    with bench.Renderer() as worker:
+        t = bench.Trial(root, worker, "axes")
+        t.before = bench.seed(root, worker, t.case)
+        study = bench.Study(root)
+        t.live = True
+        t.approved = (study.document()[1], [])
+        t.guard_state()
+        data = t.call(
+            "study_propose",
+            kind="adjust",
+            panel="Fig1a",
+            ops=[
+                dict(target="axis:main:x", set=dict(limits=[0, 12], ticks=[0, 3, 6, 9, 12])),
+                dict(target="layer:main:a", set=dict(line_width_pt=1.7)),
+            ],
+        )
+        assert data["status"] == "pending"
+        assert study.document()[1] == t.approved[0]
+        t.finalize(*t.pending)
+        assert t.rejected and t.row["unexpected_drift"] == [
+            "layer:main:a.marks.line.style.line_width_pt"
+        ]
+        with pytest.raises(ValueError, match="Unknown proposal"):
+            t.review(*t.pending)
+        bench.handle(root, dict(op="context", lock="Fig1a"))
+        with pytest.raises(ValueError, match="Unreviewed"):
+            t.guard_state()
+    assert not Path(tmp_path / "trace.jsonl").exists()

@@ -19,13 +19,19 @@ Earlier measurements on the development Apple silicon Mac used three interleaved
 
 ## Agent-Bench
 
-All fifteen Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five more exercise these workflows.
+All twenty Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five cover evidence and cross-study workflows. The final five cover physical axes through rebuttal export.
 
 - `derivation_audit` starts with six tensile CSVs. A synthetic external script computes peak stress and records a grip slip. Registration, table inspection and the accepted bar's specimen card must agree on five included specimens, hashes and sample SD.
 - `clone_cross_study` uses an accepted dual-view recipe from Historical with new foam curves, fresh toughness statistics and the Nature single-column width.
 - `custom_domain_offline` creates a local cell rule. The reviewer moves the isolated domain directory away after acceptance and checks a later line-width edit.
-- `batch_pin_queue` reads five open pins from `study_brief.context.panel_pins` on three panels. The inspector compares all accepted declarations and datasets, including the properties on each edited target. The workbench's queue UI is a separate milestone.
+- `batch_pin_queue` reads five open pins from `study_brief.context.panel_pins` on three panels. The inspector compares all accepted declarations and datasets, including the properties on each edited target.
 - `ledger_fact_check` follows an export, a panel-name swap and a measurement refresh. The client must return the comparison percentages, error definitions, renames and affected panels it read from the ledger.
+
+- `arrhenius_top_axis` checks the native inverse temperature positions and data columns.
+- `xrd_reference_sticks` verifies two measured spectra, a separate card, two indexed peaks and the measured-only workbook.
+- `cross_panel_scale_lock` checks both shared domains and ticks before and after an independent measurement is replaced.
+- `illustrator_live_link` compares both vector files and their receipts, audits the SVG and simulates an outside edit.
+- `rebuttal_milestone_diff` checks the sealed baseline, added control, numeric differences, comparison proofs and two disjoint workbooks.
 
 ### Reference run
 
@@ -36,7 +42,17 @@ mkdir -p .tmp_verify
 PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference > .tmp_verify/reference.json
 ```
 
-The default is reference. The run must complete all fifteen tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. The expanded reference suite has a 40,000-token ceiling. Only o200k_base counts enforce these limits.
+The default is reference. The run must complete all twenty tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. The first fifteen must stay within 40,000 and the complete run within 52,000 tokens. Only o200k_base counts enforce these limits.
+
+### Live Codex run
+
+Use an authenticated local Codex CLI on PATH. Set CODEX_HOME to the authentication directory before isolating HOME. Use a new scratch directory for each run. The optional --jobs setting starts up to four independent evaluator processes. The --case filter is for diagnosis and a subset cannot pass the release gate.
+
+    PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify/live_bench --mode codex --jobs 4 --timeout 240
+
+The read-only host gets the original request, generated study instructions, the selected build's entry and authoring guides, and synthetic inputs. The user configuration, shell, web search, apps, plugins and subagents are disabled. The only MCP connection is a stdio relay to a private Unix socket. The evaluator controls the actual SciPlot MCP process, checks each pending proposal and verifies generation and locks. Tasks that depend on the accepted state have intermediate reviews within the same host turn. A rejected proposal receives study feedback. Up to three independent host turns share one temporary study.
+
+Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires at least 19 completions, 17 first passes and zero unauthorized changes. Publish a sanitized report without private paths or host output.
 
 ### External run
 

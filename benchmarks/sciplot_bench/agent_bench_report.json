@@ -1,12 +1,13 @@
 {
+  "completion_rate": 1,
   "first_pass_rate": 1,
   "mean_correction_turns": 0,
   "unintended_change_rate": 0.0,
-  "local_tasks": 8,
+  "local_tasks": 9,
   "token_and_latency_budget": {
-    "payload_tokens": 35044,
-    "median_latency_ms": 272.034,
-    "base_payload_tokens": 19748,
+    "payload_tokens": 46734,
+    "median_latency_ms": 402.466,
+    "base_payload_tokens": 19749,
     "encoding": "o200k_base"
   },
   "passed": true,
@@ -34,8 +35,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1646,
-      "latency_ms": 448.593
+      "payload_tokens": 1650,
+      "latency_ms": 637.118
     },
     {
       "case": "pin",
@@ -57,8 +58,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 2832,
-      "latency_ms": 272.034
+      "payload_tokens": 2822,
+      "latency_ms": 410.472
     },
     {
       "case": "toughness",
@@ -79,8 +80,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2788,
-      "latency_ms": 281.339
+      "payload_tokens": 2786,
+      "latency_ms": 394.46
     },
     {
       "case": "annotations",
@@ -99,8 +100,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2064,
-      "latency_ms": 295.139
+      "payload_tokens": 2056,
+      "latency_ms": 415.841
     },
     {
       "case": "review",
@@ -128,8 +129,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2273,
-      "latency_ms": 281.805
+      "payload_tokens": 2280,
+      "latency_ms": 525.718
     },
     {
       "case": "cycles",
@@ -150,8 +151,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 913,
-      "latency_ms": 122.085
+      "payload_tokens": 905,
+      "latency_ms": 185.383
     },
     {
       "case": "axes",
@@ -170,8 +171,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1333,
-      "latency_ms": 211.208
+      "payload_tokens": 1314,
+      "latency_ms": 322.334
     },
     {
       "case": "pair",
@@ -191,8 +192,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2100,
-      "latency_ms": 638.904
+      "payload_tokens": 2080,
+      "latency_ms": 939.913
     },
     {
       "case": "calibration",
@@ -212,8 +213,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1665,
-      "latency_ms": 187.671
+      "payload_tokens": 1695,
+      "latency_ms": 352.996
     },
     {
       "case": "remove",
@@ -232,8 +233,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2134,
-      "latency_ms": 132.739
+      "payload_tokens": 2161,
+      "latency_ms": 199.025
     },
     {
       "case": "derivation_audit",
@@ -259,8 +260,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3622,
-      "latency_ms": 131.923
+      "payload_tokens": 3577,
+      "latency_ms": 218.223
     },
     {
       "case": "clone_cross_study",
@@ -281,8 +282,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2897,
-      "latency_ms": 248.176
+      "payload_tokens": 2901,
+      "latency_ms": 356.976
     },
     {
       "case": "custom_domain_offline",
@@ -308,8 +309,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1814,
-      "latency_ms": 278.88
+      "payload_tokens": 1816,
+      "latency_ms": 455.001
     },
     {
       "case": "batch_pin_queue",
@@ -331,8 +332,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3173,
-      "latency_ms": 947.571
+      "payload_tokens": 3188,
+      "latency_ms": 1390.482
     },
     {
       "case": "ledger_fact_check",
@@ -372,8 +373,156 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3790,
-      "latency_ms": 5.683
+      "payload_tokens": 3823,
+      "latency_ms": 8.044
+    },
+    {
+      "case": "arrhenius_top_axis",
+      "prompt": "用 prepared/conductivity.csv 的阿伦尼乌斯电导率数据画 Fig1a，底轴保留 1000/T (K⁻¹)，用双射顶轴显示摄氏温度，标出 25、50、100、150 °C，不新增测量列。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "axis_id": "axis:main:top",
+        "ticks": 4,
+        "max_relative_error": 0.0
+      },
+      "events": [],
+      "payload_tokens": 947,
+      "latency_ms": 390.911
+    },
+    {
+      "case": "xrd_reference_sticks",
+      "prompt": "用 prepared/scan.csv 的第 2、3 列画双样品 A、B 的 Fig1a XRD 错位谱。在下方加 prepared/card.csv 的 JCPDS 参考条码轨，标为 JCPDS。在 B 实测曲线 20° 和 30° 两个峰用 peak_callout 标 (110) 和 (220)，卡片不计入实验。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "measurements_only"
+      ],
+      "payload_tokens": 1493,
+      "latency_ms": 319.371
+    },
+    {
+      "case": "cross_panel_scale_lock",
+      "prompt": "先为 Fig2a 和 Fig2b 主视图建立自动联合纵轴标度组。采纳后再用 prepared/retest.csv 的时间、信号两列（标签 Signal）通过 revise 换入 Fig2b，确认 Fig2a 一并联动，保留其数据。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 4,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "domain": [
+          -5.0,
+          60.0
+        ],
+        "ticks": [
+          0.0,
+          10,
+          20,
+          30,
+          40,
+          50,
+          60.0
+        ]
+      },
+      "events": [
+        "group_linked",
+        "linked_scale_sync"
+      ],
+      "payload_tokens": 1260,
+      "latency_ms": 1726.864
+    },
+    {
+      "case": "illustrator_live_link",
+      "prompt": "查看 Fig1a，仅将样品 A 的曲线线宽改为 1.65 pt，保持其余样式和数据。审定后由审阅者检查 Illustrator 的 PDF 和 SVG 链接更新与手改保护。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "events": [
+        "protected_svg"
+      ],
+      "payload_tokens": 1228,
+      "latency_ms": 459.686
+    },
+    {
+      "case": "rebuttal_milestone_diff",
+      "prompt": "一投已封存为 R0。用 prepared/revised.csv 和 prepared/values.csv 替换主图 Fig1a 为 Strength 均值与样本 SD 柱图（Control、Foam、新增对照 Blank）。再用 prepared/check.csv 两列时间与电压在已有回复组 Reply 新建回复图 FigR1。采纳后查整稿账本，以 Control 为基线提取相对 R0 的样品与数值变化，交审阅者导出回复包并对比主图。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_study_propose",
+        "sciplot_manuscript_ledger"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "added": "Blank",
+        "Foam_mean": [
+          12,
+          15
+        ]
+      },
+      "events": [
+        "ledger_read",
+        "main_replaced",
+        "r0_diff",
+        "rebuttal_isolated",
+        "reply_created"
+      ],
+      "payload_tokens": 6752,
+      "latency_ms": 748.25
     }
   ],
   "mode": "reference",
