@@ -17,7 +17,9 @@ def test_plate_namespace_is_independent_of_marker_serializer():
     panel = f'<svg viewBox="0 0 {w} {h}" xmlns:xlink="{plates.XLINK}"><image xlink:href="data:example"/></svg>'
     svg_markers.serialize(ET.fromstring(panel))
     xml = plates.svg(items, {"A": panel}, spec)
-    assert b"xmlns:ns0=" in xml
+    # Inline HTML only recognizes the standard XLink prefix on SVG fragments.
+    assert b'xmlns:xlink="http://www.w3.org/1999/xlink"' in xml
+    assert b'xlink:href="data:example"' in xml
     assert ET.fromstring(xml).find(".//{*}image").get(f"{{{plates.XLINK}}}href") == "data:example"
 
 

@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 import csv
 import pymupdf
 from openpyxl import load_workbook
+from sciplot_core.studio_core import svg_interop_audit
 
 from .showcase import WIDTHS, NAMES, CELLS
 
@@ -13,6 +14,7 @@ PT = 72 / 25.4
 
 def vector(stem, w, h=55):
     root = ET.parse(stem.with_suffix(".svg")).getroot()
+    svg_interop_audit.audit(root)
     assert root.get("width") == f"{w}mm" and root.get("height") == f"{h}mm"
     assert not root.findall(".//{*}image") and root.findall(".//{*}text")
     ids = [g.get("id") for g in root.iter() if g.get("id")]

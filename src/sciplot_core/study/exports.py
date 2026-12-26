@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from sciplot_core.current import public_data
 from sciplot_core.studio_core import svg_markers
+from sciplot_core.studio_core.svg_interop_audit import audit as audit_svg
 from sciplot_core.current.snapshot import read_manifest, DeliveryError
 from zipfile import ZipFile, ZIP_DEFLATED
 from io import BytesIO
@@ -111,6 +112,12 @@ def reveal(study, target, stem=None):
     raise ValueError("请选择交付或分图目录。")
 
 
+def _plate_svg(items, panels, spec):
+    raw = plates.svg(items, panels, spec)
+    audit_svg(raw)
+    return raw
+
+
 def page_export(study, req, renderer):
     """Publish one independent proof. Never touch an existing submission or its receipt."""
     state, _, doc, gen = study.snapshot()
@@ -179,7 +186,7 @@ def page_export(study, req, renderer):
             n: previews.artwork(study, renderer, doc, figures[n], receipts[n], vector=True)["svg"]
             for n in names
         }
-        data["svg"] = plates.svg(items, art, spec)
+        data["svg"] = _plate_svg(items, art, spec)
     if "pdf" in missing:
         data["pdf"] = plates.pdf(items, pdfs, spec, renderer)
     with study.locked():
@@ -368,7 +375,7 @@ class Publication:
             names = [c["panel"] for _, c in items if c["kind"] == "panel"]
             if stem + ".svg" in self.missing:
                 art = {n: self.get(self.stems[n] + ".svg") for n in names}
-                self.outputs[stem + ".svg"] = plates.svg(items, art, self.spec)
+                self.outputs[stem + ".svg"] = _plate_svg(items, art, self.spec)
             if stem + ".pdf" in self.missing or stem + ".tiff" in self.missing:
                 page = (
                     self.get(stem + ".pdf")

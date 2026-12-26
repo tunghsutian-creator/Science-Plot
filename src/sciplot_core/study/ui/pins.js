@@ -22,7 +22,8 @@ export function locatePin(svg,element,x,y,width,height){
   const {g,rect:[l,t,w,h]}=hit
   const d=g.dataset
   if(target==='panel')result.target=d.target
-  if(!d.xDomain||!d.yDomain)return result
+  // Display domains on offset or broken axes are not original measurements.
+  if(!d.xDomain||!d.yDomain||['waterfall','axis_break'].includes(d.viewType))return result
   function inverse(axis,f){
     const [a,b,scale]=d[axis+'Domain'].split(',')
     if(d[axis+'Direction']==='descending')f=1-f

@@ -85,17 +85,17 @@ def svg(items, panels, spec):
                 raise ValueError("Expected single-viewport panel artwork.")
             for el in artwork.iter():
                 el.tag = el.tag.removeprefix("{" + NS + "}")
-                # Keep the original plate prefix even when another serializer
-                # has changed ElementTree's process-wide namespace registry.
+                # Inline HTML recognizes xlink:href, but not an arbitrary XML
+                # namespace alias. Keep the spelling independent of ET's registry.
                 if f"{{{XLINK}}}href" in el.attrib:
-                    page.attrib = {"xmlns:ns0": XLINK, **page.attrib}
-                    el.attrib = {k.replace(f"{{{XLINK}}}", "ns0:"): v for k, v in el.items()}
+                    page.attrib = {"xmlns:xlink": XLINK, **page.attrib}
+                    el.attrib = {k.replace(f"{{{XLINK}}}", "xlink:"): v for k, v in el.items()}
                 if "id" in el.attrib:
                     el.set("id", label + "-" + el.get("id"))
                 for k, value in el.items():
                     if "url(#" in value:
                         el.set(k, value.replace("url(#", "url(#" + label + "-"))
-                    elif k in ("href", "ns0:href") and value.startswith("#"):
+                    elif k in ("href", "xlink:href") and value.startswith("#"):
                         el.set(k, "#" + label + "-" + value[1:])
                 if el.tag == "rect":
                     # Percentages would otherwise refer to the entire plate viewport.

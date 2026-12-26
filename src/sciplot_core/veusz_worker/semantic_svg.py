@@ -1,12 +1,14 @@
 """Replay audited native widgets at print DPI, retaining editable text and specimen identities."""
 
-from io import StringIO
+from base64 import b64decode
+from io import BytesIO, StringIO
 import re
 import xml.etree.ElementTree as ET
 
 from sciplot_core.plot_backends.figure_plan import drawing_plan
 from sciplot_core.plot_backends.figure_marks import graph_path
 from sciplot_core.studio_core.native_export_adapter import EXPORT_DPI
+from sciplot_core.studio_core.svg_interop_audit import audit
 from sciplot_core.studio_core.svg_markers import serialize
 from . import svg_clips
 
@@ -19,6 +21,17 @@ def groups(ir, names):
     for view in ir["views"]:
         for layer in view["layers"]:
             target = layer["id"]
+            if target.startswith("aux:"):
+                # Display-only connectors and value labels share the authored binding.
+                target = next(
+                    (
+                        source["id"]
+                        for source in view["layers"]
+                        if not source["id"].startswith("aux:")
+                        and source.get("binding_id") == layer["binding_id"]
+                    ),
+                    view["id"],
+                )
             raw = layer.get("sample_id") or names.get(layer["dataset_id"], layer["label"])
             slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(raw)).strip("-") or "data"
             name = "Sample-" + slug if layer.get("sample_id") else target.split(":")[-1]
@@ -132,7 +145,15 @@ def view_metadata(ir):
             "data-target": key.partition(":segment:")[0],
             "data-plot-mm": ",".join(map(str, panels[key]["plot_mm"])),
         }
-        if not ({"coordinate", "media", "axis_break", "waterfall"} & view.keys()):
+        if "media" in view:
+            attrs["data-view-type"] = "media_view"
+        elif "coordinate" in view:
+            attrs["data-view-type"] = view["coordinate"]["kind"]
+        else:
+            if "waterfall" in view:
+                attrs["data-view-type"] = "waterfall"
+            elif "axis_break" in view:
+                attrs["data-view-type"] = "axis_break"
             for axis in view["axes"]:
                 scale = scales[axis["scale_id"]]
                 dim = scale["dimension"]
@@ -222,7 +243,32 @@ def _labels(items, axis, title_lines):
         yield _label(runs)
 
 
-def _document(raw, layers, mm, *, metadata):
+def _colorbar(item, definitions, key):
+    """Represent the native one-dimensional 720 dpi colour ramp as editable stops."""
+    from PIL import Image
+
+    href = item.attrib.pop("{http://www.w3.org/1999/xlink}href")
+    with Image.open(BytesIO(b64decode(href.split(",", 1)[1]))) as image:
+        rgba = image.convert("RGBA")
+        column = rgba.crop((0, 0, 1, rgba.height))
+        if column.resize(rgba.size, Image.Resampling.NEAREST).tobytes() != rgba.tobytes():
+            raise ValueError("A colour scale must be uniform across its width.")
+        gradient = ET.SubElement(
+            definitions, "linearGradient", id=key, x1="0", y1="0", x2="0", y2="1"
+        )
+        for y in range(column.height):
+            r, g, b, a = column.getpixel((0, y))
+            stop = ET.SubElement(gradient, "stop", offset=f"{(y + 0.5) / column.height:.9g}")
+            stop.set("stop-color", f"#{r:02x}{g:02x}{b:02x}")
+            if a != 255:
+                stop.set("stop-opacity", f"{a / 255:.9g}")
+    item.tag = "rect"
+    item.attrib.pop("preserveAspectRatio", None)
+    item.set("stroke", "none")
+    item.set("fill", f"url(#{key})")
+
+
+def _document(raw, layers, mm, *, metadata, fields=()):
     source = ET.fromstring(raw)
     root = ET.Element(
         "svg",
@@ -254,11 +300,17 @@ def _document(raw, layers, mm, *, metadata):
     targets = {}
     rectangles = {f"url(#{el.get('id')})": svg_clips.rectangle(el) for el in defs}
     used = set()
+    definitions = ET.Element("defs")
+    reserved = {el.get("id") for el in defs}
     counts = {}
 
     def unique(key):
-        counts[key] = counts.get(key, 0) + 1
-        return key if counts[key] == 1 else f"{key}--{counts[key]}"
+        candidate = key
+        while candidate in reserved:
+            counts[key] = counts.get(key, 1) + 1
+            candidate = f"{key}--{counts[key]}"
+        reserved.add(candidate)
+        return candidate
 
     previous = last_owner = container = None
     for record in drawing:
@@ -293,6 +345,17 @@ def _document(raw, layers, mm, *, metadata):
                 )
                 previous = identity
             parent = targets[group]
+            if axis:
+                parent.set(
+                    "data-title-count", "1" if title_lines else parent.get("data-title-count", "0")
+                )
+            if address in fields:
+                parent.set("data-layer-type", "scalar_grid")
+            if item.tag == "image":
+                if address.startswith("guide:colorbar-"):
+                    _colorbar(item, definitions, unique("color-ramp"))
+                elif metadata.get(owner, {}).get("data-view-type") == "media_view":
+                    item.set("data-raster", "media")
             if subgroup:
                 if target is None:
                     semantic, part, attrs = subgroup
@@ -323,7 +386,6 @@ def _document(raw, layers, mm, *, metadata):
             g.attrib.update(child.attrib)
             g.remove(child)
             g.extend(list(child))
-    definitions = ET.Element("defs")
     for el in defs:
         if f"url(#{el.get('id')})" in used:
             definitions.append(el)
@@ -366,11 +428,12 @@ def export(document, ir, names, path):
         paint(helper.rootstate)
     finally:
         painter.end()
-    path.write_bytes(
-        _document(
-            output.getvalue(),
-            layers,
-            mm,
-            metadata=view_metadata(ir),
-        )
-    )
+    fields = {
+        layer["id"]
+        for view in ir["views"]
+        for layer in view["layers"]
+        if any(mark["type"] == "scalar_grid" for mark in layer["marks"])
+    }
+    vector = _document(output.getvalue(), layers, mm, metadata=view_metadata(ir), fields=fields)
+    audit(vector)
+    path.write_bytes(vector)
