@@ -129,6 +129,7 @@ def bounded(result, op, cursor, *, paper):
         "list",
         "recipe",
         "ledger",
+        "summary",
         "inspect",
         "table_inspect",
         "impact",

@@ -28,6 +28,7 @@ ALLOWED = {
     "study_register",
     "panel_recipe",
     "manuscript_ledger",
+    "statistical_summary",
     "study_milestone",
 }
 CARD_FIELDS = {"action", "paper", "panel", "target", "view_cursor"}

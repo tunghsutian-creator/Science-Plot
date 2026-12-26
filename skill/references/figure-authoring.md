@@ -20,9 +20,9 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
 
 ## 组合视图
-堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。同序分类可用多个绑定、series、宽表 y 列数组或含 Component 的 records 表（可用 components 指定顺序）。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。
-复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。需要时给 sheet、sample_id、specimen_id。
-同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层写 layers，每项指定 binding_id、mappings 和 marks。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
+堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。多视图每个组分独立绑定相同的 x 和单列 y，按堆叠顺序列出绑定 ID。仅在无 views 的顶层宽表可给 y 列数组或 series。records 表用 Component 与可选 components 顺序。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。
+复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。实测曲线和散点在绑定上显式写 sample_id，单点也要从原表或用户说明核对样品名。图层 ID、text 和 label 不登记样品。只有原始试样身份明确时再给 specimen_id，不能把点数当成独立重复数。
+同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层在 bindings 中给 source，x 和 y 列只写在 layers 各项的 mappings 中。视图级可设 x_scale、y_scale（linear 或 log）、x_label、y_label 和 limits，axes 只管轴的呈现和方向。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json
 {
   "name":"Fig2a","panel_size":"120x55",
@@ -58,7 +58,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 
 ## 二维图元与视图装饰
 - line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band、errorbar 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
-- Ashby 对比用 point 的 style.marker 取 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
+- 样式放在单个 mark 内，如 `{"binding_id":"points","mappings":{"x":0,"y":1},"marks":[{"type":"point","style":{"marker":"circle","marker_color":"#3568C0","marker_size_pt":3}}]}`。线条用 line_color，多边形用 fill_color、border_color。Ashby 对比用 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
 - 线性或双对数等值辅助线用 `{"type":"iso_line","through":[1,10],"slope":1,"text":"E/ρ = 10 GPa cm³ g⁻¹","text_position":0.68}`。也可用 p1、p2 两点取代 through 与 slope。
 - polygon 的 group_id 区分多边形，ring_id 区分外环和孔，order 排顶点。每组首环为外边界，余环为孔。单环和单组可省对应列，省略 order 时沿用行序。默认描边与填充同色，style.fill_opacity 默认 0.34，范围 0 至 0.45。
 - segment 映射 x0、y0、x1、y1。arrow 可为 none、start、end、both，head_length_mm 和 head_width_mm 是毫米。布局坐标 space=layout 无量纲。

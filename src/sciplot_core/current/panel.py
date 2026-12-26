@@ -89,7 +89,10 @@ def set_presentation(view, options):
             "label_lines",
             "minor_ticks_visible",
         }:
-            raise ValueError("Unknown axis_layout setting.")
+            raise ValueError(
+                "Unknown axis_layout setting. Put x_scale/y_scale (linear or log), "
+                "x_label/y_label and limits={x:[min,max],y:[min,max]} directly on the view."
+            )
         side = {"x": "bottom", "y": "left"}.get(key, key)
         axis = next((a for a in view["axes"] if a["side"] == side), None)
         if axis is None:

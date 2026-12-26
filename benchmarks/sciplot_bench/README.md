@@ -19,7 +19,7 @@ Earlier measurements on the development Apple silicon Mac used three interleaved
 
 ## Agent-Bench
 
-All twenty Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five cover evidence and cross-study workflows. The final five cover physical axes through rebuttal export.
+All 25 Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five cover evidence and cross-study workflows. Tasks 16–20 cover physical axes through rebuttal export. Tasks 21–25 cover visual review, composite plots and statistical reporting.
 
 - `derivation_audit` starts with six tensile CSVs. A synthetic external script computes peak stress and records a grip slip. Registration, table inspection and the accepted bar's specimen card must agree on five included specimens, hashes and sample SD.
 - `clone_cross_study` uses an accepted dual-view recipe from Historical with new foam curves, fresh toughness statistics and the Nature single-column width.
@@ -33,6 +33,14 @@ All twenty Chinese requests run against synthetic studies with a fresh HOME per 
 - `illustrator_live_link` compares both vector files and their receipts, audits the SVG and simulates an outside edit.
 - `rebuttal_milestone_diff` checks the sealed baseline, added control, numeric differences, comparison proofs and two disjoint workbooks.
 
+The five 10.0 tasks exercise the full path through native QA and publication.
+
+- `perceptual_self_check` starts with two measured traces that trigger compression and colour-vision warnings. The evaluator checks for a real 150 dpi PNG, a linked zoom over the weak peaks, both original arrays, visible strong peaks and resolved warnings.
+- `ashby_literature_map` checks 12 labelled literature points, references, leaders, an externally prepared hull, a star and a rotated constant-ratio line on log axes. The ledger and report must retain one experimental observation.
+- `operando_vertical_profile` checks the acquisition arrays, voltage on the horizontal axis, a shared time scale and coincident plot edges.
+- `composition_stacked_ribbons` requires two deliberate stages. A draft must fail the engine's 100% check at 92% without creating a proposal. That required negative control is logged separately. The next submission must use the supplied valid percentages, produce six ribbon paths and preserve the workbook values. Other errors count as failures.
+- `statistical_reporting_summary` requires the client to read the accepted report and return its digest, group sizes, excluded ID, uncertainties and test. The reviewer exports a real submission and checks every panel, the Methods and both legends against independent expectations.
+
 ### Reference run
 
 Use a development environment with tiktoken 0.14.0 and its o200k_base cache. The [reference report](agent_bench_report.json) measures deterministic MCP actions. No inference service is contacted. The Python API still accepts an injected `agent(prompt, call)` and a custom token counter for offline tests.
@@ -42,17 +50,17 @@ mkdir -p .tmp_verify
 PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference > .tmp_verify/reference.json
 ```
 
-The default is reference. The run must complete all twenty tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. The first fifteen must stay within 40,000 and the complete run within 52,000 tokens. Only o200k_base counts enforce these limits.
+The default is reference. The run must complete all 25 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20 and 65,000 for all 25, including the encoded preview. Only o200k_base counts enforce these limits.
 
 ### Live Codex run
 
 Use an authenticated local Codex CLI on PATH. Set CODEX_HOME to the authentication directory before isolating HOME. Use a new scratch directory for each run. The optional --jobs setting starts up to four independent evaluator processes. The --case filter is for diagnosis and a subset cannot pass the release gate.
 
-    PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify/live_bench --mode codex --jobs 4 --timeout 240
+    PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify/live_bench --mode codex --jobs 4 --timeout 300
 
 The read-only host gets the original request, generated study instructions, the selected build's entry and authoring guides, and synthetic inputs. The user configuration, shell, web search, apps, plugins and subagents are disabled. The only MCP connection is a stdio relay to a private Unix socket. The evaluator controls the actual SciPlot MCP process, checks each pending proposal and verifies generation and locks. Tasks that depend on the accepted state have intermediate reviews within the same host turn. A rejected proposal receives study feedback. Up to three independent host turns share one temporary study.
 
-Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires at least 19 completions, 17 first passes and zero unauthorized changes. Publish a sanitized report without private paths or host output.
+Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires at least 24 completions, 22 first passes and zero unauthorized changes. Publish a sanitized report without private paths or host output.
 
 ### External run
 

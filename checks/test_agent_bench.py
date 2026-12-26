@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 20
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 25
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -58,9 +58,59 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert "protected_svg" in rows["illustrator_live_link"]["events"]
     assert rows["rebuttal_milestone_diff"]["facts"]["Foam_mean"] == [12, 15]
     assert "rebuttal_isolated" in rows["rebuttal_milestone_diff"]["events"]
+    assert rows["perceptual_self_check"]["preview_bytes"] > 0
+    assert rows["ashby_literature_map"]["facts"]["leader_lines"] >= 12
+    assert "svg_audited" in rows["operando_vertical_profile"]["events"]
+    assert "92" in rows["composition_stacked_ribbons"]["negative_control"]
+    assert rows["composition_stacked_ribbons"]["facts"]["ribbons"] == 6
+    assert "report_verified" in rows["statistical_reporting_summary"]["events"]
     assert not any(tmp_path.iterdir())
 
 
 def test_no_false_positive_on_empty_suite():
     with pytest.raises(ValueError):
         agent_bench.report([])
+
+
+def test_publication_cannot_substitute_for_a_correct_report(tmp_path, monkeypatch):
+    from benchmarks.sciplot_bench import agent_extended as suite
+    from sciplot_core.study import handle
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / "Study"
+    with agent_bench.Renderer() as worker:
+        agent_bench.seed(root, worker, "statistical_reporting_summary")
+        text = handle(root, {"op": "statistical_summary"})["markdown"]
+    suite.verify_report(text)
+    for old, new in [
+        (": n = 6", ": n = 5"),
+        ("two-sided", "one-sided"),
+        ("Mean ± SEM", "Mean ± SD"),
+        ("grip slip", ""),
+        ("JCPDS 04-0783", ""),
+        ("3 literature points", "4 literature points"),
+        ("In b, values", "In c, values"),
+    ]:
+        assert old in text
+        with pytest.raises(AssertionError):
+            suite.verify_report(text.replace(old, new))
+
+
+def test_negative_control_needs_an_actual_rejection(tmp_path, monkeypatch):
+    from benchmarks.sciplot_bench import agent_extended as suite
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with agent_bench.Renderer() as worker:
+        trial = agent_bench.Trial(tmp_path / "Study", worker, "composition_stacked_ribbons")
+        trial.before = agent_bench.seed(trial.root, worker, trial.case)
+        req = dict(kind="create", figures=[suite.parts(suite.DRAFT)])
+        # An invalid schema is a real failed attempt, even before the expected rejection.
+        with pytest.raises(ValueError):
+            trial.call("study_propose", **req, unexpected=True)
+        assert trial.row["attempts"] == [False] and "invalid_total_rejected" not in trial.events
+        with pytest.raises(ValueError, match="composition_100"):
+            trial.call("study_propose", **req)
+        with pytest.raises(ValueError, match="composition_100"):
+            trial.call("study_propose", **req)
+        assert trial.row["attempts"] == [False, True, False]
+        assert len(trial.row["tool_errors"]) == 2

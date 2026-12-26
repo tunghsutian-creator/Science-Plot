@@ -48,6 +48,7 @@ def test_schema_scope_and_non_mutating_listing(tmp_path):
     tools = {t["name"]: t for t in listing["result"]["tools"]}
     assert "sciplot_study_switch" not in tools
     assert tools["sciplot_proposal_preview"]["annotations"]["readOnlyHint"]
+    assert tools["sciplot_statistical_summary"]["annotations"]["readOnlyHint"]
     assert tools["sciplot_app"]["inputSchema"]["properties"].keys() <= mcp_proxy.CARD_FIELDS
     assert tools["sciplot_study_milestone"]["inputSchema"]["properties"]["action"]["enum"] == [
         "list",
@@ -62,6 +63,7 @@ def test_schema_scope_and_non_mutating_listing(tmp_path):
     for call in (
         rpc("study_milestone", action="create"),
         rpc("study_brief", paper="/elsewhere"),
+        rpc("statistical_summary", paper="/elsewhere"),
         rpc("proposal_preview", proposal_id="0" * 32, paper="/elsewhere"),
         rpc("panel_recipe", source_paper="Historical", panel="A"),
     ):

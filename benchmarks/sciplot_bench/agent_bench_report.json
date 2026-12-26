@@ -5,9 +5,9 @@
   "unintended_change_rate": 0.0,
   "local_tasks": 9,
   "token_and_latency_budget": {
-    "payload_tokens": 46743,
-    "median_latency_ms": 538.773,
-    "base_payload_tokens": 19796,
+    "payload_tokens": 64205,
+    "median_latency_ms": 284.027,
+    "base_payload_tokens": 21698,
     "encoding": "o200k_base"
   },
   "passed": true,
@@ -35,8 +35,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1639,
-      "latency_ms": 1376.199
+      "payload_tokens": 1651,
+      "latency_ms": 480.322
     },
     {
       "case": "pin",
@@ -58,8 +58,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 2853,
-      "latency_ms": 594.273
+      "payload_tokens": 3135,
+      "latency_ms": 280.523
     },
     {
       "case": "toughness",
@@ -80,8 +80,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2784,
-      "latency_ms": 527.707
+      "payload_tokens": 3047,
+      "latency_ms": 256.185
     },
     {
       "case": "annotations",
@@ -100,8 +100,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2039,
-      "latency_ms": 630.949
+      "payload_tokens": 2379,
+      "latency_ms": 284.027
     },
     {
       "case": "review",
@@ -129,8 +129,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2301,
-      "latency_ms": 512.946
+      "payload_tokens": 2262,
+      "latency_ms": 342.415
     },
     {
       "case": "cycles",
@@ -151,8 +151,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 914,
-      "latency_ms": 195.043
+      "payload_tokens": 903,
+      "latency_ms": 127.192
     },
     {
       "case": "axes",
@@ -171,8 +171,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1329,
-      "latency_ms": 366.822
+      "payload_tokens": 1509,
+      "latency_ms": 210.909
     },
     {
       "case": "pair",
@@ -192,8 +192,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2092,
-      "latency_ms": 1537.563
+      "payload_tokens": 2407,
+      "latency_ms": 578.01
     },
     {
       "case": "calibration",
@@ -213,8 +213,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1692,
-      "latency_ms": 400.461
+      "payload_tokens": 2012,
+      "latency_ms": 221.985
     },
     {
       "case": "remove",
@@ -233,8 +233,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2153,
-      "latency_ms": 297.827
+      "payload_tokens": 2393,
+      "latency_ms": 125.847
     },
     {
       "case": "derivation_audit",
@@ -260,8 +260,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3592,
-      "latency_ms": 309.936
+      "payload_tokens": 3584,
+      "latency_ms": 138.842
     },
     {
       "case": "clone_cross_study",
@@ -282,8 +282,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2896,
-      "latency_ms": 451.847
+      "payload_tokens": 2885,
+      "latency_ms": 250.685
     },
     {
       "case": "custom_domain_offline",
@@ -309,8 +309,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1848,
-      "latency_ms": 549.839
+      "payload_tokens": 1806,
+      "latency_ms": 302.479
     },
     {
       "case": "batch_pin_queue",
@@ -332,8 +332,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3152,
-      "latency_ms": 2236.283
+      "payload_tokens": 3580,
+      "latency_ms": 888.394
     },
     {
       "case": "ledger_fact_check",
@@ -373,8 +373,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3771,
-      "latency_ms": 11.217
+      "payload_tokens": 3805,
+      "latency_ms": 4.835
     },
     {
       "case": "arrhenius_top_axis",
@@ -398,8 +398,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 964,
-      "latency_ms": 574.789
+      "payload_tokens": 950,
+      "latency_ms": 280.532
     },
     {
       "case": "xrd_reference_sticks",
@@ -421,8 +421,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1493,
-      "latency_ms": 351.722
+      "payload_tokens": 1487,
+      "latency_ms": 209.82
     },
     {
       "case": "cross_panel_scale_lock",
@@ -462,7 +462,7 @@
         "linked_scale_sync"
       ],
       "payload_tokens": 1255,
-      "latency_ms": 2822.378
+      "latency_ms": 1693.729
     },
     {
       "case": "illustrator_live_link",
@@ -483,8 +483,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1237,
-      "latency_ms": 765.063
+      "payload_tokens": 1392,
+      "latency_ms": 449.658
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -521,8 +521,146 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6739,
-      "latency_ms": 873.741
+      "payload_tokens": 6747,
+      "latency_ms": 726.518
+    },
+    {
+      "case": "perceptual_self_check",
+      "prompt": "查看 Fig1a 的感知提示，用 prepared/signal.csv 原序的两条实测线 A、B（第 2、3 列）整体替换此图。保留溶剂强峰，消除色盲与灰度撞色，给 0–12 s、0–6 V 的弱峰区加左上角 zoom 插图。用印刷预览自查提案，不改变测量值。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "preview_bytes": 10638,
+      "events": [
+        "compressed_dynamic_range",
+        "cvd_indistinguishable_series",
+        "off_palette_color",
+        "preview",
+        "svg_audited"
+      ],
+      "payload_tokens": 10623,
+      "latency_ms": 318.667
+    },
+    {
+      "case": "ashby_literature_map",
+      "prompt": "用 prepared/ours.csv 的本工作星标与 papers.csv 的 12 个文献点绘制 Fig1a 双对数 Ashby 图。轴域 x 0.5–10、y 0.5–100。用 Label 标点名，文献每点短引线，保留 Reference 对照列。用外部脚本从文献点得出的 hull.csv 画凸包底层。加过 (1,10)、斜率 1 的等比模量线和沿线旋转的 E/ρ = 10 文字。文献点不得计入实验 n。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "literature_points": 12,
+        "leader_lines": 12,
+        "measured": 1
+      },
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 690,
+      "latency_ms": 321.88
+    },
+    {
+      "case": "operando_vertical_profile",
+      "prompt": "把 prepared/time.csv 的充放电曲线和 map.csv 的原位衍射强度热图做成 Fig1a。左窄右宽，左图电压横读、时间纵读，右侧热图共用纵向时间轴，上下净框对齐。保留全部实测值与顺序。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 588,
+      "latency_ms": 347.03
+    },
+    {
+      "case": "composition_stacked_ribbons",
+      "prompt": "先用 prepared/draft.csv 三组分及 100% 守恒检查试提交 Fig1a，确认错误行被系统拒收。再用 prepared/final.csv 的合规百分比画堆叠柱，按表头顺序，跨柱连接丝带和自动段标。不可归一化。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "negative_control": "composition_100: A sums to 92.0%. Supply 99.85–100.15% externally. No normalization is applied.",
+      "facts": {
+        "ribbons": 6,
+        "categories": 3
+      },
+      "events": [
+        "invalid_total_rejected",
+        "svg_audited"
+      ],
+      "payload_tokens": 966,
+      "latency_ms": 384.607
+    },
+    {
+      "case": "statistical_reporting_summary",
+      "prompt": "核对已采纳整稿的统计声明，交审阅者导出正式投稿包，不改工程。以 notifications/answer 返回统计 Markdown 的 sha256、n（Fig1b 按 PA6、PA6-GF 顺序的数组）、excluded（剔除试样 ID）、errors（b、c 误差定义缩写数组）、test（b 的检验名称）。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_statistical_summary"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 0,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "sha256": "f7b52430063eaea33b1da795b2d902ff7d48b72191e400204b0a174c801e8507",
+        "n": [
+          5,
+          6
+        ],
+        "excluded": "A6",
+        "errors": [
+          "SD",
+          "SEM"
+        ],
+        "test": "Welch t-test"
+      },
+      "events": [
+        "report_verified",
+        "summary",
+        "svg_audited"
+      ],
+      "payload_tokens": 2149,
+      "latency_ms": 40.689
     }
   ],
   "mode": "reference",

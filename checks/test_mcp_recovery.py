@@ -61,3 +61,30 @@ def test_standard_deviation_repair(tmp_path):
     path.write_text(json.dumps(data))
     msg = failed(tmp_path, "study_register", **registration)
     assert "summaries[0].sd" in msg and "ddof=1" in msg and "statistics.stdev" in msg
+
+
+@pytest.mark.usefixtures("study_home")
+def test_geometry_and_column_recovery(tmp_path):
+    from sciplot_core.study import Study
+
+    study = Study(tmp_path)
+    study.init("Synthetic")
+    source = "prepared/signals.csv"
+    (tmp_path / source).write_text("X,Y,Z\n1,2,3\n2,3,5\n")
+
+    def error(bind, view):
+        figure = dict(
+            name="Fig1a",
+            bindings=dict(data=dict(source=source, **bind)),
+            views=[dict(id="main", **view)],
+        )
+        return failed(tmp_path, "study_propose", kind="create", figures=[figure])
+
+    layer = dict(binding_id="data", mappings=dict(x=0, y=1), marks=[dict(type="point")])
+    assert "marks item" in error({}, dict(layers=[dict(layer, style={})]))
+    assert "mappings" in error(dict(x=0, y=1), dict(layers=[layer]))
+    assert "x_scale" in error({}, dict(layers=[layer], axes=dict(x=dict(scale="log"))))
+    assert "one binding per series" in error(
+        dict(x=0, y=[1, 2]), dict(rule_id="ordinary_xy", bindings=["data"])
+    )
+    assert not list(study.proposals.iterdir())

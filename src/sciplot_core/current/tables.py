@@ -164,6 +164,11 @@ def number(value, row, column):
 
 
 def index_for(names, selector):
+    if isinstance(selector, list):
+        raise ValueError(
+            "Choose one named or zero-based column per channel. For multiple y columns, "
+            "use one binding per series or a top-level wide source with stack_bars and no views."
+        )
     if type(selector) is int:
         index = selector
     elif isinstance(selector, str) and selector.startswith("column:"):

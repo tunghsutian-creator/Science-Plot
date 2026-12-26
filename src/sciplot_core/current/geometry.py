@@ -11,6 +11,11 @@ from .project import digest
 
 
 def bind(key, raw, mapping, cache):
+    if isinstance(raw, dict) and raw.keys() & {"x", "y"}:
+        raise ValueError(
+            f"Move x/y from geometry binding {key} to the layer's mappings. "
+            "Keep the source and specimen metadata in the binding."
+        )
     only_keys(
         raw,
         {

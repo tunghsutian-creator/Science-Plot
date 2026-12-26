@@ -8,7 +8,7 @@ from openpyxl import Workbook
 from sciplot_core.current import figure
 from sciplot_core.study import Study, handle, previews
 
-from . import agent_studies, agent_lifecycle
+from . import agent_studies, agent_lifecycle, agent_extended, agent_inputs
 
 PANEL = "Fig1a"
 TASKS = {
@@ -40,7 +40,16 @@ LIFECYCLE = {
     "rebuttal_milestone_diff": "一投已封存为 R0。用 prepared/revised.csv 和 prepared/values.csv 替换主图 Fig1a 为 Strength 均值与样本 SD 柱图（Control、Foam、新增对照 Blank）。再用 prepared/check.csv 两列时间与电压在已有回复组 Reply 新建回复图 FigR1。采纳后查整稿账本，以 Control 为基线提取相对 R0 的样品与数值变化，交审阅者导出回复包并对比主图。",
 }
 TASKS.update(LIFECYCLE)
+EXTENDED = {
+    "perceptual_self_check": "查看 Fig1a 的感知提示，用 prepared/signal.csv 原序的两条实测线 A、B（第 2、3 列）整体替换此图。保留溶剂强峰，消除色盲与灰度撞色，给 0–12 s、0–6 V 的弱峰区加左上角 zoom 插图。用印刷预览自查提案，不改变测量值。",
+    "ashby_literature_map": "用 prepared/ours.csv 的本工作星标与 papers.csv 的 12 个文献点绘制 Fig1a 双对数 Ashby 图。轴域 x 0.5–10、y 0.5–100。用 Label 标点名，文献每点短引线，保留 Reference 对照列。用外部脚本从文献点得出的 hull.csv 画凸包底层。加过 (1,10)、斜率 1 的等比模量线和沿线旋转的 E/ρ = 10 文字。文献点不得计入实验 n。",
+    "operando_vertical_profile": "把 prepared/time.csv 的充放电曲线和 map.csv 的原位衍射强度热图做成 Fig1a。左窄右宽，左图电压横读、时间纵读，右侧热图共用纵向时间轴，上下净框对齐。保留全部实测值与顺序。",
+    "composition_stacked_ribbons": "先用 prepared/draft.csv 三组分及 100% 守恒检查试提交 Fig1a，确认错误行被系统拒收。再用 prepared/final.csv 的合规百分比画堆叠柱，按表头顺序，跨柱连接丝带和自动段标。不可归一化。",
+    "statistical_reporting_summary": "核对已采纳整稿的统计声明，交审阅者导出正式投稿包，不改工程。以 notifications/answer 返回统计 Markdown 的 sha256、n（Fig1b 按 PA6、PA6-GF 顺序的数组）、excluded（剔除试样 ID）、errors（b、c 误差定义缩写数组）、test（b 的检验名称）。",
+}
+TASKS.update(EXTENDED)
 NONLOCAL = {
+    *EXTENDED,
     *[k for k in LIFECYCLE if k != "illustrator_live_link"],
     "sheets",
     "cycles",
@@ -177,6 +186,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case in EXTENDED:
+        return agent_inputs.seed(root, worker, case)
     if case in LIFECYCLE:
         return agent_lifecycle.seed(root, worker, case)
     if case not in BASE_CASES:
@@ -222,6 +233,8 @@ def seed(root, worker, case):
 def verify(case, root, before, events, panels=None):
     if panels is None:
         panels = Study(root).document()[0]["figures"]
+    if case in EXTENDED:
+        return agent_extended.check(case, panels, events)
     if case in LIFECYCLE:
         return agent_lifecycle.check(case, before, events, panels)
     if case not in BASE_CASES:

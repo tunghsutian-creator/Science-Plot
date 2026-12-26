@@ -21,8 +21,18 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
-from . import agent_lifecycle, mcp_proxy
-from .agent_cases import BASE_CASES, LIFECYCLE, NONLOCAL, PANEL, TASKS, seed, statistics, verify
+from . import agent_lifecycle, mcp_proxy, agent_extended
+from .agent_cases import (
+    BASE_CASES,
+    EXTENDED,
+    LIFECYCLE,
+    NONLOCAL,
+    PANEL,
+    TASKS,
+    seed,
+    statistics,
+    verify,
+)
 from .agent_studies import PINS
 from .agent_external import External
 from .codex_adapter import Codex
@@ -158,7 +168,8 @@ class Trial:
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
         if (
-            self.case not in LIFECYCLE
+            self.case not in EXTENDED
+            and self.case not in LIFECYCLE
             and not self.row["local"]
             and self.case not in {"cycles", "sheets", "clone_cross_study"}
         ):
@@ -214,7 +225,7 @@ class Trial:
                     )
             else:
                 verify(self.case, self.root, self.before, self.events, doc["figures"])
-        except (AssertionError, IndexError, KeyError, ValueError):
+        except (AssertionError, IndexError, KeyError, ValueError, StopIteration):
             if self.case in LIFECYCLE:
                 return "请复查测量列、目标、分组和提交顺序，保持未授权的数据与样式。"
             if self.case == "pin":
@@ -301,7 +312,7 @@ class Trial:
         if tool == "study_propose":
             if self.live and self.pending:
                 raise ValueError("A proposal is already pending. Wait for the reviewer.")
-            if self.case == "ledger_fact_check":
+            if self.case in ("ledger_fact_check", "statistical_reporting_summary"):
                 raise ValueError("Read-only task.")
             expected = (
                 "adjust"
@@ -310,6 +321,8 @@ class Trial:
                 if self.case in ("review", "cross_panel_scale_lock")
                 else "create"
             )
+            if self.case == "perceptual_self_check":
+                expected = "replace"
             if self.case == "rebuttal_milestone_diff":
                 expected = "create" if "main_replaced" in self.events else "replace"
             if args.get("kind") != expected:
@@ -348,6 +361,9 @@ class Trial:
         result = reply.get("result", reply.get("error"))
         mcp_proxy.record(self, message_original, reply)
         if "error" in reply or result["isError"]:
+            if tool == "study_propose" and agent_extended.expected_rejection(self, args, result):
+                self.row["attempts"][-1] = True
+                return reply
             self.row.setdefault("tool_errors", []).append(
                 dict(
                     tool=tool,
@@ -360,6 +376,8 @@ class Trial:
             return reply
         data = result["structuredContent"]
         self.observe(tool, data)
+        if self.case in EXTENDED:
+            agent_extended.observe(self, tool, result)
         if tool == "study_propose":
             self.feedback = None
             if self.live:
@@ -411,6 +429,9 @@ class Trial:
         return result["structuredContent"]
 
     def finish(self, output):
+        if self.case == "statistical_reporting_summary":
+            agent_extended.verify_answer(self, output)
+            self.row["attempts"].append(True)
         if self.case == "ledger_fact_check":
             assert "ledger_read" in self.events
             verify_ledger(output)
@@ -423,6 +444,8 @@ class Trial:
         verify(self.case, self.root, self.before, self.events)
         if self.case in LIFECYCLE:
             agent_lifecycle.artifacts(self)
+        if self.case in EXTENDED:
+            agent_extended.artifacts(self)
 
     def execute(self, agent, count):
         start = None
@@ -576,6 +599,8 @@ def reference(prompt, call):
         if case == "batch_pin_queue"
         else call("study_brief")
     )
+    if case in EXTENDED:
+        return agent_extended.reference(case, call)
     if case in LIFECYCLE:
         return agent_lifecycle.reference(case, call)
     if case not in BASE_CASES:
@@ -733,19 +758,21 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = (
-            len(rows) == 20
-            and result["completion_rate"] >= 0.95
-            and result["first_pass_rate"] >= 0.85
+            len(rows) == 25
+            and result["completion_rate"] >= 0.96
+            and result["first_pass_rate"] >= 0.88
             and not any(r["unexpected_drift"] for r in rows)
         )
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 20
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 25
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
             sum(costs[k] for k in BASE_CASES) <= 22_000
-            and sum(v for k, v in costs.items() if k not in LIFECYCLE) <= 40_000
-            and sum(costs.values()) <= 52_000
+            and sum(v for k, v in costs.items() if k not in LIFECYCLE and k not in EXTENDED)
+            <= 40_000
+            and sum(v for k, v in costs.items() if k not in EXTENDED) <= 52_000
+            and sum(costs.values()) <= 65_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result

@@ -144,6 +144,10 @@ TOOLS = [
                     "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
                     "bindings + views for composition. Use id=main for the primary view, including "
                     "single categorical views, to keep stable inspection and specimen addresses. "
+                    "Each named series binds a single y column. Declare a measured sample_id on the "
+                    "binding even for a single point. Text labels do not establish identity. "
+                    "For geometry put x/y in layer "
+                    "mappings, style inside each marks item and x_scale/y_scale on the view. "
                     "For a recipe use name, clone_from, new bindings and overrides."
                 ),
             ),
@@ -479,7 +483,12 @@ def invoke(study, worker, op, args, server):
         from .statistical_report import summary
 
         data = summary(study, **args)
-        return answer(data, data["markdown"])
+        # Keep the complete Markdown in the structured result. Text-only clients
+        # get the audit, digest and open items without duplicating the manuscript.
+        body = data["markdown"]
+        audit = body.split("\n## 2.", 1)[0]
+        pending = body.rsplit("\n### ", 1)[-1]
+        return answer(data, f"{audit}\nSHA-256 {data['sha256']}\n\n### {pending}")
     if op == "ledger":
         from .manuscript_ledger import ledger
 
