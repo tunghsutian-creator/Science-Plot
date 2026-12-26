@@ -232,3 +232,25 @@ def review_answer(data):
             )
             body["invariance_report"][panel] = summary
     return summarized(data, body)
+
+
+def ledger_answer(data):
+    facts = [
+        {
+            k: r[k]
+            for k in ("panel", "sample_id", "quantity", "unit", "mean", "n", "error_definition")
+            if r.get(k) is not None
+        }
+        | {"changes": [[c["baseline_sample"], c["pct_change"]] for c in r["comparisons"]]}
+        for r in data["quantitative_facts"]
+    ]
+    return summarized(
+        data,
+        dict(
+            generation=data["generation"],
+            quantitative_facts=facts,
+            impacted_panels=sorted({r["panel"] for r in data["impacted_by_recent_updates"]}),
+            drift=data["drift"],
+            cross_panel_consistency=data["cross_panel_consistency"],
+        ),
+    )

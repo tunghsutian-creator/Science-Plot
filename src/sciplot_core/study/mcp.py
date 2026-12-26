@@ -8,7 +8,15 @@ from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
-from .mcp_results import answer, bounded, review_answer, panel_answer, table_answer, warning_summary
+from .mcp_results import (
+    ledger_answer,
+    answer,
+    bounded,
+    review_answer,
+    panel_answer,
+    table_answer,
+    warning_summary,
+)
 from .invariance import compact
 from .state import read
 from . import app_resource, Study, brief, operate, recent, previews, proposals
@@ -360,7 +368,7 @@ def invoke(study, worker, op, args, server):
     if op == "ledger":
         from .manuscript_ledger import ledger
 
-        return answer(ledger(study, **args))
+        return ledger_answer(ledger(study, **args))
     if op == "recipe":
         from . import recipes
 
@@ -448,6 +456,39 @@ def invoke(study, worker, op, args, server):
     return answer(data)
 
 
+def schema_example(name):
+    """One valid input per tool. Never guess a scientific value for a failed request."""
+    import json
+
+    samples = {
+        "study_init": dict(paper="/absolute/path/to/study", title="Study"),
+        "study_switch": dict(paper="/absolute/path/to/study"),
+        "study_brief": dict(scope="focus"),
+        "study_impact": dict(panel="Fig1a"),
+        "study_register": dict(raw=[dict(id="a", path="raw/a.csv")]),
+        "study_propose": dict(
+            kind="adjust", panel="Fig1a", patch={"layer:main:*.line_width_pt": 1.2}
+        ),
+        "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),
+        "panel_recipe": dict(panel="Fig1a"),
+        "panel_crop": dict(panel="Fig1a", box=[0, 0, 0.5, 0.5]),
+        "table_inspect": dict(source="prepared/data.csv"),
+        "manuscript_ledger": dict(baseline_sample="Control"),
+        "rules_catalog": dict(rule_id="ordinary_xy"),
+        "domain_save": dict(
+            domain=dict(
+                domain_id="lab",
+                quantities=dict(elapsed=dict(label="Elapsed", dimension="time", unit="ms")),
+                rules=dict(lab_signal=dict(x="elapsed", y="stress", marks="line")),
+            )
+        ),
+        "app": dict(paper="/absolute/path/to/study", action="view"),
+    }
+    return "Example " + json.dumps(
+        samples.get(name.removeprefix("sciplot_"), {}), separators=(",", ":")
+    )
+
+
 def call(path, worker, params, server=None):
     from sciplot_core.cli.entrypoint import _failure
 
@@ -459,12 +500,18 @@ def call(path, worker, params, server=None):
     error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
     if error:
         if name == "sciplot_study_propose" and isinstance(args, dict):
-            proposals.proposal_fields(args.get("kind"), args.get("request", args))
+            try:
+                proposals.proposal_fields(args.get("kind"), args.get("request", args))
+            except ValueError as exc:
+                raise ValueError(f"{name}: {error.message} {exc} {schema_example(name)}") from exc
             if isinstance(args.get("paper"), dict):
                 raise ValueError(
                     "Pass the study path in paper and table or sample definitions in paper_config."
                 )
-        raise ValueError(error.message)
+        field = ".".join(map(str, error.absolute_path)) or "arguments"
+        if error.validator == "required":
+            field = next(k for k in error.validator_value if k not in error.instance)
+        raise ValueError(f"{name}.{field}: {error.message} {schema_example(name)}")
     args = args.copy()
     cursor = args.pop("cursor", None)
     op = "table_inspect" if name == "sciplot_table_inspect" else name.split("_")[-1]

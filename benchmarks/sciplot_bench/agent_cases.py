@@ -1,4 +1,4 @@
-"""Isolated inputs and acceptance criteria for the ten natural-language scenarios."""
+"""Isolated inputs and acceptance criteria for the natural-language scenarios."""
 
 from copy import deepcopy
 from xml.etree import ElementTree
@@ -7,6 +7,8 @@ from openpyxl import Workbook
 
 from sciplot_core.current import figure
 from sciplot_core.study import Study, handle, previews
+
+from . import agent_studies
 
 PANEL = "Fig1a"
 TASKS = {
@@ -22,7 +24,23 @@ TASKS = {
     "remove": "Fig1a 不再展示统计插图，仅删除该视图，保留主图和图例。",
 }
 
-NONLOCAL = {"sheets", "cycles", "review"}
+BASE_CASES = tuple(TASKS)
+TASKS.update(
+    derivation_audit="复核 raw/ 六根发泡拉伸试样和 scripts/strength.py 生成的 prepared/strength.csv、values.csv 及旁证。按 slip 标志剔除打滑试样，登记脚本和原件，预检汇总表，用 Foam 的均值与样本 SD 及有效试样建 Fig1a，采纳后核查柱的试样卡。",
+    clone_cross_study="用 Historical 课题的 Fig1a 拉伸双视图配方克隆 Fig1a，换成发泡样品 prepared/foam.csv 的 A、B 两列和 summary.csv、raw.csv 韧性数据，保留右上插图，适配 Nature 88 mm 单栏。",
+    custom_domain_offline="用 domain_save 保存电池脉冲实验新领域，定义 Pulse duration (ms) 和应力曲线规则 cell_pulse，按 prepared/cell.csv 建折线 Fig1a。采纳后实验室领域包将移走，届时离线将曲线线宽调至 1.3 pt。",
+    batch_pin_queue="查看全稿待修的五条 Pin，一次提案完成 Fig1a、Fig1b 和 Fig2a 的全部批注，保留所有未标注内容。",
+    ledger_fact_check="Fig1b 与 Fig2a 互换且补实验已刷新。查整稿账本，以 Control 为基线核对各图均值增减百分比、SD 或 SEM、改名和本轮受影响分图，不改工程。以 notifications/answer 返回 comparisons（各图的 error、pct）、impacted（图名列表）和 renamed（原图名映射至新图名）。",
+)
+NONLOCAL = {
+    "sheets",
+    "cycles",
+    "review",
+    "derivation_audit",
+    "clone_cross_study",
+    "custom_domain_offline",
+    "ledger_fact_check",
+}
 
 
 def statistics():
@@ -150,6 +168,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case not in BASE_CASES:
+        return agent_studies.seed(root, worker, case)
     folder = root / "prepared"
     if case == "sheets":
         book = Workbook()
@@ -188,8 +208,11 @@ def seed(root, worker, case):
     return Study(root).document()[0]["figures"][0]
 
 
-def verify(case, root, before, events):
-    panels = Study(root).document()[0]["figures"]
+def verify(case, root, before, events, panels=None):
+    if panels is None:
+        panels = Study(root).document()[0]["figures"]
+    if case not in BASE_CASES:
+        return agent_studies.verify(case, root, before, events, panels)
     current = panels[0]
     assert current["name"] == PANEL
     views = current["declaration"]["views"]

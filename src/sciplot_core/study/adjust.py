@@ -218,7 +218,12 @@ def component(study, doc, fig, raw, pending, cache):
     placement = view.pop("placement", {})
     keys = view.get("bindings") or [entry["binding_id"] for entry in view.get("layers", [])]
     if not keys or any(key not in pending for key in keys):
-        raise ValueError("Declare each new source with add_binding before adding its view.")
+        raise ValueError(
+            f"add_view.view.bindings {keys!r}: declare each new source with add_binding first. "
+            'Example [{"op":"add_binding","id":"b","binding":{"source":"prepared/new.csv","x":0,"y":1}},'
+            '{"op":"add_view","view":{"id":"extra","rule_id":"ordinary_xy","bindings":["b"],'
+            '"placement":{"parent_view":"main","box_mm":[56,5,50,30]}}}]'
+        )
     options = {k: deepcopy(pending[k]) for k in keys}
     inputs(study, options)
     profiles = {
@@ -336,10 +341,12 @@ def apply(study, doc, base, edits, cache):
     authorized = set()
     structural = False
     steps = operations(deepcopy(edits))
-    for op in steps:
+    for step_index, op in enumerate(steps):
         action = op.get("op", "set")
         target = op.get("target", "")
         objects = addresses.catalog(ast)
+        if not isinstance(target, str):
+            raise ValueError(f'ops[{step_index}].target must be an address, e.g. "axis:main:x".')
         if action == "add_binding":
             key = view_graph._id(op["id"])
             if key in pending or key in fig["bindings"]:
@@ -431,7 +438,14 @@ def apply(study, doc, base, edits, cache):
                 and fnmatchcase(k, target)
             ]
             if not matches:
-                raise ValueError(f"Unknown target {target!r}.")
+                from difflib import get_close_matches
+
+                nearest = get_close_matches(target, objects, n=1, cutoff=0.4)
+                example = nearest[0] if nearest else next(iter(objects))
+                raise ValueError(
+                    f"Unknown target {target!r} in ops[{step_index}].target. Read sciplot_panel_inspect targets. "
+                    f'Example {{"target":"{example}"}}'
+                )
             for key in matches:
                 assign(ast, key, objects[key], op["set"])
                 authorized.add(key)

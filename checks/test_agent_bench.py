@@ -37,12 +37,20 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 10
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 15
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
         if task["local"]:
             assert task["verified_reports"] and not task["unexpected_drift"]
+    assert result["first_pass_rate"] == 1.0 and result["mean_correction_turns"] == 0
+    rows = {r["case"]: r for r in result["tasks"]}
+    assert "card" in rows["derivation_audit"]["events"]
+    assert "recipe" in rows["clone_cross_study"]["events"]
+    assert "offline" in rows["custom_domain_offline"]["events"]
+    assert rows["batch_pin_queue"]["verified_reports"] == 3
+    assert rows["batch_pin_queue"]["tools"].count("sciplot_study_propose") == 1
+    assert rows["ledger_fact_check"]["facts"]["impacted"] == ["Fig2a"]
     assert result["passed"] and result["unintended_change_rate"] == 0.0
     assert not any(tmp_path.iterdir())
 

@@ -487,6 +487,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     if req["kind"] == "adjust":
         req = deepcopy(req)
         body = req.get("request", req)
+        if "figures" in req or "figures" in body:
+            raise ValueError(
+                "kind=adjust rejects figures. Use panel with ops/patch or edits. "
+                'Example {"kind":"adjust","panel":"Fig1a","patch":{"layer:main:*.line_width_pt":1.2}}'
+            )
         if body.keys() & {"panel", "ops", "patch"}:
             if "edits" in body or "panel" not in body or len(body.keys() & {"ops", "patch"}) != 1:
                 raise ValueError("Use edits or one panel and ops/patch.")

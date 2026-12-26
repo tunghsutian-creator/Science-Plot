@@ -2,10 +2,11 @@
   "first_pass_rate": 1,
   "mean_correction_turns": 0,
   "unintended_change_rate": 0.0,
-  "local_tasks": 7,
+  "local_tasks": 8,
   "token_and_latency_budget": {
-    "payload_tokens": 56550,
-    "median_latency_ms": 297.575,
+    "payload_tokens": 34747,
+    "median_latency_ms": 376.953,
+    "base_payload_tokens": 19278,
     "encoding": "o200k_base"
   },
   "passed": true,
@@ -33,8 +34,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 2201,
-      "latency_ms": 924.656
+      "payload_tokens": 1591,
+      "latency_ms": 1109.067
     },
     {
       "case": "pin",
@@ -56,8 +57,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 11263,
-      "latency_ms": 317.139
+      "payload_tokens": 2778,
+      "latency_ms": 343.139
     },
     {
       "case": "toughness",
@@ -78,8 +79,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 9523,
-      "latency_ms": 283.218
+      "payload_tokens": 2755,
+      "latency_ms": 392.747
     },
     {
       "case": "annotations",
@@ -98,8 +99,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 5871,
-      "latency_ms": 311.932
+      "payload_tokens": 2009,
+      "latency_ms": 376.953
     },
     {
       "case": "review",
@@ -127,8 +128,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 5401,
-      "latency_ms": 375.202
+      "payload_tokens": 2229,
+      "latency_ms": 443.023
     },
     {
       "case": "cycles",
@@ -149,8 +150,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 1146,
-      "latency_ms": 135.526
+      "payload_tokens": 869,
+      "latency_ms": 164.01
     },
     {
       "case": "axes",
@@ -169,8 +170,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3367,
-      "latency_ms": 204.479
+      "payload_tokens": 1267,
+      "latency_ms": 256.314
     },
     {
       "case": "pair",
@@ -190,8 +191,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 5068,
-      "latency_ms": 945.435
+      "payload_tokens": 2048,
+      "latency_ms": 1379.449
     },
     {
       "case": "calibration",
@@ -211,8 +212,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3516,
-      "latency_ms": 201.738
+      "payload_tokens": 1633,
+      "latency_ms": 314.769
     },
     {
       "case": "remove",
@@ -231,9 +232,150 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 9194,
-      "latency_ms": 141.651
+      "payload_tokens": 2099,
+      "latency_ms": 191.819
+    },
+    {
+      "case": "derivation_audit",
+      "prompt": "复核 raw/ 六根发泡拉伸试样和 scripts/strength.py 生成的 prepared/strength.csv、values.csv 及旁证。按 slip 标志剔除打滑试样，登记脚本和原件，预检汇总表，用 Foam 的均值与样本 SD 及有效试样建 Fig1a，采纳后核查柱的试样卡。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_register",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_app"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "card",
+        "registered",
+        "strength_table"
+      ],
+      "payload_tokens": 3584,
+      "latency_ms": 216.637
+    },
+    {
+      "case": "clone_cross_study",
+      "prompt": "用 Historical 课题的 Fig1a 拉伸双视图配方克隆 Fig1a，换成发泡样品 prepared/foam.csv 的 A、B 两列和 summary.csv、raw.csv 韧性数据，保留右上插图，适配 Nature 88 mm 单栏。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_panel_recipe",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "events": [
+        "recipe"
+      ],
+      "payload_tokens": 2847,
+      "latency_ms": 424.686
+    },
+    {
+      "case": "custom_domain_offline",
+      "prompt": "用 domain_save 保存电池脉冲实验新领域，定义 Pulse duration (ms) 和应力曲线规则 cell_pulse，按 prepared/cell.csv 建折线 Fig1a。采纳后实验室领域包将移走，届时离线将曲线线宽调至 1.3 pt。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_domain_save",
+        "sciplot_table_inspect",
+        "sciplot_study_propose",
+        "sciplot_panel_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "events": [
+        "domain_saved",
+        "offline"
+      ],
+      "payload_tokens": 1777,
+      "latency_ms": 412.289
+    },
+    {
+      "case": "batch_pin_queue",
+      "prompt": "查看全稿待修的五条 Pin，一次提案完成 Fig1a、Fig1b 和 Fig2a 的全部批注，保留所有未标注内容。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 3,
+      "audited_panels": 3,
+      "local": true,
+      "completed": true,
+      "events": [
+        "five_pins",
+        "left_2mm",
+        "pin"
+      ],
+      "payload_tokens": 3511,
+      "latency_ms": 1810.572
+    },
+    {
+      "case": "ledger_fact_check",
+      "prompt": "Fig1b 与 Fig2a 互换且补实验已刷新。查整稿账本，以 Control 为基线核对各图均值增减百分比、SD 或 SEM、改名和本轮受影响分图，不改工程。以 notifications/answer 返回 comparisons（各图的 error、pct）、impacted（图名列表）和 renamed（原图名映射至新图名）。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_manuscript_ledger"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 0,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "comparisons": {
+          "Fig2a": {
+            "error": "SD",
+            "pct": 50.0
+          },
+          "Fig1b": {
+            "error": "SEM",
+            "pct": -20.0
+          }
+        },
+        "impacted": [
+          "Fig2a"
+        ],
+        "renamed": {
+          "Fig1b": "Fig2a",
+          "Fig2a": "Fig1b"
+        }
+      },
+      "events": [
+        "ledger_checked",
+        "ledger_read"
+      ],
+      "payload_tokens": 3750,
+      "latency_ms": 8.254
     }
   ],
+  "mode": "reference",
   "client": "scripted_reference"
 }

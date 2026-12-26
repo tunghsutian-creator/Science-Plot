@@ -19,19 +19,43 @@ Earlier measurements on the development Apple silicon Mac used three interleaved
 
 ## Agent-Bench
 
-Run the ten Chinese requests against disposable synthetic studies. The default client replays scripted actions through the MCP JSON-RPC dispatcher. It reads the actual tool responses, including sheet choices, Pin targets and review state. A separate synthetic reviewer checks the audited proposal files before accepting. The command requires tiktoken with the o200k_base encoding. It never connects to an inference service.
+All fifteen Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five more exercise these workflows.
+
+- `derivation_audit` starts with six tensile CSVs. A synthetic external script computes peak stress and records a grip slip. Registration, table inspection and the accepted bar's specimen card must agree on five included specimens, hashes and sample SD.
+- `clone_cross_study` uses an accepted dual-view recipe from Historical with new foam curves, fresh toughness statistics and the Nature single-column width.
+- `custom_domain_offline` creates a local cell rule. The reviewer moves the isolated domain directory away after acceptance and checks a later line-width edit.
+- `batch_pin_queue` reads five open pins from `study_brief.context.panel_pins` on three panels. The inspector compares all accepted declarations and datasets, including the properties on each edited target. The workbench's queue UI is a separate milestone.
+- `ledger_fact_check` follows an export, a panel-name swap and a measurement refresh. The client must return the comparison percentages, error definitions, renames and affected panels it read from the ledger.
+
+### Reference run
+
+Use a development environment with tiktoken 0.14.0 and its o200k_base cache. The [reference report](agent_bench_report.json) measures deterministic MCP actions. No inference service is contacted. The Python API still accepts an injected `agent(prompt, call)` and a custom token counter for offline tests.
 
 ```sh
 mkdir -p .tmp_verify
-PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify > .tmp_verify/agent.json
+PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference > .tmp_verify/reference.json
 ```
 
-The [Campaign 1 reference run](agent_bench_report.json) records workflow results. To assess a natural-language agent, call `agent_bench.run(scratch, agent=client)`. A client receives `(prompt, call)`, where `call("sciplot_study_brief")` returns structured tool output. Use the supplied callable for all requests. A rejected tool call raises ValueError and can be corrected by the client. The harness limits calls to the synthetic study. The pytest smoke run injects a length counter to stay offline. Use the command above for actual token measurements.
+The default is reference. The run must complete all fifteen tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. The expanded reference suite has a 40,000-token ceiling. Only o200k_base counts enforce these limits.
 
-- First pass counts the fraction of tasks whose first proposal passed compilation, scientific audit and native layout QA. The harness also checks final measurements and drawing properties separately.
-- Correction turns count rejected proposals per task. The two planned stages of the linked statistics review are both required.
-- Drift counts local tasks with any unexpected change across all proposals. Any drift, missing verification or incomplete task fails the command.
-- Payload tokens cover compact MCP request parameters and complete results, including structured content. Median wall time covers the task from prompt dispatch through the last tool call and simulated review. Fixture construction, final assertions and tokenization are outside the timer.
+### External run
+
+Supply a trusted local client command. Use absolute executable and script paths since its working directory is the temporary study. The runner splits the command into argv without a shell. It launches the checkout's `skill/scripts/sciplot mcp` or the build selected by `SCIPLOT_TEST_COMMAND`. The client sees the Chinese instruction in `SCIPLOT_PROMPT`, the absolute study directory in `SCIPLOT_PAPER`, and a scoped MCP connection. Each stdout line is a UTF-8 JSON-RPC request and stdin carries its reply. Send diagnostics to stderr. The client may use initialize, notifications/initialized, tools/list, ping and tools/call. Keep calls under 1 MiB each. Only the read-only derivation action of the App is exposed. Acceptance, rejection, switching studies and changing the real user profile are outside the agent protocol.
+
+```sh
+PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify \
+  --mode external --agent-cmd "/absolute/path/to/agent" --max-turns 3 --timeout 180
+```
+
+For a model CLI that takes a JSON prompt on stdin and emits one JSON object on stdout, use `--agent-cmd "$PWD/.venv/bin/python -I $PWD/benchmarks/sciplot_bench/model_client.py /absolute/path/to/model"`. The adapter supplies the request, tool schemas and observed history. Each model response contains `name` and `arguments` for the next tool call, or `answer` to finish. A direct MCP client can exit after its final call. For the ledger, send the final JSON-RPC notification `notifications/answer` with `params` containing `comparisons` keyed by panel with `error` and `pct`, `impacted` as a list of names and `renamed` as an old-to-new mapping.
+
+The runner passes a minimal environment with a disposable HOME. Arrange any required model access in the trusted client. The runner does not supply credentials, the scoring code or the expected answers. A separate process and scoped RPC bridge do not provide OS-level isolation from an untrusted executable. Use synthetic data only.
+
+A missed pin or failed native QA triggers rejection and specific feedback. The next turn starts a new client in the same temporary study with feedback appended to the prompt. Read the brief to resume. Each task has at most three turns and 128 messages per turn. External results may pass after corrections. The report distinguishes the mode and records every failed attempt.
+
+- First pass requires a completed task with no failed proposal or retry, including both planned stages of linked review. The ledger requires a correct answer.
+- Correction turns count extra external turns. Reference clients count rejected proposals. Drift counts local tasks with any unexpected change across attempts. Drift or an incomplete task fails the run.
+- Payload tokens measure compact MCP tool-call parameters and complete results including both content channels. They exclude negotiation, LLM prompt overhead and generated reasoning. Latency includes tool dispatch, review, corrections and final checks. Fixture generation and tokenization are outside the timer.
 
 ## MCP tokens
 

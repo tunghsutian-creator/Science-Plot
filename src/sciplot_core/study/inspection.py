@@ -97,7 +97,7 @@ def inspect_panel(fig, gen, pins, request):
         targets = [t for t in objects if t.startswith(prefix)]
         if not targets:
             raise ValueError(
-                f"Unknown target {target!r}. Inspect without target to list addresses."
+                f'Unknown target {target!r}. Inspect without target to list addresses. Example {{"target":"view:main"}}'
             )
     panel = Panel(fig)
     _, points = panel.observe(request.get("watch", {}))

@@ -39,9 +39,16 @@ def numeric(value):
     return type(value) in (float, int) and isfinite(value)
 
 
-def match(sid, field, value, expected):
+def match(sid, field, value, expected, *, index=None):
     if not numeric(value) or not isclose(value, expected, rel_tol=1e-6):
-        raise ValueError(f"derivation {sid} {field}: expected {expected!r}, found {value!r}.")
+        hint = ""
+        if index is not None and field in ("sd", "sem"):
+            divisor = " / math.sqrt(len(values))" if field == "sem" else ""
+            hint = (
+                f" Recompute summaries[{index}].{field} on included specimens with sample SD (ddof=1). "
+                f"Example {field} = statistics.stdev(values){divisor}"
+            )
+        raise ValueError(f"derivation {sid} {field}: expected {expected!r}, found {value!r}.{hint}")
 
 
 def groups(data):
@@ -112,7 +119,7 @@ def groups(data):
         elif key not in excluded:
             text(row, "reason")
     result = {}
-    for row in data["summaries"]:
+    for index, row in enumerate(data["summaries"]):
         sid = text(row, "sample_id")
         values = list(found.get(sid, {}).values())
         n = len(values)
@@ -123,7 +130,7 @@ def groups(data):
         sd = stdev(values)
         stats = dict(mean=mean(values), sd=sd, sem=sd / sqrt(n))
         for key, value in stats.items():
-            match(sid, key, row.get(key), value)
+            match(sid, key, row.get(key), value, index=index)
         if "error_definition" in row and row["error_definition"] not in ("SD", "SEM", "min_max"):
             raise ValueError(f"{sid}: specify SD, SEM or min_max.")
         result[sid] = dict(values=found[sid], **stats)
