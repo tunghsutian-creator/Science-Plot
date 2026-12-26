@@ -29,7 +29,7 @@ def test_snapshot_is_self_contained(identity):
 )
 def test_truncated_historical_envelope_is_rejected(header):
     with pytest.raises(
-        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 8\.1\.0\."
+        ValueError, match=r"Unsupported project version\. Recreate the study with SciPlot 9\.0\.0\."
     ):
         project.unpack(header)
 

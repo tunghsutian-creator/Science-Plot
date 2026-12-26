@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 8.1.0</h1>
+<h1 align="center">SciPlot 9.0.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF 和可追溯的 Source Data。</p>
 
@@ -93,9 +93,16 @@
 2. **在工作台审图。** 放大到 400%，用 Pin 标注图元，并排或卷帘对比修订。换图种或重做整图用 `replace`，删除分图用 `remove`，改名或交换图号用 `rename`。逐项采纳或拒绝，定稿后锁定。
 3. **拼版与投稿。** 按 30 mm 列网格或期刊指定栏宽排版。120 × 112.5 mm 跨行图与两行 55 mm 分图及 2.5 mm 行距齐平。导出分层 SVG、PDF 和 `Source Data.xlsx`。小提琴图工作表保留 116 个观测值，排除密度轮廓顶点。
 
+## 从测量到审稿回复
+
+- **物理坐标与谱图。** 用 `coupled_x` 从实测横轴换算顶轴。两个独立物理量采用上下共享横轴的分面。用 `reference_tracks` 放标准卡，用 `peak_callout` 标实测峰。参考条码不计入实验样本和源数据表。
+- **并排比较。** 用 `paper_config.scale_groups` 同步独立分图的量程与刻度，用 `color_groups` 同步色阶。重测扩大范围时一起审阅联动图。已锁定的定稿图会阻止冲突更新。
+- **印刷与置入。** 校准屏幕标尺后切到 1:1 印刷视图。在 Illustrator 选择链接置入 `figures/<分图>.svg` 或同名 PDF。每次采纳同步刷新两份文件。外部手改稿需另存，再恢复标准输出。
+- **同行评审。** 用 `sciplot_study_milestone` 封存定稿，每次投稿使用新标识。用 `sciplot_manuscript_ledger` 传入 `since_milestone="R0"` 与对照样品，核对图号与数值变化。回复图放入 `rebuttal` 组，工作台单独导出至 `exports/rebuttal/`，可附左右对照校样及独立工作簿。正式投稿工作簿不含回复图。
+
 ## 核对图上每个数字
 
-SciPlot 8.1.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 9.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
 
 - **集中返修。** 顶栏的「待改意见」按图组汇总 Pin、整图批注和驳回原因。点 Pin 在灯箱定位，点击「复制 AI 返修指令」把课题路径和 `sciplot_study_brief(scope="revision_queue")` 请求复制到剪贴板，再粘贴给 AI。只处理部分 Pin 时用 `resolve_pins` 列出 ID。采纳后归档改动分图上已审阅的意见，保留后来的批注。历史回退可恢复已归档的 Pin。
 - **衔接 Illustrator。** 分层 SVG 用连续文字保留科学标签的字体和上下标。拼版的分图在同一视口按组平移，越界笔触保留裁剪。
@@ -111,10 +118,10 @@ sciplot study . --request '{"op":"manuscript_ledger","baseline_sample":"A"}' --j
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-macos-arm64.zip`。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-9.0.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。
@@ -139,7 +146,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- **工程兼容性。** SciPlot 8 只读取当前 v4 工程。8.0.0 保存的 v4 工程可直接在 8.1.0 继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
+- **工程兼容性。** SciPlot 9 可直接打开 8.0.0 和 8.1.0 保存的 v4 工程并继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
 - 可在工作台菜单单独下载源数据表。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 

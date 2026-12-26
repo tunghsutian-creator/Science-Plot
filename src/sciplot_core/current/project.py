@@ -126,7 +126,7 @@ def referenced_scripts(figures):
 
 def unpack(blob):
     if not blob.startswith(MAGIC):
-        raise ValueError("Unsupported project version. Recreate the study with SciPlot 8.1.0.")
+        raise ValueError("Unsupported project version. Recreate the study with SciPlot 9.0.0.")
     start = len(MAGIC)
     checksum = blob[start : start + 32]
     reader = zlib.decompressobj()
