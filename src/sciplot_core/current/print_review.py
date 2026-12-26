@@ -13,7 +13,61 @@ TINT_KEYS = {
 }
 
 
+def journal_review(fig, name):
+    from sciplot_core.rendering_contract.journals import profile
+    from .figure import compile_plot
+
+    policy = profile(name)
+    ir = compile_plot(fig)
+    w, h = (ir["layout"][k] for k in ("width_mm", "height_mm"))
+    if [w, h] != policy.get("toc") and (
+        w not in policy["widths_mm"]
+        or not (policy["row_mm"][0] <= h <= policy["row_mm"][1] or h == policy["double_mm"])
+    ):
+        yield dict(
+            code="journal_canvas",
+            journal=name,
+            width_mm=w,
+            height_mm=h,
+            suggested_widths_mm=policy["widths_mm"],
+            message=f"{name}: check {w:g}×{h:g} mm against the selected column widths.",
+        )
+    low, high = policy["font_pt"]
+    for view in ir["views"]:
+        marks = [m for layer in view["layers"] for m in layer["marks"]]
+        for obj in [*view["axes"], *marks, *ir["guides"]]:
+            if not obj.get("visible", True):
+                continue
+            for k, value in obj.get("style", {}).items():
+                if k in {"font_size_pt", "tick_font_size_pt"} and not low <= value <= high:
+                    yield dict(
+                        code="journal_type",
+                        journal=name,
+                        target=obj["id"],
+                        field=k,
+                        value=value,
+                        message=f"{name}: {value:g} pt outside {low:g}–{high:g} pt.",
+                    )
+                if k in {
+                    "line_width_pt",
+                    "border_width_pt",
+                    "major_tick_width_pt",
+                    "minor_tick_width_pt",
+                } and 0 < value < policy.get("min_line_pt", 0):
+                    yield dict(
+                        code="journal_line",
+                        journal=name,
+                        target=obj["id"],
+                        field=k,
+                        value=value,
+                        message=f"{name}: {value:g} pt below minimum line width.",
+                    )
+
+
 def canvas(fig):
+    name = fig["spec"].get("journal", "house")
+    if name != "house":
+        return list(journal_review(fig, name))
     if "fixed_width_mm" not in fig:
         return []
     spec = fig["spec"]

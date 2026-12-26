@@ -17,7 +17,7 @@ from .tables import snapshot, normal
 
 
 def profiles(config):
-    only_keys(config, {"samples", "tables", "units", "theme"})
+    only_keys(config, {"samples", "tables", "units", "theme", "journal"})
     styles = config["samples"]
     if not isinstance(styles, dict) or not styles:
         raise ValueError("Declare paper sample IDs and styles.")

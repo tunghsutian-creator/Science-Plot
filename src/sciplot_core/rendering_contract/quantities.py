@@ -11,6 +11,19 @@ def catalog():
     from .composite import COMPOSITE
 
     data = json.loads(Path(__file__).with_name("rules.json").read_bytes())
+    ontology = json.loads(Path(__file__).with_name("ontology.json").read_bytes())
+    dimensions = ontology["dimensions"]
+    data.update(
+        dimensions=dimensions,
+        definitions=ontology["quantities"],
+        quantities=ontology["aliases"],
+        unit_labels=ontology["unit_labels"],
+        axis_titles=ontology["axis_titles"],
+        units={u: dim["aliases"].get(u, []) for dim in dimensions.values() for u in dim["units"]},
+        axes={},
+        label_runs={},
+    )
+    register_quantities(data, data["definitions"])
     data["rules"]["composite_plot"] = COMPOSITE
     data["multi_view"] = dict(
         marks="views",
@@ -33,6 +46,20 @@ def catalog():
     return data
 
 
+def register_quantities(data, definitions):
+    for key, item in definitions.items():
+        if item["unit"] not in data["dimensions"][item["dimension"]]["units"]:
+            raise ValueError(f"Invalid default unit for {key}.")
+        data["axes"][key] = [item[k] for k in ("label", "unit", "scale", "direction")]
+        if item.get("label_runs"):
+            data["label_runs"][key] = item["label_runs"]
+
+
+def allowed_units(key):
+    data = catalog()
+    return data["dimensions"][data["definitions"][key]["dimension"]]["units"]
+
+
 def header(value):
     match = re.fullmatch(r"(.+?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])", value)
     if match:
@@ -51,12 +78,7 @@ def header(value):
 
 @lru_cache(maxsize=1)
 def _axis_units():
-    config = catalog()
-    units = set(config["units"]) | set(config["modulus_units"]) | set(config["time_units"])
-    units.update(row[1] for row in config["axes"].values())
-    for rule in config["rules"].values():
-        units.update(rule.get("unit_defaults", {}).values())
-    return frozenset(units - {""})
+    return frozenset(catalog()["units"]) - {""}
 
 
 def canonical_unit(unit):

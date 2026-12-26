@@ -84,9 +84,33 @@ def align_cells(frames, views):
             p[i], p[i + 2] = lo, hi - lo
 
 
-def insert_children(layout, views):
+def fit_aspect(view, frame, scales):
+    """Centre the largest rectangle that satisfies the final locked scale ratio."""
+    if "aspect" not in view or scales is None:
+        return
+    if {"coordinate", "media", "axis_break"} & view.keys():
+        raise ValueError("Aspect needs an unbroken Cartesian frame.")
+    ratio = view["aspect"]
+    if ratio == "equal":
+        axes = [scales[view["layers"][0][d + "_scale"]] for d in "xy"]
+        if any(s["transform"] != "linear" for s in axes):
+            raise ValueError("Equal aspect requires linear axes.")
+        dx, dy = (s["domain"][1] - s["domain"][0] for s in axes)
+        ratio = dx / dy
+    x, y, w, h = frame["plot_mm"]
+    height = min(h, w / ratio)
+    width = height * ratio
+    if min(height, width) < 4:
+        raise InsetSizeError("Aspect leaves insufficient space for axes.")
+    frame["plot_mm"] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
+
+
+def insert_children(layout, views, scales=None):
     frames = {p["view_id"]: p for p in layout["panels"]}
     align_cells(frames, views)
+    for v in views:
+        if v["id"] in frames:
+            fit_aspect(v, frames[v["id"]], scales)
     children = {v["id"]: v for v in views if "placement" in v}
     while children:
         count = len(children)
@@ -129,6 +153,7 @@ def insert_children(layout, views):
                 panel_label_mm=None,
             )
             fit_content(view, frames[key], True)
+            fit_aspect(view, frames[key], scales)
             del children[key]
         if count == len(children):
             raise ValueError("Unresolved inset placement.")

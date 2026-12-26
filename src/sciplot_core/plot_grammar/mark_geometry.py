@@ -186,7 +186,9 @@ def mark_data_geometry(
             )
             for p in mark["parts"]
         ]
-    if kind == "polygon" or (kind == "line" and data.keys() & {"group_id", "order"}):
+    if kind == "polygon" or (
+        kind == "line" and data.keys() & {"group_id", "order", "cycle_id", "branch_id"}
+    ):
         from .vertices import paths, odd_even
 
         for _, rings in paths(data, kind == "polygon"):

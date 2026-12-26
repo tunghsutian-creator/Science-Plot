@@ -21,7 +21,12 @@ def _next_width(spec, axis_id):
     contract = spec["rendering_contract"]
     layout = spec["layout"]
     return next(
-        (w for w in candidate_widths(contract, layout["width_mm"]) if w > layout["width_mm"]), None
+        (
+            w
+            for w in candidate_widths(contract, layout["width_mm"], journal=spec.get("journal"))
+            if w > layout["width_mm"]
+        ),
+        None,
     )
 
 

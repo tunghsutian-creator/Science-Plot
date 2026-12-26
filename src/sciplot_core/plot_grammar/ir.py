@@ -91,7 +91,7 @@ def ir_schema() -> dict[str, Any]:
         "layout_qa": qa,
         "ir_hash": DIGEST,
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
-        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
+        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v4"),
         "style_provenance": {"type": "object"},
     }
     fields["display_curves"] = {

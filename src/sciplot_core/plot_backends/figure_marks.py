@@ -113,7 +113,11 @@ def mark_geometry(
         close = (xs[0], ys[0]) != (xs[-1], ys[-1])
         return [dict(xData=xs + xs[: int(close)], yData=ys + ys[: int(close)])]
     if kind in ("polygon", "segment") or (
-        kind == "line" and ("parts" in mark or layer["mappings"].keys() & {"group_id", "order"})
+        kind == "line"
+        and (
+            "parts" in mark
+            or layer["mappings"].keys() & {"group_id", "order", "cycle_id", "branch_id"}
+        )
     ):
         return vertex_settings(ir, view, layer, mark)
     if kind == "point" and mark["style"].get("marker_density") == "physical":
@@ -491,7 +495,7 @@ def mark_nodes(
 
 
 def vertex_settings(ir, view, layer, mark):
-    from sciplot_core.plot_grammar.vertices import arrows, paths
+    from sciplot_core.plot_grammar.vertices import arrows, paths, groups
 
     kind = mark["type"]
     data = coordinates(ir, layer)
@@ -503,6 +507,8 @@ def vertex_settings(ir, view, layer, mark):
     def cols(points, channel):
         return {k + channel: [p[i] for p in points] for i, k in enumerate("xy")}
 
+    cycles = data.get("cycle_id")
+    starts = [part[0][0] for _, part in groups(data)] if cycles else []
     for i, part in enumerate(mark_data_geometry(data, mark)):
         if kind == "segment":
             a, b = part.points
@@ -516,7 +522,17 @@ def vertex_settings(ir, view, layer, mark):
                     }
                 )
         elif kind == "line":
-            out.append(cols(part.points, "Data"))
+            points = cols(part.points, "Data")
+            if cycles and cycles[starts[i]] != cycles[0]:
+                options = view.get("trajectory")
+                policy = options if isinstance(options, dict) else {}
+                opacity = mark["style"].get("line_opacity", 1) * policy.get(
+                    "subsequent_opacity", 0.55
+                )
+                points["PlotLine/transparency"] = round((1 - opacity) * 100)
+                if "subsequent_style" in policy:
+                    points["PlotLine/style"] = normalize_line_style(policy["subsequent_style"])
+            out.append(points)
         else:
             geom = cols(part.points, "Pos")
             if "parts" in mark:

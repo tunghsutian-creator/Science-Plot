@@ -158,6 +158,8 @@ def draw(study, doc, gen, req, grid, paths, state):
     elif kind in ("create", "replace"):
         if kind == "replace" and "grid_target" in req:
             raise ValueError("Replace preserves group order. Use grid to change the group.")
+        if "journal" in body:
+            body.setdefault("paper", {})["journal"] = body.pop("journal")
         config = body.get("paper", {})
         for key, table in config.get("tables", {}).items():
             if isinstance(table, str):
@@ -245,7 +247,10 @@ def draw(study, doc, gen, req, grid, paths, state):
             inputs(study, step)
             for row in step.get("refresh", []):
                 paths[row["table"]] = str(Path(row["source"]).relative_to(study.root))
+        old_tracks = composer.defaults(doc)
         changes.prepare("revise", dict(steps=steps), doc, gen)
+        if old_tracks != composer.defaults(doc):
+            composer.change_journal(grid, doc, old_tracks)
     elif kind == "compose":
         return composer.compose(grid, body["group"], body["cells"], doc, tracks=body.get("tracks"))
     elif kind == "grid":
@@ -299,6 +304,7 @@ def properties(fig):
     panel = Panel(fig)
     result = {
         "panel.size": panel_size(fig),
+        "panel.journal": fig["spec"].get("journal", "house"),
         "panel.theme": style_name(fig["spec"]["rendering_contract"]),
         "panel.reference_lines": references(fig),
     }
@@ -527,7 +533,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     if req["kind"] == "replace":
         for k in affected:
             affected[k] = ["replaced", *affected[k]]
-    if req["kind"] == "replace":
+    if req["kind"] in {"replace", "revise"}:
         placed = {c["panel"] for g in grid for c in g.get("plate", []) if "panel" in c}
         for g in state["grid"]:
             for c in g.get("plate", []):

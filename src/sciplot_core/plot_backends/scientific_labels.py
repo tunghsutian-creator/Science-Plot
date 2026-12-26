@@ -69,7 +69,12 @@ def axis_text_settings(style):
         settings.update(
             {
                 f"{prefix}/font": style["font_family"],
-                f"{prefix}/size": number_unit(style["font_size_pt"], "pt"),
+                f"{prefix}/size": number_unit(
+                    style.get("tick_font_size_pt", style["font_size_pt"])
+                    if prefix == "TickLabels"
+                    else style["font_size_pt"],
+                    "pt",
+                ),
                 f"{prefix}/color": style["color"],
                 f"{prefix}/bold": style["font_weight"] == "bold",
                 f"{prefix}/offset": number_unit(style[padding], "pt"),

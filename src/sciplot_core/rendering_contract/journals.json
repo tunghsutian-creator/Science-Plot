@@ -1,0 +1,7 @@
+{
+  "house": {"widths_mm":[60,90,120,180],"single_mm":60,"tracks_mm":[30,30,30,30,30,30],"row_mm":[55,55],"double_mm":112.5,"font_pt":[5,8],"axis_pt":7,"tick_pt":7,"label_pt":8,"letter":"a"},
+  "nature": {"widths_mm":[44,58,88,120,180],"single_mm":88,"tracks_mm":[44,44,4,44,44],"row_mm":[50,55],"double_mm":112.5,"font_pt":[5,7],"axis_pt":6.5,"tick_pt":6,"label_pt":8,"letter":"a","min_line_pt":0.5},
+  "wiley": {"widths_mm":[42,84,115,174],"single_mm":84,"tracks_mm":[42,42,6,42,42],"row_mm":[50,55],"double_mm":112.5,"font_pt":[6,8],"axis_pt":7,"tick_pt":6.5,"label_pt":8,"letter":"a)"},
+  "acs": {"widths_mm":[41.25,82.5,120,177.8],"single_mm":82.5,"tracks_mm":[41.25,41.25,12.8,41.25,41.25],"row_mm":[50,55],"double_mm":112.5,"font_pt":[5.5,8],"axis_pt":7,"tick_pt":6,"label_pt":8,"letter":"A","toc":[82.5,44.5]},
+  "elsevier": {"widths_mm":[45,90,140,190],"single_mm":90,"tracks_mm":[45,45,10,45,45],"row_mm":[50,55],"double_mm":112.5,"font_pt":[6,8],"axis_pt":7,"tick_pt":6.5,"label_pt":8,"letter":"a"}
+}

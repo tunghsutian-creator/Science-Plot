@@ -97,7 +97,7 @@ def style_provenance(
         keys.update(line_width_pt="errorbar.line_width_pt", cap_fraction="box.cap_fraction")
     result = {
         key: {
-            **properties[path],
+            "value": properties[path],
             "contract_property": path,
             "contract_id": contract["contract_id"],
             "content_hash": contract["content_hash"],
@@ -108,14 +108,12 @@ def style_provenance(
     def select(
         field: str, path: str, *, index: int | None = None, translate: dict[Any, Any] | None = None
     ) -> None:
-        entry = properties[path]
-        value = entry["value"]
+        value = properties[path]
         if index is not None:
             value = value[index % len(value)]
         if translate:
             value = translate[value]
         result[field] = {
-            **entry,
             "value": value,
             "contract_property": path,
             "contract_id": contract["contract_id"],
@@ -135,9 +133,7 @@ def style_provenance(
         for channel in ("fill_color", "border_color"):
             select(channel, "palette.colors", index=series_index)
     if kind == "bar":
-        color = properties["palette.colors"]["value"][
-            series_index % len(properties["palette.colors"]["value"])
-        ]
+        color = properties["palette.colors"][series_index % len(properties["palette.colors"])]
         select("fill_color", "bar.fill_colors")
         result["fill_color"]["value"] = result["fill_color"]["value"][color]
         select("border_color", "bar.border_colors")
@@ -146,10 +142,7 @@ def style_provenance(
         result["fill_opacity"]["value"] = (100 - result["fill_opacity"]["value"]) / 100
     if kind == "axis":
         select("tick_direction", "axis.outer_ticks", translate={True: "out", False: "in"})
-        if (
-            properties["axis.x_tick_label_padding_pt"]["value"]
-            != properties["axis.y_tick_label_padding_pt"]["value"]
-        ):
+        if properties["axis.x_tick_label_padding_pt"] != properties["axis.y_tick_label_padding_pt"]:
             raise ValueError(
                 "Axis-specific padding must be represented explicitly before this contract can compile."
             )

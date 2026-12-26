@@ -28,11 +28,16 @@ def canvas_dimensions(size, binding):
     return tuple(map(float, dimensions))
 
 
-def candidate_widths(binding, minimum, fixed=None):
+def candidate_widths(binding, minimum, fixed=None, journal=None):
     from sciplot_core.rendering_contract import contract_value
 
     if fixed is not None:
         return [fixed]
+    if journal:
+        from sciplot_core.rendering_contract.journals import profile
+
+        policy = profile(journal)
+        return [float(w) for w in policy["widths_mm"] if w >= max(minimum, policy["single_mm"])]
     first, step, last = contract_value("canvas.auto_width_mm", binding)
     return [float(w) for w in range(first, last + 1, step) if w >= minimum]
 

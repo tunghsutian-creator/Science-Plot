@@ -16,53 +16,65 @@ def binding_schema(*, embedded=True) -> dict[str, Any]:
     }
 
 
+def _schema(value, key=""):
+    """Close all nested records using the shipped v4 property vocabulary."""
+    if isinstance(value, dict):
+        if key.endswith("_colors"):
+            return dict(
+                type="object",
+                minProperties=1,
+                propertyNames={"pattern": COLOR},
+                additionalProperties={"type": "string", "pattern": COLOR},
+            )
+        return dict(
+            type="object",
+            required=list(value),
+            additionalProperties=False,
+            properties={k: _schema(v, k) for k, v in value.items()},
+        )
+    if isinstance(value, list):
+        return dict(type="array", minItems=1, items=_schema(value[0], key))
+    if type(value) is bool:
+        return {"type": "boolean"}
+    if isinstance(value, str):
+        return dict(
+            type="string", minLength=1, **({"pattern": COLOR} if value.startswith("#") else {})
+        )
+    return dict(
+        type="number",
+        minimum=0,
+        **({"maximum": 1} if key.endswith(("opacity", "fraction")) else {}),
+    )
+
+
+COLOR = "^#[0-9a-fA-F]{6}$"
+
+
 def rendering_contract_schema() -> dict[str, Any]:
-    record = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["status", "value", "source_file", "source_symbol", "notes"],
-        "properties": {
-            "status": {"enum": ["specified", "unspecified", "adapter_baseline"]},
-            "value": {},
-            "source_file": {"type": "string"},
-            "source_symbol": {"type": "string"},
-            "notes": {"type": "string"},
-        },
-        "allOf": [
-            {
-                "if": {"properties": {"status": {"const": "unspecified"}}},
-                "then": {"properties": {"value": {"const": "unspecified"}}},
-                "else": {
-                    "properties": {
-                        "source_file": {"minLength": 1},
-                        "source_symbol": {"minLength": 1},
-                    }
-                },
-            }
-        ],
+    import json
+    from importlib.resources import files
+
+    def properties(name):
+        path = files(__package__).joinpath("styles", "sciplot-" + name + "-v4.json")
+        return json.loads(path.read_bytes())["properties"]
+
+    theme = _schema(properties("house-style"))
+    for k in ("box.fill_colors", "box.border_colors"):
+        theme["properties"][k] = _schema({}, k)
+    fields = {
+        "kind": {"const": "sciplot_visual_theme_v4"},
+        "schema_version": {"const": 4},
+        **binding_schema(embedded=False)["properties"],
+        "properties": {"type": "object"},
     }
-    return {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "additionalProperties": False,
-        "required": [
-            "kind",
-            "schema_version",
-            "contract_id",
-            "authority",
-            "properties",
-            "content_hash",
-        ],
-        "properties": {
-            "kind": {"const": "sciplot_rendering_style_contract"},
-            "schema_version": {"const": 1},
-            **binding_schema(embedded=False)["properties"],
-            "authority": {
-                "enum": [
-                    "new_composition_policy",
-                    "current_rendering_policy",
-                ]
-            },
-            "properties": {"type": "object", "minProperties": 1, "additionalProperties": record},
+    return dict(
+        type="object",
+        required=list(fields),
+        additionalProperties=False,
+        properties=fields,
+        **{
+            "if": {"properties": {"contract_id": {"const": "sciplot-figure-composition-v4"}}},
+            "then": {"properties": {"properties": _schema(properties("figure-composition"))}},
+            "else": {"properties": {"properties": theme}},
         },
-    }
+    )

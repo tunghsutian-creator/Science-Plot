@@ -233,7 +233,7 @@ def fit(fig, *, auto_columns=False):
             if color is None:
                 color = resolved_style_defaults("line", i, binding=contract)["line_color"]
             layer["style"]["band"] = {"fill_color": color}
-    widths = candidate_widths(contract, fig["min_width"], fixed)
+    widths = candidate_widths(contract, fig["min_width"], fixed, spec.get("journal"))
     prepared, data = drawing(fig, fitting=True)
     fitted, attempts, warnings = fit_figure_width(prepared, data, widths, auto_columns=auto_columns)
     if fitted is None:

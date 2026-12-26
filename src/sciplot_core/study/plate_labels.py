@@ -11,15 +11,26 @@ PT = 72 / 25.4
 
 def style(doc):
     binding = doc["figures"][0]["spec"]["rendering_contract"] if doc["figures"] else None
-    size = contract_value("font.size_pt", binding) + 1
+    from sciplot_core.rendering_contract.journals import profile
+    from .composer import defaults
+
+    policy = profile(doc.get("paper", {}).get("journal", "house"))
+    size = policy["label_pt"]
     return dict(
         family=contract_value("font.family", binding),
         size=size,
+        letter=policy["letter"],
+        **defaults(doc),
         left=size * 0.4,
         baseline=size,
         gutter_baseline=(size * 0.72 - ROW_GAP_MM * PT) / 2,
         gap_mm=ROW_GAP_MM,
     )
+
+
+def format_label(letter, spec):
+    pattern = spec.get("letter", "a")
+    return letter.upper() if pattern == "A" else pattern.replace("a", letter)
 
 
 def position(spec, x, y):

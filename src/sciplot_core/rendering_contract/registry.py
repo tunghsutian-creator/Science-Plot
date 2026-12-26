@@ -11,8 +11,8 @@ from typing import Any
 
 from .schema import binding_schema, rendering_contract_schema
 
-HOUSE_ID = "sciplot-house-style-v3"
-COMPOSITION_CONTRACT_ID = "sciplot-figure-composition-v2"
+HOUSE_ID = "sciplot-house-style-v4"
+COMPOSITION_CONTRACT_ID = "sciplot-figure-composition-v4"
 
 
 def content_hash(value: dict[str, Any]) -> str:
@@ -24,16 +24,16 @@ def content_hash(value: dict[str, Any]) -> str:
     ).hexdigest()
 
 
-CUSTOM_ID = "sciplot-custom-v2"
+CUSTOM_ID = "sciplot-custom-v4"
 PRESETS = {
-    "sciplot-enclosed-v2": "02a72b97a554fac9992141134b062a3534248e45ce581bf8e40fe0fe945bea5a",
-    "sciplot-minimal-v2": "9b44253184b9e9f64bda358fe850d0856cd0808ff52fc23fb8e22f2c1129edd8",
+    "sciplot-enclosed-v4": "dfffca5a24d848b0ecbcbabc8b546d158289b2d00dc70d4a7d41b41228f032a9",
+    "sciplot-minimal-v4": "cd67c643e4b505f8ddb0f3e8b31b77e136483e7a1b7f5550ed4f433309a98f97",
 }
 HOUSE_CONTRACT_IDS = (HOUSE_ID, *PRESETS, CUSTOM_ID)
 _DIGESTS = {
-    HOUSE_ID: "5b83c0ee11475d5ba779848bdac29d17dc2cc540122a4726e15aa916e2c75d7d",
+    HOUSE_ID: "6d59a852c71b57cdefc9d9938fb84c9f778e64bec62d9444a54b672e7f99c3c3",
     **PRESETS,
-    COMPOSITION_CONTRACT_ID: "4f3346dd802dc6677ab9056d895b2ba0789330de0b5d42cdb6b29b37117aae36",
+    COMPOSITION_CONTRACT_ID: "b9ae370f7ddef6f2e3cc45be00c4beff712088042e0f358cb512be5cf1866550",
 }
 
 
@@ -101,12 +101,7 @@ def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
 
 
 def _value(contract, key):
-    entry = contract["properties"][key]
-    if entry["status"] == "unspecified":
-        raise ValueError(
-            f"Rendering contract does not specify {key}; provide an explicit override."
-        )
-    return deepcopy(entry["value"])
+    return deepcopy(contract["properties"][key])
 
 
 def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:

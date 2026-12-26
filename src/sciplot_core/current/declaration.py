@@ -88,6 +88,27 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
         guides["legend"] = req.pop("shared_legend")
     row = 0
     for view in req["views"]:
+        rule = (
+            rule_for(view["rule_id"])[1]
+            if view.get("rule_id") and view["rule_id"] not in ("geometry", "media")
+            else {}
+        )
+        for field in ("aspect", "trajectory"):
+            if field in rule:
+                view.setdefault(field, rule[field])
+        for entry in view.get("layers", []):
+            if "mappings" in entry:
+                mapping = entry["mappings"]
+                for channel in ("cycle", "branch"):
+                    if channel in mapping:
+                        if channel + "_id" in mapping:
+                            raise ValueError(f"Declare {channel} only once.")
+                        mapping[channel + "_id"] = mapping.pop(channel)
+                if "marks" not in entry:
+                    binding = req["bindings"][entry["binding_id"]]
+                    if binding.keys() & mapping.keys():
+                        raise ValueError("Supply mappings only once.")
+                    binding.update(entry.pop("mappings"))
         pos = view.setdefault("placement", {})
         if "parent_view" not in pos:
             pos.setdefault("kind", "root")
@@ -182,6 +203,8 @@ def bind_declaration(fig, definition=None):
         layout=deepcopy(spec["layout"]),
         theme=deepcopy(spec["theme"]),
     )
+    if "journal" in spec:
+        result["journal"] = spec["journal"]
     for view in views:
         for field in color_fields(view):
             key = "colorbar-" + view["id"]
@@ -253,6 +276,7 @@ def compile_declaration(declaration: PanelDeclaration, frozen_datasets, contract
         annotations=[],
         layout=dict(ast["layout"], width_mm=width, height_mm=height),
         theme=ast["theme"],
+        **({"journal": ast["journal"]} if "journal" in ast else {}),
         publication_spacing=True,
         axis_layout_policy="decorated_secondary_sides_v1",
     )

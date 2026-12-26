@@ -87,10 +87,19 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
     validator = review or Review(figures, discover=False)
     cache, added = {}, []
     tables = {}
-    if "paper" in request and set(request["paper"]) == {"theme"}:
+    if "paper" in request and "journal" in request["paper"]:
+        from sciplot_core.rendering_contract.journals import profile
+
+        name = request["paper"]["journal"]
+        profile(name)
+        if doc["figures"] and name != doc.get("paper", {}).get("journal", "house"):
+            raise ValueError("Switch the whole paper with revise.")
+    if "paper" in request and set(request["paper"]) <= {"theme", "journal"}:
         if doc["figures"]:
             raise ValueError("Switch the whole paper with revise.")
-        doc["paper"] = dict(theme=canonical(request["paper"]["theme"]), samples={}, units={})
+        doc.setdefault("paper", dict(samples={}, units={}))
+        if "theme" in request["paper"]:
+            doc["paper"]["theme"] = canonical(request["paper"]["theme"])
     elif "paper" in request:
         config = request["paper"]
         if "paper" in doc:
@@ -117,6 +126,8 @@ def assemble(doc, request, figures, origin=None, review=None, *, verified=None, 
         cache["paper_tables"] = tables
         tables = register(doc, tables, cache, verified=verified)
 
+    if "journal" in request.get("paper", {}):
+        doc["paper"]["journal"] = request["paper"]["journal"]
     for number, definition in enumerate(figures, 1):
         validator.start(number, definition)
         try:

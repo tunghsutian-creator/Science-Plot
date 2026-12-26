@@ -22,6 +22,20 @@ def _same(actual: Any, expected: Any) -> bool:
     return bool(actual == expected)
 
 
+def check_aspect(view, scales, width, height):
+    ratio = view["aspect"]
+    if ratio == "equal":
+        dx, dy = (
+            abs(b - a) for a, b in (scales[view["layers"][0][d + "_scale"]]["domain"] for d in "xy")
+        )
+        error = abs(width / dx - height / dy)
+    else:
+        error = abs(width / height - ratio)
+    if min(width, height) <= 0 or not error < 1e-4:
+        raise ValueError(f"Native equal_aspect mismatch for {view['id']}: {error}.")
+    return dict(view_id=view["id"], aspect=ratio, width_mm=width, height_mm=height, error=error)
+
+
 def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     from sciplot_core.foundation.json_hashing import canonical_json_sha256 as content_hash
 
@@ -67,6 +81,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
     scale_records = {item["id"]: item for item in ir["scales"]}
     layers = []
     assets = []
+    aspects = []
     for view in ir["views"]:
         if view.get("media"):
             from .media import audit
@@ -92,6 +107,25 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                 for key, value in expected_axis.items()
             ):
                 raise ValueError(f"Managed Figure scale {scale_id} has changed native mapping.")
+        if "aspect" in view:
+
+            def margin(side, graph=graph):
+                value = graph.settings.get(side + "Margin").get()
+                if not value.endswith("mm"):
+                    raise ValueError("Expected native millimetre margins.")
+                return float(value[:-2])
+
+            bleed = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"]).get(
+                "bleed_mm", 0
+            )
+            aspects.append(
+                check_aspect(
+                    view,
+                    scale_records,
+                    ir["layout"]["width_mm"] - margin("left") - margin("right") - 2 * bleed,
+                    ir["layout"]["height_mm"] - margin("top") - margin("bottom") - 2 * bleed,
+                )
+            )
         for layer in view["layers"]:
             marks = []
             for mark in layer["marks"]:
@@ -130,6 +164,8 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                 if mark["type"] in {"polygon", "segment", "text"} or layer["mappings"].keys() & {
                     "order",
                     "group_id",
+                    "cycle_id",
+                    "branch_id",
                 }:
                     _check_primitives(ir, view, layer, mark, loaded, base_path)
                 actual_nodes = [
@@ -197,6 +233,7 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         "ir_hash": ir["ir_hash"],
         "datasets": datasets,
         **({"media": assets} if assets else {}),
+        **({"equal_aspect": aspects} if aspects else {}),
         "layers": layers,
         "scales": list(scale_records.values()),
         "view_ids": [view["id"] for view in ir["views"]],
@@ -266,6 +303,12 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
     groups = {}
     for i in range(len(rows)):
         group = data["group_id"][i] if "group_id" in data else 0
+        if data.keys() & {"cycle_id", "branch_id"}:
+            if i == 0 or any(
+                data[k][i] != data[k][i - 1] for k in ("cycle_id", "branch_id") if k in data
+            ):
+                start = i
+            group = start
         ring = data["ring_id"][i] if "ring_id" in data else 0
         groups.setdefault(group, {}).setdefault(ring, []).append(i)
     cursor = 0

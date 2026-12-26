@@ -66,6 +66,8 @@ def bind(key, raw, mapping, cache):
             "x_end",
             "y_end",
             "group_id",
+            "cycle_id",
+            "branch_id",
             "ring_id",
             "order",
             "text",
@@ -94,7 +96,7 @@ def bind(key, raw, mapping, cache):
             unit = canonical_unit(declared)
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
-        if role in ("group_id", "ring_id", "text"):
+        if role in ("group_id", "ring_id", "text", "cycle_id", "branch_id"):
             items = [
                 str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
             ]

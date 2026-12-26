@@ -62,6 +62,6 @@ include = ["sciplot_core*"]
 [tool.setuptools.package-data]
 sciplot_core = [
   "study/ui/*",
-  "rendering_contract/rules.json",
+  "rendering_contract/*.json",
   "rendering_contract/styles/*.json",
 ]

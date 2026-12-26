@@ -26,6 +26,12 @@ def mark_mappings_match(layer: dict[str, Any]) -> bool:
         return layer["role"] == "media" and not kinds and channels == {"x", "y"}
     if kinds == {"segment"}:
         return channels - {"group_id"} == {"x", "y", "x_end", "y_end"}
+    if channels & {"cycle_id", "branch_id"}:
+        return (
+            "line" in kinds
+            and kinds <= {"line", "point"}
+            and channels - {"cycle_id", "branch_id"} == {"x", "y"}
+        )
     if kinds <= {"line", "polygon", "point", "text"}:
         return channels - {"group_id", "order"} - (
             {"ring_id"} if "polygon" in kinds else set()
@@ -578,7 +584,7 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                     "/views/layers/mappings",
                 )
                 column = dataset["columns"][column_id]
-                if channel in {"z", "order", "group_id", "ring_id"}:
+                if channel in {"z", "order", "group_id", "ring_id", "branch_id", "cycle_id"}:
                     continue  # The physical color scale uses the bound Z column's own unit.
                 dimension = "x" if channel in {"x", "x_end"} else "y"
                 scale = scales[layer[dimension + "_scale"]]

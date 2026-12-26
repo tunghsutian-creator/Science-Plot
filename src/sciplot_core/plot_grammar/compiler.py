@@ -291,7 +291,7 @@ def _panel_label_style(view, resolver, result):
         ("font_size_pt", "panel_label.font_size_pt"),
     ):
         if trace[field]["source"] == "RenderingStyleContract":
-            entry = deepcopy(contract["properties"][property_key])
+            entry = dict(value=deepcopy(contract["properties"][property_key]))
             result["panel_label_style"][field] = entry["value"]
             trace[field] = {
                 **entry,
@@ -325,7 +325,15 @@ def _project_views(spec, scales, scopes, resolver):
             **({"media": view["media"]} if "media" in view else {}),
             **{
                 k: view[k]
-                for k in ("decorations", "waterfall", "contour", "closed_lines", "highlights")
+                for k in (
+                    "decorations",
+                    "waterfall",
+                    "contour",
+                    "closed_lines",
+                    "highlights",
+                    "aspect",
+                    "trajectory",
+                )
                 if k in view
             },
             **({"coordinate": view["coordinate"]} if "coordinate" in view else {}),
@@ -654,7 +662,7 @@ def _compile_projected(
         panel_margins_mm=panel_margins,
         secondary_axis_policy=spec.get("axis_layout_policy"),
     )
-    insert_children(layout, spec["views"])
+    insert_children(layout, spec["views"], scales)
     if side_key:
         layout["figure_guide_bounds_mm"] = side_key
     _limit_mark_widths(views, layout, scales, frame, resolver)

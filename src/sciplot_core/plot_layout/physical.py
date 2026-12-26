@@ -52,7 +52,7 @@ def projection(spec, properties, *, view, plot_size=None):
         return None
 
     def value(name):
-        return properties[name]["value"]
+        return properties[name]
 
     frame = value("layout.frame")
     from sciplot_core.plot_grammar.house import resolved_layout_input
@@ -69,6 +69,9 @@ def projection(spec, properties, *, view, plot_size=None):
     h = layout["height_mm"] - margins["top"] - margins["bottom"]
     if plot_size:
         w, h = plot_size
+    if "aspect" in view and view["aspect"] != "equal":
+        h = min(h, w / view["aspect"])
+        w = h * view["aspect"]
     x, y = (
         next(s["quantity"] for s in spec["scales"] if s["id"] == first[d + "_scale"]) for d in "xy"
     )
@@ -318,3 +321,46 @@ def scale_budgets(spec, properties):
                 a, b = budgets[key][dim], size[dim]
                 budgets[key][dim] = (min(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]))
     return budgets
+
+
+def couple_axes(spec, budgets, ticks, geometries):
+    """Expand automatic scales symmetrically. Shared or locked scales keep their domains."""
+    from collections import Counter
+    from sciplot_core.plot_grammar.domain_values import linear_ticks
+    from sciplot_core.plot_grammar.mark_geometry import extent_values
+
+    scales = {s["id"]: s for s in spec["scales"]}
+    counts = Counter(a["scale_id"] for v in spec["views"] for a in v["axes"])
+    for view in spec["views"]:
+        if view.get("aspect") != "equal":
+            continue
+        axes = []
+        for dim in "xy":
+            ids = {layer[dim + "_scale"] for layer in view["layers"]}
+            if len(ids) != 1:
+                raise ValueError("Equal aspect needs a single pair of axes.")
+            s = scales[ids.pop()]
+            if s["transform"] != "linear":
+                raise ValueError("Equal aspect requires linear axes.")
+            low, high = s["domain"]
+            if any(
+                not low <= v <= high
+                for layer in view["layers"]
+                if layer.get("visible", True)
+                for v in extent_values(geometries[layer["id"]], dim)
+            ):
+                raise ValueError("Equal aspect limits exclude measurements.")
+            axes.append(s)
+        if any(s["id"] not in budgets for s in axes):
+            continue
+        w, h = (budgets[s["id"]][s["dimension"]][0] for s in axes)
+        dx, dy = (s["domain"][1] - s["domain"][0] for s in axes)
+        scale, span = (axes[0], dy * w / h) if w / dx > h / dy else (axes[1], dx * h / w)
+        if counts[scale["id"]] > 1 or any(
+            scale["domain_rule"][k]["mode"] == "fixed" for k in ("minimum", "maximum")
+        ):
+            continue
+        lo, hi = scale["domain"]
+        gap = max(0, (span - (hi - lo)) / 2)
+        scale["domain"] = [lo - gap, hi + gap]
+        ticks[scale["id"]] = linear_ticks(scale["domain"])

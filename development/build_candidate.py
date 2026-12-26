@@ -15,10 +15,10 @@ ignore_generated = shutil.ignore_patterns(*GENERATED)
 STYLE_DIR = Path("sciplot_core/rendering_contract/styles")
 STYLE_FILES = frozenset(
     {
-        "sciplot-house-style-v3.json",
-        "sciplot-enclosed-v2.json",
-        "sciplot-minimal-v2.json",
-        "sciplot-figure-composition-v2.json",
+        "sciplot-house-style-v4.json",
+        "sciplot-enclosed-v4.json",
+        "sciplot-minimal-v4.json",
+        "sciplot-figure-composition-v4.json",
     }
 )
 
@@ -52,7 +52,9 @@ def build():
             members = set(bundle.namelist())
             required = {
                 "sciplot_core/rendering_contract/rules.json",
-                "sciplot_core/rendering_contract/styles/sciplot-house-style-v3.json",
+                "sciplot_core/rendering_contract/ontology.json",
+                "sciplot_core/rendering_contract/journals.json",
+                "sciplot_core/rendering_contract/styles/sciplot-house-style-v4.json",
                 "sciplot_core/cli/__main__.py",
             }
             styles = STYLE_DIR.as_posix() + "/"

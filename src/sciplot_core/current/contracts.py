@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 from sciplot_core.rendering_contract.quantities import (
+    allowed_units,
     canonical_unit,
     catalog,
     normalize_label,
@@ -177,9 +178,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         label, default, *defaults = catalog()["axes"][chosen]
     default = rule.get("unit_defaults", {}).get(chosen, default)
     unit = measurement_unit(name, column, declared, observed, None if custom else default)
-    accepted = catalog()["modulus_units"] if default in catalog()["modulus_units"] else [default]
-    if chosen == "time" and rule["x"] == "time":
-        accepted = catalog()["time_units"]
+    accepted = [] if custom else allowed_units(chosen)
     if not custom and unit not in accepted:
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."

@@ -138,6 +138,7 @@ def style_schema(kind: str, *, resolved: bool = False) -> dict[str, Any]:
             "minor_tick_length_pt": NONNEGATIVE,
             "label_padding_pt": NONNEGATIVE,
             "tick_label_padding_pt": NONNEGATIVE,
+            "tick_font_size_pt": POSITIVE,
             "minor_tick_count": {"type": "integer", "minimum": 0},
         },
         "legend": {

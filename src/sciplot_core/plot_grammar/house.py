@@ -32,7 +32,7 @@ class StyleResolver:
         if self.binding is not None:
             self.snapshot = require_binding(self.binding)
             self.trace["rendering:algorithm_binding"] = {
-                "algorithm_id": self.snapshot["properties"]["axis.log_minor_algorithm"]["value"],
+                "algorithm_id": self.snapshot["properties"]["axis.log_minor_algorithm"],
                 "rendering_contract": self.binding,
                 "source": "current house minor-tick contract",
             }
@@ -187,7 +187,7 @@ def axis_flow(
             contract_value("axis.log_minor_tick_count", resolver.binding)
         )
         trace.update(
-            resolver.snapshot["properties"]["axis.log_minor_tick_count"],
+            value=resolver.snapshot["properties"]["axis.log_minor_tick_count"],
             contract_property="axis.log_minor_tick_count",
         )
     resolver.trace[axis["id"] + ":tick_policy"] = {

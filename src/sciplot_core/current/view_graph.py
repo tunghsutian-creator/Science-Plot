@@ -539,7 +539,9 @@ def bind_views(req, doc, cache):
             if parent is not None and parent not in views:
                 continue
             extensions = {
-                k: item.pop(k) for k in ("waterfall", "decorations", "closed_lines") if k in item
+                k: item.pop(k)
+                for k in ("waterfall", "decorations", "closed_lines", "aspect", "trajectory")
+                if k in item
             }
             if "zoom" in item:
                 only_keys(item, {"id", "zoom", "placement", "axis_layout", "container", "ticks"})
@@ -595,6 +597,12 @@ def bind_views(req, doc, cache):
                 view = sole_view(part["spec"])
                 _window(part["spec"]["scales"], item.get("limits", {}))
             view.update(deepcopy(extensions))
+            if any(
+                layer["mappings"].keys() & {"cycle_id", "branch_id"} for layer in view["layers"]
+            ):
+                view.setdefault("trajectory", True)
+            if "aspect" in view and any(k in view for k in ("media", "coordinate", "axis_break")):
+                raise ValueError("Aspect requires an unbroken Cartesian frame.")
             if "waterfall" in view:
                 if {"media", "coordinate", "display_stack"} & view.keys():
                     raise ValueError("A waterfall requires Cartesian line layers.")
@@ -730,8 +738,17 @@ def bind_views(req, doc, cache):
     from .geometry import lineage
 
     lineage(fig, metadata)
+    from sciplot_core.rendering_contract.journals import apply, profile
+
+    journal = doc.get("paper", {}).get("journal", "house")
+    apply(spec, journal)
     if "panel_size" in req:
-        set_size(fig, req["panel_size"])
+        size = req["panel_size"]
+        if size == "toc":
+            if "toc" not in profile(journal):
+                raise ValueError("Only ACS supports the toc canvas.")
+            size = "x".join(map(str, profile(journal)["toc"]))
+        set_size(fig, size)
     return fig, groups
 
 

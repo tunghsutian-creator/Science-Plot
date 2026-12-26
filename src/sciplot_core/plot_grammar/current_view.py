@@ -61,6 +61,7 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
     from sciplot_core.plot_layout.physical import (
         scale_budgets,
+        couple_axes,
         key_correction,
         curve_key_correction,
     )
@@ -215,6 +216,7 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
             ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0) :: 2]
         scale["domain"] = domain
         ticks_by_scale[scale["id"]] = ticks
+    couple_axes(spec, budgets, ticks_by_scale, geometries)
     for view in spec["views"]:
         for axis in view["axes"]:
             if axis["ticks_mode"] == "automatic":

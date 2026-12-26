@@ -26,7 +26,16 @@ def cell(row, col, col_span=2, row_span=1, kind="empty", **fields):
     )
 
 
-def initial():
+def defaults(doc):
+    from sciplot_core.rendering_contract.journals import profile
+
+    name = doc.get("paper", {}).get("journal", "house")
+    return {} if name == "house" else dict(columns_mm=list(profile(name)["tracks_mm"]))
+
+
+def initial(doc=None):
+    if doc and (tracks := defaults(doc)):
+        return layout([], {}, tracks)
     return [cell(row, col) for row in range(3) for col in (0, 2, 4)]
 
 
@@ -253,11 +262,45 @@ def compose(grid, group, cells, doc, *, tracks=None):
         target.pop("tracks", None)
         return []
     if tracks is None:
-        tracks = target.get("tracks", {})
+        tracks = target.get("tracks", defaults(doc))
     target["plate"] = layout(cells, sizes(doc), tracks)
     target["tracks"] = stored_tracks(target["plate"], tracks)
     check_unique(grid)
     return target["plate"]
+
+
+def change_journal(grid, doc, previous):
+    """Retain placed panels that still fit, preserving explicit tracks and placeholders."""
+    dimensions = sizes(doc)
+    for group in grid:
+        if "plate" not in group:
+            continue
+        tracks = group["tracks"]
+        if tracks["columns_mm"] == list(axes(previous)[0]) and not any(
+            c["kind"] == "placeholder" for c in group["plate"]
+        ):
+            tracks = dict(tracks, columns_mm=list(axes(defaults(doc))[0]))
+        retained = [c for c in group["plate"] if c["kind"] == "placeholder"]
+        taken = set().union(*(coordinates(c) for c in retained))
+        for c in group["plate"]:
+            if c["kind"] != "panel":
+                continue
+            x, y = c["col"], c["row"]
+            if x >= len(tracks["columns_mm"]):
+                continue
+            try:
+                w, h = slot(dimensions, c["panel"], x, y, tracks)
+            except ValueError:
+                # No exact slot. Proposal review reports the return to the tray.
+                continue
+            updated = cell(y, x, w, h, "panel", panel=c["panel"])
+            if not taken.intersection(coordinates(updated)):
+                retained.append(updated)
+                taken.update(coordinates(updated))
+        if retained:
+            compose(grid, group["id"], retained, doc, tracks=tracks)
+        else:
+            compose(grid, group["id"], [], doc)
 
 
 def positions(groups):
@@ -307,12 +350,14 @@ def save(study, data):
             raise ValueError("请提交一次编辑或还原一份拼版。")
         if "edit" in data:
             group = find_group(grid, data["group"])
-            plate = group.get("plate") or initial()
-            cells = edit(plate, sizes(doc), tracks=group.get("tracks"), **data["edit"])
+            plate = group.get("plate") or initial(doc)
+            cells = edit(
+                plate, sizes(doc), tracks=group.get("tracks", defaults(doc)), **data["edit"]
+            )
             if cells == plate:
                 return dict(grid_hash=base, cells=group.get("plate", []))
             group["plate"] = cells
-            group["tracks"] = stored_tracks(cells, group.get("tracks", {}))
+            group["tracks"] = stored_tracks(cells, group.get("tracks", defaults(doc)))
             check_unique(grid)
         else:
             cells = compose(grid, data["group"], data["cells"], doc)

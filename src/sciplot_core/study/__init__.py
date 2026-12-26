@@ -71,6 +71,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             )
     result = dict(
         targets=targets,
+        journal=doc.get("paper", {}).get("journal", "house"),
         title=state["title"],
         project_file=str(study.file),
         generation=gen,
@@ -132,7 +133,7 @@ def brief(study, *, sidebar=False, focus=False, cache=None):
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
-            initial_plate=composer.initial(),
+            initial_plate=composer.initial(doc),
             plate_label=label_style,
             grid_hash=project.digest(state["grid"]),
             reviews=[

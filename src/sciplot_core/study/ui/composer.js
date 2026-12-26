@@ -24,7 +24,7 @@ function plateTags(cells,spec,height) {
   const tags=cells.filter(c=>c.row<active).map((c,i)=>{
     const x=sum(columns(spec),0,c.col)*pt+spec.left
     const y=(sum(heights(spec,c.row),0,c.row)+c.row*spec.gap_mm)*pt+(c.row?spec.gutter_baseline:spec.baseline)
-    return `<text x="${x}" y="${y}">${plateLetter(i+1)}</text>`
+    return `<text x="${x}" y="${y}">${spec.letter==="A"?plateLetter(i+1).toUpperCase():(spec.letter??"a").replace("a",plateLetter(i+1))}</text>`
   })
   return `<svg class="plate-tags" viewBox="0 0 ${sum(columns(spec))*pt} ${height*pt}" font-family="${html(spec.family)}"
     font-size="${spec.size}" font-weight="bold">${tags.join('')}</svg>`

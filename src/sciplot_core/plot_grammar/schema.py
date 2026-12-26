@@ -364,6 +364,8 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
                     "x_end",
                     "y_end",
                     "group_id",
+                    "cycle_id",
+                    "branch_id",
                     "ring_id",
                     "order",
                 )
@@ -620,6 +622,19 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        aspect={"oneOf": [{"const": "equal"}, POSITIVE]},
+        trajectory={
+            "oneOf": [
+                {"const": True},
+                closed(
+                    dict(
+                        subsequent_opacity={"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                        subsequent_style={"enum": ["solid", "dashed", "dotted", "dash-dot"]},
+                    ),
+                    [],
+                ),
+            ]
+        },
         waterfall=closed(
             dict(labels={"enum": ["right", "inline"]}, offset_fraction=POSITIVE, reverse=BOOL), []
         ),
@@ -735,8 +750,11 @@ def figure_spec_schema() -> dict[str, Any]:
         "guides": {"type": "array", "items": guide_schema()},
         "annotations": {"type": "array", "items": annotation_schema()},
         "rendering_contract": rendering_binding_schema(*HOUSE_CONTRACT_IDS),
-        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v2"),
+        "composition_policy": rendering_binding_schema("sciplot-figure-composition-v4"),
     }
+    from sciplot_core.rendering_contract.journals import PROFILES
+
+    fields["journal"] = {"enum": list(PROFILES)}
     fields["resources"] = RESOURCES
     fields["publication_spacing"] = BOOL
     fields["axis_layout_policy"] = {"enum": list(DECORATED_AXIS_POLICIES)}
@@ -748,6 +766,7 @@ def figure_spec_schema() -> dict[str, Any]:
             for key in fields
             if key
             not in {
+                "journal",
                 "resources",
                 "composition_policy",
                 "axis_layout_policy",

@@ -1,0 +1,16 @@
+{
+  "kind": "sciplot_visual_theme_v4",
+  "schema_version": 4,
+  "contract_id": "sciplot-figure-composition-v4",
+  "properties": {
+    "dimension_policy": "fixed_panel_dimensions_plus_explicit_gaps",
+    "gap_x_mm": 6.0,
+    "gap_y_mm": 6.0,
+    "outer_margins_mm": {"bottom":0.0,"left":0.0,"right":0.0,"top":0.0},
+    "panel_height_mm": 55.0,
+    "panel_label_policy": "explicit_labels_in_reserved_top_margin",
+    "panel_width_mm": 60.0,
+    "shared_decoration_policy": "explicit_resolution_groups"
+  },
+  "content_hash": "b9ae370f7ddef6f2e3cc45be00c4beff712088042e0f358cb512be5cf1866550"
+}

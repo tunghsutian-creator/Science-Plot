@@ -207,6 +207,7 @@ def dataset(
     categorical=False,
     grouped=False,
     single_point=False,
+    dictionaries=None,
 ):
     if len(set(columns.values())) != len(columns):
         raise ValueError("Each channel requires its own column.")
@@ -220,7 +221,19 @@ def dataset(
         raise ValueError("The selected table has no measurements.")
     labels, data = [], {}
     for role, idx in columns.items():
-        if role == "x" and categorical:
+        if role in ("cycle_id", "branch_id"):
+            if units[role]:
+                raise ValueError("Cycle and branch identifiers must be dimensionless.")
+            items = [row[idx] for row in table.rows[start:end]]
+            if any(v is None or not str(v).strip() for v in items):
+                raise ValueError(f"Missing {role}.")
+            if all(re.fullmatch(r"(0|[1-9][0-9]{0,14})", str(v)) for v in items):
+                values = [int(v) for v in items]
+            else:
+                codes = {v: i for i, v in enumerate(dict.fromkeys(items))}
+                dictionaries[role] = list(codes)
+                values = [codes[v] for v in items]
+        elif role == "x" and categorical:
             labels = [
                 str(row[idx]).strip() if row[idx] is not None else ""
                 for row in table.rows[start:end]

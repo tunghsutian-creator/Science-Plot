@@ -72,8 +72,7 @@ def guide(req):
                 }
         names = [name for name, r in rules.items() if "custom" not in (r["x"], r["y"])]
 
-    # Identify the pair before checking units. Time in seconds is valid for
-    # some experiments, but a swelling-ratio plot specifically expects hours.
+    # Identify the pair before checking each dimension and its accepted units.
     keys = {name: {} for name in names}
     for role in ("x", "y"):
         for name in list(keys):

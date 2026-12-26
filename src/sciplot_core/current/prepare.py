@@ -10,6 +10,10 @@ from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    "cycle",
+    "branch",
+    "cycle_id",
+    "branch_id",
     "binding_id",
     "source",
     "sheet",
@@ -188,14 +192,9 @@ def _bindings(request, rule_id, rule, cache):
 def _metadata(table, columns, options):
     # Recognize only a complete declared units row, never a row of numbers.
     unit_row = options.get("unit_row")
-    if "unit_row" not in options:
+    if "unit_row" not in options and options.get("sample_row") != 1:
         units = [str(table.rows[1][i] or "").strip() for i in columns.values()]
-        known = (
-            {axis[1] for axis in catalog()["axes"].values()}
-            | set(catalog()["modulus_units"])
-            | set(catalog()["time_units"])
-            | {"m"}
-        )
+        known = catalog()["units"]
         if any(any(c.isalpha() or c in "%°" for c in u) for u in units) and all(
             canonical_unit(u) in known for u in units
         ):
@@ -295,6 +294,12 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
         cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
+        for channel in ("cycle", "branch"):
+            key = channel + "_id"
+            if channel in opts and key in opts:
+                raise ValueError(f"Declare {channel} only once.")
+            if channel in opts or key in opts:
+                cols[key] = index_for(headers, opts.get(channel, opts.get(key)))
         grid = rule.get("marks") == "grid"
         cols.update(extra_columns(headers, opts, grid))
         if layers:
@@ -355,10 +360,12 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             raise ValueError(
                 "Use data or a prepared XY fit, fit_component, baseline, masked or flagged series."
             )
+        dictionaries = {}
         values, region, labels = dataset(
             table,
             cols,
             units,
+            dictionaries=dictionaries,
             start=start,
             sample_row=sr,
             unit_row=ur,
@@ -396,7 +403,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         if (grid or labels and not table.selection) and i:
             raise ValueError("Use one prepared categorical or heatmap table per figure.")
         rows = list(range(start, region["data_end_row"]))
-        details = {}
+        details = {"dictionaries": dictionaries} if dictionaries else {}
         if table.selection:
             selection = table.selection
             rows, cols = selection["rows"], selection["columns"]
@@ -509,10 +516,12 @@ def refresh_series(f, src, change, cache):
             value = str(table.rows[unit_row][col] or "").strip()
             if canonical_unit(value) != old[key]["unit"]:
                 raise ValueError(f"{path} changed unit_row. Rebind the input explicitly.")
+    dictionaries = {}
     values, region, categories = dataset(
         table,
         indices,
         {k: c["unit"] for k, c in old.items()},
+        dictionaries=dictionaries,
         start=rows["data_start_row"],
         sample_row=rows.get("sample_row"),
         unit_row=rows.get("unit_row"),
@@ -533,7 +542,13 @@ def refresh_series(f, src, change, cache):
         raw = raw_heat_flow(
             table, src["raw_y_header"], rows["data_start_row"], values, indices, src["y_quantity"]
         )
-    if values == old and raw.get("raw_y") == src.get("raw_y"):
+    if dictionaries or "dictionaries" in src:
+        raw["dictionaries"] = dictionaries
+    if (
+        values == old
+        and dictionaries == src.get("dictionaries", {})
+        and raw.get("raw_y") == src.get("raw_y")
+    ):
         return False
     if "y_low" in values and any(
         not lo <= y <= hi

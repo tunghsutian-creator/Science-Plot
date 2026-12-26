@@ -8,6 +8,18 @@ from .isolines import side
 def groups(data):
     rings = {}
     n = len(data["x"])
+    if data.keys() & {"cycle_id", "branch_id"}:
+        # A return to a previous branch starts a fresh run. Never bridge rows
+        # across a cycle boundary or sort a reversing path by abscissa.
+        from itertools import groupby
+
+        ids = [data[k] for k in ("cycle_id", "branch_id") if k in data]
+        for index, (_, run) in enumerate(groupby(range(n), lambda i: tuple(col[i] for col in ids))):
+            rows = list(run)
+            if len(rows) < 2 or any(data[k][j] is None for k in "xy" for j in rows):
+                raise ValueError("Each trajectory branch needs at least two complete rows.")
+            yield index, {0: rows}
+        return
     for i, (g, r) in enumerate(
         zip(data.get("group_id", [0] * n), data.get("ring_id", [0] * n), strict=True)
     ):

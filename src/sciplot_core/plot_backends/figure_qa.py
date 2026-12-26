@@ -270,6 +270,21 @@ def native_publication_qa(
     )
     from .key_layout import audit_keys
 
+    from .figure_marks import graph_path
+    from .figure_audit import check_aspect
+
+    for view in ir["views"]:
+        if "aspect" in view:
+            graph = loaded.resolveWidgetPath(None, graph_path(view["id"]))
+            lft, top, right, bottom = helper.widgetBounds(graph)
+            bleed = panels[view["id"]].get("bleed_mm", 0)
+            measured = check_aspect(
+                view,
+                scales,
+                (right - lft) * 25.4 / dpi - 2 * bleed,
+                (bottom - top) * 25.4 / dpi - 2 * bleed,
+            )
+            result.setdefault("equal_aspect", []).append(measured)
     audit_keys(ir, nodes, loaded, helper, dpi, result, observations)
     from .bar_ink import audit_bars
 

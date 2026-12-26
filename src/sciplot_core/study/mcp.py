@@ -83,6 +83,7 @@ TOOLS = [
             base_generation=dict(type=["string", "null"]),
             paper_config=OBJECT,
             theme=STRING,
+            journal=STRING,
             figures=ROWS,
             panel=STRING,
             prepared=OBJECT,

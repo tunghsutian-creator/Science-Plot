@@ -105,7 +105,9 @@ def svg(items, panels, spec):
             )
             ET.SubElement(rect, "title").text = c.get("note", "")
         lx, ly = plate_labels.position(spec, x, y)
-        ET.SubElement(labels, "text", x=str(lx), y=str(ly)).text = label
+        ET.SubElement(labels, "text", x=str(lx), y=str(ly)).text = plate_labels.format_label(
+            label, spec
+        )
     if len(frames):
         page.append(frames)
     page.append(labels)
@@ -164,7 +166,7 @@ def pdf(items, panels, spec, renderer=None):
             )
         elif c["kind"] == "placeholder":
             frames.append(f"{x + 0.5:.5f} {top - y - h + 0.5:.5f} {w - 1:.5f} {h - 1:.5f} re S")
-        labels.append((label, *plate_labels.position(spec, x, y)))
+        labels.append((plate_labels.format_label(label, spec), *plate_labels.position(spec, x, y)))
     if frames:
         layer("placeholders", ["0.78 G 0.5 w [3 3] 0 d", *frames])
     overlay = form_object(

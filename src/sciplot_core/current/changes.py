@@ -37,6 +37,23 @@ class Edit:
 def _step(edit, op, body):
     from . import revision, service, samples, external_stats
 
+    if op == "revise" and "journal" in body:
+        from sciplot_core.rendering_contract.journals import apply, profile
+        from .figure import fit
+
+        only_keys(body, {"journal"})
+        name = body["journal"]
+        profile(name)
+        paper = edit.doc.setdefault("paper", dict(samples={}, units={}))
+        if name == paper.get("journal", "house"):
+            raise ValueError("This journal is already active.")
+        paper["journal"] = name
+        panels = []
+        for fig in edit.doc["figures"]:
+            apply(fig["spec"], name)
+            edit.touch(fig, fit(fig))
+            panels.append(fig["name"])
+        return dict(changes=panels)
     if op == "revise" and "theme" in body:
         from .themes import revise
 
