@@ -3,11 +3,22 @@
 from .contracts import quantity
 from .panel import set_presentation
 
-SWAP = {"x": "y", "y": "x", "y_low": "x_low", "y_high": "x_high"}
+SWAP = {
+    "x_end": "y_end",
+    "y_end": "x_end",
+    "x": "y",
+    "y": "x",
+    "y_low": "x_low",
+    "y_high": "x_high",
+}
 
 
 def options(item):
     orientation = item.pop("orientation", "horizontal")
+    if orientation == "horizontal_bars":
+        if item.get("rule_id") != "categorical" and not item.get("stack_bars"):
+            raise ValueError("Use horizontal_bars for categorical marks.")
+        return item.pop("axis_layout", {}), {}, True
     if orientation not in ("horizontal", "vertical"):
         raise ValueError("Use orientation horizontal or vertical.")
     if orientation == "horizontal":
@@ -36,12 +47,23 @@ def options(item):
     for suffix in ("_label", "_scale", "_padding"):
         pair = {SWAP[d] + suffix: item.pop(d + suffix) for d in "xy" if d + suffix in item}
         item.update(pair)
-    return layout, directions
+    return layout, directions, False
 
 
 def project(view, scales, settings):
-    layout, directions = settings
-    if (
+    layout, directions, bars = settings
+    if bars:
+        if scales[0]["quantity"] != "category" or any(
+            m["type"] not in ("bar", "errorbar", "point", "segment", "stick")
+            for layer in view["layers"]
+            for m in layer["marks"]
+        ):
+            raise ValueError("Choose categorical responses for horizontal bars.")
+        for layer in view["layers"]:
+            for mark in layer["marks"]:
+                if mark["type"] in ("bar", "stick"):
+                    mark["horizontal"] = True
+    elif (
         view.keys() & {"coordinate", "media", "display_stack", "contour"}
         or any(
             m["type"] not in {"point", "line", "band", "errorbar"}
@@ -53,7 +75,7 @@ def project(view, scales, settings):
         raise ValueError(
             "Vertical orientation requires a Cartesian curve with points or intervals."
         )
-    view["orientation"] = "vertical"
+    view["orientation"] = "horizontal_bars" if bars else "vertical"
     view["axes"].reverse()
     scales.reverse()
     for d, axis, scale in zip("xy", view["axes"], scales, strict=True):

@@ -142,7 +142,8 @@ def join(binding, cache):
         raise ValueError("Empty statistics binding.")
     for group in groups.values():
         check_stats(group)
-    if "order" in binding and binding["order"] != [r["sample_id"] for r in groups.values()]:
+    sequence = [r["sample_id"] for r in groups.values()]
+    if "order" in binding and binding["order"] not in (sequence, list(dict.fromkeys(sequence))):
         raise ValueError("Summary group order differs from the sample contract.")
     return list(groups.values()), wide, repeats
 
@@ -195,6 +196,9 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             "ticks",
             "placement",
             "projection",
+            "marks",
+            "legend",
+            "legend_columns",
             "container",
             "axis_layout",
             "panel_label",
@@ -204,6 +208,13 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         },
     )
     groups, wide, repeats = join(binding, cache)
+    from .categories import GROUPS, boxes_for
+
+    if "marks" in options and options["marks"] not in GROUPS:
+        raise ValueError("Choose grouped_bars, grouped_boxes or grouped_points.")
+    grouped = len({r.get("condition") for r in groups}) > 1
+    if "marks" in options and not grouped:
+        raise ValueError("Grouped statistics require multiple conditions.")
     quantity = binding["quantity"]
     unit = canonical_unit(binding["unit"])
     projection = {
@@ -211,6 +222,16 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         "errorbar": True,
         "points": False,
         "box": False,
+        **(
+            {"box": True, "bar": False, "errorbar": False}
+            if options.get("marks") == "grouped_boxes"
+            else {}
+        ),
+        **(
+            {"points": True, "bar": False, "errorbar": False}
+            if options.get("marks") == "grouped_points"
+            else {}
+        ),
         **options.get("projection", {}),
     }
     only_keys(projection, {"bar", "errorbar", "points", "box", "error_color"})
@@ -225,11 +246,15 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         profile = samples.get(sample, {})
         label = profile.get("legend_label", sample)
         category = profile.get("category_label", sample)
-        if r.get("condition") or r.get("component"):
+        if grouped:
+            label = r["condition"]
+        elif r.get("condition") or r.get("component"):
             suffix = " ".join(str(r[k]) for k in ("condition", "component") if k in r)
             category += " " + suffix
             label += " " + suffix
-        categories.append(category)
+        if category not in categories:
+            categories.append(category)
+        slot = categories.index(category) + 1
         group = f"{binding_id}:g{index}"
         records[group] = r
         for kind, (table, cols), rows, values in [
@@ -238,7 +263,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         ]:
             key = group + ":" + kind
             columns = dict(
-                x=dict(label="Sample", unit="", values=[index] * len(rows)),
+                x=dict(label="Sample", unit="", values=[slot] * len(rows)),
                 y=dict(label=quantity + unit_suffix(unit), unit=unit, values=values),
             )
             if kind == "summary":
@@ -249,6 +274,8 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             ds, src = source(
                 table, cols, rows, key, columns, r, quantity, binding[kind], group, kind
             )
+            if grouped:
+                src["condition"] = label
             data[key] = ds
             sources.append(src)
             ident = "layer:" + key
@@ -268,7 +295,9 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             else:
                 enabled = []
                 if projection["box"]:
-                    summary = binding.get("boxes", {}).get(sample)
+                    summary = boxes_for(
+                        binding.get("boxes", {}), sample, label if grouped else None
+                    )
                     check_box(r, summary)
                     enabled = marks(
                         ident,
@@ -277,7 +306,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                         columns,
                         {},
                         contract=contract,
-                        position=index,
+                        position=slot,
                     )[1:]
                 if projection["points"] or not enabled:
                     enabled.append(
@@ -293,6 +322,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     binding_id=key,
                     dataset_id=key,
                     sample_id=sample,
+                    **({"condition_name": label} if grouped else {}),
                     x_scale="scale:x",
                     y_scale="scale:y",
                     mapping_semantics=dict(x="category", y=quantity),

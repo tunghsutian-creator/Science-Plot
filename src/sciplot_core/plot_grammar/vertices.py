@@ -123,7 +123,7 @@ def arrows(a, b, mark, scales, size):
         return lo * (hi / lo) ** t if s["transform"] == "log" else lo + t * (hi - lo)
 
     arrow = mark.get("arrow", "none")
-    if arrow == "none":
+    if arrow == "none" or mark.get("paired") and a == b:
         return
     length, width = mark.get("head_length_mm", 1.8), mark.get("head_width_mm", 1.2)
     n = dist(mm(a), mm(b))

@@ -178,6 +178,9 @@ def mark_geometry(
                 "yData": display_dataset_name(mark["id"], "y"),
             }
         ]
+    if kind == "point" and "category_offset" in layer:
+        data = coordinates(ir, layer)
+        return [dict(xData=data["x"], yData=data["y"])]
     if kind == "point" and (
         layer.get("specimens") or any(m["type"] == "boxplot" for m in layer["marks"])
     ):
@@ -206,7 +209,7 @@ def mark_geometry(
         body = {
             "calculate": False,
             "direction": "vertical",
-            "posn": [mark["position"]],
+            "posn": [mark["position"] + mark.get("category_offset", 0)],
             "fillfraction": 2 * mark["width_data"] / (high - low),
             "median": [box.median],
             "mean": [box.mean],
@@ -233,6 +236,26 @@ def mark_geometry(
         from .bar_ink import contrasting_ink, clipped_strokes, thin_face
 
         if kind == "errorbar" and mark.get("auto_contrast") and contrasting_ink(ir, bar, mark):
+            if bar.get("horizontal"):
+                original = dict(
+                    x=data["y"], y=data["x"], y_low=data["x_low"], y_high=data["x_high"]
+                )
+                rows = clipped_strokes(
+                    original, bar, mark, y_scale, x_scale, (*frame[:2], frame[3], frame[2])
+                )
+                return [
+                    {
+                        (
+                            "x" + k[1:]
+                            if k.startswith("yPos")
+                            else "y" + k[1:]
+                            if k.startswith("xPos")
+                            else k
+                        ): v
+                        for k, v in row.items()
+                    }
+                    for row in rows
+                ]
             return clipped_strokes(data, bar, mark, x_scale, y_scale, frame)
     for row, item in enumerate(mark_data_geometry(data, mark)):
         if kind in {"bar", "band", "polygon"}:
@@ -241,9 +264,14 @@ def mark_geometry(
             if kind == "bar":
                 from sciplot_core.plot_grammar.stacked_bars import segment_at
 
-                segment = segment_at(mark, data["x"][row])
+                horizontal = mark.get("horizontal")
+                sx, sy, box = x_scale, y_scale, frame
+                if horizontal:
+                    points = tuple((y, x) for x, y in points)
+                    sx, sy, box = y_scale, x_scale, (*frame[:2], frame[3], frame[2])
+                segment = segment_at(mark, data["y" if horizontal else "x"][row])
                 owner = layer
-                effective, face = thin_face(points, mark, x_scale, y_scale, frame)
+                effective, face = thin_face(points, mark, sx, sy, box)
                 if segment:
                     owner = dict(layer, stack_inner=segment["inner"])
                     base = bool(segment["base"]) or effective["style"]["baseline_border_visible"]
@@ -254,11 +282,13 @@ def mark_geometry(
                 points = _bar_path(
                     points,
                     effective,
-                    (x_scale, y_scale),
-                    frame,
+                    (sx, sy),
+                    box,
                     render_value("bar.radius_mm", binding),
                     owner,
                 )
+                if horizontal:
+                    points = tuple((y, x) for x, y in points)
                 if effective["style"]["border_width_pt"] > 0:
                     base = effective["style"]["baseline_border_visible"]
                     if owner.get("stack_inner"):

@@ -491,8 +491,12 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                 if mark["type"] == "bar":
                     from .mark_geometry import baseline_visible
 
-                    visible = baseline_visible(
-                        mark, scales[layer["y_scale"]], view["container"], panel["plot_mm"][3]
+                    horizontal = mark.get("horizontal")
+                    visible = mark.get("span", False) or baseline_visible(
+                        mark,
+                        scales[layer["x_scale" if horizontal else "y_scale"]],
+                        view["container"],
+                        panel["plot_mm"][2 if horizontal else 3],
                     )
                     mark["style"]["baseline_border_visible"] = visible
                     if resolver.binding is not None:
@@ -501,12 +505,17 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                             dict(value=visible, source="physical axis coincidence"),
                         )
                 # Stacked bars use the categorical slot fraction so interior values can fit.
-                if frame and mark["type"] == "bar" and "stack_bars" not in view:
-                    lo, hi = scales[layer["x_scale"]]["domain"]
+                if (
+                    frame
+                    and mark["type"] == "bar"
+                    and "stack_bars" not in view
+                    and "category_offset" not in layer
+                ):
+                    lo, hi = scales[layer["y_scale" if horizontal else "x_scale"]]["domain"]
                     cap = (
                         contract_value("bar.max_width_mm", resolver.binding)
                         * (hi - lo)
-                        / panel["plot_mm"][2]
+                        / panel["plot_mm"][3 if horizontal else 2]
                     )
                     mark["width_data"] = min(mark["width_data"], cap)
                 if mark["type"] == "boxplot":

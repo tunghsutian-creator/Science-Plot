@@ -162,6 +162,10 @@ def projection(spec, properties, *, view, plot_size=None):
         )
         for j in (2 * i, 2 * i + 1):
             pad[j] = max(pad[j], half_axis + gap + pt * ink)
+    if any("comparison_labels" in layer for layer in layers):
+        start, space = (0, 12) if view.get("orientation") == "horizontal_bars" else (2, 7)
+        for j in (start, start + 1):
+            pad[j] = max(pad[j], space)
     if view.get("reference_track"):
         # A fixed strip above the strongest stick holds the native card title.
         pad[2:] = [0.6, 5.1]

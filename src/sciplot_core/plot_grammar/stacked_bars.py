@@ -45,7 +45,7 @@ def components(view, datasets):
     """Read raw categories in declared order, including named single-record layers."""
     groups = {}
     units = set()
-    labels = view["axes"][0]["tick_labels"]
+    labels = view["axes"][int(view.get("orientation") == "horizontal_bars")]["tick_labels"]
     for layer in view["layers"]:
         if layer["role"] == "guide":
             continue

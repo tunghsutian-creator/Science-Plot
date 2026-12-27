@@ -24,6 +24,8 @@ def mark_mappings_match(layer: dict[str, Any]) -> bool:
     channels = set(layer["mappings"])
     if layer["role"] == "media" or not kinds:
         return layer["role"] == "media" and not kinds and channels == {"x", "y"}
+    if kinds == {"bar"} and layer["marks"][0].get("span"):
+        return channels == {"x", "y", "x_end" if layer["marks"][0].get("horizontal") else "y_end"}
     if kinds == {"segment"}:
         return channels - {"group_id"} == {"x", "y", "x_end", "y_end"}
     if channels & {"cycle_id", "branch_id"}:

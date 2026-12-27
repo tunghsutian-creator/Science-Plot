@@ -119,6 +119,8 @@ def observations_for(fig, src, view, cols, indices):
                 yield f"spoke:{j}", axes[j]["name"], axes[j]["unit"], [value]
         return
     channels = ["z"] if "z" in cols else ["y"]
+    if "categories" in src and "y_end" in cols:
+        channels.append("y_end")
     if coord.get("kind") in ("ternary", "polar"):
         channels.insert(0, "x")
     if "c" in cols:

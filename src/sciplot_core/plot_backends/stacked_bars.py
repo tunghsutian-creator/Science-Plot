@@ -15,6 +15,45 @@ CLEARANCE_MM = 1.2
 def _caption(ir, view, frame, layer, bar, row, segment, tip, scales, error_low):
     from .figure_plan import page_label
 
+    if bar.get("horizontal"):
+        x, y, w, h = frame
+        sx, sy = scales
+        center = segment["x"]
+        left, right = sorted(x + w * fraction(v, sx) for v in (segment["base"], tip))
+        top, bottom = sorted(
+            y + h * (1 - fraction(center + sign * bar["width_data"] / 2, sy)) for sign in (-1, 1)
+        )
+        style = dict(
+            view["axes"][0]["style"],
+            color="#111111",
+            font_weight="normal",
+            font_size_pt=6.0,
+            align_h="center",
+            align_v="center",
+        )
+        margin = CLEARANCE_MM + bar["style"]["border_width_pt"] * PT_MM / 2
+        if (
+            right - left < advance(segment["text"], style) + 2 * margin
+            or bottom - top < 6 * PT_MM * 1.15 + 2 * margin
+        ):
+            return None
+        label = page_label(
+            f"{layer['id']}:segment:{row}",
+            segment["text"],
+            [(left + right) / 2, (top + bottom) / 2],
+            style,
+            ir["layout"],
+            role="annotation",
+            view_id=view["id"],
+            allowed=[
+                left + margin,
+                top + margin,
+                right - left - 2 * margin,
+                bottom - top - 2 * margin,
+            ],
+        )
+        label.update(segment_target=layer["id"], row=row)
+        return label
     sx, sy = scales
     x, y, w, h = frame
 
@@ -123,8 +162,13 @@ def ornaments(ir, view, panel, graphs, foreground):
                         "positioning": "axes",
                         "xAxis": scale_name(layer["x_scale"]),
                         "yAxis": scale_name(layer["y_scale"]),
-                        "xPos": [left, right, right, left],
-                        "yPos": [lo["base"], hi["base"], end, tip],
+                        ("yPos" if bar.get("horizontal") else "xPos"): [left, right, right, left],
+                        ("xPos" if bar.get("horizontal") else "yPos"): [
+                            lo["base"],
+                            hi["base"],
+                            end,
+                            tip,
+                        ],
                         "Fill/color": bar["style"]["fill_color"],
                         "Fill/hide": False,
                         "Fill/transparency": 80,

@@ -461,6 +461,8 @@ def _mark_kind(req, rule, link, cats):
             raise ValueError(
                 "Supply measured points and external boxes, or marks=bar for an already summarized table."
             )
+    elif kind == "bar" and req.get("marks") == "bar":
+        return kind
     elif "marks" in req:
         if req["marks"] not in {"line", "point_line", "point", "stick"} or kind in {
             "grid",

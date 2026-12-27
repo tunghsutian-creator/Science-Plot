@@ -144,7 +144,7 @@ def audit(ir, report, observations, panels, nodes, loaded):
         targets = {
             n["semantic_id"]
             for n in local
-            if n.get("caption_kind") == "point_label" or n.get("iso_label")
+            if n.get("caption_kind") in ("point_label", "endpoints", "delta") or n.get("iso_label")
         }
         if not targets:
             continue

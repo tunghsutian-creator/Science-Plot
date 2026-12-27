@@ -67,7 +67,10 @@ def desugar_composite(req):
     closed = []
     decorations = []
     # A box and its density or point overlays share category positions.
-    categorical = any(item["type"] == "box" for item in req["layers"])
+    for item in req["layers"]:
+        if item["type"] == "bar" and {"low", "high"} <= item.keys() and "y" not in item:
+            item["type"] = "span_bar"
+    categorical = any(item["type"] in ("box", "span_bar") for item in req["layers"])
     for item in req["layers"]:
         kind = item["type"]
         if kind in ("rule", "region", "annotation", "bracket", "iso_line"):
@@ -77,6 +80,7 @@ def desugar_composite(req):
             "polygon": {"group", "opacity", "low", "high"},
             "contour": {"z", "levels", "color_range", "triangles", "z_label"},
             "box": {"boxes"},
+            "span_bar": {"low", "high", "endpoint_labels"},
             "line": {"closed", "area_fill", "interpolation", "style"},
             "scatter": {"text", "reference", "marker", "point_labels", "label_offsets", "style"},
             "band": {"low", "high"},
@@ -102,6 +106,10 @@ def desugar_composite(req):
                 y_quantity=raw.get("y_quantity", "ordinate"),
             )
         mapping = {k: values[k] for k in channels if k in values}
+        if kind == "span_bar":
+            if mode != "cartesian" or "y" in item or not {"low", "high"} <= item.keys():
+                raise ValueError("Bind low and high on span_bar.")
+            mapping.update(y=item["low"], y_end=item["high"])
         if kind == "polygon" and ("low" in item or "high" in item):
             if not {"low", "high"} <= item.keys():
                 raise ValueError("Specify both envelope limits.")
@@ -113,6 +121,8 @@ def desugar_composite(req):
                 raise ValueError("Specify low and high columns.")
             mapping.update(y_low=item["low"], y_high=item["high"])
         mark = dict(type={"scatter": "point", "fit": "line"}.get(kind, kind))
+        if kind == "span_bar":
+            mark.update(endpoint_labels=item.get("endpoint_labels", "none"))
         if kind == "line":
             mark.update({k: item[k] for k in extra[kind] - {"closed"} if k in item})
         if kind == "scatter":

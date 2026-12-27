@@ -10,6 +10,7 @@ from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    "condition",
     "cycle",
     "branch",
     "cycle_id",

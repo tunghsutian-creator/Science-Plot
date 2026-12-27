@@ -38,9 +38,63 @@ def _stacked(view, fig):
     return workbook.Block("Components", [("Components", fields)])
 
 
+def _comparisons(fig, view):
+    from sciplot_core.rendering_contract.quantities import unit_suffix
+
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    layers = view["layers"]
+    first = layers[0]
+    src = sources[first["dataset_id"]]
+    cols = fig["datasets"][first["dataset_id"]]["columns"]
+    if "categories" not in src:
+        return None
+    cats = src["categories"]
+    fields = [("Category", cats)]
+    if "y_end" in cols:
+        for layer in layers:
+            if not observations.is_observation(fig, sources[layer["dataset_id"]]):
+                continue
+            columns = fig["datasets"][layer["dataset_id"]]["columns"]
+            indices = columns["x"]["values"]
+            if sorted(indices) != list(range(1, len(cats) + 1)):
+                return None
+            order = sorted(range(len(indices)), key=indices.__getitem__)
+            for k in ("y", "y_end", "y_low", "y_high"):
+                if k in columns:
+                    fields.append((columns[k]["label"], [columns[k]["values"][i] for i in order]))
+    elif "condition_name" in first:
+        for layer in layers:
+            columns = fig["datasets"][layer["dataset_id"]]["columns"]
+            indices = columns["x"]["values"]
+            if len(set(indices)) != len(indices):
+                return None
+            order = sorted(range(len(indices)), key=indices.__getitem__)
+            for role in ("y", "y_low", "y_high"):
+                if role not in columns:
+                    continue
+                col = columns[role]
+                label = (
+                    layer["condition_name"]
+                    + ("" if role == "y" else " " + role[2:])
+                    + unit_suffix(col["unit"])
+                )
+                fields.append((label, [col["values"][i] for i in order]))
+    else:
+        return None
+    return workbook.Block("Comparison", [("Comparison", fields)])
+
+
 def blocks(fig):
     result = []
     for index, (view, items) in enumerate(observations.views(fig), 1):
+        if any(
+            "condition_name" in layer or "y_end" in layer["mappings"].values()
+            for layer in view.get("layers", [])
+        ):
+            comparison = _comparisons(fig, view)
+            if comparison:
+                result.append(comparison)
+                continue
         if "stack_bars" in view:
             result.append(_stacked(view, fig))
             continue

@@ -21,7 +21,9 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
 
     from sciplot_core.plot_grammar.stacked_bars import expand_columns
 
-    req = expand_columns(deepcopy(raw_req))
+    from .categories import normalize
+
+    req = normalize(expand_columns(deepcopy(raw_req)))
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item
@@ -68,7 +70,11 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
             raise ValueError("Supply at least one series.")
         bindings = {}
         for i, entry in enumerate(items):
-            only_keys(entry, COLUMNS | ({"table"} if paper_context.get("links") else set()))
+            only_keys(
+                entry,
+                COLUMNS
+                | ({"table"} if paper_context.get("links") or name == "categorical" else set()),
+            )
             raw = {**defaults, **entry}
             key = raw.pop("binding_id", f"source:{i}")
             if key in bindings:

@@ -20,6 +20,9 @@ def series_layers(layers):
     index = 0
     components = {}
     for layer in layers:
+        if "condition_name" in layer:
+            yield components.setdefault(layer["condition_name"], len(components)), layer
+            continue
         if "stack_component" in layer:
             yield components.setdefault(layer["stack_component"], len(components)), layer
             continue

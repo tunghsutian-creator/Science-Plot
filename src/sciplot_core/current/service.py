@@ -149,6 +149,10 @@ def assemble(
             if not isinstance(item, dict):
                 raise ValueError("Each figure must be an object.")
             link = None
+            if "table" in item:
+                from .categories import registered
+
+                item = registered(item, tables)
             if "table" in item or "groups" in item:
                 if not tables:
                     raise ValueError("Declare the linked table in paper.tables.")

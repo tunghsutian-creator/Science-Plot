@@ -461,6 +461,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             from .view_lines import ornaments as view_lines
 
             view_lines(ir, view, panel, graph_nodes, page_foreground)
+        if any("comparison_labels" in layer for layer in view["layers"]):
+            from .comparison_labels import captions as compare
+
+            compare(ir, view, panel, page_foreground)
         if "stack_bars" in view:
             from .stacked_bars import ornaments as stack_ornaments
 

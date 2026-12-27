@@ -324,7 +324,11 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
         for i, (x, y) in enumerate(rows):
             if any(
                 channel(i, key) != [expected]
-                for key, expected in dict(xPos=x, xPos2=x, yPos=mark["base"], yPos2=y).items()
+                for key, expected in (
+                    dict(xPos=mark["base"], xPos2=x, yPos=y, yPos2=y)
+                    if mark.get("horizontal")
+                    else dict(xPos=x, xPos2=x, yPos=mark["base"], yPos2=y)
+                ).items()
             ):
                 raise ValueError(f"Changed reference stick {mark['id']} at row {i}.")
         return
@@ -344,6 +348,8 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
             if vertices(cursor) != [a] or vertices(cursor, "Pos2") != [b]:
                 raise ValueError("Native segment differs from original endpoints.")
             cursor += 1
+            if mark.get("paired") and a == b:
+                continue
             for end, tip, tail in (("start", a, b), ("end", b, a)):
                 if mark.get("arrow") not in (end, "both"):
                     continue

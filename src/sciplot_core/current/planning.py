@@ -114,6 +114,20 @@ class Review:
             return False
         from sciplot_core.plot_grammar.stacked_bars import expand_columns
 
+        from .categories import ALIASES
+
+        if (
+            item.get("rule_id") in ALIASES
+            or item.get("rule_id") == "categorical"
+            and (
+                isinstance(item.get("y"), list)
+                or item.get("marks") in (*ALIASES, "point")
+                or "records" in item
+                or "condition" in item
+                or ("low" in item and "y" not in item)
+            )
+        ):
+            return False
         item = expand_columns(item)
         if "rule_id" not in item and not self._identify(item, cache):
             return True

@@ -163,6 +163,10 @@ def _component(options, bindings, profiles, doc, cache, contract):
             raise ValueError("Declare a categorical view for each statistical binding.")
         (key,) = keys
         return statistical_view(key, bindings[key], options, contract, cache, profiles)
+    from . import categories
+
+    if categories.comparison(options, bindings):
+        return categories.component(options, bindings, contract, cache)
     if "projection" in options:
         raise ValueError("Statistical projection needs a summary and replicates.")
     if "coordinate" in options:
@@ -265,7 +269,7 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
         for idx, mark in enumerate(layer["marks"]):
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
             sample = source.get("sample_id")
-            if sample in profiles and "link" not in source:
+            if sample in profiles and "link" not in source and "condition_name" not in layer:
                 inherited = _style(mark["type"], profiles[sample], contract)
                 if layer["role"] == "geometry":
                     colors = {
@@ -679,7 +683,11 @@ def bind_views(req, doc, cache):
                 if "bindings" not in item:
                     raise ValueError("Declare view bindings explicitly.")
                 part = _component(item, bindings, profiles, doc, cache, contract)
-                if item.get("implicit_series") and len(part["sources"]) > 1:
+                if (
+                    item.get("implicit_series")
+                    and len(part["sources"]) > 1
+                    and "condition" not in bindings[item["bindings"][0]]
+                ):
                     for source in part["sources"]:
                         bindings[source["binding_id"]] = bindings[item["bindings"][0]]
                     item["bindings"] = list(part["datasets"])
@@ -723,6 +731,15 @@ def bind_views(req, doc, cache):
                 if mark := spectral_marks.get((name, layer["binding_id"])):
                     layer["marks"] = [mark]
             view.update(deepcopy(extensions))
+            if any("condition_name" in layer for layer in view["layers"]):
+                from .categories import cluster
+
+                cluster(view)
+                item.setdefault("legend", True)
+            if "decorations" in view:
+                from .categories import bracket_positions
+
+                bracket_positions(view, profiles)
             if any(
                 layer["mappings"].keys() & {"cycle_id", "branch_id"} for layer in view["layers"]
             ):
@@ -1014,7 +1031,13 @@ def validate_graph(fig):
             record = records[source["statistic_id"]]
             for mark in layer["marks"]:
                 if mark["type"] == "boxplot":
-                    expected = fig["bindings"][binding_key(key)]["input"]["boxes"][sid]
+                    from .categories import boxes_for
+
+                    expected = boxes_for(
+                        fig["bindings"][binding_key(key)]["input"]["boxes"],
+                        sid,
+                        source.get("condition"),
+                    )
                     if mark["summary"] != expected:
                         raise ValueError("Box projection differs from the supplied summary.")
                     check_box(record, expected)
@@ -1023,7 +1046,7 @@ def validate_graph(fig):
         if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
             continue
         members.setdefault(sid, []).append(layer["id"])
-        if sid in profiles and "link" not in source:
+        if sid in profiles and "link" not in source and "condition_name" not in layer:
             for mark in layer["marks"]:
                 style = _style(mark["type"], profiles[sid], spec["rendering_contract"])
                 style.update(mark.get("color_overrides", {}))

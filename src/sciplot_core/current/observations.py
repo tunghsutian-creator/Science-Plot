@@ -293,6 +293,8 @@ def _data(fig, view, layer, src, distributions):
         )
         return
     labels = _headings(fig, view, layer, src, cols)
+    if view.get("orientation") == "horizontal_bars":
+        labels["y"] = view["axes"][0]["label"]
     if view.get("orientation") == "vertical":
         cols = {"y": cols["y"], "x": cols["x"], **cols}
     if (
@@ -314,11 +316,17 @@ def _data(fig, view, layer, src, distributions):
         return
     if src.get("statistic_role") == "replicates":
         record = fig["statistics"][src["statistic_id"]]
+        if "condition_name" in layer:
+            label = (
+                fig.get("sample_contract", {})
+                .get(src["sample_id"], {})
+                .get("legend_label", src["sample_id"])
+            )
         yield "group", _group(label, record), {labels["y"]: record["values"]}
         return
     if "categories" in src:
         cats = src["categories"]
-        ticks = view["axes"][0]["tick_labels"]
+        ticks = view["axes"][int(view.get("orientation") == "horizontal_bars")]["tick_labels"]
         pos = defaultdict(list)
         for i, x in enumerate(cols["x"]["values"]):
             pos[int(x) - 1].append(i)
@@ -326,7 +334,7 @@ def _data(fig, view, layer, src, distributions):
         for slot, indices in pos.items():
             cat = cats[0 if len(cats) == 1 else slot]
             name = ticks[slot] if not link else label
-            name = _group(name, link)
+            name = _group(name, link or src)
             if rec := src.get("statistics", {}).get(cat):
                 yield "group", name, {labels["y"]: rec["values"]}
             else:

@@ -1,0 +1,289 @@
+"""Categorical projections must retain the external record and semantic x addresses."""
+
+import pytest
+from sciplot_core.current import figure, public_data, service, project
+from sciplot_core.plot_backends.figure_plan import drawing_plan
+from sciplot_core.plot_grammar.mark_geometry import coordinates, mark_data_geometry
+from test_paper_ink import render, build
+
+
+def request(root, data, **options):
+    table = root / "measurements.csv"
+    table.write_text(data)
+    return dict(
+        name="Fig1a", rule_id="categorical", source=str(table), panel_size="120x75", x=0, **options
+    )
+
+
+def marks(fig, kind):
+    ir = figure.compile_plot(fig)
+    return [
+        (layer, mark, coordinates(ir, layer))
+        for layer in ir["views"][0]["layers"]
+        for mark in layer["marks"]
+        if mark["type"] == kind and layer.get("visible", True)
+    ]
+
+
+@pytest.mark.parametrize("wide", [True, False])
+def test_cluster_and_named_bracket(tmp_path, wide):
+    req = request(
+        tmp_path, "Sample,Cold (MPa),Hot (MPa)\nA,4,7\nB,3,8\n", y=[1, 2] if wide else None
+    )
+    if not wide:
+        req.pop("y")
+        req.update(series=[dict(label="Cold", y=1), dict(label="Hot", y=2)], marks="grouped_bars")
+    req.update(
+        y_label="Strength (MPa)",
+        limits={"y": [0, 13]},
+        decorations=[dict(type="bracket", x1=["A", "Cold"], x2="A:Hot", y=10, text="*")],
+    )
+    [fig], _, _ = service.assemble(project.new(), {}, [req])
+    ir = figure.compile_plot(fig)
+    view = ir["views"][0]
+    assert view["axes"][0]["tick_labels"] == ["A", "B"]
+    bars = marks(fig, "bar")
+    assert [data["x"][0] for _, _, data in bars] == pytest.approx([0.81, 1.19])
+    assert [bar["width_data"] for _, bar, _ in bars] == pytest.approx([0.34, 0.34])
+    assert [view["decorations"][0][k] for k in ("x1", "x2")] == pytest.approx([0.81, 1.19])
+    assert all(ds["columns"]["x"]["values"] == [1, 2] for ds in fig["datasets"].values())
+    assert list(public_data.sheet(fig).rows())[-2:] == [["A", 4, 7], ["B", 3, 8]]
+    svg = render(fig, tmp_path)
+    assert {"Cold", "Hot"} <= {"".join(n.itertext()) for n in svg.findall(".//{*}text")}
+
+
+@pytest.mark.parametrize("kind", ["grouped_bars", "grouped_boxes", "grouped_points"])
+def test_records(tmp_path, kind):
+    rows = "Sample,Condition,Stress (MPa)\nA,Air,3\nB,Air,5\nA,Water,4\nB,Water,7\n"
+    opts = {}
+    if kind == "grouped_boxes":
+        rows += "A,Air,5\nB,Air,7\nA,Water,6\nB,Water,9\n"
+        opts["boxes"] = {
+            s: {c: box(v) for c, v in zip(("Air", "Water"), vals, strict=True)}
+            for s, vals in zip(("A", "B"), [(4, 5), (6, 8)], strict=True)
+        }
+    req = request(tmp_path, rows, condition=1, y=2, marks=kind, **opts)
+    fig = build(req)
+    assert len(
+        marks(
+            fig,
+            {"grouped_bars": "bar", "grouped_boxes": "boxplot", "grouped_points": "point"}[kind],
+        )
+    ) == (4 if kind == "grouped_boxes" else 2)
+    assert figure.compile_plot(fig)["views"][0]["axes"][0]["tick_labels"] == ["A", "B"]
+    render(fig, tmp_path)
+
+
+def box(v):
+    return dict(mean=v, whisker_low=v - 1, q1=v - 0.5, median=v, q3=v + 0.5, whisker_high=v + 1)
+
+
+def joint(root):
+    a = root / "means.csv"
+    b = root / "raw.csv"
+    groups = [("A", "Air", 4), ("A", "Water", 5), ("B", "Water", 8), ("B", "Air", 6)]
+    a.write_text(
+        "Sample,Condition,Mean (MPa),SD (MPa),n\n"
+        + "".join(f"{s},{c},{v},1,3\n" for s, c, v in groups)
+    )
+    b.write_text(
+        "Sample,Condition,Specimen,Value (MPa)\n"
+        + "".join(f"{s},{c},{s}{i},{v + i}\n" for s, c, v in groups for i in (-1, 0, 1))
+    )
+    return dict(
+        name="Fig1a",
+        panel_size="120x75",
+        bindings=dict(
+            a=dict(
+                quantity="Strength",
+                unit="MPa",
+                order=["A", "B"],
+                summary=dict(source=str(a), sample_id=0, condition=1, mean=2, sd=3, n=4),
+                replicates=dict(source=str(b), sample_id=0, condition=1, specimen_id=2, value=3),
+            )
+        ),
+        views=[
+            dict(
+                id="main",
+                rule_id="categorical",
+                marks="grouped_bars",
+                bindings=["a"],
+                projection=dict(points=True),
+            )
+        ],
+    )
+
+
+def test_joint_binding_addresses_and_conditions(tmp_path):
+    req = joint(tmp_path)
+    [fig], _, _ = service.assemble(
+        project.new(), dict(paper=dict(palette=["#164880", "#BC5046"])), [req]
+    )
+    assert len(fig["statistics"]) == 4
+    bars = marks(fig, "bar")
+    assert [d["x"][0] for _, _, d in bars] == pytest.approx([0.81, 1.19, 2.19, 1.81])
+    assert len({layer["id"] for layer, _, _ in bars}) == 4
+    assert (
+        bars[0][1]["style"]["fill_color"]
+        == bars[3][1]["style"]["fill_color"]
+        != bars[1][1]["style"]["fill_color"]
+    )
+    render(fig, tmp_path)
+    raw = tmp_path / "raw.csv"
+    raw.write_text(raw.read_text().replace("A,Air,A0,4", "A,Water,A0,4"))
+    with pytest.raises(ValueError, match="distinct|match"):
+        build(req)
+
+
+@pytest.mark.parametrize("horizontal", [True, False])
+@pytest.mark.parametrize(
+    "kind", ["span_bar", "dumbbell", "lollipop", "stack", "grouped_bars", "bar"]
+)
+def test_native_comparisons(tmp_path, horizontal, kind):
+    opts = {"orientation": "horizontal_bars"} if horizontal else {}
+    if kind == "dumbbell":
+        opts.update(marks=kind, before=1, after=2, arrow=True, delta_labels="auto")
+    elif kind == "span_bar":
+        opts.update(marks=kind, low=1, high=2, endpoint_labels="auto")
+    elif kind == "stack":
+        opts.update(y=[1, 2], stack_bars=dict(enabled=True, ribbons=True))
+    elif kind == "grouped_bars":
+        opts.update(y=[1, 2], marks=kind)
+    elif kind == "bar":
+        opts.update(marks="bar", y=1, low=3, high=4)
+    else:
+        opts.update(marks=kind, y=2, base=1)
+    req = request(
+        tmp_path,
+        "Sample,First (V),Final (V),Low (V),High (V)\nAlpha,3,8,2,5\nBeta,4,7,3,6\n",
+        **opts,
+    )
+    fig = build(req)
+    ir = figure.compile_plot(fig)
+    assert ir["views"][0]["axes"][int(horizontal)]["tick_labels"] == ["Alpha", "Beta"]
+    if kind in ("span_bar", "dumbbell"):
+        assert list(public_data.sheet(fig).rows())[-2:] == [["Alpha", 3, 8], ["Beta", 4, 7]]
+    if kind == "span_bar":
+        _, mark, data = marks(fig, "bar")[0]
+        first = mark_data_geometry(data, mark)[0]
+        assert {pt[int(not horizontal)] for pt in first.points} == {3, 8}
+    if kind == "bar":
+        shafts = [
+            n["settings"] for n in drawing_plan(ir) if n["type"] == "line" and n.get("mark_id")
+        ]
+        key = "xPos" if horizontal else "yPos"
+        assert any(s.get(key) == [2] and s.get(key + "2") == [5] for s in shafts)
+    svg = render(fig, tmp_path)
+    texts = {"".join(n.itertext()) for n in svg.findall(".//{*}text")}
+    if kind == "dumbbell":
+        assert {"First", "Final", "+5", "+3"} <= texts
+    if kind == "span_bar":
+        assert {"3", "4", "7", "8"} <= texts
+
+
+def test_reversed_only_for_paired_values(tmp_path):
+    req = request(
+        tmp_path, "Sample,Before (V),After (V)\nA,4,2\nB,3,5\n", marks="span_bar", low=1, high=2
+    )
+    with pytest.raises(ValueError, match="low|increasing"):
+        build(req)
+    req.pop("marks")
+    req["rule_id"] = "paired_dumbbell"
+    assert list(public_data.sheet(build(req)).rows())[-2:] == [["A", 4, 2], ["B", 3, 5]]
+
+
+@pytest.mark.parametrize("mark", ["span_bar", "bar"])
+def test_composite_energy_levels(tmp_path, mark):
+    req = request(
+        tmp_path,
+        "Material,HOMO (eV),LUMO (eV),Ref (eV)\nA,-5.3,-3.5,-4.2\nB,-5.1,-3.6,-4.4\n",
+        layers=[dict(type=mark, low=1, high=2, endpoint_labels="auto"), dict(type="scatter", y=3)],
+    )
+    req.update(rule_id="composite_plot", y_label="Energy (eV)")
+    fig = build(req)
+    assert list(public_data.sheet(fig).rows())[-2:] == [
+        ["A", -5.3, -3.5, -4.2],
+        ["B", -5.1, -3.6, -4.4],
+    ]
+    svg = render(fig, tmp_path)
+    assert len(svg.findall('.//{*}g[@data-kind="endpoints"]')) > 0
+
+
+def test_named_and_records(tmp_path):
+    req = request(tmp_path, "Material,Temp,Voltage (V)\nX,Cold,3\nY,Cold,4\nY,Hot,6\nX,Hot,5\n")
+    req.pop("x")
+    req.update(marks="grouped_bars", records=dict(sample_id=0, condition=1, value=2))
+    assert list(public_data.sheet(build(req)).rows())[-2:] == [["X", 3, 5], ["Y", 4, 6]]
+    src = req["source"]
+    (tmp_path / "measurements.csv").write_text("Material,Cold (V),Hot (V)\nX,3,5\nY,4,6\n")
+    fig = build(
+        dict(
+            name="Fig1b",
+            bindings={key: dict(source=src, x=0, y=i) for i, key in enumerate(["cold", "hot"], 1)},
+            views=[dict(id="main", rule_id="categorical", bindings=["cold", "hot"])],
+        )
+    )
+    assert list(public_data.sheet(fig).rows())[-2:] == [["X", 3, 5], ["Y", 4, 6]]
+
+
+@pytest.mark.parametrize("kind", ["paired_dumbbell", "span_bar", "grouped_bars"])
+def test_study_comparison(tmp_path, kind):
+    from sciplot_core.study import Study, handle, manuscript_ledger
+    from sciplot_core.current import workbook
+
+    study = Study(tmp_path)
+    study.init("Window")
+    req = request(tmp_path / "prepared", "Sample,First (V),Final (V)\nAlpha,3,8\nBeta,4,7\n")
+    opts = dict(y=[1, 2]) if kind == "grouped_bars" else dict(low=1, high=2)
+    req.update(rule_id=kind, source="prepared/measurements.csv", **opts)
+    proposal = handle(tmp_path, dict(op="propose", kind="create", figures=[req]))
+    handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    fig = study.document()[0]["figures"][0]
+    assert manuscript_ledger.panel_facts(fig)
+    sheets = {"Fig1a": public_data.sheet(fig)}
+    path = tmp_path / "Source Data.xlsx"
+    workbook.write(path, sheets)
+    assert workbook.verify(path, sheets)
+    assert list(sheets["Fig1a"].rows())[-2:] == [["Alpha", 3, 8], ["Beta", 4, 7]]
+
+
+def test_unchanged_pair_and_signed_change(tmp_path):
+    req = request(
+        tmp_path,
+        "Category,Before (V),After (V)\nA,4,4\nB,3,1\n",
+        marks="dumbbell",
+        low=1,
+        high=2,
+        arrow=True,
+        delta_labels="auto",
+    )
+    svg = render(build(req), tmp_path)
+    assert {"+0", "-2"} <= {"".join(n.itertext()) for n in svg.findall(".//{*}text")}
+
+
+def test_statistical_group_labels(tmp_path):
+    fig = build(joint(tmp_path))
+    assert list(public_data.sheet(fig).rows())[1] == [
+        "A (Air)",
+        "A (Water)",
+        "B (Water)",
+        "B (Air)",
+    ]
+
+
+def test_registered_records(tmp_path):
+    req = request(
+        tmp_path,
+        "Sample,Condition,Stress (MPa)\nA,Air,3\nB,Air,5\nA,Water,4\nB,Water,7\n",
+        marks="grouped_bars",
+        y=2,
+        table="data",
+    )
+    req.pop("x")
+    config = dict(
+        samples={"A": {}, "B": {}},
+        palette="nature_npg",
+        tables=dict(data=dict(layout="records", source=req.pop("source"))),
+    )
+    [fig], _, _ = service.assemble(project.new(), dict(paper=config), [req])
+    assert list(public_data.sheet(fig).rows())[-2:] == [["A", 3, 4], ["B", 5, 7]]

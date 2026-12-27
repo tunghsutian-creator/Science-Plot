@@ -135,15 +135,19 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             )
         if kind == "stick":
             fields["base"] = NUMBER
+            fields["horizontal"] = BOOL
         elif kind == "segment":
             fields.update(
                 arrow={"enum": ["none", "start", "end", "both"]},
                 head_length_mm=POSITIVE,
+                paired=BOOL,
                 head_width_mm=POSITIVE,
             )
         elif kind == "bar":
             fields.update(
                 baseline=NUMBER,
+                span=BOOL,
+                horizontal=BOOL,
                 width_data=POSITIVE,
                 panel_fraction=POSITIVE,
                 stack_rows={
@@ -160,6 +164,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
         elif kind == "boxplot":
             fields.update(
                 position=NUMBER,
+                category_offset=NUMBER,
                 width_data=POSITIVE,
                 summary=closed(
                     {
@@ -194,12 +199,16 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     if k
                     not in (
                         "parts",
+                        "span",
+                        "category_offset",
+                        "horizontal",
                         "color_overrides",
                         "interpolation",
                         "area_fill",
                         "labels",
                         "arrow",
                         "head_length_mm",
+                        "paired",
                         "head_width_mm",
                         "field_palette",
                         "color_scale_id",
@@ -443,6 +452,11 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         sample_id=TEXT,
         specimen_id=TEXT,
         specimens=BOOL,
+        condition_name=TEXT,
+        category_offset=NUMBER,
+        slot_width=POSITIVE,
+        paired_labels={"type": "array", "items": TEXT, "minItems": 2, "maxItems": 2},
+        comparison_labels={"enum": ["delta", "endpoints"]},
         stack_inner=BOOL,
         stack_component=TEXT,
         key_rank={"type": "integer"},
@@ -697,7 +711,7 @@ def primitives():
             ),
             ["enabled", "ribbons", "composition_100", "segment_labels"],
         ),
-        orientation={"enum": ["horizontal", "vertical"]},
+        orientation={"enum": ["horizontal", "vertical", "horizontal_bars"]},
         aspect={"oneOf": [{"const": "equal"}, POSITIVE]},
         trajectory={
             "oneOf": [

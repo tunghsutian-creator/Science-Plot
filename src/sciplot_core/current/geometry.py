@@ -10,7 +10,7 @@ from .panel import set_presentation
 from .project import digest
 
 
-def bind(key, raw, mapping, cache):
+def bind(key, raw, mapping, cache, slots=None):
     if isinstance(raw, dict) and raw.keys() & {"x", "y"}:
         raise ValueError(
             f"Move x/y from geometry binding {key} to the layer's mappings. "
@@ -110,7 +110,18 @@ def bind(key, raw, mapping, cache):
             unit = canonical_unit(declared)
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
-        if role in ("group_id", "ring_id", "text", "reference", "cycle_id", "branch_id"):
+        if role == "x" and slots is not None:
+            items = [
+                str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
+            ]
+            if not all(items):
+                raise ValueError("Supply each category.")
+            if not slots:
+                slots.extend(dict.fromkeys(items))
+            if set(items) != set(slots):
+                raise ValueError("Use matching categories in interval layers.")
+            values = [slots.index(v) + 1 for v in items]
+        elif role in ("group_id", "ring_id", "text", "reference", "cycle_id", "branch_id"):
             items = [
                 str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
             ]
@@ -146,6 +157,8 @@ def bind(key, raw, mapping, cache):
         from .prepare import raw_heat_flow
 
         src.update(raw_heat_flow(table, raw["raw_y"], start, columns, indices, quantity))
+    if slots is not None:
+        src["categories"] = slots
     src["dictionaries"] = labels
     src["space"] = raw.get("space", "data")
     if src["space"] not in ("layout", "data"):
@@ -178,6 +191,28 @@ def marks(entry, src, columns, contract):
                     ),
                 ]
             )
+            continue
+        if kind == "span_bar":
+            from .figure import marks as series_marks
+
+            only_keys(mark, {"type", "endpoint_labels"})
+            if mark.get("endpoint_labels", "none") not in ("none", "auto"):
+                raise ValueError("Use endpoint_labels none or auto.")
+            if (
+                "y_end" not in columns
+                or columns["y"]["unit"] != columns["y_end"]["unit"]
+                or any(
+                    lo is None or hi is None or lo >= hi
+                    for lo, hi in zip(
+                        columns["y"]["values"], columns["y_end"]["values"], strict=True
+                    )
+                )
+            ):
+                raise ValueError("Use increasing measured endpoints in identical units.")
+            bar = series_marks(
+                "layer:" + entry["binding_id"], mark, "bar", columns, {}, contract=contract
+            )[0]
+            result.append(dict(bar, span=True))
             continue
         if kind in {"bar", "box", "band", "errorbar"}:
             from .figure import marks as series_marks
@@ -271,11 +306,16 @@ def component(options, bindings, contract, cache):
     data, sources, layers, coords = {}, [], [], {}
     field = None
     cats = []
+    span = any(
+        isinstance(mark, dict) and mark["type"] == "span_bar"
+        for layer in options["layers"]
+        for mark in layer["marks"]
+    )
     for entry in options["layers"]:
         key = entry["binding_id"]
         raw = bindings[key]
         mapping = entry.get("mappings", raw.get("columns", {}))
-        ds, src = bind(key, raw, mapping, cache)
+        ds, src = bind(key, raw, mapping, cache, cats if span else None)
         cols = ds["columns"]
         data[key] = ds
         sources.append(src)
@@ -312,6 +352,8 @@ def component(options, bindings, contract, cache):
                 cats = [str(i + 1) for i in range(len(opt["boxes"]))]
         label = raw.get("label", src["sample"])
         links = {}
+        if any(isinstance(m, dict) and m.get("endpoint_labels") == "auto" for m in entry["marks"]):
+            links["comparison_labels"] = "endpoints"
         if target := entry.get("overlay_of"):
             if not any(
                 layer["binding_id"] == target

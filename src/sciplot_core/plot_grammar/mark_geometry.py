@@ -157,6 +157,9 @@ def data_coordinates(
         data["x"] = jitter(
             data["x"], width, data["y"], span=max(values) - min(values) if values else None
         )
+    if "category_offset" in layer:
+        dim = "y" if layer["mappings"]["y"] == "x" else "x"
+        data[dim] = [v + layer["category_offset"] for v in data[dim]]
     return data
 
 
@@ -166,6 +169,8 @@ def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any
         from sciplot_core.plot_grammar.boxplots import specimen_positions
 
         data["x"] = specimen_positions(ir, layer, data["y"])
+        if "category_offset" in layer:
+            data["x"] = [v + layer["category_offset"] for v in data["x"]]
     return data
 
 
@@ -183,6 +188,14 @@ def mark_data_geometry(
     """
     result: list[Geometry] = []
     kind = mark["type"]
+    if mark.get("horizontal"):
+        original = dict(x=data["y"], y=data["x"])
+        if "x_end" in data:
+            original["y_end"] = data["x_end"]
+        return [
+            Geometry(p.kind, tuple((y, x) for x, y in p.points), p.mark_id)
+            for p in mark_data_geometry(original, dict(mark, horizontal=False))
+        ]
     if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
         from .line_display import geometry
 
@@ -225,7 +238,7 @@ def mark_data_geometry(
         return stems(data, mark)
     if kind == "segment":
         for x, y, u, v in zip(*(data[k] for k in ("x", "y", "x_end", "y_end")), strict=True):
-            if None in (x, y, u, v) or (x, y) == (u, v):
+            if None in (x, y, u, v) or (x, y) == (u, v) and not mark.get("paired"):
                 raise ValueError("A segment requires two distinct finite endpoints.")
             result.append(Geometry("path", ((x, y), (u, v)), mark["id"]))
         return result
@@ -257,7 +270,7 @@ def mark_data_geometry(
         from .boxplots import box_summary
 
         box = box_summary(mark)
-        center, half = mark["position"], mark["width_data"] / 2
+        center, half = mark["position"] + mark.get("category_offset", 0), mark["width_data"] / 2
         rectangle = (
             (center - half, box.q1),
             (center + half, box.q1),
@@ -304,6 +317,10 @@ def mark_data_geometry(
                     segment["base"] if segment else mark["baseline"],
                 )
                 tip = segment["tip"] if segment else y
+                if mark.get("span"):
+                    baseline, tip = y, data["y_end"][index]
+                    if not baseline < tip:
+                        raise ValueError("span_bar requires increasing measured endpoints.")
                 result.append(
                     Geometry(
                         "polygon",

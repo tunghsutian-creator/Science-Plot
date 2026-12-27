@@ -1,0 +1,501 @@
+"""Bind conditional observations and two-endpoint comparisons before projection."""
+
+from math import isfinite
+
+from sciplot_core.plot_grammar.authoring import single_view_figure
+from sciplot_core.rendering_contract.quantities import header, unit_suffix
+from .contracts import measurement_unit
+from .panel import set_presentation
+from .prepare import only_keys, _metadata
+from .tables import snapshot, index_for, number
+from .statistical_binding import source
+
+GROUPS = {"grouped_bars": "bar", "grouped_boxes": "box", "grouped_points": "point"}
+PAIRS = {"span_bar", "dumbbell"}
+ALIASES = {**{k: k for k in (*GROUPS, *PAIRS, "lollipop")}, "paired_dumbbell": "dumbbell"}
+
+
+def normalize(req):
+    """Map shortcuts onto ordinary categorical views, leaving stack semantics intact."""
+    for view in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
+        if not isinstance(view, dict):
+            continue
+        name = view.get("rule_id")
+        if isinstance(name, str) and name in ALIASES:
+            view.update(rule_id="categorical", marks=ALIASES[name])
+        if view.get("rule_id") != "categorical" or view.get("stack_bars"):
+            continue
+        if not isinstance(view.get("marks", "bar"), str):
+            continue
+        if "records" in view:
+            raw = view.pop("records")
+            if not isinstance(raw, dict):
+                raise ValueError("Map records to a prepared table and its columns.")
+            if "value" in raw and "y" not in raw:
+                raw["y"] = raw.pop("value")
+            view.update(raw)
+        if "condition" in view:
+            if "x" not in view and "sample_id" in view:
+                view["x"] = view.pop("sample_id")
+            view.setdefault("binding_id", "records")
+        if isinstance(view.get("y"), list):
+            if "series" in view or len(view["y"]) < 2:
+                raise ValueError("Use two or more grouped y columns or series.")
+            view["series"] = [dict(y=y) for y in view.pop("y")]
+        if view.get("marks") == "dumbbell":
+            for role, keys in [("low", ("y0", "before")), ("high", ("y1", "after"))]:
+                for k in keys:
+                    if k in view:
+                        if role in view:
+                            raise ValueError("Declare each endpoint once.")
+                        view[role] = view.pop(k)
+        if (
+            view.get("marks") in (None, "bar")
+            and "low" in view
+            and "high" in view
+            and "y" not in view
+        ):
+            view["marks"] = "span_bar"
+        if (
+            view.get("marks") in GROUPS
+            or view.get("marks") == "dumbbell"
+            or "condition" in view
+            or len(view.get("series", view.get("bindings", []))) > 1
+        ):
+            view.setdefault("legend", True)
+    return req
+
+
+def registered(req, tables):
+    """Keep the registered table ID when mapping a raw records or wide binding."""
+    if (
+        "table" not in req
+        or req["table"] not in tables
+        or not (
+            req.get("rule_id") in ALIASES
+            or req.get("rule_id") == "categorical"
+            and (
+                req.get("marks") in (*GROUPS, *PAIRS, "lollipop")
+                or "condition" in req
+                or isinstance(req.get("y"), list)
+            )
+            and not req.get("stack_bars")
+        )
+    ):
+        return req
+    from copy import deepcopy
+
+    req = normalize(deepcopy(req))
+    name = req.pop("table")
+    if tables[name].get("layout") == "records":
+        req.setdefault("x", "Sample")
+        if req.get("marks") in GROUPS:
+            req.setdefault("condition", "Condition")
+            req.setdefault("binding_id", "records")
+    req["series"] = [dict(item, table=name) for item in req.get("series", [{}])]
+    return req
+
+
+def comparison(options, bindings):
+    if options.get("rule_id") != "categorical" or "links" in options or "stack_bars" in options:
+        return False
+    keys = options["bindings"]
+    return (
+        len(keys) > 1
+        or options.get("marks") in (*GROUPS, *PAIRS, "lollipop", "point")
+        or any(
+            "condition" in bindings[k] or ("low" in bindings[k] and "y" not in bindings[k])
+            for k in keys
+        )
+    )
+
+
+def boxes_for(boxes, sample, condition):
+    if condition:
+        return (
+            boxes.get(sample, {}).get(condition)
+            or boxes.get(condition, {}).get(sample)
+            or boxes.get(sample + ":" + condition)
+        )
+    return boxes.get(sample)
+
+
+def _series(raw, key, kind, cache):
+    only_keys(
+        raw,
+        {
+            "source",
+            "sheet",
+            "sha256",
+            "x",
+            "sample_id",
+            "condition",
+            "y",
+            "value",
+            "low",
+            "high",
+            "before",
+            "after",
+            "y0",
+            "y1",
+            "y_unit",
+            "y_quantity",
+            "label",
+            "unit_row",
+            "specimen_id",
+            "marker",
+            "boxes",
+        },
+    )
+    table = snapshot(raw["source"], raw.get("sheet"), cache)
+    if raw.get("sha256", table.sha256) != table.sha256:
+        raise ValueError("Prepared category table digest differs.")
+    columns = {"x": raw.get("x", raw.get("sample_id", "Sample"))}
+    if kind in PAIRS:
+        if "y" in raw:
+            raise ValueError("Two-endpoint marks take low and high without a central y.")
+        columns.update(
+            y=raw.get("low", raw.get("before", raw.get("y0"))),
+            y_end=raw.get("high", raw.get("after", raw.get("y1"))),
+        )
+    else:
+        columns.update(y=raw.get("y", raw.get("value")))
+        if "low" in raw or "high" in raw:
+            columns.update(y_low=raw.get("low"), y_high=raw.get("high"))
+    if "condition" in raw:
+        columns["condition"] = raw["condition"]
+    if any(c is None for c in columns.values()):
+        raise ValueError("Supply both low and high or a measured y column.")
+    ids = {role: index_for(table.headers, col) for role, col in columns.items()}
+    if len(set(ids.values())) != len(ids):
+        raise ValueError("Bind distinct sample, condition and response columns.")
+    start, _, ur = _metadata(table, ids, raw)
+    units = {}
+    for role, j in ids.items():
+        if role.startswith("y"):
+            title, u = header(table.headers[j])
+            units[role] = measurement_unit(
+                "categorical", title, raw.get("y_unit"), [u, table.rows[ur][j] if ur else None]
+            )
+    if len(set(units.values())) != 1:
+        raise ValueError("Both endpoints and errors require matching units.")
+    groups = {}
+    for i, row in enumerate(table.rows[start:], start):
+
+        def text(role, row=row):
+            v = row[ids[role]]
+            if v is None or not str(v).strip():
+                raise ValueError(f"Missing {role} in category table.")
+            return str(v).strip()
+
+        name = (
+            text("condition")
+            if "condition" in ids
+            else raw.get("label", header(table.headers[ids["y"]])[0])
+        )
+        groups.setdefault(name, []).append((i, text("x")))
+    for index, (label, rows) in enumerate(groups.items()):
+        rid = key + ":c" + str(index) if "condition" in ids else key
+        values = {
+            role: dict(
+                label=table.headers[ids[role]],
+                unit=unit,
+                values=[number(table.rows[i][ids[role]], i, ids[role]) for i, _ in rows],
+            )
+            for role, unit in units.items()
+        }
+        if "y_low" in values and any(
+            not a <= b <= c
+            for a, b, c in zip(
+                *(values[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+            )
+        ):
+            raise ValueError("Intervals must enclose each observation.")
+        if kind == "span_bar" and any(
+            a >= b for a, b in zip(values["y"]["values"], values["y_end"]["values"], strict=True)
+        ):
+            raise ValueError("span_bar requires low < high for each category.")
+        yield rid, label, rows, values, ids, table
+
+
+def component(options, bindings, contract, cache):
+    from .figure import axis_pair, marks
+
+    only_keys(
+        options,
+        {
+            "id",
+            "rule_id",
+            "marks",
+            "bindings",
+            "placement",
+            "ticks",
+            "limits",
+            "implicit_series",
+            "legend",
+            "legend_columns",
+            "axis_layout",
+            "container",
+            "x_label",
+            "y_label",
+            "boxes",
+            "marker_size_pt",
+            "base",
+            "delta_labels",
+            "endpoint_labels",
+            "arrow",
+            "bar_panel_fraction",
+            "panel_label",
+        },
+    )
+    keys = options["bindings"]
+    selected = options.get("marks", "box" if "boxes" in options else "bar")
+    if selected == "bar" and "y" not in bindings[keys[0]] and "low" in bindings[keys[0]]:
+        selected = "span_bar"
+    kind = GROUPS.get(selected, selected)
+    if kind not in {"bar", "box", "point", "span_bar", "dumbbell", "lollipop"}:
+        raise ValueError("Use a categorical comparison mark.")
+    for label in ("endpoint_labels", "delta_labels"):
+        if options.get(label, "none") not in ("none", "auto"):
+            raise ValueError(f"Use {label} none or auto.")
+    if type(options.get("arrow", False)) is not bool:
+        raise ValueError("Use arrow true or false.")
+    series = [(bindings[key], s) for key in keys for s in _series(bindings[key], key, kind, cache)]
+    if not series or len(series) > 1 and kind in PAIRS:
+        raise ValueError("Provide one nonempty pair table or grouped measurements.")
+    grouped = len(series) > 1
+    names = [s[1] for _, s in series]
+    if len(set(names)) != len(names):
+        raise ValueError("Provide distinct condition labels.")
+    cats = list(dict.fromkeys(c for _, c in series[0][1][2]))
+    unit = series[0][1][3]["y"]["unit"]
+    title = options.get("y_label") or (
+        (
+            header(series[0][1][3]["y"]["label"])[0]
+            if not grouped or "condition" in series[0][0]
+            else "Response"
+        )
+        + unit_suffix(unit)
+    )
+    if kind in PAIRS:
+        title = options.get("y_label", "Response" + unit_suffix(unit))
+    quantity = header(title)[0]
+    data, sources, layers = {}, [], []
+    for i, (raw, (key, label, rows, values, ids, table)) in enumerate(series):
+        observed = [c for _, c in rows]
+        if (
+            set(observed) != set(cats)
+            or kind not in ("point", "box")
+            and len(observed) != len(cats)
+        ):
+            raise ValueError("Use matching categories and one value per sample and condition.")
+        if values["y"]["unit"] != unit:
+            raise ValueError("Use matching units across conditions.")
+        cols = dict(
+            x=dict(
+                label=table.headers[ids["x"]], unit="", values=[cats.index(c) + 1 for c in observed]
+            ),
+            **values,
+        )
+        ds, src = source(
+            table,
+            ids,
+            [j for j, _ in rows],
+            key,
+            cols,
+            dict(sample_id=label),
+            quantity,
+            raw,
+            None,
+            None,
+        )
+        for field in ("sample_id", "statistic_role", "statistic_id"):
+            del src[field]
+        src.update(categories=cats)
+        if grouped:
+            src["condition"] = label
+        data[key] = ds
+        sources.append(src)
+        ident = "layer:" + key
+        mapping = {k: k for k in cols}
+        extra = {}
+        if kind == "dumbbell":
+            mapping["x_end"] = "x"
+            symbols = [
+                dict(
+                    type="segment",
+                    paired=True,
+                    style=dict(line_color="#777777", line_width_pt=0.7),
+                    arrow="end" if options.get("arrow") else "none",
+                )
+            ]
+            extra["paired_labels"] = [header(values[k]["label"])[0] for k in ("y", "y_end")]
+        elif kind == "lollipop":
+            base = options.get("base", 0)
+            if type(base) not in (int, float) or not isfinite(base):
+                raise ValueError("Supply a finite lollipop base.")
+            symbols = [
+                dict(type="stick", base=base, style={}),
+                dict(type="point", style=dict(marker="circle")),
+            ]
+        else:
+            style = dict(options)
+            if kind == "box":
+                boxes = raw.get("boxes", options.get("boxes", {}))
+                style["boxes"] = {
+                    c: boxes_for(boxes, c, label if grouped and "boxes" not in raw else None)
+                    for c in cats
+                }
+                if not all(style["boxes"].values()):
+                    raise ValueError("Supply external boxes for every sample and condition.")
+                src["boxes"] = style["boxes"]
+            symbols = marks(
+                ident,
+                style,
+                "bar" if kind == "span_bar" else kind,
+                cols,
+                {},
+                contract=contract,
+                slots=len(cats),
+            )
+            if kind == "span_bar":
+                symbols[0]["span"] = True
+            if kind == "point" and "marker_size_pt" in options:
+                symbols[0]["style"]["marker_size_pt"] = options["marker_size_pt"]
+        if grouped:
+            extra["condition_name"] = label
+        if options.get("endpoint_labels") == "auto" and kind == "span_bar":
+            extra["comparison_labels"] = "endpoints"
+        if options.get("delta_labels") == "auto" and kind == "dumbbell":
+            extra["comparison_labels"] = "delta"
+        layers.append(
+            dict(
+                id=ident,
+                binding_id=key,
+                dataset_id=key,
+                x_scale="scale:x",
+                y_scale="scale:y",
+                mappings=mapping,
+                mapping_semantics=dict(x="category", y=quantity),
+                marks=symbols,
+                style={},
+                z_order=i,
+                role="measurement",
+                visible=True,
+                label=label,
+                legend=dict(visible=grouped, label=label),
+                **extra,
+            )
+        )
+    coords = dict(
+        x=dict(
+            quantity="category",
+            unit="",
+            label=options.get("x_label", "Sample"),
+            direction="ascending",
+            scale="linear",
+        ),
+        y=dict(quantity=quantity, unit=unit, label=title, direction="ascending", scale="linear"),
+    )
+    pairs = [
+        axis_pair(
+            d, c, [ds["columns"] for ds in data.values()], dict(zero_y=kind == "bar"), cats, {}
+        )
+        for d, c in coords.items()
+    ]
+    spec = single_view_figure(
+        scales=[s for s, _ in pairs],
+        axes=[a for _, a in pairs],
+        layers=layers,
+        guides=[],
+        binding=contract,
+    )
+    view = spec["views"][0]
+    set_presentation(view, options)
+    return dict(spec=spec, sources=sources, datasets=data, rule_id="categorical")
+
+
+def cluster(view):
+    names = list(
+        dict.fromkeys(
+            layer["condition_name"] for layer in view["layers"] if "condition_name" in layer
+        )
+    )
+    if len(names) < 2:
+        return
+    width = (0.72 - 0.04 * (len(names) - 1)) / len(names)
+    if width <= 0:
+        raise ValueError("Too many conditions for the category slot.")
+    used = set()
+    for layer in view["layers"]:
+        name = layer["condition_name"]
+        index = names.index(name)
+        offset = (index - (len(names) - 1) / 2) * (width + 0.04)
+        layer.update(category_offset=offset, slot_width=width)
+        for mark in layer["marks"]:
+            if mark["type"] in ("bar", "boxplot"):
+                mark["width_data"] = width
+            if mark["type"] == "boxplot":
+                mark["category_offset"] = offset
+        visible = layer.get("visible", True) and name not in used
+        layer["legend"].update(visible=visible, label=name)
+        if visible:
+            used.add(name)
+
+
+def bracket_positions(view, profiles):
+    labels = next((a["tick_labels"] for a in view["axes"] if "tick_labels" in a), [])
+    offsets = {
+        layer["condition_name"]: layer["category_offset"]
+        for layer in view["layers"]
+        if "category_offset" in layer
+    }
+    for d in view.get("decorations", []):
+        if d["type"] != "bracket":
+            continue
+        for key in ("x1", "x2"):
+            address = d[key]
+            if type(address) in (int, float):
+                continue
+            if isinstance(address, str):
+                address = [address] if address in labels else address.split(":", 1)
+            if not isinstance(address, list) or len(address) not in (1, 2):
+                raise ValueError("Use category or [sample,condition] for a bracket.")
+            category = profiles.get(address[0], {}).get("category_label", address[0])
+            if category not in labels or len(address) == 2 and address[1] not in offsets:
+                raise ValueError("Unknown category or condition for bracket.")
+            d[key] = labels.index(category) + 1 + (offsets[address[1]] if len(address) == 2 else 0)
+
+
+def paired_points(spec):
+    """Two native point layers reference the same measured table as the shaft."""
+    from sciplot_core.rendering_contract import contract_value
+
+    palette = contract_value("palette.colors", spec["rendering_contract"])
+    for view in spec["views"]:
+        for layer in list(view["layers"]):
+            for i, label in enumerate(layer.get("paired_labels", ())):
+                ident = f"aux:{layer['id']}:endpoint{i}"
+                mapping = {d: layer["mappings"][d + ("_end" if i else "")] for d in "xy"}
+                glyph = dict(
+                    id=ident + ":mark",
+                    type="point",
+                    style=dict(
+                        marker=["circle", "square"][i],
+                        marker_color=palette[i % len(palette)],
+                        marker_size_pt=3.3,
+                    ),
+                )
+                endpoint = dict(
+                    layer,
+                    id=ident,
+                    marks=[glyph],
+                    role="guide",
+                    mappings=mapping,
+                    z_order=layer["z_order"] + 1 + i,
+                    label=label,
+                    legend=dict(visible=True, label=label),
+                )
+                endpoint.pop("paired_labels")
+                endpoint.pop("comparison_labels", None)
+                view["layers"].append(endpoint)

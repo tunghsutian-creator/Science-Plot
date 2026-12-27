@@ -78,6 +78,11 @@ def drawing(fig, *, fitting=False):
         for view in spec["views"]:
             if "stack_bars" in view:
                 project(view, data, fitting=fitting)
+    if any("paired_labels" in layer for v in spec["views"] for layer in v["layers"]):
+        from .categories import paired_points
+
+        spec = deepcopy(spec)
+        paired_points(spec)
     sources = fig["sources"]
     if not any(
         any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect"))
