@@ -311,6 +311,10 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
         return
     columns = ir["datasets"][layer["dataset_id"]]["columns"]
     data = {k: columns[v]["values"] for k, v in layer["mappings"].items()}
+    if layer.get("half_density"):
+        from sciplot_core.plot_grammar.boxplots import half_density
+
+        data = half_density(columns)
     rows = list(zip(data["x"], data["y"], strict=True))
 
     def channel(i, name):

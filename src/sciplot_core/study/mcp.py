@@ -256,8 +256,8 @@ TOOLS = [
     ),
     tool(
         "rules_catalog",
-        "List domains, then use domain, query or exact rule_id for measurement contracts. Use multi_view for composition.",
-        dict(query=STRING, category=STRING, rule_id=STRING, domain=STRING),
+        "List domains and archetypes. Use domain, query or rule_id for contracts, archetype for a visual template.",
+        dict(query=STRING, category=STRING, rule_id=STRING, domain=STRING, archetype=STRING),
     ),
     tool(
         "domain_save",
@@ -365,11 +365,18 @@ VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 def rules(args):
     from sciplot_core.rendering_contract.domains import using
 
+    from sciplot_core.rendering_contract import archetypes
+
+    if "archetype" in args:
+        return archetypes.recipe(args["archetype"])
+    if args.keys() == {"query"} and (name := archetypes.match(args["query"])):
+        return archetypes.recipe(name)
     with using({}, local=True) as data:
         groups = data["domains"]
         if not args:
             return dict(
                 domains={k: len(v) for k, v in groups.items()},
+                archetypes=list(archetypes.NAMES),
                 hint="Filter by domain, query or rule_id. Use multi_view for composition.",
             )
         rows = []

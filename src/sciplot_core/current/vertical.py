@@ -61,6 +61,8 @@ def project(view, scales, settings):
             raise ValueError("Choose categorical responses for horizontal bars.")
         for layer in view["layers"]:
             for mark in layer["marks"]:
+                if mark["type"] == "point" and layer.get("specimens"):
+                    layer.setdefault("point_dodge", "none")
                 if mark["type"] in ("bar", "stick"):
                     mark["horizontal"] = True
     elif (

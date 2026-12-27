@@ -10,7 +10,7 @@ class BoxSummary:
     median: float
     q3: float
     whisker_high: float
-    mean: float
+    mean: float | None = None
 
 
 def box_summary(mark):
@@ -111,3 +111,47 @@ def specimen_positions(ir, layer, values):
             placed.append((offset, y))
             result[i] = x + offset / slot
     return result
+
+
+def half_density(columns):
+    """Close each positive run against its centreline, including nonzero tails."""
+    from collections import defaultdict
+
+    groups = defaultdict(list)
+    for slot, value, weight in zip(
+        *(columns[k]["values"] for k in ("x", "y", "density")), strict=True
+    ):
+        groups[slot].append((value, weight))
+    output = dict(x=[], y=[], group_id=[])
+    group = 0
+    for slot, pairs in groups.items():
+        peak = max(weight for _, weight in pairs)
+        if peak <= 0 or len(pairs) < 2:
+            raise ValueError("Supply at least two values and positive density per sample.")
+        anchor = slot - 0.10
+        run = []
+
+        def emit(points, anchor=anchor, group=group):
+            outline = []
+            if points[0][0] != anchor:
+                outline.append((anchor, points[0][1]))
+            outline.extend(points)
+            if points[-1][0] != anchor:
+                outline.append((anchor, points[-1][1]))
+            for x, y in outline:
+                output["x"].append(x)
+                output["y"].append(y)
+                output["group_id"].append(group)
+
+        for value, weight in pairs:
+            if weight == 0 and run and run[-1][0] == anchor:
+                run.clear()
+            run.append((anchor - 0.34 * weight / peak, value))
+            if weight == 0 and len(run) > 1:
+                emit(run, group=group)
+                group += 1
+                run = run[-1:]
+        if len(run) > 1:
+            emit(run, group=group)
+            group += 1
+    return output

@@ -142,9 +142,17 @@ def data_coordinates(
     datasets: dict[str, dict[str, Any]], layer: dict[str, Any]
 ) -> dict[str, list[Any]]:
     columns = datasets[layer["dataset_id"]]["columns"]
+    if layer.get("half_density"):
+        from .boxplots import half_density
+
+        return half_density(columns)
     data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
-    if any(m["type"] == "point" for m in layer["marks"]) and (
-        width := next((m["width_data"] for m in layer["marks"] if m["type"] == "boxplot"), None)
+    if (
+        "point_dodge" not in layer
+        and any(m["type"] == "point" for m in layer["marks"])
+        and (
+            width := next((m["width_data"] for m in layer["marks"] if m["type"] == "boxplot"), None)
+        )
     ):
         from .boxplots import jitter
 
@@ -165,7 +173,12 @@ def data_coordinates(
 
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
     data = data_coordinates(ir["datasets"], layer)
-    if layer.get("specimens") or {"point", "boxplot"} <= {m["type"] for m in layer["marks"]}:
+    if "point_dodge" in layer:
+        if layer["point_dodge"] != "none":
+            from sciplot_core.plot_layout.beeswarm import project
+
+            project(ir, layer, data)
+    elif layer.get("specimens") or {"point", "boxplot"} <= {m["type"] for m in layer["marks"]}:
         from sciplot_core.plot_grammar.boxplots import specimen_positions
 
         data["x"] = specimen_positions(ir, layer, data["y"])

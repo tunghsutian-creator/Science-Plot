@@ -46,6 +46,8 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都给 condition。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
 - 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
 ## 统计与原始观测
+分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。复测与外部 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
+识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置，标注 planned 的模板需对应版本支持。
 分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
 {"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],
@@ -69,10 +71,8 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 {"id":"field","layers":[{"binding_id":"grid","mappings":{"x":0,"y":1,"z":2},"marks":[{"type":"contour","levels":[1,2,3],"color_range":[0,4],"z_label":"Signal (V)"}]}]}
 ```
 ```json
-{"decorations":[
-  {"type":"region","axis":"x","range":[1,2]},
-  {"type":"rule","axis":"y","value":0,"line_style":"dashed"},
-  {"type":"annotation","text":"Peak","at":[3,4],"arrow_to":[2,3]},
+{"decorations":[{"type":"region","axis":"x","range":[1,2]},
+  {"type":"rule","axis":"y","value":0,"line_style":"dashed"},{"type":"annotation","text":"Peak","at":[3,4],"arrow_to":[2,3]},
   {"type":"bracket","x1":1,"x2":4,"y":8,"text":"***","tip_mm":1.1,"derived":{"inputs":["raw_stats"],"method":"Welch t-test","params":{"sides":2}}}
 ]}
 ```

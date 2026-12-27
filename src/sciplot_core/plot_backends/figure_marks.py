@@ -178,7 +178,7 @@ def mark_geometry(
                 "yData": display_dataset_name(mark["id"], "y"),
             }
         ]
-    if kind == "point" and "category_offset" in layer:
+    if kind == "point" and ("category_offset" in layer or "point_dodge" in layer):
         data = coordinates(ir, layer)
         return [dict(xData=data["x"], yData=data["y"])]
     if kind == "point" and (
@@ -212,7 +212,8 @@ def mark_geometry(
             "posn": [mark["position"] + mark.get("category_offset", 0)],
             "fillfraction": 2 * mark["width_data"] / (high - low),
             "median": [box.median],
-            "mean": [box.mean],
+            # Veusz counts boxes by this array. The mean marker is hidden.
+            "mean": [box.mean if box.mean is not None else box.median],
             "boxmin": [box.q1],
             "boxmax": [box.q3],
             "whiskermin": [box.whisker_low],

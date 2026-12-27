@@ -158,6 +158,10 @@ def _component(options, bindings, profiles, doc, cache, contract):
         from .geometry import component
 
         return component(options, bindings, contract, cache)
+    if "raincloud" in options:
+        from .raincloud import component
+
+        return component(options, bindings, profiles, contract, cache)
     if any("summary" in bindings[k] for k in keys):
         if len(keys) != 1 or options.get("rule_id") != "categorical":
             raise ValueError("Declare a categorical view for each statistical binding.")
@@ -422,7 +426,7 @@ def resolve_tables(bindings, doc, cache):
     resolved = deepcopy(bindings)
     names = {}
     for key, raw in resolved.items():
-        for role in ("summary", "replicates") if "summary" in raw else (None,):
+        for role in [k for k in ("summary", "replicates") if k in raw] or [None]:
             options = raw[role] if role else raw
             if "table" not in options:
                 continue
@@ -639,6 +643,13 @@ def bind_views(req, doc, cache):
             from . import vertical
 
             vertical_settings = vertical.options(item)
+            dodge = item.pop("point_dodge", None)
+            if "point_dodge" in item.get("projection", {}):
+                if dodge is not None:
+                    raise ValueError("Declare point_dodge once.")
+                dodge = item["projection"].pop("point_dodge")
+            if dodge is not None and dodge not in ("none", "beeswarm", "beeswarm_right"):
+                raise ValueError("Use point_dodge none, beeswarm or beeswarm_right.")
             point_options = {k: item.pop(k) for k in ("point_labels", "label_offsets") if k in item}
             extensions = {
                 k: item.pop(k)
@@ -730,6 +741,19 @@ def bind_views(req, doc, cache):
             for layer in view["layers"]:
                 if mark := spectral_marks.get((name, layer["binding_id"])):
                     layer["marks"] = [mark]
+            if dodge is not None:
+                points = [
+                    layer
+                    for layer in view["layers"]
+                    if layer.get("visible", True)
+                    and any(m["type"] == "point" for m in layer["marks"])
+                ]
+                if not points or not any(
+                    scale["quantity"] == "category" for scale in part["spec"]["scales"]
+                ):
+                    raise ValueError("Use point_dodge with visible categorical points.")
+                for layer in points:
+                    layer["point_dodge"] = dodge
             view.update(deepcopy(extensions))
             if any("condition_name" in layer for layer in view["layers"]):
                 from .categories import cluster
@@ -763,7 +787,12 @@ def bind_views(req, doc, cache):
                     raise ValueError("Conflicting projections of one data binding.")
             for source in part["sources"]:
                 if named_id := named.get(
-                    (binding_key(source["binding_id"]), source.get("statistic_role"))
+                    (
+                        binding_key(source["binding_id"]),
+                        source.get(
+                            "statistic_role", "replicates" if "specimens" in source else None
+                        ),
+                    )
                 ):
                     source["paper_table"] = named_id
                 if sources.setdefault(source["dataset_id"], source) != source:
@@ -1025,6 +1054,15 @@ def validate_graph(fig):
             or any(source.get(k) != layer.get(k) for k in ("sample_id", "specimen_id"))
         ):
             raise ValueError("Detached sample or specimen binding.")
+        if "specimens" in source and "boxes" in source:
+            boxes = fig["bindings"][binding_key(key)]["input"]["boxes"]
+            for mark in layer["marks"]:
+                if mark["type"] == "boxplot":
+                    category = source["categories"][mark["position"] - 1]
+                    if mark["summary"] != boxes[category] or source["boxes"] != boxes:
+                        raise ValueError(
+                            "Box projection differs from the supplied specimen summary."
+                        )
         if "statistic_id" in source and records[source["statistic_id"]]["sample_id"] != sid:
             raise ValueError("Mismatched statistical group identity.")
         if "statistic_id" in source:
@@ -1181,9 +1219,12 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 raise ValueError("Supply columns or mappings once.")
             patch = dict(patch)
             patch["columns"] = patch.pop("mappings")
-        if "summary" in raw:
-            only_keys(patch, {"summary", "replicates", "boxes"})
-            for role in ("summary", "replicates"):
+        if "replicates" in raw:
+            only_keys(
+                patch,
+                {"summary", "replicates", "boxes"} if "summary" in raw else {"replicates", "boxes"},
+            )
+            for role in ("summary", "replicates") if "summary" in raw else ("replicates",):
                 if "source" not in patch.get(role, {}):
                     raise ValueError(
                         "Rebind summary and replicates together for a statistics binding."
@@ -1196,7 +1237,15 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         if "derived" in patch and "derived" in meta["input"]:
             if patch["derived"].get("inputs") != meta["input"]["derived"]["inputs"]:
                 raise ValueError("Use replace to change evidence inputs.")
-        if meta["rule_id"] == "geometry":
+        if "replicates" in raw and "summary" not in raw:
+            from .raincloud import rebind_specimens
+
+            part = rebind_specimens(candidate, key, raw, patch, cache)
+        elif "density" in raw and "derived" in raw:
+            from .raincloud import rebind_density
+
+            part = rebind_density(candidate, key, raw, cache)
+        elif meta["rule_id"] == "geometry":
             from .geometry import bind
 
             ds, src = bind(key, raw, raw["columns"], cache)
@@ -1316,7 +1365,13 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                     and record["values"] != candidate["statistics"][group]["values"]
                 ):
                     raise ValueError("Supply updated external boxes with changed specimens.")
-                summary = raw["boxes"].get(record["sample_id"])
+                from .categories import boxes_for
+
+                summary = boxes_for(
+                    raw["boxes"],
+                    record["sample_id"],
+                    sources[group + ":replicates"].get("condition"),
+                )
                 check_box(record, summary)
                 for layer in bound_boxes.get(group, ()):
                     for mark in layer["marks"]:

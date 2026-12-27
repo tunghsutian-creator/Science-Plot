@@ -170,7 +170,8 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     {
                         key: NUMBER
                         for key in ("whisker_low", "q1", "median", "q3", "whisker_high", "mean")
-                    }
+                    },
+                    ["whisker_low", "q1", "median", "q3", "whisker_high"],
                 ),
             )
         elif kind == "rule":
@@ -452,6 +453,9 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         sample_id=TEXT,
         specimen_id=TEXT,
         specimens=BOOL,
+        half_density=BOOL,
+        point_dodge={"enum": ["none", "beeswarm", "beeswarm_right"]},
+        swarm_start=NUMBER,
         condition_name=TEXT,
         category_offset=NUMBER,
         slot_width=POSITIVE,

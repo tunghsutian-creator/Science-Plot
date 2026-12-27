@@ -23,7 +23,12 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
 
     from .categories import normalize
 
-    req = normalize(expand_columns(deepcopy(raw_req)))
+    req = expand_columns(deepcopy(raw_req))
+    if "raincloud" in req or "replicates" in req or req.get("views"):
+        from .raincloud import normalize as distributions
+
+        req = distributions(req)
+    req = normalize(req)
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item
@@ -191,7 +196,12 @@ def bind_declaration(fig, definition=None):
     for k, meta in fig["bindings"].items():
         source = next(src for src in fig["sources"] if binding_key(src["binding_id"]) == k)
         inputs = deepcopy(meta["input"])
-        if "summary" in inputs:
+        if "replicates" in inputs and "summary" not in inputs:
+            if "paper_table" in source:
+                inputs["replicates"]["table"] = source["paper_table"]
+            else:
+                inputs["replicates"]["source"] = source.get("relative_path", source["file"])
+        elif "summary" in inputs:
             for role in ("summary", "replicates"):
                 src = next(
                     s
