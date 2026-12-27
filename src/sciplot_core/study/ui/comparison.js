@@ -138,7 +138,9 @@ export function reviewMessages(p){
   const messages=new Set(p.warnings.filter(w=>['prepared_changed','statistics_pending','returned_to_tray'].includes(w.code)).map(w=>w.code==='returned_to_tray'?w.panel+' '+t('尺寸已变，已移回待排托盘。'):w.message))
   const omitted=p.warnings.filter(w=>w.code==='recipe_annotations').map(w=>
     '<p class="warning">'+html(w.panel+' · '+w.views.join(', ')+' · '+t('请核对新数据并重新提供标注'))+'</p>').join('')
-  return status+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
+  const steps=p.steps?'<ol class="card">'+p.steps.map(s=>'<li>'+html(s.kind)+' · '+html(s.panels.join(', ') || s.group || '')+'</li>').join('')+'</ol>':''
+  const proof=p.retarget?'<div class="card">'+html(p.retarget.target_journal)+' · '+p.retarget.verified_panels+' ✓ '+t('测量数据未变')+'</div>':''
+  return status+steps+proof+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 

@@ -299,6 +299,8 @@ def native_publication_qa(
                 (bottom - top) * 25.4 / dpi - 2 * bleed,
             )
             result.setdefault("equal_aspect", []).append(measured)
+    if result["soft"]:
+        _response_conflicts(ir, result, panels, observations, geometry)
     audit_keys(ir, nodes, loaded, helper, dpi, result, observations)
     from .bar_ink import audit_bars
 
@@ -550,8 +552,58 @@ def spectral_clearance(ir, report, observations, panels):
                 )
                 pairs.append(row)
                 if gap < ink.gap:
-                    report["hard"].append(dict(code="spectral_clearance", **row))
+                    report["hard"].append(dict(code="spectral_clearance", view_id=key, **row))
                     report["status"] = "failed"
     if pairs:
         report["measurement"]["spectral_clearance"] = pairs
         report["checks"].append("spectral_clearance")
+
+
+def _response_conflicts(ir, report, panels, observations, geometry):
+    """Require space for an actual mark under a measured in-frame legend or bracket."""
+    for issue in report["soft"]:
+        if issue["code"] != "text_data_collision" or not issue.get("overlapping_mark_ids"):
+            continue
+        label = next((t for t in observations if t["semantic_id"] == issue["semantic_id"]), None)
+        if not label or label.get("view_id") not in panels:
+            continue
+        owner = label["view_id"]
+        view = next(v for v in ir["views"] if v["id"] == owner)
+        if "coordinate" in view or "display_stack" in view:
+            continue
+        if label["role"] != "legend" and not any(
+            d["type"] in ("bracket", "peak_callout") and d["id"] in label["semantic_id"]
+            for d in view.get("decorations", ())
+        ):
+            continue
+        frame = panels[owner]["plot_mm"]
+        x, y, w, h = label["bounds_mm"]
+        for layer in view["layers"]:
+            ids = {m["id"] for m in layer["marks"] if m["type"] in ("bar", "errorbar", "line")}
+            hit = ids.intersection(issue["overlapping_mark_ids"])
+            if not hit:
+                continue
+            horizontal = view.get("orientation") == "horizontal_bars"
+            i = 0 if horizontal else 1
+            start, span = (x, w) if horizontal else (y, h)
+            if start < frame[i] - 0.3 or start + span > frame[i] + frame[i + 2] + 0.3:
+                continue
+            low = start + span / 2 < frame[i] + frame[i + 2] / 2
+            if low == horizontal and "bar" in {m["type"] for m in layer["marks"]}:
+                continue
+            values = [p[i] for g in geometry[owner] if g.mark_id in hit for p in g.points]
+            deficit = start + span - min(values) if low else max(values) - start
+            if deficit <= 0:
+                continue
+            report["hard"].append(
+                dict(
+                    code="response_clearance",
+                    view_id=owner,
+                    semantic_id=label["semantic_id"],
+                    other_id=sorted(hit)[0],
+                    scale_id=layer["xy"[i] + "_scale"],
+                    edge=(("left", "right"), ("top", "bottom"))[i][not low],
+                    deficit_mm=round(deficit + 0.45, 6),
+                )
+            )
+            report["status"] = "failed"

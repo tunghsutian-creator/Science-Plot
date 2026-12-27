@@ -109,6 +109,7 @@ def domain_rule_schema() -> dict[str, Any]:
             "maximum": endpoint,
             "padding": {**PAIR, "items": {**NUMBER, "minimum": 0}},
             "require_extent": BOOL,
+            "auto_headroom": closed({"minimum": NUMBER, "maximum": NUMBER}, []),
         },
         ["minimum", "maximum"],
     )
@@ -756,6 +757,15 @@ def figure_layout_schema() -> dict[str, Any]:
         {
             "width_mm": POSITIVE,
             "height_mm": {"oneOf": [POSITIVE, {"const": "auto"}]},
+            "resolved_margins_mm": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "array",
+                    "items": nonnegative,
+                    "minItems": 4,
+                    "maxItems": 4,
+                },
+            },
             "gap_x_mm": nonnegative,
             "gap_y_mm": nonnegative,
             "outer_margins_mm": closed(

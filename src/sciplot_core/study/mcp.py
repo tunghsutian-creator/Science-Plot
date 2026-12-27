@@ -113,6 +113,8 @@ TOOLS = [
             kind=dict(
                 type="string",
                 enum=[
+                    "batch",
+                    "retarget",
                     "create",
                     "adjust",
                     "revise",
@@ -138,6 +140,9 @@ TOOLS = [
             ),
             theme=STRING,
             journal=STRING,
+            target_journal=dict(
+                type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]
+            ),
             figures=dict(
                 ROWS,
                 description=(
@@ -204,7 +209,10 @@ TOOLS = [
                     "Verify accepted refreshes via study_rebuild status=current."
                 ),
             ),
-            steps=ROWS,
+            steps=dict(
+                ROWS,
+                description="For batch give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
+            ),
             profiles=ROWS,
             request=OBJECT,
         ),
@@ -581,6 +589,8 @@ def invoke(study, worker, op, args, server):
                 "soft_warnings",
                 "review_panels",
                 "preference",
+                "retarget",
+                "steps",
                 "invariance_report",
                 "renames",
                 "warnings",

@@ -132,7 +132,7 @@ def fit_aspect(view, frame, scales):
     frame["plot_mm"] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
 
 
-def insert_children(layout, views, scales=None):
+def insert_children(layout, views, scales=None, resolved_margins_mm=None):
     frames = {p["view_id"]: p for p in layout["panels"]}
     align_cells(frames, views)
     for v in views:
@@ -165,7 +165,9 @@ def insert_children(layout, views, scales=None):
                 x, y, w, h = rule["box_mm"]
             if min(x, y) < -1e-8 or x + w > pw + 1e-8 or y + h > ph + 1e-8:
                 raise InsetSizeError(f"{key} lies outside {parent} at the selected physical size.")
-            left, top, right, bottom = rule.get("margins_mm", [13, 2, 2, 10])
+            left, top, right, bottom = rule.get(
+                "margins_mm", (resolved_margins_mm or {}).get(key, [13, 2, 2, 10])
+            )
             if any("coupled_x" in a and a["visible"] for a in view["axes"]):
                 top = max(top, bottom, 12)
             if min(left, top, right, bottom) < 0 or min(w - left - right, h - top - bottom) < 4:

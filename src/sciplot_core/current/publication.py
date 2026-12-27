@@ -93,7 +93,11 @@ def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
 
         observed["layout"] = observed_layout(ir, qa)
         if "measurement" in qa:
-            observed["measurement"] = dict(qa["measurement"], dpi=qa["dpi"], ir_hash=ir["ir_hash"])
+            from .clearance import resolution
+
+            observed["measurement"] = dict(
+                qa["measurement"], dpi=qa["dpi"], ir_hash=ir["ir_hash"], **resolution(fig["spec"])
+            )
         warnings.extend(crossing_warnings(ir))
     if "resources" in ir:
         from .media import manifest

@@ -22,6 +22,8 @@ def journal_review(fig, name):
     w, h = (ir["layout"][k] for k in ("width_mm", "height_mm"))
     if [w, h] != policy.get("toc") and (
         w not in policy["widths_mm"]
+        and w not in [policy["retarget"][k] for k in ("single_mm", "one_half_mm", "double_mm")]
+        and w != policy["retarget"]["tracks_mm"][0]
         or not (policy["row_mm"][0] <= h <= policy["row_mm"][1] or h == policy["double_mm"])
     ):
         yield dict(

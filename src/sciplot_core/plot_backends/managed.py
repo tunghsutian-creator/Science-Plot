@@ -257,6 +257,9 @@ class Renderer:
                 self.cache_hits += 1
             self.panels += 1
             return result
+        except NativeLayoutConflict:
+            # A complete, validated native rejection leaves the private worker usable.
+            raise
         except BaseException:
             # Reap the private worker before removing the interrupted panel directory.
             self._stop(abort=True)

@@ -275,6 +275,10 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
                     ),
                 )
                 ticks = ticks[ticks.index(0) % stride if 0 in ticks else 0 :: stride]
+        if clearance := rule.get("auto_headroom"):
+            from sciplot_core.plot_layout.physical import expanded_axis
+
+            domain, ticks = expanded_axis(scale, domain, ticks, clearance)
         yield scale, domain, ticks
 
 

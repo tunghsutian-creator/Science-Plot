@@ -19,7 +19,7 @@ def test_study_only_routes():
         "study-workflow.md",
     ]
     assert len(root.read_text().splitlines()) <= 18
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 360
+    assert sum(len(p.read_text().splitlines()) for p in files) <= 430
     for file in files:
         body = file.read_text()
         assert not re.search(
@@ -44,7 +44,19 @@ def test_study_only_routes():
             if "paper" in req:
                 req["paper_config"] = req.pop("paper")
             schema.validate(req)
-    assert len(kinds) == 9 and all(f'"kind":"{k}"' in workflow for k in kinds)
+    assert set(kinds) == {
+        "create",
+        "replace",
+        "rename",
+        "remove",
+        "grid",
+        "compose",
+        "preference",
+        "adjust",
+        "revise",
+        "batch",
+        "retarget",
+    } and all(f'"kind":"{k}"' in workflow for k in kinds)
     assert "112.5" in root.read_text()
     assert root.read_text().count("references/preprocessing-recipes.md") == 1
     assert "preprocessing-recipes.md" in root.read_text().splitlines()[-1]

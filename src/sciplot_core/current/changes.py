@@ -48,6 +48,7 @@ def _step(edit, op, body):
         paper = edit.doc.setdefault("paper", dict(samples={}, units={}))
         if name == paper.get("journal", "house"):
             raise ValueError("This journal is already active.")
+        paper.pop("column_profile", None)
         paper["journal"] = name
         panels = []
         for fig in edit.doc["figures"]:

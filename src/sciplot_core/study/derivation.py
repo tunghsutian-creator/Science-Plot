@@ -366,7 +366,7 @@ def freeze(study, state, base, doc, tables, affected, kind):
                     if kind == "rename":
                         files.update(inputs(item["receipt"], decode_json(item["text"])))
                 continue
-            if kind == "adjust" and old:
+            if kind in ("adjust", "retarget") and old:
                 evidence[key] = old
                 files.update(inputs(old["receipt"], decode_json(old["text"])))
                 continue

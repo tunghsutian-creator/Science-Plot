@@ -698,8 +698,9 @@ def _compile_projected(
         guide_cell=next((g["cell"] for g in guides if g["visible"] and "cell" in g), None),
         panel_margins_mm=panel_margins,
         secondary_axis_policy=spec.get("axis_layout_policy"),
+        resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
     )
-    insert_children(layout, spec["views"], scales)
+    insert_children(layout, spec["views"], scales, spec["layout"].get("resolved_margins_mm"))
     # Insets, equal aspect and colour keys can further constrain the usable width.
     for axis in flat_axes:
         if "coupled_x" in axis and "ticks" not in axis["coupled_x"]:

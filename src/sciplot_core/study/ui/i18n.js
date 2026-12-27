@@ -1,4 +1,5 @@
 const english={
+  "测量数据未变":"Frozen measurements verified",
   "回复信":"Reply",
   "审稿回复信":"Reviewer response",
   "导出回复信图件":"Export rebuttal figures",

@@ -247,7 +247,9 @@ def extract(fig):
     result = dict(
         schema_version=4,
         journal=journal,
-        journal_profile=deepcopy(journals.profile(journal)),
+        journal_profile=deepcopy(
+            {k: v for k, v in journals.profile(journal).items() if k != "retarget"}
+        ),
         theme=themes.label(fig["spec"]["rendering_contract"]),
         panel_size=ast["panel_size"],
         binding_slots=requirements,

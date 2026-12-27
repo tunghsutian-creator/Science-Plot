@@ -5,7 +5,11 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sciplot_core.plot_backends.managed import NativeCategoryOmission, RenderError
+from sciplot_core.plot_backends.managed import (
+    NativeCategoryOmission,
+    NativeLayoutConflict,
+    RenderError,
+)
 from .panel import candidate_widths
 from . import publication
 from .figure import token
@@ -56,6 +60,14 @@ def render(fig, workspace, renderer, watch=None):
     before = spec["layout"]["width_mm"]
     try:
         return attempt(before)
+    except NativeLayoutConflict as exc:
+        from .clearance import repair as heal, resolution
+        from .figure import compile_plot
+
+        if not heal(fig, renderer, compile_plot(fig), exc.issues):
+            raise
+        spec = fig["spec"]
+        return {**attempt(before), "repair": resolution(spec)}
     except NativeCategoryOmission as exc:
         width = None if "fixed_width_mm" in fig else _next_width(spec, exc.axis)
         if width is None:

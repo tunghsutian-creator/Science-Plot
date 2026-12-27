@@ -35,7 +35,7 @@ def snapshot(study, state, proposal, base):
         created_at=now(),
         title=proposal["title"],
         proposal_id=proposal["proposal_id"],
-        generation=proposal["base_generation"],
+        generation=proposal["base_generation"] or project.generation(base),
         panels=sorted(moved.union(proposal["panels"], proposal["review_panels"])),
         grid=grid,
         paths={k: t["path"] for k, t in state["tables"].items()},
@@ -46,7 +46,8 @@ def snapshot(study, state, proposal, base):
         if proposal["kind"] in revisions.KINDS and "rebuild" not in proposal
         else removed
     )
-    if archived and not proposal.get("renames"):
+    archived.difference_update(proposal.get("renames", {}))
+    if archived:
         ctx = read(study.context)
         annotations = {
             key: {n: ctx[key][n] for n in archived if n in ctx.get(key, {})}
@@ -57,7 +58,9 @@ def snapshot(study, state, proposal, base):
     rows.insert(0, entry)
     expired = [project.digest(r) for r in rows[LIMIT:]]
     return {
-        folder / (project.digest(entry) + ".sciplot"): study.file.read_bytes(),
+        folder / (project.digest(entry) + ".sciplot"): study.file.read_bytes()
+        if proposal["base_generation"]
+        else project.pack(base)[0],
         folder / "index.json": rows[:LIMIT],
         **{folder / (key + ".sciplot"): None for key in expired},
     }

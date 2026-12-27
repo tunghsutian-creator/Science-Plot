@@ -121,6 +121,7 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
         "panel_label_height_mm": 0.0,
     }
     defaults.update(deepcopy(spec["layout"]))
+    defaults.pop("resolved_margins_mm", None)
     margins = {
         side: float(value("frame." + side + "_mm")) for side in ("left", "right", "top", "bottom")
     }

@@ -87,6 +87,7 @@ def solve_layout(
     annotations: list[dict[str, Any]] | None = None,
     panel_margins_mm: dict[str, float] | None = None,
     secondary_axis_policy: str | None = None,
+    resolved_margins_mm=None,
     guide_cell: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Resolve millimetres, top-left origin; no native coordinates are accepted."""
@@ -199,6 +200,12 @@ def solve_layout(
                     for c in layout["cells"]
                 ):
                     resolved["bottom"] = 0.0
+            if resolved_margins_mm and view_id in resolved_margins_mm:
+                for side, value in zip(
+                    ("left", "top", "right", "bottom"), resolved_margins_mm[view_id], strict=True
+                ):
+                    resolved[side] = max(resolved[side], value)
+                resolved.update(min_width=4.0, min_height=4.0)
             budgets[view_id] = resolved
     # Allocate intersecting aligned stacks by drawable span. The early scale
     # budget pass has no resolved axes yet, so read visibility on the view.

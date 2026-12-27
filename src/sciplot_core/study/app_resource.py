@@ -104,6 +104,7 @@ def view(study):
                 stale=row["stale"],
                 warnings=row["warnings"],
                 plates=row.get("plates", []),
+                **{k: row[k] for k in ("steps", "retarget") if k in row},
                 **{
                     k: proposals.panel_groups(row[k])
                     for k in ("before_grid", "grid")

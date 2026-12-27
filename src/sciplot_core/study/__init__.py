@@ -148,7 +148,9 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         key = signature(state, gen, drift) if drift else None
         result.update(
             milestone_ids=sorted(state.get("milestones", {})),
-            single_mm=journal_profile(result["journal"])["single_mm"],
+            single_mm=journal_profile(result["journal"])["retarget"]["single_mm"]
+            if doc.get("paper", {}).get("column_profile") == result["journal"]
+            else journal_profile(result["journal"])["single_mm"],
             rebuild_key=key,
             history=recent,
             theme=doc.get("paper", {}).get("theme", "default"),

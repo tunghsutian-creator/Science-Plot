@@ -218,7 +218,14 @@ def audit(ir, report, observations, panels, nodes, loaded):
                 )
                 rows.append(row)
                 if value < threshold - 1e-6:
-                    report["hard"].append(dict(code="caption_clearance", **row))
+                    witness = {}
+                    if kind == "ink" and any(
+                        n.get("semantic_id") == identity
+                        and n.get("caption_kind") in ("endpoints", "delta")
+                        for n in local
+                    ):
+                        witness = dict(view_id=key, deficit_mm=round(threshold - value, 6))
+                    report["hard"].append(dict(code="caption_clearance", **row, **witness))
                     report["status"] = "failed"
     if rows:
         report["measurement"]["caption_clearance"] = rows

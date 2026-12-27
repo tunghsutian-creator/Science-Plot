@@ -34,6 +34,7 @@ from . import (
     lineage,
     previews,
     lifecycle,
+    retarget,
 )
 from .state import install, now, read
 
@@ -96,6 +97,7 @@ def inputs(study, data):
 def proposal_fields(kind, body, existing=None):
     """Give the same correction for a malformed proposal in both transports."""
     fields = {
+        "batch": "steps",
         "preference": "preference",
         "create": "figures",
         "replace": "figures",
@@ -107,11 +109,16 @@ def proposal_fields(kind, body, existing=None):
     }
     if not isinstance(kind, str):
         raise ValueError("Choose a proposal kind such as create, adjust or revise.")
+    if kind == "retarget":
+        from sciplot_core.rendering_contract.journals import profile
+
+        profile(body.get("target_journal"))
+        return
     key = fields.get(kind)
     if not key:
         if kind != "revise":
             raise ValueError(
-                "Choose create, adjust, revise, replace, remove, rename, grid, compose or preference."
+                "Choose create, adjust, revise, replace, remove, rename, grid, compose, preference, batch or retarget."
             )
         return
     mapping = key in {"edits", "renames", "preference"}
@@ -139,7 +146,7 @@ def proposal_fields(kind, body, existing=None):
             known.add(name.casefold())
 
 
-def draw(study, doc, gen, req, grid, paths, state, grouping=None):
+def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediate=False):
     kind = req["kind"]
     body = deepcopy(
         req.get(
@@ -182,6 +189,12 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None):
             return None
     existing = previews.panels(doc)
     proposal_fields(kind, body, existing)
+    if kind == "retarget":
+        if set(body) - {"panels", "target_journal"}:
+            raise ValueError("Use target_journal and optional panels for retarget.")
+        retarget.prepare(doc, grid, state, body)
+        validate_grid(grid, doc)
+        return
     if kind in {"replace", "rename", "remove"}:
         names = lifecycle.select(kind, body, existing, state, grid)
     if kind == "preference":
@@ -285,7 +298,8 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None):
             updated, authorized[name] = adjust.apply(study, doc, existing[name], edits, cache)
             doc["figures"][doc["figures"].index(existing[name])] = updated
         changes.finalize(doc)
-        validate_grid(grid, doc)
+        if not intermediate:
+            validate_grid(grid, doc)
         return authorized
     elif kind == "revise":
         steps = body.get("steps", [body])
@@ -333,7 +347,8 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None):
         grid[:] = groups
     else:
         raise ValueError("Choose create, adjust, revise, replace, remove, rename, compose or grid.")
-    validate_grid(grid, doc)
+    if not intermediate or kind == "grid":
+        validate_grid(grid, doc)
     if kind == "grid":
         for g in grid:
             if sections.reply(g):
@@ -580,7 +595,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         proposal_fields("adjust", req.get("request", req))
         check_locks(state, req.get("request", req)["edits"], grid)
     cascade = rebuild[3] if rebuild else {}
-    if req["kind"] == "rollback":
+    if req["kind"] == "batch":
+        steps = batch(study, doc, gen, body, grid, paths, state)
+    elif req["kind"] == "rollback":
         doc, row = history.restore(study, req["history_id"], base)
         grid, paths = row["grid"], row["paths"]
         validate_grid(grid, doc)
@@ -589,7 +606,15 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             title = f"{row['created_at'][:19].replace('T', ' ')} UTC 的回退"
         req = dict(req, title=f"回退至「{title}」之前", agent="SciPlot")
     elif not rebuild:
-        if req["kind"] in {"create", "replace", "revise", "adjust", "remove", "preference"}:
+        if req["kind"] in {
+            "create",
+            "replace",
+            "revise",
+            "adjust",
+            "remove",
+            "preference",
+            "retarget",
+        }:
             grouping = {}
             scale_groups.release(doc)
             authorized = draw(study, doc, gen, req, grid, paths, state, grouping)
@@ -601,11 +626,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     check_scale_locks(state, cascade)
     from . import derivation
 
-    affected = compare(base, doc, restoring=req["kind"] == "rollback")
+    affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     tables = lineage.tables(doc, paths)
     evidence = derivation.freeze(study, state, base, doc, tables, affected, req["kind"])
-    affected = compare(base, doc, restoring=req["kind"] == "rollback")
-    moves = lifecycle.renames(base, doc)
+    affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
+    moves = lifecycle.moves_by_id(base, doc)
+    reuse = bool(moves and lifecycle.renames(base, doc))
     pending = external_stats.pending(doc)
     before = external_stats.pending(base)
     reviews = sorted({row["name"] for row in pending if row not in before})
@@ -654,6 +680,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             record["resolution"] = revisions.freeze(
                 ctx, affected.keys() - cascade.keys(), resolution
             )
+    if req["kind"] == "batch":
+        record["steps"] = steps
+    if req["kind"] == "retarget":
+        record["retarget"] = retarget.proof(base, doc, body)
     if req["kind"] == "preference":
         record["preference"] = authorized
     if req["kind"] in ("create", "replace"):
@@ -707,8 +737,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 key: {n: v for n, v in values.items() if n in previews.panels(doc)}
                 for key, values in row["annotations"].items()
             }
-    if req["kind"] in {"create", "replace", "revise"} and not rebuild:
-        _, _, inputs = dependency_files(dict(state, tables=tables), doc, affected)
+    if req["kind"] in {"create", "replace", "revise", "batch", "retarget"} and not rebuild:
+        _, _, inputs = dependency_files(
+            dict(state, tables=tables), doc, sorted(affected.keys() & previews.panels(doc).keys())
+        )
         record["inputs"].update(inputs)
     if req["kind"] == "remove" and cascade:
         record["inputs"].update(dependency_files(state, doc, cascade)[2])
@@ -731,6 +763,8 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     record["inputs"].update(evidence)
     if grid != state["grid"] and req["kind"] in (
         "grid",
+        "batch",
+        "retarget",
         "rollback",
         "compose",
         "remove",
@@ -746,20 +780,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     ):
         from sciplot_core.current.measurement import resolve_automatic
 
-        for fig in doc["figures"]:
-            if fig["name"] in affected and req["kind"] not in ("rollback", "rename"):
-                resolve_automatic(fig, worker)
         folder = Path(tmp) / "review"
         folder.mkdir()
         if affected:
             for child in ("figures", "before", "after"):
                 (folder / child).mkdir()
-        if doc == base:
-            record["generation"] = gen
-        else:
-            raw, record["generation"] = project.pack(doc)
-            project.unpack(raw)
-            (folder / "candidate.sciplot").write_bytes(raw)
         old, new = previews.panels(base), previews.panels(doc)
         formats = ()
         if target := submission_target(state, record):
@@ -779,20 +804,39 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             if not f:
                 return before, None
             dest = folder / "figures" / previews.pdf_path(study, doc, f).stem
-            if moves:
+            if reuse:
                 original = next(o for o in old.values() if o["plot_id"] == f["plot_id"])
                 return before, lifecycle.reuse(study, base, original, f, state, lane, dest)
-            return before, previews.render(
-                study,
-                doc,
-                f,
-                lane,
-                # Collect the semantic view in the same job as the requested new PDF.
-                vector=dest.with_suffix(".svg"),
-                tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
-            )
+            from sciplot_core.plot_backends.managed import NativeLayoutConflict
+            from sciplot_core.current.clearance import repair
+
+            def paint():
+                return previews.render(
+                    study,
+                    doc,
+                    f,
+                    lane,
+                    vector=dest.with_suffix(".svg"),
+                    tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
+                )
+
+            if req["kind"] == "rollback":
+                return before, paint()
+            resolve_automatic(f, lane)
+            try:
+                return before, paint()
+            except NativeLayoutConflict as exc:
+                if not repair(f, lane, figure.compile_plot(f), exc.issues):
+                    raise
+                return before, paint()
 
         painted = previews.batch(worker, affected, render_pair) if affected else []
+        if doc == base:
+            record["generation"] = gen
+        else:
+            raw, record["generation"] = project.pack(doc)
+            project.unpack(raw)
+            (folder / "candidate.sciplot").write_bytes(raw)
         for (name, kinds), (old_image, output) in zip(affected.items(), painted, strict=True):
             prev, f = old.get(name), new.get(name)
             slug = previews.pdf_path(study, doc if f else base, f or prev).stem
@@ -819,7 +863,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 change_kinds=kinds,
                 before_size=panel_size(prev) if prev else None,
                 after_size=panel_size(f),
-                changes=[] if moves else difference(prev, f),
+                changes=[] if reuse else difference(prev, f),
                 before_png=before if prev else None,
                 before_sha256=before_hash if prev else None,
                 after_png=after,
@@ -837,6 +881,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             ]
             if zoom_layers:
                 record["panels"][name]["zoom_layers"] = zoom_layers
+            from sciplot_core.current.clearance import resolution as resolved
+
+            if correction := resolved(f["spec"]):
+                record["panels"][name]["layout_repair"] = correction
             if req["kind"] == "adjust":
                 report = invariance.proof(
                     prev, f, authorized[name], state["grid"], grid, old_image, image
@@ -973,11 +1021,11 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     if lineage.ambiguous(study, state, doc):
         raise project.Conflict("Rebind ambiguous prepared paths before accepting.")
     expected = {n: r["change_kinds"] for n, r in obj["panels"].items()}
-    actual = compare(base, doc, restoring=obj["kind"] == "rollback")
+    actual = compare(base, doc, restoring=obj["kind"] in ("rollback", "batch"))
     review_kinds(
         actual, {k: True for k, v in expected.items() if v == ["linked_scale_sync"]}, obj["kind"]
     )
-    if actual != expected or lifecycle.renames(base, doc) != obj.get("renames", {}):
+    if actual != expected or lifecycle.moves_by_id(base, doc) != obj.get("renames", {}):
         raise ValueError("Changed panels do not match the review.")
     figures = previews.panels(doc)
     for name, info in obj["panels"].items():
@@ -1100,6 +1148,10 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                     raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             prepare_panel_files(study, state, base, doc, obj["panels"], files)
+            if not obj["base_generation"] and obj["kind"] == "batch":
+                files.update(
+                    history.snapshot(study, state, obj, dict(base, project_id=doc["project_id"]))
+                )
             if obj["base_generation"] and not (obj["kind"] == "preference" and doc == base):
                 files.update(history.snapshot(study, state, obj, base))
             if moves := obj.get("renames"):
@@ -1116,7 +1168,9 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                 else:
                     state.get("renders", {}).pop(name, None)
             remaining = previews.panels(doc)
-            for name in () if "rebuild" in obj or moves else obj["panels"]:
+            for name in () if "rebuild" in obj else obj["panels"]:
+                if name in obj.get("renames", {}):
+                    continue
                 if name not in remaining:
                     if annotations(ctx, name) != obj.get("annotations", {}).get(name):
                         raise project.Conflict(f"{name} 的批注已更新，请重新审阅删除操作。")
@@ -1211,3 +1265,68 @@ def accept(study, key, renderer=None, *, restore=False, interactive=False):
 def reject(study, key, reason=""):
     _, result = decide(study, key, accept=False, reason=reason)
     return result
+
+
+def batch(study, doc, gen, body, grid, paths, state):
+    """Run ordered operations on one private generation. Publish only the final diff."""
+    proposal_fields("batch", body)
+    steps = body["steps"]
+    if not 2 <= len(steps) <= 12:
+        raise ValueError("Supply 2–12 proposal steps.")
+    summary = []
+    allowed = {"create", "adjust", "revise", "replace", "remove", "rename", "grid", "compose"}
+    for i, step in enumerate(deepcopy(steps), 1):
+        if (
+            not isinstance(step, dict)
+            or not isinstance(step.get("kind"), str)
+            or step["kind"] not in allowed
+            or step.keys()
+            & {
+                "op",
+                "request",
+                "resolve_pins",
+                "base_generation",
+                "base_grid_hash",
+                "return_preview",
+            }
+        ):
+            raise ValueError(
+                f"Invalid batch step {i}. Supply a flat proposal with an allowed kind."
+            )
+        kind = step["kind"]
+        before = deepcopy(doc)
+        try:
+            if kind == "adjust" and "figures" in step:
+                raise ValueError("kind=adjust rejects figures.")
+            if kind == "adjust" and step.keys() & {"ops", "patch", "panel"}:
+                if (
+                    "edits" in step
+                    or "panel" not in step
+                    or len(step.keys() & {"ops", "patch"}) != 1
+                ):
+                    raise ValueError("Use edits or one panel and ops/patch.")
+                step["edits"] = {step.pop("panel"): step.pop("ops" if "ops" in step else "patch")}
+            if kind == "adjust":
+                proposal_fields(kind, step)
+                check_locks(state, step["edits"], grid)
+            working = dict(state, tables=lineage.tables(doc, paths))
+            groups = {}
+            scale_groups.release(doc)
+            draw(study, doc, gen, step, grid, paths, working, groups, intermediate=i < len(steps))
+            cascade = scale_groups.synchronize(before, doc, groups)
+            check_scale_locks(state, cascade)
+            changed = compare(before, doc, restoring=True)
+            check_locks(state, changed, grid)
+            row = dict(kind=kind, panels=list(changed))
+            if kind == "compose":
+                row.update(
+                    group=step["group"], panels=[c["panel"] for c in step["cells"] if "panel" in c]
+                )
+            if kind == "grid":
+                row.update(group=", ".join(g["id"] for g in grid))
+            summary.append(row)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            exc.step = i
+            raise
+    validate_grid(grid, doc)
+    return summary

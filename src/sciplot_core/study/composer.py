@@ -31,7 +31,10 @@ def defaults(doc):
     from sciplot_core.rendering_contract.journals import profile
 
     name = doc.get("paper", {}).get("journal", "house")
-    return {} if name == "house" else dict(columns_mm=list(profile(name)["tracks_mm"]))
+    policy = profile(name)
+    if doc.get("paper", {}).get("column_profile") == name:
+        policy = policy["retarget"]
+    return {} if name == "house" else dict(columns_mm=list(policy["tracks_mm"]))
 
 
 def initial(doc=None):

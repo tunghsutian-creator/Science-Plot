@@ -285,7 +285,7 @@ def _stamp(req, guards, figures):
 
 
 def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
-    indices = measurement.select(doc["figures"], stamp, plan) if plan is not None else None
+
     verification = []
     project_file = "Paper.sciplot"
     rows = []
@@ -296,6 +296,9 @@ def _draw(req, review, doc, guards, baseline, renderer, stamp, plan):
         stage,
         renderer,
     ):
+        indices = (
+            measurement.select(doc["figures"], stamp, plan, renderer) if plan is not None else None
+        )
         for i, (fig, fact) in enumerate(zip(doc["figures"], review.facts, strict=True), 1):
             review.start(i, fig)
             watch, values, view = review.observations[i - 1]

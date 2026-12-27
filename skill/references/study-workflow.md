@@ -77,13 +77,20 @@
 可给 tracks.columns_mm 和 tracks.rows_mm。宽度精确匹配连续列宽之和。跨 k 行的高度加 (k−1) × 2.5 mm，三行共 170 mm。110 mm 双排仍按原高顶对齐。
 分图自动定跨度，外部素材用 placeholder 和 col_span、row_span、note。空位省略，cells 传空数组清除该组拼版。整页按阅读顺序编号，包括中间空位。末尾全空行会裁除。
 
+## 复合提案和换刊
+批量操作用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
+```json
+{"op":"propose","kind":"batch","steps":[{"kind":"rename","renames":{"Fig1a":"Fig2a"}},{"kind":"compose","group":"Fig2","cells":[{"kind":"panel","panel":"Fig2a","row":0,"col":0}]}]}
+```
+全稿改投用 `{"op":"propose","kind":"retarget","target_journal":"wiley"}`。选填 panels 限定已有分图。默认只换未锁定的分图，核对测量摘要和拼版。遇到 locked_retarget_conflict 向作者说明具体锁图。单栏与通栏的内置换刊档位分别为 nature 88／180、wiley 80／170、acs 82.5／178、elsevier 90／190、house 60／180 mm。另核对目标期刊的投稿要求。
+保持响应轴范围自动，原生测量可在有硬碰撞时留白或收边。显式固定范围和插图边距不会被改写。
 ## 绘图偏好与审定图配方
 用 `sciplot_study_brief(scope="preferences")` 查个人、课题、领域和图种的默认设置及单图来源。个人默认、课题默认、领域、图种依次覆盖，单图显式指定优先。跨课题的偏好用 personal，本稿用 paper。scope 可省略，也可给 domain 或 rule_id。仅在本机工作台点采纳后生效，不得代点。菜单中的重置、撤销也先预览。
 ```json
 {"op":"propose","kind":"preference","preference":{"level":"paper","scope":{"rule_id":"categorical"},"set":{"projection.points":false,"errorbar.color":"#222222","bar_panel_fraction":0.055}}}
 ```
 
-22 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker.size_pt、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，期刊或主题整体切换走 revise。隐藏散点仍交付全部复测值。
+22 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker.size_pt、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，只改期刊风格或主题用 revise，同步换栏宽和拼版用 retarget。隐藏散点仍交付全部复测值。
 用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。改投期刊需在克隆图的 overrides 同时设置 journal 和 panel_size。其余布局默认继承，仅在必要时用 overrides.views 按视图 ID 覆盖。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","clone_from":{"panel":"Fig1a"},"bindings":{"source:0":{"source":"prepared/curves.csv","x":1,"y":2,"sample_id":"A"}},"overrides":{"panel_size":"90x55"}}]}

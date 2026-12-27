@@ -223,7 +223,15 @@ def native_publication_qa(
             continue
         usable.append(item)
         if not _contains(canvas, bounds, 0.30):
-            hard.append(_issue("text_outside_canvas", semantic_id, role=role, bounds_mm=bounds))
+            hard.append(
+                _issue(
+                    "text_outside_canvas",
+                    semantic_id,
+                    role=role,
+                    view_id=item.get("view_id"),
+                    bounds_mm=bounds,
+                )
+            )
         panel = lookup.get(item.get("view_id"))
         allowed = item.get("allowed_bounds_mm")
         if allowed is None and panel is not None:
@@ -235,7 +243,16 @@ def native_publication_qa(
                 "legend": "legend_outside_allowed_bounds",
                 "annotation": "annotation_outside_view",
             }.get(role, "text_outside_reserved_bounds")
-            hard.append(_issue(code, semantic_id, bounds_mm=bounds, allowed_bounds_mm=allowed))
+            hard.append(
+                _issue(
+                    code,
+                    semantic_id,
+                    role=role,
+                    view_id=item.get("view_id"),
+                    bounds_mm=bounds,
+                    allowed_bounds_mm=allowed,
+                )
+            )
     for index, first in enumerate(usable):
         for second in usable[index + 1 :]:
             if first["semantic_id"] == second["semantic_id"] and first["role"] != "tick_label":

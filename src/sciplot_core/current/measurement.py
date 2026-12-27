@@ -42,6 +42,14 @@ def _probe(fig, worker):
     from .declaration import refresh
 
     refresh(fig)
+    if result and (failures := attempts[index]["failures"]):
+        from .clearance import repair, resolution
+
+        if fixed := repair(fig, worker, compile_plot(fig), failures):
+            result, steps = fixed
+            result.update(resolution(fig["spec"]))
+            measurements += steps
+            attempts[index].update(initial_failures=failures, failures=[], repairs=steps)
     return dict(
         stage="native_measurement",
         candidate_limit=len(choices),
@@ -96,7 +104,7 @@ def inspect(figures, review, worker, stamp):
                 )
             )
             continue
-        indices.append(index)
+        indices.append(chr(97 + index) if "repairs" in result["attempts"][index] else str(index))
         results.append(
             {
                 k: v
@@ -107,12 +115,19 @@ def inspect(figures, review, worker, stamp):
     return receipt(stamp, indices, results)
 
 
-def select(figures, stamp, plan):
+def select(figures, stamp, plan, worker):
     try:
         original, indices, expected = plan.split(".")
         if stamp != original or len(indices) != len(figures) or len(expected) != 24:
             raise ValueError
         for fig, number in zip(figures, indices, strict=True):
+            if number in "abcdefgh":
+                report = _probe(fig, worker)
+                if report["selected"] != ord(number) - 97 or not report["attempts"][
+                    report["selected"]
+                ].get("repairs"):
+                    raise ValueError
+                continue
             spec = fig["spec"]
             resolve(spec, candidates(spec)[int(number)])
             from .declaration import refresh
@@ -120,4 +135,4 @@ def select(figures, stamp, plan):
             refresh(fig)
     except (AttributeError, ValueError, IndexError) as exc:
         raise project.Conflict("The drawing or its inputs changed. Plan again.") from exc
-    return [int(s) for s in indices]
+    return list(indices)

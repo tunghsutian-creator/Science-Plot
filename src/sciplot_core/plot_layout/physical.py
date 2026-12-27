@@ -351,8 +351,11 @@ def scale_budgets(spec, properties):
             [],
             [],
             panel_margins_mm=margins,
+            resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
         )
-        insert_children(frames, spec["views"])
+        insert_children(
+            frames, spec["views"], resolved_margins_mm=spec["layout"].get("resolved_margins_mm")
+        )
         sizes = {p["view_id"]: p["plot_mm"][2:] for p in frames["panels"]}
     budgets = {}
     for view in spec["views"]:
@@ -413,3 +416,44 @@ def couple_axes(spec, budgets, ticks, geometries):
         gap = max(0, (span - (hi - lo)) / 2)
         scale["domain"] = [lo - gap, hi + gap]
         ticks[scale["id"]] = linear_ticks(scale["domain"])
+
+
+def expanded_axis(scale, domain, ticks, clearance):
+    """Apply a measured bound after automatic fitting without converting it to a lock."""
+    from sciplot_core.plot_grammar.domain_values import linear_ticks, numeric_axis
+
+    result = list(domain)
+    for i, key in enumerate(("minimum", "maximum")):
+        if key in clearance and scale["domain_rule"][key]["mode"] == "auto":
+            result[i] = (max if i else min)(domain[i], clearance[key])
+    if result == domain:
+        return domain, ticks
+    if scale["transform"] == "log":
+        return numeric_axis(
+            result,
+            transform="log",
+            dimension=scale["dimension"],
+            minimum=result[0],
+            maximum=result[1],
+        )
+    return result, linear_ticks(result)
+
+
+def next_bound(scale, length, deficit, edge):
+    """Invert the measured gap in projected coordinates. Limit one step to 35%."""
+    from math import ceil, floor, log10
+    from sciplot_core.plot_grammar.domain_values import linear_ticks
+
+    lo, hi = scale["domain"]
+    log = scale["transform"] == "log"
+    if log:
+        lo, hi = log10(lo), log10(hi)
+    span = hi - lo
+    extra = span * min(0.35, deficit / max(length - deficit, 0.01))
+    ticks = linear_ticks([lo, hi])
+    unit = ticks[1] - ticks[0] if len(ticks) >= 2 else span / 5
+    if edge == "maximum":
+        target = min(hi + 0.35 * span, ceil((hi + extra) / unit) * unit)
+    else:
+        target = max(lo - 0.35 * span, floor((lo - extra) / unit) * unit)
+    return 10**target if log else target

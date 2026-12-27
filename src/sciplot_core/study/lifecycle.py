@@ -80,15 +80,20 @@ def rename(doc, grid, moves):
                 c["panel"] = moves[c["panel"]]
 
 
-def renames(base, doc):
-    """Recognise a pure rename in either direction, including a history rollback."""
+def moves_by_id(base, doc):
     old = {f["plot_id"]: f["name"] for f in base["figures"]}
     moves = {
         old[f["plot_id"]]: f["name"]
         for f in doc["figures"]
         if f["plot_id"] in old and old[f["plot_id"]] != f["name"]
     }
-    if not moves or len(old) != len(doc["figures"]):
+    return moves
+
+
+def renames(base, doc):
+    """Recognise a pure rename in either direction, including a history rollback."""
+    moves = moves_by_id(base, doc)
+    if not moves or len(base["figures"]) != len(doc["figures"]):
         return {}
     renamed = deepcopy(base)
     try:
