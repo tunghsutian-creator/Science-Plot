@@ -17,6 +17,11 @@ def extract(item, bindings):
     """Gather inline settings before the usual rule or primitive validation."""
     opts = {}
     channels = set()
+    coord = item.get("coordinate")
+    if isinstance(coord, dict) and coord.get("color_by") == (
+        "y" if coord.get("waterfall_curtain") else "z"
+    ):
+        channels.add("color")
     assigned = {}
     for entry in item.get("layers", []):
         if not isinstance(entry, dict) or entry.get("binding_id") not in bindings:

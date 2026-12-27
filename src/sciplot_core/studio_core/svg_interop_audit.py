@@ -172,3 +172,18 @@ def audit(svg: ET.Element | bytes | str | Path) -> None:
     for panel in panels:
         if not any(g.get("data-view-id") for g in panel):
             raise ValueError("Missing semantic SVG view.")
+        spatial = {
+            g.get("data-view-id") for g in panel if g.get("data-view-type") == "cartesian_3d"
+        }
+        for name in spatial:
+            nodes = [
+                g for group in panel if group.get("data-view-id") == name for g in group.iter()
+            ]
+            for d in "xyz":
+                groups = [g for g in nodes if g.get("data-target") == f"axis:{name}:{d}"]
+                if sum(g.get("data-title-count") == "1" for g in groups) != 1 or not any(
+                    item.get("data-role") == "tick_label" for g in groups for item in g.iter()
+                ):
+                    raise ValueError(f"Missing spatial axis {d} title or ticks.")
+            if not any(g.get("data-role") == "data" and g.get("data-kind") for g in nodes):
+                raise ValueError("Missing spatial vector geometry.")

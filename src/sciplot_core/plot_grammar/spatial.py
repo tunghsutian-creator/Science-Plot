@@ -39,8 +39,32 @@ def camera(coord):
     return az, el, d
 
 
+def slot(values, log=False):
+    """Smallest spacing on the physical axis, before normalization."""
+    from itertools import pairwise
+
+    values = sorted(set(log10(v) if log else v for v in values))
+    return min((b - a for a, b in pairwise(values)), default=1.0)
+
+
+def base_height(coord, limits):
+    if "z_base" in coord:
+        return coord["z_base"]
+    lo, hi = limits["z"]
+    return max(0, lo) if hi > 0 else lo
+
+
 def domains(coord, datasets):
     result = {}
+    bars, curtain = coord.get("bar_3d"), coord.get("waterfall_curtain")
+    if bars and curtain:
+        raise ValueError("Choose just one solid geometry.")
+    if "z_base" in coord and not numeric(coord["z_base"]):
+        raise ValueError("Supply a finite z_base.")
+    if curtain and (
+        not numeric(coord.get("fill_opacity")) or not 0 < coord["fill_opacity"] <= 0.45
+    ):
+        raise ValueError("Waterfall fill_opacity must be positive and at most 0.45.")
     for d, axis in coord["axes"].items():
         cols = [ds["columns"][d] for ds in datasets]
         if any(c["unit"] != axis["unit"] for c in cols):
@@ -50,18 +74,41 @@ def domains(coord, datasets):
             raise ValueError("Supply a complete finite XYZ triple for every row.")
         lo, hi = min(values), max(values)
         log = axis["scale"] == "log"
+        if "categories" in axis:
+            if (
+                log
+                or axis["unit"]
+                or d == "z"
+                or not (bars or (curtain and d == "y"))
+                or set(values) != set(range(len(axis["categories"])))
+            ):
+                raise ValueError("Use a complete ordered categorical axis with linear spacing.")
+        if d == "z" and "z_base" in coord:
+            lo, hi = min(lo, coord["z_base"]), max(hi, coord["z_base"])
         if log and lo <= 0:
             raise ValueError(f"Log {d} requires positive measurements.")
+        if d in "xy" and (bars or "categories" in axis):
+            half = slot(values, log) * 0.5
+            if log:
+                lo, hi = lo / 10**half, hi * 10**half
+            else:
+                lo, hi = lo - half, hi + half
         if "limits" in axis:
             a, b = increasing(axis["limits"], d + " limits")
             if a > lo or b < hi:
                 raise ValueError(f"3D {d} limits must contain every observation.")
+        elif d in "xy" and (bars or "categories" in axis):
+            a, b = lo, hi
         elif log:
             delta = 10 ** (0.08 * (log10(hi) - log10(lo) or 1))
             a, b = lo / delta, hi * delta
         else:
             pad = 0.08 * (hi - lo or abs(lo) or 1)
             a, b = lo - pad, hi + pad
+            if bars and lo == coord["z_base"] and lo < hi:
+                a = lo
+            elif bars and hi == coord["z_base"] and lo < hi:
+                b = hi
         if (
             log
             and (a < 1e-99 or b > 1e99)
@@ -70,6 +117,21 @@ def domains(coord, datasets):
         ):
             raise ValueError(f"Choose representable {d} limits for the native axis.")
         result[d] = [a, b]
+    if bars or curtain:
+        occupied = set()
+        for ds in datasets:
+            x, y = (ds["columns"][d]["values"] for d in "xy")
+            groups = {}
+            for a, b in zip(x, y, strict=True):
+                if (a, b) in occupied:
+                    raise ValueError("Duplicate XYZ slot. Supply one response per X and Y.")
+                occupied.add((a, b))
+                groups.setdefault(b, []).append(a)
+            if curtain and any(
+                len(xs) < 2 or (xs != sorted(xs) and xs != sorted(xs, reverse=True))
+                for xs in groups.values()
+            ):
+                raise ValueError("Each spectrum needs two or more ordered X observations.")
     return result
 
 

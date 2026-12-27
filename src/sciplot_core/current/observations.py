@@ -132,7 +132,11 @@ def channels(data, src):
     cols = data["columns"]
     positions = data.get("provenance", {}).get("sources", [{}])[0].get("column_indices", {})
     # Textual flow records keep their input order, including their measured weight.
-    order = () if src.get("dictionaries") else ("x", "y", "c", "z", "y_low", "y_high")
+    order = (
+        ()
+        if src.get("dictionaries") and "z" not in cols
+        else ("x", "y", "c", "z", "y_low", "y_high")
+    )
     if "x_low" in cols:
         order = ("x", "x_low", "x_high", "x_err", "y", "y_low", "y_high", "y_err")
     keys = sorted(cols, key=lambda k: (positions.get(k, float("inf")), k))
@@ -565,7 +569,12 @@ def trace_graph_rows(fig):
         ds = fig["datasets"][src["dataset_id"]]
         record = fig["statistics"].get(src.get("statistic_id"), {})
         context = record or src.get("link", {})
-        columns = channels(ds, src) if src["y_quantity"] == "offset_heat_flow" else ds["columns"]
+        columns = (
+            channels(ds, src)
+            if src["y_quantity"] == "offset_heat_flow"
+            or (src.get("dictionaries") and "z" in ds["columns"])
+            else ds["columns"]
+        )
         ref = ds["provenance"]["sources"][0]
         origin = origin_key(src, ref)
         for index, row in enumerate(ref["rows"]):

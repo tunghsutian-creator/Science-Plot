@@ -39,6 +39,10 @@ class SpatialPlotter(GenericPlotter3D):
         walls = spec["walls"]
         root = threed.ObjectContainer()
         pens = Primitives(root, spec, getattr(self.document, "_sciplot_svg_inks", None))
+        if spec.get("solid"):
+            base = axes[2].dataToLogicalCoords(np.array([spec["z_base"]]))[0]
+            pens.solids(points, values, base)
+            return root
         pens.series(points, values)
         for dim, wall, side in ((2, "xy", 0), (1, "xz", 1), (0, "yz", 0)):
             if walls.get(wall):
@@ -72,6 +76,55 @@ class Primitives:
         self.root.addObject(
             threed.LineSegments(threed.ValVector(np.ravel(a)), threed.ValVector(np.ravel(b)), prop)
         )
+
+    def triangle(self, a, b, c, ink, part, opacity=1):
+        prop = threed.SurfaceProp(*self.rgb(ink, part), trans=1 - opacity, refl=0)
+        self.root.addObject(threed.Triangle(*(threed.Vec3(*p) for p in (a, b, c)), prop))
+
+    def solids(self, points, values, base):
+        s = self.spec
+        if "color" in values:
+            inks = [color(s["field"], v) for v in values["color"]]
+        else:
+            palette = s["palette"]
+            table = {v: palette[i % len(palette)] for i, v in enumerate(s["groups"])}
+            inks = [table[v] for v in values[s["color_axis"]]]
+        if s["solid"] == "bar":
+            dx, dy = s["half_width"]
+            for (x, y, z), ink in zip(points, inks, strict=True):
+                dark = "#" + "".join(
+                    f"{round(int(ink[i : i + 2], 16) * 0.64):02x}" for i in (1, 3, 5)
+                )
+                pen = threed.LineProp(*self.rgb(dark, "bar-edge"), width=0.36 * self.factor, refl=0)
+                face = threed.SurfaceProp(*self.rgb(ink, "bar-face"), refl=0)
+                extents = (x - dx, x + dx, y - dy, y + dy, min(z, base), max(z, base))
+                self.root.addObject(
+                    threed.MultiCuboid(
+                        *(threed.ValVector(np.array([v])) for v in extents), pen, face
+                    )
+                )
+            return
+        groups = {}
+        for i, v in enumerate(values["y"]):
+            groups.setdefault(v, []).append(i)
+        for rows in groups.values():
+            ink = inks[rows[0]]
+            for i, j in pairwise(rows):
+                a, b = points[i], points[j]
+                p, q = a.copy(), b.copy()
+                p[2] = q[2] = base
+                # Split at the physical baseline instead of drawing a self-intersecting quad.
+                if (a[2] - base) * (b[2] - base) < 0:
+                    cut = a + (b - a) * ((base - a[2]) / (b[2] - a[2]))
+                    self.triangle(a, p, cut, ink, "curtain", s["fill_opacity"])
+                    self.triangle(cut, b, q, ink, "curtain", s["fill_opacity"])
+                else:
+                    if a[2] != base:
+                        self.triangle(a, p, q, ink, "curtain", s["fill_opacity"])
+                    if b[2] != base:
+                        self.triangle(a, b, q, ink, "curtain", s["fill_opacity"])
+            curve = points[rows]
+            self.lines(curve[:-1], curve[1:], ink, s["style"]["line_width_pt"], "ridge")
 
     def series(self, points, values, wall=None):
         s = self.spec

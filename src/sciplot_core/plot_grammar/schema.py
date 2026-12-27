@@ -277,6 +277,7 @@ def coordinate_schema():
             scale={"enum": ["linear", "log"]},
             direction={"enum": ["ascending", "descending"]},
             limits=PAIR,
+            categories={"type": "array", "items": label, "minItems": 1, "uniqueItems": True},
         ),
         ["quantity", "unit", "label", "scale", "direction"],
     )
@@ -305,7 +306,13 @@ def coordinate_schema():
                     box_aspect={"type": "array", "items": POSITIVE, "minItems": 3, "maxItems": 3},
                     axes=closed({d: spatial_axis for d in "xyz"}),
                     wall_projections=closed(dict(xy=BOOL, xz=BOOL, yz=BOOL, drop_lines=BOOL), []),
-                )
+                    waterfall_curtain=BOOL,
+                    bar_3d=BOOL,
+                    fill_opacity={"type": "number", "minimum": 0, "maximum": 0.45},
+                    color_by={"enum": ["sample", "x", "y", "z"]},
+                    z_base=NUMBER,
+                ),
+                ["kind", "camera", "box_aspect", "axes", "wall_projections"],
             ),
             closed(
                 dict(

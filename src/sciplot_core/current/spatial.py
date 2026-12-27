@@ -3,7 +3,14 @@
 from .prepare import only_keys
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 
-RULES = {"scatter_3d": "point", "trajectory_3d": "line", "line_3d": "line"}
+RULES = {
+    "scatter_3d": "point",
+    "trajectory_3d": "line",
+    "line_3d": "line",
+    "waterfall_3d": "line",
+    "bar_3d": "point",
+}
+SOLID_OPTIONS = {"waterfall_curtain", "fill_opacity", "color_by", "z_base", "bar_3d"}
 SOURCE = {
     "source",
     "sheet",
@@ -18,6 +25,7 @@ SOURCE = {
     "x_unit",
     "y_unit",
     "z_unit",
+    "y_value",
     "x_quantity",
     "y_quantity",
 }
@@ -39,9 +47,9 @@ def normalize(req):
             raise ValueError("Choose a cartesian_3d rule.")
         view["rule_id"] = "geometry"
         coord = view.setdefault("coordinate", {"kind": "cartesian_3d"})
-        if coord.get("kind") != "cartesian_3d":
+        if not isinstance(coord, dict) or coord.get("kind") != "cartesian_3d":
             raise ValueError("3D marks require cartesian_3d coordinates.")
-        for key in ("camera", "box_aspect", "wall_projections", "limits", "axes"):
+        for key in ("camera", "box_aspect", "wall_projections", "limits", "axes", *SOLID_OPTIONS):
             if key in view:
                 if key in coord:
                     raise ValueError(f"Declare {key} once.")
@@ -51,7 +59,12 @@ def normalize(req):
                 key = d + "_" + opt
                 if key in view:
                     coord.setdefault("axes", {}).setdefault(d, {})[opt] = view.pop(key)
-        defaults = view.pop("marks", RULES.get(rule, "point"))
+        defaults = view.pop("marks", RULES.get(rule))
+        if rule == "waterfall_3d":
+            coord.setdefault("waterfall_curtain", True)
+        if rule == "bar_3d" or defaults == "bar_3d":
+            coord["bar_3d"] = True
+        defaults = defaults or ("line" if coord.get("waterfall_curtain") else "point")
         if "layers" not in view:
             if "bindings" in view:
                 view["layers"] = [dict(binding_id=k) for k in view.pop("bindings")]
@@ -64,6 +77,12 @@ def normalize(req):
                 layers = view["layers"] = []
                 for i, series in enumerate(view.pop("series", [{}])):
                     item = {**raw, **series}
+                    if coord.get("waterfall_curtain") and "y" not in item and "y_value" not in item:
+                        sample = item.pop("sample", item.get("sample_id", item.get("label")))
+                        if sample is not None:
+                            item["y_value"] = sample
+                    if "y_value" in item and "z" not in item and "y" in item:
+                        item["z"] = item.pop("y")
                     key = item.pop("binding_id", view["id"] + str(i + 1))
                     if key in bindings:
                         raise ValueError("Use unique 3D bindings.")
@@ -75,11 +94,25 @@ def normalize(req):
         for layer in view["layers"]:
             key = layer["binding_id"]
             raw = bindings[key]
+            if "y_value" in layer:
+                raw["y_value"] = layer.pop("y_value")
             if "columns" not in raw and "mappings" not in layer:
                 raw["columns"] = {k: raw.pop(k) for k in list(raw) if k in CHANNELS}
             mapping = layer.get("mappings", raw.get("columns"))
             only_keys(mapping, CHANNELS)
-            if not set("xyz") <= mapping.keys():
+            if "y_value" in raw:
+                if not coord.get("waterfall_curtain") or set(mapping) != {"x", "z"}:
+                    raise ValueError("For a wide spectrum bind x, z and one y_value.")
+                axis = coord.get("axes", {}).get("y", coord.get("y", {}))
+                if "unit" in axis:
+                    raw.setdefault("y_unit", axis["unit"])
+                raw.setdefault(
+                    "y_quantity",
+                    axis.get(
+                        "quantity", "Sample" if isinstance(raw["y_value"], str) else "Parameter"
+                    ),
+                )
+            elif not set("xyz") <= mapping.keys():
                 raise ValueError("Bind distinct x, y and z measurement columns.")
             kinds = layer.get("marks", defaults)
             style = layer.pop("style", {})
@@ -87,17 +120,30 @@ def normalize(req):
                 dict(type=k, style=style.copy()) if isinstance(k, str) else k
                 for k in (kinds if isinstance(kinds, list) else [kinds])
             ]
+            for mark in layer["marks"]:
+                if mark["type"] == "bar_3d":
+                    coord["bar_3d"] = True
+                    mark["type"] = "point"
+                for option in SOLID_OPTIONS & mark.keys():
+                    val = mark.pop(option)
+                    if coord.setdefault(option, val) != val:
+                        raise ValueError(f"Use one {option} per 3D view.")
             if any(
                 m["type"] not in ("line", "point") or m.keys() - {"type", "style"}
                 for m in layer["marks"]
             ):
                 raise ValueError("Use 3D point or line marks.")
+        if SOLID_OPTIONS & coord.keys():
+            from .spatial_factors import normalize_solid
+
+            normalize_solid(view, bindings)
         view.setdefault("legend", False)
 
 
 def spatial(view):
     return isinstance(view, dict) and (
         str(view.get("rule_id")) in RULES
+        or view.get("marks") in ("bar_3d", ["bar_3d"])
         or (
             isinstance(view.get("coordinate"), dict)
             and view["coordinate"].get("kind") == "cartesian_3d"
@@ -108,7 +154,19 @@ def spatial(view):
 def setup(coord, data):
     from sciplot_core.plot_grammar.spatial import camera, domains
 
-    only_keys(coord, {"kind", "camera", "axes", "box_aspect", "limits", "wall_projections", *"xyz"})
+    only_keys(
+        coord,
+        {
+            "kind",
+            "camera",
+            "axes",
+            "box_aspect",
+            "limits",
+            "wall_projections",
+            *SOLID_OPTIONS,
+            *"xyz",
+        },
+    )
     axes = coord.setdefault("axes", {})
     limits = coord.pop("limits", {})
     only_keys(axes, set("xyz"))
@@ -116,7 +174,7 @@ def setup(coord, data):
     for d in "xyz":
         col = next(iter(data.values()))["columns"][d]
         axis = axes.setdefault(d, coord.pop(d, {}))
-        only_keys(axis, {"quantity", "unit", "label", "scale", "direction", "limits"})
+        only_keys(axis, {"quantity", "unit", "label", "scale", "direction", "limits", "categories"})
         name = axis.setdefault("quantity", header(col["label"])[0])
         axis.setdefault("unit", col["unit"])
         axis.setdefault("label", name + unit_suffix(axis["unit"]))

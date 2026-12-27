@@ -43,6 +43,8 @@ def bind(key, raw, mapping, cache, slots=None):
             "x_unit",
             "y_unit",
             "z_unit",
+            "y_value",
+            "factor_labels",
             *intervals.DEFINITIONS,
         },
     )
@@ -70,7 +72,11 @@ def bind(key, raw, mapping, cache, slots=None):
     if (
         len(mapping) != len(indices)
         or len(set(indices.values())) != len(indices)
-        or not {"x", "y"} <= indices.keys()
+        or not ({"x", "z"} if "y_value" in raw else {"x", "y"}) <= indices.keys()
+        or "y_value" in raw
+        and "y" in indices
+        or "factor_labels" in raw
+        and "z" not in indices
     ):
         raise ValueError("Declare distinct coordinate columns.")
     only_keys(
@@ -116,7 +122,11 @@ def bind(key, raw, mapping, cache, slots=None):
             unit = canonical_unit(declared)
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
-        if role == "x" and slots is not None:
+        if role in raw.get("factor_labels", {}):
+            from .spatial_factors import encode
+
+            values = encode([row[j] for row in table.rows[start:]], role, raw, labels, unit)
+        elif role == "x" and slots is not None:
             items = [
                 str(row[j]).strip() if row[j] is not None else "" for row in table.rows[start:]
             ]
@@ -142,6 +152,15 @@ def bind(key, raw, mapping, cache, slots=None):
                 for i, row in enumerate(table.rows[start:], start)
             ]
         columns[role] = dict(label=name, unit=unit, values=values)
+    if "y_value" in raw:
+        from .spatial_factors import encode
+
+        unit = canonical_unit(raw.get("y_unit", ""))
+        columns["y"] = dict(
+            label=raw["y_quantity"] + unit_suffix(unit),
+            unit=unit,
+            values=encode([raw["y_value"]], "y", raw, labels, unit) * len(columns["z"]["values"]),
+        )
     definitions = intervals.bind(columns, raw)
     rows = list(range(start, len(table.rows)))
     if not rows:
@@ -313,6 +332,10 @@ def component(options, bindings, contract, cache):
         },
     )
     spatial = options.get("coordinate", {}).get("kind") == "cartesian_3d"
+    if spatial and "color_by" in options["coordinate"]:
+        from .spatial_factors import prepare
+
+        prepare(options, bindings, cache)
     data, sources, layers, coords = {}, [], [], {}
     field = None
     cats = []
@@ -444,6 +467,11 @@ def component(options, bindings, contract, cache):
             from .spatial import setup
 
             setup(coord, data)
+            if (channel := coord.get("color_by")) == (
+                "y" if coord.get("waterfall_curtain") else "z"
+            ):
+                for layer in layers:
+                    layer["mappings"]["color"] = channel
         if kind == "ternary":
             coord.setdefault(
                 "labels",

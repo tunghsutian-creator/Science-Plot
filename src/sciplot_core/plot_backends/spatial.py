@@ -11,6 +11,8 @@ from .scientific_labels import native_label
 
 
 def ticks(axis, limits):
+    if names := axis.get("categories"):
+        return list(enumerate(names))
     lo, hi = limits
     if axis["scale"] == "linear":
         values = linear_ticks(limits)
@@ -65,7 +67,7 @@ def labels(ir, view, panel, cam, limits):
         candidates = [(fraction(axis, limits[d], value), label) for value, label in pairs]
         size = style.get("tick_font_size_pt", style["font_size_pt"])
         selected = []
-        for idx in [0, len(pairs) - 1, *range(1, len(pairs) - 1)]:
+        for idx in dict.fromkeys([0, len(pairs) - 1, *range(1, len(pairs) - 1)]):
             t, label = candidates[idx]
             q, r = at(t, 2.75)
             if not any(
@@ -110,6 +112,40 @@ def labels(ir, view, panel, cam, limits):
                     "Line/width": "0.5pt",
                 },
             )
+
+
+def solid(ir, view, limits):
+    from sciplot_core.rendering_contract.registry import render_value
+    from sciplot_core.plot_grammar.spatial import base_height, slot
+
+    coord = view["coordinate"]
+    if "color_by" not in coord:
+        return {}
+    data = [ir["datasets"][layer["dataset_id"]]["columns"] for layer in view["layers"]]
+
+    def all_values(d):
+        return sorted({v for cols in data for v in cols[d]["values"]})
+
+    channel = coord["color_by"]
+    bars = coord.get("bar_3d")
+    result = dict(solid="bar" if bars else "curtain", z_base=base_height(coord, limits))
+    if "continuous" not in view:
+        d = "y" if channel == "sample" else channel
+        result.update(
+            color_axis=d,
+            groups=all_values(d),
+            palette=render_value("palette.colors", ir.get("rendering_contract")),
+        )
+    if bars:
+        widths = []
+        for d in "xy":
+            log = coord["axes"][d]["scale"] == "log"
+            a, b = limits[d]
+            widths.append(0.34 * slot(all_values(d), log) / (log10(b) - log10(a) if log else b - a))
+        result.update(half_width=widths)
+    else:
+        result.update(fill_opacity=coord["fill_opacity"])
+    return result
 
 
 def nodes(ir, view, panel):
@@ -185,10 +221,11 @@ def nodes(ir, view, panel):
                 },
             },
         )
+    extra = solid(ir, view, limits)
     for layer in view["layers"]:
         key = layer["dataset_id"]
         columns = {
-            d: dataset_name(key, d)
+            d: dataset_name(key, layer["mappings"][d] if d == "color" else d)
             for d in ("x", "y", "z", "color", "size")
             if d in layer["mappings"]
         }
@@ -203,6 +240,7 @@ def nodes(ir, view, panel):
                 mark=mark["id"],
                 field=view.get("continuous"),
                 bubble=view.get("bubble"),
+                **extra,
             )
             yield dict(
                 type="sciplot3d",
