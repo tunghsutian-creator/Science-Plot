@@ -1039,6 +1039,10 @@ def validate_graph(fig):
 
     lineage(fig)
     for view in fig["spec"]["views"]:
+        if "radial_scaling" in view.get("coordinate", {}):
+            from sciplot_core.plot_grammar.sectors import partition
+
+            partition(view, fig["datasets"])
         if "pathway" in view:
             from sciplot_core.plot_grammar.pathway import barriers
 
@@ -1441,6 +1445,11 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         candidate["script"] = archive_script(doc, options["script"], cache)
     from .geometry import lineage
 
+    for view in candidate["spec"]["views"]:
+        if "radial_scaling" in view.get("coordinate", {}):
+            from sciplot_core.plot_grammar.sectors import partition
+
+            partition(view, candidate["datasets"], refresh=True)
     # Discovering a changed external output on disk does not certify its derivation.
     lineage(candidate, set() if incremental else effective, reviews=options.get("derived", {}))
     validate_graph(candidate)

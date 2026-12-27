@@ -35,6 +35,14 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         from .pathway import normalize as normalize_pathway
 
         normalize_pathway(req, {} if cache is None else cache)
+    if "schema_version" not in req:
+        from . import rose
+
+        if any(
+            rose.requested(v)
+            for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
+        ):
+            rose.normalize(req)
     req = normalize(req)
     from .continuous import normalize_fields
 

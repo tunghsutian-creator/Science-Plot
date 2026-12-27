@@ -134,7 +134,8 @@ def channels(data, src):
     # Textual flow records keep their input order, including their measured weight.
     order = (
         ()
-        if src.get("dictionaries") and "z" not in cols
+        if (src.get("dictionaries") and "z" not in cols)
+        or cols.keys() & {"theta_high", "sector_width"}
         else ("x", "y", "c", "z", "y_low", "y_high")
     )
     if "x_low" in cols:

@@ -130,6 +130,8 @@ def groups(ir, names):
         elif node["type"] in {"graph", "scene3d"}:
             name = "frame"
         if node["type"] == "scipath":
+            if "axis_target" in node:
+                name, target = "axes", node["axis_target"]
             part = (
                 path,
                 node["part"] + "-" + str(node["row"]),
@@ -416,6 +418,14 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                 elif metadata.get(owner, {}).get("data-view-type") == "media_view":
                     item.set("data-raster", "media")
             if subgroup:
+                # Qt records closeSubpath as a final line back to the first point.
+                # Preserve closure explicitly for editors even after SVG rounding.
+                if (
+                    subgroup[2].get("data-kind") == "rose_sector"
+                    and item.tag == "path"
+                    and not item.get("d", "").lower().endswith("z")
+                ):
+                    item.set("d", item.get("d") + "z")
                 if target is None:
                     semantic, part, attrs = subgroup
                     target = ET.SubElement(
@@ -425,6 +435,7 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                             "id": unique("primitive-" + part),
                             "data-mark": semantic,
                             "data-target": address,
+                            **({"data-title-count": str(title_lines)} if axis else {}),
                             **attrs,
                         },
                     )

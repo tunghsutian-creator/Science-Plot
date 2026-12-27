@@ -101,6 +101,8 @@ def bind(key, raw, mapping, cache, slots=None):
             "size",
             "x_end",
             "y_end",
+            "theta_high",
+            "sector_width",
             "group_id",
             "cycle_id",
             "branch_id",
@@ -359,6 +361,10 @@ def component(options, bindings, contract, cache):
         key = entry["binding_id"]
         raw = bindings[key]
         mapping = entry.get("mappings", raw.get("columns", {}))
+        if mapping.keys() & {"theta_high", "sector_width"} and "radial_scaling" not in options.get(
+            "coordinate", {}
+        ):
+            raise ValueError("Bind angular edges or widths on rose sectors.")
         ds, src = bind(key, raw, mapping, cache, cats if span else None)
         if "pathway" in options:
             if cats and cats != src["categories"]:
@@ -423,7 +429,18 @@ def component(options, bindings, contract, cache):
                     a: a
                     for a in cols
                     if a
-                    not in {"text", "reference", "c", "upper", "z", "x_err", "y_err", "state_kind"}
+                    not in {
+                        "text",
+                        "reference",
+                        "c",
+                        "upper",
+                        "z",
+                        "x_err",
+                        "y_err",
+                        "state_kind",
+                        "theta_high",
+                        "sector_width",
+                    }
                     or (spatial and a == "z")
                 },
                 marks=marks(entry, src, cols, contract),
@@ -506,7 +523,14 @@ def component(options, bindings, contract, cache):
                 [next(iter(data.values()))["columns"][k]["label"] for k in ("x", "y", "c")],
             )
         if kind == "polar":
+            if "radial_scaling" in coord and "auto_radius" not in coord:
+                raise ValueError("Declare a rose_sector or polar_bar mark.")
             coord.setdefault("unit", "rad" if coords["x"]["unit"] == "rad" else "deg")
+            if "radial_scaling" in coord:
+                from .rose import setup as setup_rose
+
+                setup_rose(coord, layers, data)
+        if kind == "polar" and "radial_scaling" not in coord:
             coord.setdefault(
                 "radius",
                 max(

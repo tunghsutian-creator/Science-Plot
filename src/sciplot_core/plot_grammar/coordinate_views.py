@@ -89,6 +89,11 @@ def project_views(spec, data, *, check=False):
                         layer["mappings"][d] = name
                         cols[name] = col
             continue
+        sectors = None
+        if "radial_scaling" in coord:
+            from .sectors import partition, positions as tips
+
+            sectors = partition(view, data)
         for layer in view["layers"]:
             cols = data[layer["dataset_id"]]["columns"]
             if scale_id := coord.get("scale_id"):
@@ -107,8 +112,12 @@ def project_views(spec, data, *, check=False):
                     raise ValueError(
                         "Shared coordinate scales require identical components, units, orientation and bounds."
                     )
-            vertices = positions(
-                cols, coord, any(m["type"] in ("line", "polygon") for m in layer["marks"])
+            vertices = (
+                list(tips(sectors[layer["dataset_id"]], coord))
+                if sectors
+                else positions(
+                    cols, coord, any(m["type"] in ("line", "polygon") for m in layer["marks"])
+                )
             )
             for i, d in enumerate("xy"):
                 name = f"{view['id']}:{d}"

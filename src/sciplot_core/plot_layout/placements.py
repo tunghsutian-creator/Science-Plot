@@ -59,12 +59,19 @@ def fit_content(view, frame, multi):
         # coordinate_axes. Keep the projected data domain equilateral/circular.
         kind = coord["kind"]
         ratio = 2 / 3**0.5 if kind == "ternary" else 1
+        if "radial_scaling" in coord:
+            from sciplot_core.plot_grammar.sectors import bounds
+
+            a, b, u, v = bounds(coord)
+            ratio = (u - a) / (v - b)
         gutter, top, bottom = {
             "ternary": (6, 4.5, 9.5),
             "polar": (9, 5.5, 9.5),
             "radar": (16, 6, 6),
         }[kind]
         x, y, w, h = box
+        if coord.get("sector_legend"):
+            w -= 13
         height = min(h - top - bottom, (w - 2 * gutter) / ratio)
         width = height * ratio
         box[:] = [x + (w - width) / 2, y + top + (h - top - bottom - height) / 2, width, height]

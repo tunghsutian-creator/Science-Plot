@@ -323,7 +323,7 @@ def native_publication_qa(
         from .spatial import verify_labels
 
         verify_labels(ir, observations, result)
-    if any("pathway" in v for v in ir["views"]):
+    if any("pathway" in v or "radial_scaling" in v.get("coordinate", {}) for v in ir["views"]):
         from .vector_path import verify_captions
 
         verify_captions(nodes, observations, result)

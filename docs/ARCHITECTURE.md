@@ -216,3 +216,8 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 - `current/pathway.py` 将 `rule_id="energy_pathway"` 的步骤列 x、能量列 y 或 y 列表与可选 kind_column 绑定到一条或多条路径。长表用 `records=true` 读取 Pathway 或 Sample、Step、Energy 和可选 StateKind，也可用 records 对象指定 pathway、step、energy 和 kind 的列名。每条路径按原始行序绑定，步骤必须唯一且同序。源数据按路径保留步骤、状态类型、原始能量与单位。
 - `plot_grammar/pathway.py` 用冻结差值和显示末位的半单位核验 barriers 的 series、from、to、text。ts 只能出现在两侧都有稳态的峰顶。0.48 槽宽的稳态间以虚线连接，过渡态由两段水平切线三次曲线通过实测峰顶。`energy_labels` 可选 auto 或 none。原生打印流程以实际字框核对能量标签和能垒卡尺，文字放不下则拒绝。隔离 worker 仅在使用相应图元时注册 scipath，回读 VSZ 的每个矢量路径与物理绘图计划逐项核对。
+
+### 极坐标扇区
+
+- `orientation_rose` 和极坐标层的 `rose_sector` 默认按面积缩放，`polar_bar` 默认按半径线性缩放。绑定 theta 和 r，可给 width_deg 常量或列名，或用 theta_low 与 theta_high 取代中心与宽度。角度表头或 unit 指明 ° 或 rad。span_deg 取 180 或 360，可给 domain_deg、origin_deg 与 clockwise。未给起点时按非负域或正负对称域解释。全圆接缝按周期查重，半圆端点不得越界。
+- r 列表或 series 按 position 选择 grouped 或 stacked，多个条件共用同序角槽。inner_radius 是留空的半径比例。面积模式下累计值线性对应外径平方与内径平方之差，等角宽扇区的面积正比于响应。径向刻度共用同一变换。实测列与渲染几何分离，工作簿保留真实角度、边界、列宽和响应，复绘时重验物理投影、原生闭合路径和刻度字框。

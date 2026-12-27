@@ -7,10 +7,14 @@ from .native_primitives import native_name
 
 
 def uses_paths(view):
-    return "pathway" in view
+    return "pathway" in view or "radial_scaling" in view.get("coordinate", {})
 
 
 def nodes(ir, view, panel):
+    if "radial_scaling" in view.get("coordinate", {}):
+        from .rose import draw as draw_rose
+
+        return draw_rose(ir, view, panel)
     from .pathway import draw
 
     return draw(ir, view, panel["plot_mm"])
