@@ -340,6 +340,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "reference_track",
                     "orientation",
                     "stack_bars",
+                    "pathway",
                     "waterfall",
                     "contour",
                     "vector_key",

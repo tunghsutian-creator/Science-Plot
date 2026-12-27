@@ -46,6 +46,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "y_value",
             "factor_labels",
             "matrix",
+            "pathway",
             *intervals.DEFINITIONS,
         },
     )
@@ -54,6 +55,10 @@ def bind(key, raw, mapping, cache, slots=None):
         from .project import Conflict
 
         raise Conflict(f"Source digest differs for {key}.")
+    if "pathway" in raw:
+        from .pathway import bind as bind_pathway
+
+        return bind_pathway(table, key, raw, mapping)
     if "matrix" in raw:
         from .surface import bind_matrix
 
@@ -334,6 +339,7 @@ def component(options, bindings, contract, cache):
             "y_direction",
             "coordinate",
             "field_palette",
+            "pathway",
         },
     )
     spatial = options.get("coordinate", {}).get("kind") == "cartesian_3d"
@@ -354,6 +360,10 @@ def component(options, bindings, contract, cache):
         raw = bindings[key]
         mapping = entry.get("mappings", raw.get("columns", {}))
         ds, src = bind(key, raw, mapping, cache, cats if span else None)
+        if "pathway" in options:
+            if cats and cats != src["categories"]:
+                raise ValueError("Use matching reaction steps in every pathway.")
+            cats = src["categories"]
         cols = ds["columns"]
         data[key] = ds
         sources.append(src)
@@ -412,7 +422,8 @@ def component(options, bindings, contract, cache):
                 mappings={
                     a: a
                     for a in cols
-                    if a not in {"text", "reference", "c", "upper", "z", "x_err", "y_err"}
+                    if a
+                    not in {"text", "reference", "c", "upper", "z", "x_err", "y_err", "state_kind"}
                     or (spatial and a == "z")
                 },
                 marks=marks(entry, src, cols, contract),
@@ -437,6 +448,8 @@ def component(options, bindings, contract, cache):
         binding=contract,
     )
     (view,) = spec["views"]
+    if "pathway" in options:
+        view["pathway"] = options["pathway"]
     if field:
         if "field_palette" in options or "field_palette" in field:
             from sciplot_core.policy.visual_identity import field_palette

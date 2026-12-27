@@ -193,6 +193,13 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     ir["layout"]["height_mm"] - margin("top") - margin("bottom") - 2 * bleed,
                 )
             )
+        from .vector_path import uses_paths
+
+        paths = None
+        if uses_paths(view):
+            from .vector_path import audit as path_audit
+
+            paths = path_audit(ir, view, loaded)
         spatial = {}
         if view.get("coordinate", {}).get("kind") == "cartesian_3d":
             from .spatial import audit as spatial_audit
@@ -201,6 +208,18 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         for layer in view["layers"]:
             marks = []
             for mark in layer["marks"]:
+                if paths is not None:
+                    geometry = paths[mark["id"]]
+                    marks.append(
+                        dict(
+                            id=mark["id"],
+                            type=mark["type"],
+                            native_primitive_count=len(geometry),
+                            geometry_hash=content_hash(geometry),
+                            geometry_checked=True,
+                        )
+                    )
+                    continue
                 if spatial:
                     marks.append(
                         dict(

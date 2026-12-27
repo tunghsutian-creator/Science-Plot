@@ -211,3 +211,8 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 评测器核对待审身份、工程代次、锁、原生回执和题意。依赖前次采纳的步骤在同一轮中分别审阅。驳回意见随下一轮传回。工具参数与完整结果按 o200k_base 计数，独立保存宿主用量。原始 JSONL 和宿主日志含临时路径，只在隔离目录复核。公开的[真机记录](../benchmarks/sciplot_bench/live_codex_report.json)保留逐题结果与轨迹摘要。
 
 原生布局冲突通过失败回执传递原始问题列表和 IR 摘要。控制进程先校验身份，再给出有语义地址和毫米边界的修订提示。科学审计、出版净距和采纳条件独立于修复文案。
+
+### 能级与过渡态
+
+- `current/pathway.py` 将 `rule_id="energy_pathway"` 的步骤列 x、能量列 y 或 y 列表与可选 kind_column 绑定到一条或多条路径。长表用 `records=true` 读取 Pathway 或 Sample、Step、Energy 和可选 StateKind，也可用 records 对象指定 pathway、step、energy 和 kind 的列名。每条路径按原始行序绑定，步骤必须唯一且同序。源数据按路径保留步骤、状态类型、原始能量与单位。
+- `plot_grammar/pathway.py` 用冻结差值和显示末位的半单位核验 barriers 的 series、from、to、text。ts 只能出现在两侧都有稳态的峰顶。0.48 槽宽的稳态间以虚线连接，过渡态由两段水平切线三次曲线通过实测峰顶。`energy_labels` 可选 auto 或 none。原生打印流程以实际字框核对能量标签和能垒卡尺，文字放不下则拒绝。隔离 worker 仅在使用相应图元时注册 scipath，回读 VSZ 的每个矢量路径与物理绘图计划逐项核对。

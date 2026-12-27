@@ -129,6 +129,12 @@ def groups(ir, names):
                 owner = guides[target].get("view_id", owner)
         elif node["type"] in {"graph", "scene3d"}:
             name = "frame"
+        if node["type"] == "scipath":
+            part = (
+                path,
+                node["part"] + "-" + str(node["row"]),
+                {"data-kind": node["part"], "data-row": str(node["row"])},
+            )
         if "error_axis" in node:
             axis, row, stroke = node["error_axis"], node["error_row"], node["error_stroke"]
             part = (

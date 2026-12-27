@@ -44,6 +44,12 @@ def _audited_candidate(
 
     stack = ExitStack()
     try:
+        from sciplot_core.plot_backends.vector_path import uses_paths
+
+        if any(uses_paths(v) for v in ir["views"]):
+            from .vector_path import registered as register_paths
+
+            stack.enter_context(register_paths())
         if spatial:
             from .spatial import registered
 

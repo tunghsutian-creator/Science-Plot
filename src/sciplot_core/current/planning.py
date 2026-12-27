@@ -112,7 +112,7 @@ class Review:
         """Check both coordinates even if one fails. Use the builder's frozen tables."""
         from .spatial import spatial
 
-        if "views" in item or spatial(item):
+        if "views" in item or spatial(item) or item.get("rule_id") == "energy_pathway":
             return False
         from sciplot_core.plot_grammar.stacked_bars import expand_columns
 

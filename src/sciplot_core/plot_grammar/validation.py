@@ -619,6 +619,10 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
     scales = {scale["id"]: scale for scale in spec["scales"]}
     shared_colors = {}
     for view in spec["views"]:
+        if "pathway" in view:
+            from .pathway import barriers
+
+            barriers(view, datasets)
         if (
             "continuous" in view
             or "bubble" in view

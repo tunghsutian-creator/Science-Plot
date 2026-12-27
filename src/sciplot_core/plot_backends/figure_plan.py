@@ -451,6 +451,14 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             for node in spatial_nodes(ir, view, panel):
                 (page_foreground if node["type"] in {"line", "label"} else graph_nodes).append(node)
             continue
+        from .vector_path import uses_paths
+
+        if uses_paths(view):
+            from .vector_path import nodes as path_nodes
+
+            for node in path_nodes(ir, view, panel):
+                (page_foreground if node["type"] == "label" else graph_nodes).append(node)
+            continue
         # Veusz draws children in reverse order, so highest canonical z comes first.
         for layer in sorted(
             view["layers"], key=lambda item: (item["z_order"], item["id"]), reverse=True

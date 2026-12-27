@@ -300,6 +300,14 @@ def _data(fig, view, layer, src, distributions):
     link = src.get("link", {})
     label = _name(fig, src, layer)
     coord = view.get("coordinate", {})
+    if "pathway" in view:
+        fields = {cols["x"]["label"]: src["categories"]}
+        if "state_kind" in cols:
+            col = cols["state_kind"]
+            fields[col["label"]] = ["ts" if k else "state" for k in col["values"]]
+        fields[cols["y"]["label"]] = cols["y"]["values"]
+        yield "series", src["pathway"], fields
+        return
     if coord.get("kind") == "radar":
         fields = {}
         for spoke, value in zip(cols["x"]["values"], cols["y"]["values"], strict=True):

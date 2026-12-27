@@ -323,6 +323,10 @@ def native_publication_qa(
         from .spatial import verify_labels
 
         verify_labels(ir, observations, result)
+    if any("pathway" in v for v in ir["views"]):
+        from .vector_path import verify_captions
+
+        verify_captions(nodes, observations, result)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:
@@ -394,6 +398,20 @@ def _native_mark_geometry(
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
 
         stroke_radius = 0.0
+        if node["type"] == "scipath":
+            import json
+            from .vector_path import outline
+
+            spec = json.loads(settings["geometry"])
+            result.setdefault(view, []).append(
+                Geometry(
+                    "polygon" if spec["fill"] else "path",
+                    tuple(map(tuple, outline(spec))),
+                    identity,
+                    stroke_radius=spec["width"] * PT_MM / 2,
+                )
+            )
+            continue
         if node["type"] == "xy" and mark["type"] in {"polygon", "bar"}:
             stroke_radius = physical_size_points(settings["PlotLine/width"]) * PT_MM / 2
             parts = [

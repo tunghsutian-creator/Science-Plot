@@ -214,6 +214,8 @@ def _inspect(study, request):
             raise ValueError("Unknown spatial rule.")
         # These are user-defined physical quantities. Profile every column, never infer XYZ.
         result["rule_id"] = request["rule_id"]
+    elif request.get("rule_id") == "energy_pathway":
+        result["rule_id"] = request["rule_id"]
     elif "rule_id" in request:
         name, rule = contracts.rule_for(request["rule_id"])
         result["rule_id"] = name

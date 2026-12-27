@@ -756,6 +756,16 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        pathway=closed(
+            dict(
+                series={"type": "array", "items": TEXT, "minItems": 1, "uniqueItems": True},
+                energy_labels={"enum": ["auto", "none"]},
+                barriers={
+                    "type": "array",
+                    "items": closed({"series": TEXT, "from": TEXT, "to": TEXT, "text": TEXT}),
+                },
+            )
+        ),
         stack_bars=closed(
             dict(
                 enabled={"const": True},

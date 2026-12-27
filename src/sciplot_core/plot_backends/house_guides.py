@@ -349,7 +349,7 @@ def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> No
         # The native key's control rectangle omits projecting pen end caps.
         inset = pen_inset(guide)
         kw, kh = (n * 25.4 / dpi + 2 * inset for n in box.dims)
-        avoid = []
+        avoid = [n["avoid_mm"] for n in nodes if "avoid_mm" in n and n["view_id"] == view["id"]]
         if label := view["layers"][0].get("corner_label"):
             from .key_layout import advance
 

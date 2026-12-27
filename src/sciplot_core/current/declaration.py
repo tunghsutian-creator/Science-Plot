@@ -11,7 +11,7 @@ from .panel import panel_size
 PanelDeclaration = dict[str, Any]
 
 
-def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaration:
+def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> PanelDeclaration:
     """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
     from .composite import desugar_composite
     from .linked import expand, profiles, register
@@ -28,6 +28,13 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
         from .raincloud import normalize as distributions
 
         req = distributions(req)
+    if "schema_version" not in req and any(
+        isinstance(v, dict) and v.get("rule_id") == "energy_pathway"
+        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
+    ):
+        from .pathway import normalize as normalize_pathway
+
+        normalize_pathway(req, {} if cache is None else cache)
     req = normalize(req)
     from .continuous import normalize_fields
 

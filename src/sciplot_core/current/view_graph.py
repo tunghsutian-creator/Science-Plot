@@ -1039,6 +1039,15 @@ def validate_graph(fig):
 
     lineage(fig)
     for view in fig["spec"]["views"]:
+        if "pathway" in view:
+            from sciplot_core.plot_grammar.pathway import barriers
+
+            barriers(view, fig["datasets"])
+            sources = {s["dataset_id"]: s for s in fig["sources"]}
+            for name, layer in zip(view["pathway"]["series"], view["layers"], strict=True):
+                src = sources[layer["dataset_id"]]
+                if src["pathway"] != name or src["categories"] != view["axes"][0]["tick_labels"]:
+                    raise ValueError("Pathway identity or step labels differ from source.")
         if media := view.get("media"):
             evidence = next(
                 s.get("media") for s in fig["sources"] if s["binding_id"] == media["asset_id"]
