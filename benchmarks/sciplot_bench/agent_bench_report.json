@@ -3,12 +3,13 @@
   "first_pass_rate": 1,
   "mean_correction_turns": 0,
   "unintended_change_rate": 0.0,
-  "local_tasks": 9,
+  "local_tasks": 10,
   "token_and_latency_budget": {
-    "payload_tokens": 64290,
-    "median_latency_ms": 262.863,
-    "base_payload_tokens": 21710,
-    "encoding": "o200k_base"
+    "payload_tokens": 68867,
+    "median_latency_ms": 403.141,
+    "base_payload_tokens": 21534,
+    "encoding": "o200k_base",
+    "legacy_25_payload_tokens": 63923
   },
   "passed": true,
   "tasks": [
@@ -35,8 +36,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1655,
-      "latency_ms": 520.195
+      "payload_tokens": 1636,
+      "latency_ms": 621.695
     },
     {
       "case": "pin",
@@ -58,8 +59,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3171,
-      "latency_ms": 361.416
+      "payload_tokens": 3149,
+      "latency_ms": 370.468
     },
     {
       "case": "toughness",
@@ -80,8 +81,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3042,
-      "latency_ms": 330.767
+      "payload_tokens": 3024,
+      "latency_ms": 344.285
     },
     {
       "case": "annotations",
@@ -100,8 +101,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2356,
-      "latency_ms": 300.902
+      "payload_tokens": 2368,
+      "latency_ms": 364.828
     },
     {
       "case": "review",
@@ -129,8 +130,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2297,
-      "latency_ms": 286.78
+      "payload_tokens": 2245,
+      "latency_ms": 458.507
     },
     {
       "case": "cycles",
@@ -151,8 +152,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 898,
-      "latency_ms": 118.164
+      "payload_tokens": 897,
+      "latency_ms": 170.377
     },
     {
       "case": "axes",
@@ -171,8 +172,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1491,
-      "latency_ms": 208.673
+      "payload_tokens": 1482,
+      "latency_ms": 281.563
     },
     {
       "case": "pair",
@@ -192,8 +193,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2415,
-      "latency_ms": 632.043
+      "payload_tokens": 2392,
+      "latency_ms": 873.369
     },
     {
       "case": "calibration",
@@ -213,8 +214,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2006,
-      "latency_ms": 187.394
+      "payload_tokens": 1977,
+      "latency_ms": 323.314
     },
     {
       "case": "remove",
@@ -233,8 +234,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2379,
-      "latency_ms": 141.4
+      "payload_tokens": 2364,
+      "latency_ms": 169.913
     },
     {
       "case": "derivation_audit",
@@ -260,8 +261,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3595,
-      "latency_ms": 135.356
+      "payload_tokens": 3572,
+      "latency_ms": 193.061
     },
     {
       "case": "clone_cross_study",
@@ -282,8 +283,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2902,
-      "latency_ms": 252.23
+      "payload_tokens": 2882,
+      "latency_ms": 337.533
     },
     {
       "case": "custom_domain_offline",
@@ -309,8 +310,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1825,
-      "latency_ms": 297.549
+      "payload_tokens": 1808,
+      "latency_ms": 400.215
     },
     {
       "case": "batch_pin_queue",
@@ -332,8 +333,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3567,
-      "latency_ms": 966.362
+      "payload_tokens": 3585,
+      "latency_ms": 2372.536
     },
     {
       "case": "ledger_fact_check",
@@ -373,8 +374,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3791,
-      "latency_ms": 5.026
+      "payload_tokens": 3788,
+      "latency_ms": 12.748
     },
     {
       "case": "arrhenius_top_axis",
@@ -398,8 +399,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 965,
-      "latency_ms": 248.331
+      "payload_tokens": 940,
+      "latency_ms": 656.891
     },
     {
       "case": "xrd_reference_sticks",
@@ -421,8 +422,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1498,
-      "latency_ms": 225.741
+      "payload_tokens": 1480,
+      "latency_ms": 429.261
     },
     {
       "case": "cross_panel_scale_lock",
@@ -461,8 +462,8 @@
         "group_linked",
         "linked_scale_sync"
       ],
-      "payload_tokens": 1280,
-      "latency_ms": 1148.065
+      "payload_tokens": 1260,
+      "latency_ms": 1884.316
     },
     {
       "case": "illustrator_live_link",
@@ -483,8 +484,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1385,
-      "latency_ms": 498.163
+      "payload_tokens": 1373,
+      "latency_ms": 429.504
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -521,8 +522,8 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6745,
-      "latency_ms": 568.645
+      "payload_tokens": 6761,
+      "latency_ms": 776.29
     },
     {
       "case": "perceptual_self_check",
@@ -547,8 +548,8 @@
         "preview",
         "svg_audited"
       ],
-      "payload_tokens": 10619,
-      "latency_ms": 262.863
+      "payload_tokens": 10608,
+      "latency_ms": 285.745
     },
     {
       "case": "ashby_literature_map",
@@ -573,8 +574,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 695,
-      "latency_ms": 284.694
+      "payload_tokens": 663,
+      "latency_ms": 331.341
     },
     {
       "case": "operando_vertical_profile",
@@ -594,8 +595,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 583,
-      "latency_ms": 239.237
+      "payload_tokens": 569,
+      "latency_ms": 371.373
     },
     {
       "case": "composition_stacked_ribbons",
@@ -623,8 +624,8 @@
         "invalid_total_rejected",
         "svg_audited"
       ],
-      "payload_tokens": 962,
-      "latency_ms": 262.549
+      "payload_tokens": 957,
+      "latency_ms": 437.324
     },
     {
       "case": "statistical_reporting_summary",
@@ -659,8 +660,145 @@
         "summary",
         "svg_audited"
       ],
-      "payload_tokens": 2168,
-      "latency_ms": 31.157
+      "payload_tokens": 2143,
+      "latency_ms": 50.326
+    },
+    {
+      "case": "screenshot_palette_grouped_archetype",
+      "prompt": "按参考图的四个色号 #17365D、#D55E00、#36ADA1、#DDAA33 依序设论文色板。用 prepared/strength.csv 和 repeats.csv 的三种复合材料各三个温度画 Fig1a，原生簇状分组柱展示均值 ± SD，按温度分色，刻度朝内。按已登记的检验给 B 的 25 °C 与 90 °C 两根子柱加显著性括号，保留方法和 p 值。检查色觉与色板提示。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "groups": 9,
+        "n": 3,
+        "test": "Welch",
+        "palette": [
+          "#17365D",
+          "#D55E00",
+          "#36ADA1",
+          "#DDAA33"
+        ]
+      },
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 634,
+      "latency_ms": 775.05
+    },
+    {
+      "case": "window_span_and_raincloud",
+      "prompt": "做一张左右双视图 Fig1a。左边用原生区间浮柱画四种配方的发泡窗口 Tc 到 Tm，横排或标注两端数值。右边用冲击试样、给定箱线汇总和外部 kde.csv 做原生云雨图，左半云、居中箱线、右边防撞的全部试样点。使用已有核密度和带宽，不再计算。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "specimens": 24,
+        "minimum_clearance_pt": 0.68,
+        "density_rows_exported": 0
+      },
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 859,
+      "latency_ms": 455.118
+    },
+    {
+      "case": "bubble_4d_tradeoff_cross",
+      "prompt": "用 prepared/summary.csv 与 specimens.csv 画五种材料的 Fig1a 强韧权衡图，断裂伸长率横轴、拉伸强度纵轴。按同一批试样在两轴都画均值 ± SD 交叉误差十字，每组 n=5。填料含量 wt% 连续映射点色，比吸收能 J/g 按面积映射气泡，保留连续色条和标定气泡图例，保留两维试样证据。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "specimens": 25,
+        "channels": 4,
+        "error_strokes": 30
+      },
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 579,
+      "latency_ms": 565.443
+    },
+    {
+      "case": "parametric_curves_step_zoom_callout",
+      "prompt": "一次建两张图。Fig1a 把 family.csv 的 12 条变温光谱用单根温度连续色条编码，不要逐条文字图例。弱特征区 x=1 到 4、y=1 到 30 做左上放大插图，父图上要虚线框与两条角点引线。Fig1b 用 rate.csv 的实测点画后阶梯倍率曲线，保持真实点数。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "temperature_curves": 12,
+        "line_points": 144,
+        "step_measurements": 6
+      },
+      "events": [
+        "svg_audited"
+      ],
+      "payload_tokens": 603,
+      "latency_ms": 1007.776
+    },
+    {
+      "case": "box_pin_spatial_revision",
+      "prompt": "请读取跨图返修队列的两条框选批注，按框选数据范围和另一框的位置对 Fig1a 一次局部调整。两条都按 ID 销账，主曲线和其他属性完全保留。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 1,
+      "audited_panels": 1,
+      "local": true,
+      "completed": true,
+      "facts": {
+        "box_pins_retired": 2,
+        "original_measurements": 21
+      },
+      "events": [
+        "both_resolved",
+        "box_queue",
+        "svg_audited"
+      ],
+      "payload_tokens": 2269,
+      "latency_ms": 406.068
     }
   ],
   "mode": "reference",

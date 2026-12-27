@@ -239,6 +239,8 @@ def review_answer(data):
             "preflight",
         }
     }
+    if not body.get("revision_queue_summary", {}).get("panel_count"):
+        body.pop("revision_queue_summary", None)
     if "preview" in data:
         body["preview"] = {k: v for k, v in data["preview"].items() if k != "boxes_px"}
     if "context" in data:

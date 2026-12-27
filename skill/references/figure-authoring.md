@@ -17,7 +17,7 @@
 
 ## 规格、领域与局部操作
 paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏宽选规格，再选 VisualTheme v4。投稿前核对目标期刊当前指南。内置领域为 general、mechanics、rheology_dma、thermal、spectroscopy_scattering、cellular_spatial、electrochemistry_porosity。实验室包按摘要随工程冻结。
-用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
+用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。已有曲线用 add_view 的 view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} 直接复用冻结数据。用 data_box.x/y 给放大域，view_relative_box.box 给父视图相对位置，box_mm 是整图毫米框。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
 
 ## 组合视图
 堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。多视图每个组分独立绑定相同的 x 和单列 y，按堆叠顺序列出绑定 ID。仅在无 views 的顶层宽表可给 y 列数组或 series。records 表用 Component 与可选 components 顺序。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。
@@ -35,19 +35,19 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - 原位伴随曲线在视图给 orientation=vertical，原表 x 自变量沿纸面 y，响应 y 及 low/high 沿纸面 x，可设 axes.x.direction=descending。与热图按 y 共享并对齐，单位须一致。
 - 同图 samples 可设 legend_label、category_label、color、bar_fill。显式颜色优先，其余继承 paper.samples 或主题色板。shared_legend 在 anchor_view 指定角落 location 或占用独立 cell，order 每个样品恰好一次。
 - paper_config.palette 可传 2–16 个 #RRGGBB 或 nature_npg、science_aaas、acs_vivid、wiley_clean、lancet_clinical、paired_10、warm_cool_6、control_first_bright、tol_bright、okabe_ito。显式图层色优先，其次样品色，均随工程冻结。场色板另用 field_palette。
-- axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。
+- axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。放大视图沿用父图色条，省略 colorbar_visible。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
-- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都给 condition。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
-- 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
+- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都给 condition。簇图上方有括号与图例时，给 limits.y 留足净空，避免图例压住最高柱或误差棒。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
+- 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。绑定只给 source、x、low、high，量与单位写入视图 y_label。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
 ## 连续物理量
-- ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，支持 size_zero_based 和 size_ticks。
+- ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，直径两端均须大于 0，通常省略该项。size_zero_based 只控制数据域，size_ticks 标定图例。
 - marks=line 用 parameter 列分线，或 cycle 配 color_by=cycle。宽表可用含参数数值的 y 列数组，或在 series 中逐项给 color_value，同时给视图 color_quantity、color_unit 及响应量 y_quantity、y_unit。单条轨迹改绑逐行 color。正值可设 color_scale=log。
 - marks=quiver 用 x、y、dx、dy，vector_scale 指每单位分量对应的坐标增量。直接给终点时换成 x1、y1。两种方式都可加实测 color 和 vector_key，例如 {"length":10,"label":"10 mm/s","location":"top-right"}。保持两坐标轴单位相同。
 ## 统计与原始观测
 ordinary_xy 权衡图用 marks=point，或给 errorbar 图层的 mappings 绑定 x、y 和两轴误差。每轴可选绝对界 x_low、x_high 或非负半宽 x_err，纵轴同理。x_error_definition、y_error_definition 各选 SD、SEM、min_max、explicit_bounds。单有误差列不能认定 n。
 联合复测用单个具名绑定。给 x_quantity、x_unit、x_summary、x_replicates，再给对应的 y_ 四项。两维各按下方 summary 和 replicates 示例选列，可共享文件。按样品、条件和组分核验各自 n、均值及 SD 或 SEM。连续 color、size 可选 X 汇总表的附加列。
-分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。复测与外部 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
+分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。外部 boxes 按样品 ID 逐一写入 whisker_low、q1、median、q3、whisker_high 数值，不传列号。复测与 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
 识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置。
 分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json

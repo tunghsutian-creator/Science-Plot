@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 25
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 30
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -64,6 +64,11 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert "92" in rows["composition_stacked_ribbons"]["negative_control"]
     assert rows["composition_stacked_ribbons"]["facts"]["ribbons"] == 6
     assert "report_verified" in rows["statistical_reporting_summary"]["events"]
+    assert rows["screenshot_palette_grouped_archetype"]["facts"]["groups"] == 9
+    assert rows["window_span_and_raincloud"]["facts"]["minimum_clearance_pt"] >= 0
+    assert rows["bubble_4d_tradeoff_cross"]["facts"]["error_strokes"] == 30
+    assert rows["parametric_curves_step_zoom_callout"]["facts"]["step_measurements"] == 6
+    assert rows["box_pin_spatial_revision"]["facts"]["box_pins_retired"] == 2
     assert not any(tmp_path.iterdir())
 
 
@@ -114,3 +119,28 @@ def test_negative_control_needs_an_actual_rejection(tmp_path, monkeypatch):
             trial.call("study_propose", **req)
         assert trial.row["attempts"] == [False, True, False]
         assert len(trial.row["tool_errors"]) == 2
+
+
+def test_vertical_spans_need_real_endpoint_labels(tmp_path, monkeypatch):
+    from benchmarks.sciplot_bench import spatial_cases
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def vertical(prompt, call):
+        brief = call("study_brief")
+
+        def propose(tool, **args):
+            view = args["figures"][0]["views"][0]
+            del view["orientation"]
+            with pytest.raises(ValueError):
+                call(tool, **args)
+            view["endpoint_labels"] = "auto"
+            return call(tool, **args)
+
+        return spatial_cases.reference(spatial_cases.CLOUD, brief, propose)
+
+    with agent_bench.Renderer() as worker:
+        trial = agent_bench.Trial(tmp_path / "Study", worker, spatial_cases.CLOUD)
+        row = trial.execute(vertical, len)
+    assert row["completed"], row.get("failure")
+    assert "endpoint_labels" in trial.events and row["attempts"] == [False, True]

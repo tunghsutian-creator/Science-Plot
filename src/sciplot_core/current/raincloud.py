@@ -108,7 +108,9 @@ def _replicates(key, raw, options, contract, cache):
         or set(boxes) != set(samples)
         or list(samples) != raw.get("order", list(samples))
     ):
-        raise ValueError("Match external boxes and sample order to the specimens.")
+        raise ValueError(
+            "Match external boxes and sample order to the specimens. Use boxes keyed by sample ID with numeric whisker_low, q1, median, q3, whisker_high values, not CSV selectors."
+        )
     for sid, group in samples.items():
         values = list(group.values())
         summary = boxes[sid]

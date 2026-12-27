@@ -73,7 +73,7 @@ def recipe(name):
             "kde.csv": ["Sample", "Force (N)", "Density"],
         }
         switches = [
-            "replace boxes with external summaries",
+            "copy external five-number values into boxes keyed by sample ID, not column selectors",
             "fill_opacity",
             "half_box_beeswarm without density",
         ]

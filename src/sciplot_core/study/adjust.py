@@ -281,12 +281,85 @@ def assign(ast, target, obj, fields):
             raise ValueError(f"Unknown property {target}.{key}.")
 
 
+def zoom_component(ast, raw, placement):
+    """Derive an inset solely from an accepted view, including offline measurements."""
+    only_keys(raw, {"id", "zoom", "axes", "axis_layout", "container", "ticks"})
+    zoom = raw["zoom"]
+    if not isinstance(zoom, dict) or not {"view", "x", "y"} <= zoom.keys():
+        raise ValueError("Use zoom with view, x and y intervals.")
+    only_keys(zoom, {"view", "x", "y", "callout"})
+    parent = zoom["view"]
+    name = view_graph._id(raw["id"])
+    source = next((v for v in ast["views"] if v["id"] == parent), None)
+    if (
+        not source
+        or placement.get("parent_view") != parent
+        or source.keys() & {"coordinate", "media", "axis_break", "waterfall"}
+    ):
+        raise ValueError(
+            "Choose an existing unbroken Cartesian view and matching placement.parent_view."
+        )
+    child = deepcopy(source)
+    child.update(
+        id=name,
+        zoom_of="view:" + parent,
+        placement=dict(placement, kind="inset"),
+        decorations=[],
+        panel_label=None,
+    )
+    for k in ("highlights", "vector_key", "callout"):
+        child.pop(k, None)
+    callout = zoom.get("callout", "none")
+    if callout not in ("none", "box", "corners"):
+        raise ValueError("Use zoom.callout none, box or corners.")
+    if callout != "none":
+        child["callout"] = callout
+    if "continuous" in child:
+        child["continuous"]["colorbar_visible"] = False
+    if "bubble" in child:
+        child["bubble"]["visible"] = False
+    axes = child["axes"]
+    axes.pop("top", None)
+    scales = []
+    ticks = raw.get("ticks", {})
+    if not isinstance(ticks, dict) or ticks.keys() - {"x", "y"}:
+        raise ValueError("Specify tick lists by axis x or y.")
+    for dim in "xy":
+        axis = axes[dim]
+        scale = deepcopy(next(s for s in ast["scales"] if s["id"] == axis["scale_id"]))
+        scale["id"] = f"scale:{name}:{dim}"
+        scales.append(scale)
+        axis.update(
+            id=f"axis:{name}:{dim}",
+            scale_id=scale["id"],
+            label_visible=False,
+            ticks_mode="automatic",
+        )
+        axis.pop("tick_labels", None)
+        if dim in ticks:
+            axis.update(ticks=ticks[dim], ticks_mode="fixed")
+        for layer in child["layers"]:
+            layer[dim + "_scale"] = scale["id"]
+    view_graph._window(scales, {d: zoom[d] for d in "xy"})
+    panel.set_presentation(
+        child, dict(raw, axis_layout=raw.get("axes", raw.get("axis_layout", {})))
+    )
+    for layer in child["layers"]:
+        layer["id"] = f"layer:{name}:" + layer["id"].split(":", 2)[2]
+        layer["legend"]["visible"] = False
+        for index, mark in enumerate(layer["marks"]):
+            mark["id"] = f"{layer['id']}:{mark['type']}:{index}"
+    return dict(views=[child], scales=scales, guides={}, guide_order=[])
+
+
 def component(study, doc, fig, raw, pending, cache):
     """Bind only the explicit new source subset, without reopening accepted measurements."""
     from .proposals import inputs
 
     view = deepcopy(raw)
     placement = view.pop("placement", {})
+    if "zoom" in view:
+        return zoom_component(fig["declaration"], view, placement)
     keys = view.get("bindings") or [entry["binding_id"] for entry in view.get("layers", [])]
     if not keys or any(key not in pending for key in keys):
         raise ValueError(

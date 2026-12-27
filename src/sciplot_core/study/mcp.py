@@ -148,7 +148,15 @@ TOOLS = [
                     "binding even for a single point. Text labels do not establish identity. "
                     "For geometry put x/y in layer "
                     "mappings, style inside each marks item and x_scale/y_scale on the view. "
-                    "For a recipe use name, clone_from, new bindings and overrides."
+                    "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
+                    "For grouped bars use summary.condition and replicates.condition (column IDs, no conditions list). "
+                    "Leave generous headroom for brackets and legends above data, including error bars. "
+                    "For raincloud_distribution use archetype=raincloud. Copy the external box values literally into binding.boxes "
+                    "as {sample_id:{mean,whisker_low,q1,median,q3,whisker_high}} (no source or selectors there). "
+                    "Paired X/Y statistics use x_summary/x_replicates and y_summary/y_replicates with x_quantity/x_unit and y_quantity/y_unit. "
+                    "Bind color and size columns directly. Bubble area is linear by default. Omit size_range_pt or give two strictly positive diameters. "
+                    "A parameter column creates one shared colorbar automatically. A zoom inherits the parent style. "
+                    "Use only id, zoom, placement and optional axis_layout on zoom views. Never set colorbar_visible there."
                 ),
             ),
             preference=OBJECT,
@@ -173,7 +181,7 @@ TOOLS = [
                     "Ordered adjust operations. Use {target,set} for properties. New data: "
                     '{"op":"add_binding","id":"aux","binding":{"source":"prepared/input.csv","x":0,"y":1}} '
                     'then {"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}. '
-                    "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new inset. "
+                    "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new source. To zoom frozen data use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} without add_binding. Box pins supply data_box.x/y and view_relative_box.box. "
                     "Use placement.anchor top-right, top-left, bottom-right, bottom-left or auto. Reserve bottom and left margins for tick labels and titles. For categorical insets with explicit "
                     "sample labels, omit the generic x title via axis_layout.x.label_visible=false."
                 ),
@@ -256,7 +264,7 @@ TOOLS = [
     ),
     tool(
         "rules_catalog",
-        "List domains and archetypes. Use domain, query or rule_id for contracts, archetype for a visual template.",
+        "List domains and archetypes. Use domain, query or rule_id for contracts, archetype for a visual template (e.g. raincloud, grouped_bars, bubble_4d, tradeoff_cross, parametric_curves, step_area_zoom).",
         dict(query=STRING, category=STRING, rule_id=STRING, domain=STRING, archetype=STRING),
     ),
     tool(

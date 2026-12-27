@@ -21,10 +21,11 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
-from . import agent_lifecycle, mcp_proxy, agent_extended
+from . import agent_lifecycle, mcp_proxy, agent_extended, spatial_cases, spatial_inputs
 from .agent_cases import (
     BASE_CASES,
     EXTENDED,
+    SPATIAL_CASES,
     LIFECYCLE,
     NONLOCAL,
     PANEL,
@@ -71,6 +72,12 @@ def report(tasks):
 
 def permitted_delta(case, target, field):
     """The user's scope is independent of what the agent puts in its patch."""
+    if case == spatial_inputs.SPATIAL:
+        return (target, field) == ("panel", "grid.resolve") or (
+            field == "object"
+            and target.startswith(("view:", "layer:", "axis:"))
+            and target.split(":")[1] != "main"
+        )
     if case == "pin":
         return (target == "view:bar" and field in {"placement.box_mm", "plot_mm"}) or (
             target in {"layer:bar:bars-A", "layer:bar:bars-B"}
@@ -168,7 +175,8 @@ class Trial:
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
         if (
-            self.case not in EXTENDED
+            self.case not in SPATIAL_CASES
+            and self.case not in EXTENDED
             and self.case not in LIFECYCLE
             and not self.row["local"]
             and self.case not in {"cycles", "sheets", "clone_cross_study"}
@@ -177,6 +185,15 @@ class Trial:
         folder = proposals.proposal_dir(study, entry["proposal_id"])
         doc, generation = project.read(folder / "candidate.sciplot")
         assert generation == entry["generation"]
+        if self.case == spatial_inputs.GROUPED:
+            if [
+                x.upper() for x in doc.get("paper", {}).get("palette", [])
+            ] != spatial_inputs.PALETTE or any(
+                w["code"] in {"off_palette_color", "cvd_indistinguishable_series"}
+                for p in entry["panels"].values()
+                for w in p["receipt"].get("soft_warnings", [])
+            ):
+                return "请核对论文色板、分组和可辨识性提示。"
         if self.row["local"] and self.case != "batch_pin_queue":
             for name, proof in entry["invariance_report"].items():
                 extra = [
@@ -376,6 +393,17 @@ class Trial:
             return reply
         data = result["structuredContent"]
         self.observe(tool, data)
+        if self.case == spatial_inputs.SPATIAL:
+            if (
+                tool == "study_brief"
+                and args.get("scope") == "revision_queue"
+                and len(data["revision_queue"][0]["pins"]) == 2
+            ):
+                self.events.add("box_queue")
+            if tool == "study_propose":
+                self.events.discard("both_resolved")
+                if set(args.get("resolve_pins", [])) == {p["id"] for p in self.before[1]}:
+                    self.events.add("both_resolved")
         if self.case in EXTENDED:
             agent_extended.observe(self, tool, result)
         if tool == "study_propose":
@@ -444,6 +472,8 @@ class Trial:
         verify(self.case, self.root, self.before, self.events)
         if self.case in LIFECYCLE:
             agent_lifecycle.artifacts(self)
+        if self.case in SPATIAL_CASES:
+            spatial_cases.artifacts(self)
         if self.case in EXTENDED:
             agent_extended.artifacts(self)
 
@@ -596,9 +626,11 @@ def reference(prompt, call):
     case = next(k for k, v in TASKS.items() if prompt == v)
     brief = (
         call("study_brief", scope="revision_queue")
-        if case == "batch_pin_queue"
+        if case in {"batch_pin_queue", spatial_inputs.SPATIAL}
         else call("study_brief")
     )
+    if case in SPATIAL_CASES:
+        return spatial_cases.reference(case, brief, call)
     if case in EXTENDED:
         return agent_extended.reference(case, call)
     if case in LIFECYCLE:
@@ -698,6 +730,24 @@ def live_case(agent, case):
             from hashlib import sha256
 
             row["trace_sha256"] = sha256(trial.trace.read_bytes()).hexdigest()
+            row["exchanges"] = []
+            for line in trial.trace.read_text().splitlines():
+                ex = json.loads(line)
+                response = ex["response"]
+                row["exchanges"].append(
+                    dict(
+                        turn=ex["turn"],
+                        tool=ex["request"]["params"]["name"],
+                        request_tokens=ex["request_tokens"],
+                        response_tokens=ex["response_tokens"],
+                        ok="error" not in response
+                        and not response.get("result", {}).get("isError"),
+                    )
+                )
+            assert (
+                sum(x["request_tokens"] + x["response_tokens"] for x in row["exchanges"])
+                == row["payload_tokens"]
+            )
         (agent.scratch / (case + ".json")).write_text(json.dumps(row, ensure_ascii=False, indent=2))
         return row
 
@@ -755,24 +805,27 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
         row["payload_tokens"] for row in rows if row["case"] in BASE_CASES
     )
     result["token_and_latency_budget"]["encoding"] = encoding
+    result["token_and_latency_budget"]["legacy_25_payload_tokens"] = sum(
+        row["payload_tokens"] for row in rows if row["case"] not in SPATIAL_CASES
+    )
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = (
-            len(rows) == 25
+            len(rows) == 30
             and result["completion_rate"] >= 0.96
-            and result["first_pass_rate"] >= 0.88
+            and result["first_pass_rate"] >= 0.90
             and not any(r["unexpected_drift"] for r in rows)
         )
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 25
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 30
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
             sum(costs[k] for k in BASE_CASES) <= 22_000
-            and sum(v for k, v in costs.items() if k not in LIFECYCLE and k not in EXTENDED)
-            <= 40_000
-            and sum(v for k, v in costs.items() if k not in EXTENDED) <= 52_000
-            and sum(costs.values()) <= 65_000
+            and sum(costs[k] for k in list(TASKS)[:15]) <= 40_000
+            and sum(costs[k] for k in list(TASKS)[:20]) <= 52_000
+            and result["token_and_latency_budget"]["legacy_25_payload_tokens"] <= 65_000
+            and sum(costs.values()) <= 79_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result

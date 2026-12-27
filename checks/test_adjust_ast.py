@@ -235,3 +235,52 @@ def test_colorbar_has_its_own_address(tmp_path):
         after = accept(tmp_path, adjust(tmp_path, patch={target + ".visible": False}))
         assert b'data-target="guide:colorbar-main"' not in render(after, worker)[1]
         assert fig["datasets"] == after["datasets"]
+
+
+def test_zoom_reuses_accepted_layers_offline(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    path = tmp_path / "prepared/in.csv"
+    path.write_text("Time (s),Signal (V)\n0,1\n2,2\n4,1\n6,1\n8,7\n10,8\n")
+    spec = dict(
+        name="Fig1a",
+        panel_size="120x75",
+        rule_id="ordinary_xy",
+        source="prepared/in.csv",
+        x=0,
+        y=1,
+        marks="line",
+        limits=dict(x=[0, 10], y=[0, 10]),
+    )
+    original = accept(tmp_path, handle(tmp_path, dict(op="propose", kind="create", figures=[spec])))
+    source = path.read_bytes()
+    path.unlink()
+
+    def submit(**fields):
+        view = dict(
+            id="detail",
+            zoom=dict(view="main", x=[1, 5], y=[0, 3], callout="corners"),
+            placement=dict(parent_view="main", box=[0.04, 0.04, 0.39, 0.43]),
+        )
+        return adjust(tmp_path, ops=[dict(op="add_view", view=view | fields)])
+
+    for change in (
+        dict(zoom=dict(view="main", x=[1, 2])),
+        dict(zoom=dict(view="main", x=[4, 1], y=[0, 3])),
+        dict(bindings=["raw"]),
+        dict(placement=dict(parent_view="other", box_mm=[0, 0, 32, 18])),
+    ):
+        with pytest.raises(ValueError):
+            submit(**change)
+    entry = submit()
+    assert not entry["invariance_report"]["Fig1a"]["unexpected_drift"]
+    # Proposal construction can reuse the frozen data, but Study still checks
+    # source integrity at the acceptance boundary.
+    with pytest.raises(project.Conflict, match="prepared/in.csv changed"):
+        accept(tmp_path, entry)
+    path.write_bytes(source)
+    result = accept(tmp_path, entry)
+    assert result["datasets"] == original["datasets"]
+    assert result["declaration"]["views"][0] == original["declaration"]["views"][0]
+    parent, child = result["spec"]["views"]
+    assert child["zoom_of"] == parent["id"] and child["callout"] == "corners"
+    assert child["layers"][0]["dataset_id"] == parent["layers"][0]["dataset_id"]

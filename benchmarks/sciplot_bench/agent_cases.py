@@ -8,7 +8,14 @@ from openpyxl import Workbook
 from sciplot_core.current import figure
 from sciplot_core.study import Study, handle, previews
 
-from . import agent_studies, agent_lifecycle, agent_extended, agent_inputs
+from . import (
+    agent_studies,
+    agent_lifecycle,
+    agent_extended,
+    agent_inputs,
+    spatial_inputs,
+    spatial_cases,
+)
 
 PANEL = "Fig1a"
 TASKS = {
@@ -48,7 +55,10 @@ EXTENDED = {
     "statistical_reporting_summary": "核对已采纳整稿的统计声明，交审阅者导出正式投稿包，不改工程。以 notifications/answer 返回统计 Markdown 的 sha256、n（Fig1b 按 PA6、PA6-GF 顺序的数组）、excluded（剔除试样 ID）、errors（b、c 误差定义缩写数组）、test（b 的检验名称）。",
 }
 TASKS.update(EXTENDED)
+SPATIAL_CASES = spatial_inputs.PROMPTS
+TASKS.update(SPATIAL_CASES)
 NONLOCAL = {
+    *(SPATIAL_CASES.keys() - {spatial_inputs.SPATIAL}),
     *EXTENDED,
     *[k for k in LIFECYCLE if k != "illustrator_live_link"],
     "sheets",
@@ -186,6 +196,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case in SPATIAL_CASES:
+        return spatial_inputs.seed(root, worker, case)
     if case in EXTENDED:
         return agent_inputs.seed(root, worker, case)
     if case in LIFECYCLE:
@@ -233,6 +245,8 @@ def seed(root, worker, case):
 def verify(case, root, before, events, panels=None):
     if panels is None:
         panels = Study(root).document()[0]["figures"]
+    if case in SPATIAL_CASES:
+        return spatial_cases.check(case, before, events, panels)
     if case in EXTENDED:
         return agent_extended.check(case, panels, events)
     if case in LIFECYCLE:
