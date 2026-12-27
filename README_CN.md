@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 10.0.0</h1>
+<h1 align="center">SciPlot 11.0.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
@@ -15,7 +15,7 @@
   <a href="docs/assets/showcase_plate.png"><img width="61%" src="docs/assets/showcase_plate.png" alt="四组合成薄膜的五张表征图，按原始印刷尺寸拼版"></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-zh-dark.png">
-    <img width="37%" src="docs/assets/workbench-zh-light.png" alt="本地工作台中的九张分图、两条待改意见和已锁定的谱图">
+    <img width="37%" src="docs/assets/workbench-zh-light.png" alt="本地工作台中的十二张分图、两条待改意见和已锁定的谱图">
   </picture>
 </p>
 
@@ -87,6 +87,18 @@
 
 [损耗因子曲线](docs/assets/damping.svg) · [第二页 PDF](docs/assets/coordinate_plate.pdf) · [分层 SVG](docs/assets/coordinate_plate.svg)
 
+### 从逐件测量到性能图谱
+
+[![强韧权衡图、阶梯倍率与变温光谱](docs/assets/response_plate.png)](docs/assets/response_plate.pdf)
+
+- [图 3a](docs/assets/tradeoff.svg) 的两轴取自每组同一批 5 个拉伸试样，横纵误差线均表示样本标准差。颜色表示填料含量，气泡面积表示比吸收能（SEA）。可在工作表中逐一比对两组观测列的试样编号。
+- [图 3b](docs/assets/steps.svg) 将每次记录的倍率保持到下一次测量，源表保留全部 10 条记录。
+- [图 3c](docs/assets/temperature.svg) 用一根连续色条表示 12 个温度，虚线框与引线标出弱峰的放大区间。
+
+[第三页 PDF](docs/assets/response_plate.pdf) · [分层 SVG](docs/assets/response_plate.svg)
+
+让 AI 读参考图，用 `sciplot_rules_catalog(archetype=...)` 查画法，把十六进制色值数组交给 `paper_config.palette`。比较多条件或区间时可选 `grouped_bars`、`span_bar` 或 `dumbbell`。使用 `raincloud` 时附上实测试样、箱线汇总和外部计算的密度表。矢量场可用 `quiver_field` 加物理比例尺。
+
 ## 工作流程
 
 1. **从课题开始。** 即使只画一张图，也让 AI 新建课题或读取已有课题摘要。审阅提案时核对尺寸、色板、填充和分辨率提示。局部增删视图、图层或改样式用 `adjust`，更新数据用 `revise`。
@@ -108,8 +120,9 @@
 
 ## 核对图上每个数字
 
-SciPlot 10.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 11.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
 
+- **点选与框选。** 在工作台或 MCP App 中开启 Pin，轻点指认图元，拖动至少 5 个屏幕像素框选区域。需要插图时，先框住弱峰，再框出插图位置。每个框记录毫米尺寸和最多 16 个图元地址。可反算的笛卡尔绘图区还会返回数据范围，完整落在视图内的框会记录相对位置。框选只产生批注，图稿保持原样。
 - **集中返修。** 顶栏的「待改意见」按图组汇总 Pin、整图批注和驳回原因。点 Pin 在灯箱定位，点击「复制 AI 返修指令」把课题路径和 `sciplot_study_brief(scope="revision_queue")` 请求复制到剪贴板，再粘贴给 AI。只处理部分 Pin 时用 `resolve_pins` 列出 ID。采纳后归档改动分图上已审阅的意见，保留后来的批注。历史回退可恢复已归档的 Pin。
 - **衔接 Illustrator。** 分层 SVG 用连续文字保留科学标签的字体和上下标。拼版的分图在同一视口按组平移，越界笔触保留裁剪。
 - **复用审定图。** 用 `sciplot_panel_recipe` 读取结构，在 `clone_from` 中提供新绑定。[22 项偏好](skill/references/study-workflow.md)涵盖曲线、标记、统计图、坐标轴、图例、插图及投稿默认值。个人、课题、领域、图种逐级覆盖，单图显式设置优先，保存后离线重开保持原样。偏好提案经本机工作台采纳后生效。
@@ -127,10 +140,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-11.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-10.0.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-11.0.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。
@@ -155,7 +168,7 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- **工程兼容性。** SciPlot 9 可直接打开 8.0.0 和 8.1.0 保存的 v4 工程并继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
+- **工程兼容性。** SciPlot 11 可直接打开 8.0.0、8.1.0、9.0.0 和 10.0.0 保存的 v4 工程并继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
 - 可在工作台菜单单独下载源数据表。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 
@@ -179,16 +192,17 @@ sciplot study . --request create.json --json
 sciplot serve . --no-open
 ```
 
-打开终端打印的地址，审阅并采纳九张分图。在另一终端进入 `Atlas`，**逐条执行**下面的命令，依次调整柱填充不透明度、分组并拼出两页。每次都先在工作台审阅并采纳，再运行下一条。
+打开终端打印的地址，审阅并采纳十二张分图。在另一终端进入 `Atlas`，**逐条执行**下面的命令，依次调整柱填充不透明度、分组并拼出三页。每次都先在工作台审阅并采纳，再运行下一条。
 
 ```sh
 sciplot study . --request adjust.json --json
 sciplot study . --request grid.json --json
 sciplot study . --request compose.json --json
 sciplot study . --request compose-2.json --json
+sciplot study . --request compose-3.json --json
 ```
 
-在**导出投稿文件**中选择 SVG 和 PDF。九张工作表共 17,580 行数据，内嵌柱图与小提琴图的工作表共用同一批 116 条剥离力数据。复现包另含模拟图像和派生顶点。
+在**导出投稿文件**中选择 SVG 和 PDF。十二张工作表共 15,005 行数据（不计表头，横向并列数据块按同一行计），内嵌柱图与小提琴图的工作表共用同一批 116 条剥离力数据。复现包另含模拟图像和派生顶点。
 
 </details>
 

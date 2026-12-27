@@ -38,7 +38,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。放大视图沿用父图色条，省略 colorbar_visible。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
-- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都给 condition。簇图上方有括号与图例时，给 limits.y 留足净空，避免图例压住最高柱或误差棒。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
+- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都用 condition 选列，按列值分组，省略 conditions。簇图上方有括号与图例时，用 limits.y 给顶部图例留足高度，优先将 legend.location 置于较矮的柱组上方。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
 - 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。绑定只给 source、x、low、high，量与单位写入视图 y_label。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
 ## 连续物理量
 - ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，直径两端均须大于 0，通常省略该项。size_zero_based 只控制数据域，size_ticks 标定图例。

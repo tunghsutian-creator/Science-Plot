@@ -1,6 +1,6 @@
 # Mac 构建与日用验收
 
-在唯一开发仓库根目录中运行。10.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
+在唯一开发仓库根目录中运行。11.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
 
 构建前核对 git status。准备隔离 HOME、可用的 Playwright 与本地隐私策略 .tmp_verify/policy.json。先将属于发行物的新源码和技能文件纳入 Git 索引。打包器从索引核对成员，从工作树读取字节，缺失文件、额外文件和链接均会拒绝。用独立解释器编译标准库和依赖，避免本机缓存改变包内容。
 
@@ -33,12 +33,12 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench1" 1
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench4" 4
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/agent_bench"
-.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-10.0.0-macos-arm64.zip
+.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-11.0.0-macos-arm64.zip
 ```
 
 - 浏览器回归使用已有的 Playwright 与 Chromium。需让 Node 能找到 Playwright。覆盖 1280 与 420 px、中英文、明暗主题、宿主模拟、400% PDF 视口、拼版和分图审定。进程测试在新解释器内分别验证服务和 MCP 处理并发请求后没有载入 PyQt6。基准每次应有 12 项任务和 9 份无位图的分层 SVG。
-- `test_illustrator_svg.py` 审计 11 份公开图鉴 SVG 和实际基准的 9 份 SVG，并用损坏的图层、引用、文字和几何反例验证失败路径。`verify_svg_text.py` 复用浏览器测试的 Node Playwright 与 Chromium，在 720 dpi 下逐字比较 6 个科学轴标题和原生 PDF 的墨迹边界，偏差必须小于 0.35 pt。
-- `test_atlas.py` 解压公开合成示例，在空目录登记计算证据、重做五项提案、查询账本和试样卡，逐字节对比 11 份 PDF、11 份 SVG、工作簿和统计声明，核对每页单元格和预览像素。另用候选 ZIP 在隔离 HOME 安装，按包内 README 逐步复现。用本机私有策略扫描工作树及候选 ZIP，二者 hits 均须为 0。
+- `test_illustrator_svg.py` 审计 15 份公开图鉴 SVG、浮柱、哑铃、蜜蜂群、云雨图、矢量场 和实际基准的 9 份 SVG，并用损坏的图层、引用、文字和几何反例验证失败路径。`verify_svg_text.py` 复用浏览器测试的 Node Playwright 与 Chromium，在 720 dpi 下逐字比较 6 个科学轴标题和原生 PDF 的墨迹边界，偏差必须小于 0.35 pt。
+- `test_atlas.py` 解压公开合成示例，在空目录登记计算证据、重做六项提案、查询账本和试样卡，逐字节对比 15 份 PDF、15 份 SVG、工作簿和统计声明，核对每页单元格和预览像素。另用候选 ZIP 在隔离 HOME 安装，按包内 README 逐步复现。用本机私有策略扫描工作树及候选 ZIP，二者 hits 均须为 0。
 - 短测做契约、数值、工程损坏、写入中断、换表和选图续改检查。多工作表 XLSX 套图追加 DSC 后移走外部文件，只改一张并核对其他图。
 - 长测通过独立 CLI 进程逐张建图、撤走数据、重开核对数列、轴名和图元、输出 PDF 和 TIFF。核对原生回读摘要、像素、字体、物理尺寸和文件摘要，同时检查并发冲突、修改过期、输入错误、重复导出和破损文件。逐份读 PDF，检查嵌入字体和缺失字形，并核对代表性轴和色条的斜体、正体、字号和基线偏移。用例清单必须覆盖 rules 列表，任何失败或图面检查警告均不通过。三路并发，实际耗时依赖机器。
 - 数据为合成验证表，期望值单独记录在 data/cases.json，测试只读取 data/prepared。图种变化时独立复核这些预期。检查结果和图面概览位于 .tmp_verify/release，发布前复核图面和包摘要。自动检测不提供人工签名。
@@ -52,9 +52,9 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 
 ## Agent-Bench
 
-开发端准备 tiktoken 及 o200k_base 编码缓存。参考模式要求 25/25 一次通过，意外改动率为零，总计不超过 65,000 tokens，前二十题限 52,000，前十五题限 40,000。原十题仍须不超过 22,000，Pin 与韧性各不超过 3,800。外部模式可指定独立 MCP 客户端或命令行模型适配器，每题最多三轮。自动测试用独立进程模拟漏改、驳回、纠正、超时和账本答复。载荷计数和自然语言任务说明见 [Agent-Bench](../benchmarks/sciplot_bench/README.md#agent-bench)。
+开发端准备 tiktoken 及 o200k_base 编码缓存。参考模式要求 30/30 一次通过，意外改动率为零，总计不超过 79,000 tokens，前二十五题限 65,000，前二十题限 52,000，前十五题限 40,000。原十题仍须不超过 22,000，Pin 与韧性各不超过 3,800。外部模式可指定独立 MCP 客户端或命令行模型适配器，每题最多三轮。自动测试用独立进程模拟漏改、驳回、纠正、超时和账本答复。载荷计数和自然语言任务说明见 [Agent-Bench](../benchmarks/sciplot_bench/README.md#agent-bench)。
 
-真机验证要求本地 `codex` 在 PATH 中。仅对合成课题运行。使用全新的空目录，各题最多三轮。请保留调优前后的各次完整报告，原始轨迹仅供本机复核。工具回执与宿主用量分别统计。完成至少 24/25、首轮至少 22/25、局部漂移 0，三项同时满足才通过。核对[真机报告](../benchmarks/sciplot_bench/live_codex_report.json)与[离线报告](../benchmarks/sciplot_bench/agent_bench_report.json)。
+真机验证要求本地 `codex` 在 PATH 中。仅对合成课题运行。使用全新的空目录，各题最多三轮。请保留调优前后的各次完整报告，原始轨迹仅供本机复核。工具回执与宿主用量分别统计。完成至少 29/30、首轮至少 27/30、局部漂移 0，三项同时满足才通过。核对[真机报告](../benchmarks/sciplot_bench/live_codex_report.json)与[离线报告](../benchmarks/sciplot_bench/agent_bench_report.json)。
 
 ```sh
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/live_bench" --mode codex --jobs 4 --timeout 300
@@ -63,13 +63,13 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 
 独立复核 `test_codex_proxy.py` 的审阅权限与越界改动反例。第 16–20 题核对原生顶轴误差、条码与峰标、跨图联动、双矢量热链接和回复包隔离。按 `test_coupled_axes.py`、`test_reference_sticks.py`、`test_scale_groups.py`、`test_live_links.py`、`test_milestones.py`、`test_rebuttal.py` 检查异常路径。工作台回归还覆盖 1:1 印刷校准、链接路径复制和跨轮次回复导出。
 
-第 21–25 题用实际预览、文献对照图、纵向伴随曲线、组成连接带和整稿统计声明验收。92% 负对照必须准确拒收且不落提案，再用合规表成图。首轮通过要求在首回合完成所有规定阶段且无错误提交。检查每次宿主用量、工具错误和轨迹摘要。保留完整初测与复测，不用单题成绩拼接结果。
+第 26–30 题检查课题色板与分组检验、浮柱和外部密度云雨图、四维双向误差、温度光谱与阶梯曲线、双框选精确返修。第 21–25 题用实际预览、文献对照图、纵向伴随曲线、组成连接带和整稿统计声明验收。92% 负对照必须准确拒收且不落提案，再用合规表成图。首轮通过要求在首回合完成所有规定阶段且无错误提交。检查每次宿主用量、工具错误和轨迹摘要。保留完整初测与复测，不用单题成绩拼接结果。
 
 `test_proposal_preview.py`、`test_perceptual_review.py`、`test_accessibility_review.py` 覆盖校样缩放、弱信号及墨色。另验 `test_ashby.py`、`test_vertical.py`、`test_stacked_bars.py` 的几何和数据。用 `test_statistical_report.py` 对照只读调用与投稿、交付文件，覆盖摘要篡改、中断回滚、漏登检验和手工区间。工作台回归需核对下载字节。
 
 ## 跨图返修与偏好
 
-`test_revision_queue.py` 从 MCP 和 CLI 核对图组顺序、锁、坐标、驳回、改号、部分归档、并发改写、续期和回退。调整、替换和数据修订均用真实采纳事务。浏览器在中英文、420 和 1280 px、浅暗主题下实读复制的指令，在筛选结果之外定位 Pin，检查脉冲、选择性采纳与回退。
+`test_revision_queue.py` 从 MCP 和 CLI 核对图组顺序、锁、坐标、驳回、改号、部分归档、并发改写、续期和回退。调整、替换和数据修订均用真实采纳事务。浏览器在中英文、420 和 1280 px、浅暗主题下实读复制的指令，在筛选结果之外定位 Pin，检查脉冲、选择性采纳与回退。工作台与 MCP App 共用轻点和拖框操作，检查毫米尺寸、数据区间、框内地址、文字编辑和重开。
 `test_preferences_recipes.py` 核对 22 个键的类型与边界，用真实工作台审定个人和课题设置。验证按领域和图种继承、单图显式例外、插图盒须与误差棒、自动和固定抽稀、离线回放。另在浏览器预览新增项、重置并撤销。
 
 ## 文件身份与采纳

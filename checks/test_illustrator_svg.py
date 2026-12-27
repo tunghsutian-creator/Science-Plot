@@ -14,7 +14,7 @@ from sciplot_core.studio_core import svg_interop_audit
 from test_atlas import ASSETS, PANELS
 
 
-ATLAS = [name for name, _, _ in PANELS] + ["showcase_plate", "coordinate_plate"]
+ATLAS = [name for name, _, _ in PANELS] + ["showcase_plate", "coordinate_plate", "response_plate"]
 
 
 @pytest.mark.parametrize("name", ATLAS)
@@ -22,6 +22,15 @@ def test_public_atlas(name):
     root = ET.parse(ASSETS / (name + ".svg")).getroot()
     svg_interop_audit.audit(root)
     assert len(root.findall(".//{*}image")) == int(name in ("scan", "coordinate_plate"))
+    if name == "tradeoff":
+        assert len(root.findall(".//{*}linearGradient")) == 1
+        assert len(root.findall(".//{*}g[@id='size_key']/{*}path")) == 3
+        for axis in "xy":
+            assert len(root.findall(f".//*[@data-error-axis='{axis}']")) == 15
+    if name == "temperature":
+        assert len(root.findall(".//{*}linearGradient")) == 1
+        frame = root.find(".//*[@data-kind='zoom_callout']")
+        assert len(frame.findall("./{*}path[@stroke-dasharray]")) == 6
     if name == "coordinate_plate":
         raw = (ASSETS / "coordinate_plate.svg").read_bytes()
         assert b'xlink:href="data:image/png;base64,' in raw
@@ -229,3 +238,30 @@ def test_plate_export_stops_before_publishing_invalid_artwork(tmp_path, study_ho
         handle(tmp_path, dict(op="export", formats=["svg", "pdf"]))
     assert before == {p.name: p.read_bytes() for p in folder.iterdir()}
     assert not (folder.parent / "plates/Figure1.svg").exists()
+
+
+@pytest.mark.parametrize("kind", ["span_bar", "dumbbell", "beeswarm", "raincloud", "quiver"])
+def test_native_comparison_artwork(tmp_path, kind):
+    from test_category_comparisons import request
+    from test_distribution_display import distribution
+    from test_paper_ink import build, render
+    from test_parameter_fields import vector_data
+
+    if kind == "quiver":
+        req = vector_data(tmp_path, endpoints=True)
+    elif kind in ("beeswarm", "raincloud"):
+        req = distribution(tmp_path, density=kind == "raincloud")
+    else:
+        opts = (
+            dict(low=1, high=2, endpoint_labels="auto")
+            if kind == "span_bar"
+            else dict(before=1, after=2, arrow=True, delta_labels="auto")
+        )
+        req = request(
+            tmp_path, "Sample,First (V),Final (V)\nAlpha,3,8\nBeta,4,7\n", marks=kind, **opts
+        )
+    root = render(build(req), tmp_path)
+    svg_interop_audit.audit(root)
+    assert root.find(".//{*}image") is None
+    if kind == "quiver":
+        assert "2 mm" in "".join(root.itertext())

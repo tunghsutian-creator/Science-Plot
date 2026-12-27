@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SciPlot 10.0.0 · Composite Films</title>
+<title>SciPlot 11.0.0 · Composite Films</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -95,9 +95,9 @@ dialog{box-shadow:var(--lift)}
 <main>
 <section id="cover">
 <div class="intro">
-<span class="overline">SciPlot 10.0.0 · Composite Films</span>
+<span class="overline">SciPlot 11.0.0 · Composite Films</span>
 <h1>Four films.<span>Five views.</span></h1>
-<p>Trace four filler levels through five measurements. Explore a second plate of spatial patterns. All data and images are synthetic.</p>
+<p>Trace four filler levels through five measurements. Explore spatial patterns, paired tensile tests and twelve spectra on two more plates. All data and images are synthetic.</p>
 <div class="links"><a class="pill primary" href="#explore">Explore figures</a><a class="pill" href="assets/showcase_plate.pdf" download>Download PDF</a></div>
 </div>
 <button class="print hero" aria-label="Enlarge the complete plate"><img src="assets/showcase_plate.png" alt="Four synthetic films in five panels at their original print sizes" width="180" height="112.5"></button>
@@ -113,12 +113,12 @@ dialog{box-shadow:var(--lift)}
 </div></div>
 </section>
 <section id="bench">
-<div><h2>Trace a result.</h2><p>Open Fig. 1a in the workbench. Click an inset bar to see its 29 peel tests, the sample SD and the verified source files. Follow the link to Fig. 1d to compare the distributions. The report shows how the same four groups yield mean and SD in the inset and median and IQR in the violin plot.</p><p>Open Revision Queue to jump between pins. Copy AI Prompt prepares a request for your AI client. Register the evidence and review five proposals to reproduce this v4 study. Then use the manuscript ledger to compare each film with control A and check the two vertical ranges.</p>
+<div><h2>Trace a result.</h2><p>Open Fig. 1a in the workbench. Click an inset bar to see its 29 peel tests, the sample SD and the verified source files. Follow the link to Fig. 1d to compare the distributions. The report shows how the same four groups yield mean and SD in the inset and median and IQR in the violin plot.</p><p>In Pin mode, click a single object or drag a box around the region you want to change. Use a second box to mark the position of an inset.</p><p>Open Revision Queue to jump between pins. Copy AI Prompt prepares a request for your AI client. Register the evidence and review six proposals to reproduce this v4 study. Then use the manuscript ledger to compare each film with control A and check the two vertical ranges.</p>
 <div class="links"><a class="pill primary" download href="assets/atlas.zip">Reproduction kit</a><a class="pill" download href="assets/Source%20Data.xlsx">Source Data</a><a class="pill" download href="assets/Statistical_Reporting_Summary.md">Statistical report</a></div></div>
-<img src="assets/workbench-en-light.png" width="2160" alt="Nine panels in the workbench with two pending comments and Fig1b locked">
+<img src="assets/workbench-en-light.png" width="2142" alt="Twelve panels in the workbench with two pending comments and Fig1b locked">
 </section>
 </main>
-<footer><span>SciPlot 10.0.0 · Synthetic data only</span><a href="https://github.com/tunghsutian-creator/Science-Plot">Source on GitHub ↗</a></footer>
+<footer><span>SciPlot 11.0.0 · Synthetic data only</span><a href="https://github.com/tunghsutian-creator/Science-Plot">Source on GitHub ↗</a></footer>
 <dialog><img alt=""><button class="glass close" aria-label="Close">×</button></dialog>
 <script>
 const $ = s=>document.querySelector(s)
@@ -140,8 +140,12 @@ const panels=[
  ['Flows','ribbons','Transfers between bins','The three bins start with 8, 4 and 4 units and end with 3, 7 and 6. Each of the five ribbons retains its width along the path.'],
  ['Ternary','ternary','A corner for the inset','Three paths contain 15 compositions each. The inset uses separate haze measurements and leaves the triangular domain clear.'],
  ['Scan','scan','A calibrated line scan','A simulated crossed-polarizer image spans 100 µm. The native scale bar marks 25 µm. The curve follows all 800 samples on the middle row.'],
+ ['Trade-off','tradeoff','Two measurements per specimen','Five specimens per formulation supply both coordinates. The crosses show sample SD, color shows filler content and area maps specific energy absorption (SEA). Compare the two sets of specimen IDs in the workbook.'],
+ ['Steps','steps','Rate history','The line holds the measured rate until the next observation. The fill follows the same steps. Only ten observations enter the worksheet.'],
+ ['Temperature','temperature','A closer look at the weak peak','Twelve spectra share a temperature scale from 20 to 130 °C. The dashed frame marks the 428–486 nm interval magnified in the inset.'],
  ['Plate 1','showcase_plate','Composite films','Two 90 mm panels sit above three 60 mm panels. Four colors carry the same filler levels across the five plots.'],
- ['Plate 2','coordinate_plate','Spatial patterns','The first row pairs a 120 mm map with a 60 mm flow diagram. The second pairs a ternary diagram with a calibrated image and line scan.']
+ ['Plate 2','coordinate_plate','Spatial patterns','The first row pairs a 120 mm map with a 60 mm flow diagram. The second pairs a ternary diagram with a calibrated image and line scan.'],
+ ['Plate 3','response_plate','Property maps and response curves','Paired tensile data and a stepped rate history sit above the full-width spectra. The linked inset enlarges a weak feature without duplicating the underlying observations.']
 ]
 function select(i){
  const [short,name,title,description]=panels[i]

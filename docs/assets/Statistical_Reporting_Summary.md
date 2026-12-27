@@ -13,20 +13,25 @@
 | Fig. 2b | Amount | Not registered — Amount | N/A | Not registered | None | N/A |
 | Fig. 2c | P · Q · R · Haze (%) | Haze (%) — n = 3 per group (3 groups) · P · Q · R — 3 traces shown (one per group) | Haze (%) — Mean ± SD (ddof=1) | Not registered | None | N/A |
 | Fig. 2d | intensity (a.u.) | Representative trace (n = 1 shown) | N/A | Not registered | None | N/A |
+| Fig. 3a | Elongation (%) · Strength (MPa) | Elongation (%) and Strength (MPa) (same specimens) — n = 5 per group (5 groups) | Elongation (%) and Strength (MPa) (same specimens) — Mean ± SD (ddof=1) | Not registered | None | N/A |
+| Fig. 3b | rate (A g⁻¹) | Representative trace (n = 1 shown) | N/A | Not registered | None | N/A |
+| Fig. 3c | intensity (a.u.) | Representative trace (n = 1 shown) | N/A | Not registered | None | N/A |
 
 Counts marked ‘shown’ describe the display only. None means no exclusion was recorded. 标注 shown 的数量仅指图中展示数，None 表示未登记剔除记录。检验仅转述冻结记录，未经重新计算。
 
 ## 2. Methods — Statistical Analysis · 统计方法
 
-As indicated in the figure legends, data are presented as mean ± s.d. or the median and interquartile range. For measurements with replicate data, sample sizes were 3–29 specimens per group. Figures were prepared with SciPlot 10.0.0. The measurements are available in the accompanying source data.
+As indicated in the figure legends, data are presented as mean ± s.d. or the median and interquartile range. For measurements with replicate data, sample sizes were 3–29 specimens per group. Figures were prepared with SciPlot 11.0.0. The measurements are available in the accompanying source data.
 
-各图按图注采用均值 ± 样本标准差、中位数和四分位距。有复测记录的组每组纳入 3–29 个试样。使用 SciPlot 10.0.0 制图，绘图测量值见 Source Data.xlsx。
+各图按图注采用均值 ± 样本标准差、中位数和四分位距。有复测记录的组每组纳入 3–29 个试样。使用 SciPlot 11.0.0 制图，绘图测量值见 Source Data.xlsx。
 
 ## 3. Figure Legend Statistical Clauses · 整图图注
 
 **Figure 1.** In a, for Peel force (N), values are shown as mean ± s.d. (n = 29 in each of 4 groups). 4 traces are shown (one per group). In b, 4 traces are shown (one per group). In c, 4 traces are shown (one per group). In d, values are shown as the median and interquartile range (n = 29 in each of 4 groups). In e, 4 traces are shown (one per group).
 
 **Figure 2.** In a, the source data are supplied separately. In b, the source data are supplied separately. In c, for Haze (%), values are shown as mean ± s.d. (n = 3 in each of 3 groups). 3 traces are shown (one per group). In d, one representative trace is shown.
+
+**Figure 3.** In a, values are shown as mean ± s.d. (n = 5 in each of 5 groups). In b, one representative trace is shown. In c, one representative trace is shown.
 
 ## 4. Nature Portfolio Reporting Summary Checklist & Action Items · 作者核查
 

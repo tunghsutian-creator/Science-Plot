@@ -1,4 +1,4 @@
-"""Recreate the two README plates exclusively from the downloadable example kit."""
+"""Recreate the three README plates exclusively from the downloadable example kit."""
 
 from contextlib import closing
 import json
@@ -29,6 +29,9 @@ PANELS = (
     ("ribbons", 60, 15),
     ("ternary", 90, 144),
     ("scan", 90, 1600),
+    ("tradeoff", 120, 215),
+    ("steps", 60, 20),
+    ("temperature", 180, 6336),
 )
 
 
@@ -63,6 +66,7 @@ def test_kit_is_self_contained():
             "grid.json",
             "compose.json",
             "compose-2.json",
+            "compose-3.json",
         ]
         assert json.loads(archive.read(steps[0]))["op"] == "register"
         for name in steps[1:]:
@@ -102,7 +106,7 @@ def test_published_atlas(tmp_path, study_home):
         registration = json.loads(archive.read("register.json"))
         steps = [
             json.loads(archive.read(name + ".json"))
-            for name in ("create", "adjust", "grid", "compose", "compose-2")
+            for name in ("create", "adjust", "grid", "compose", "compose-2", "compose-3")
         ]
         archive.extractall(tmp_path)
     specs = (ASSETS / "specs.js").read_text()
@@ -159,12 +163,14 @@ def test_published_atlas(tmp_path, study_home):
     assert "Mean ± SD (ddof=1)" in rows[0] and "4 traces shown" in rows[0]
     assert "Peel force (N) | n = 29 per group (4 groups) | Median, IQR (Q1–Q3)" in rows[3]
     assert "Amount | Not registered" in rows[6]
+    assert "same specimens" in rows[9] and "n = 5 per group (5 groups)" in rows[9]
+    assert "Elongation (%) and Strength (MPa)" in rows[9] and "Mean ± SD" in rows[9]
     assert "3–29 specimens per group" in text and "In d, values are shown as the median" in text
     assert "n = 116" not in text and "n = 232" not in text
     names = [fig["name"] for fig in steps[0]["figures"]]
     for key, (asset, width, _) in zip(names, PANELS, strict=True):
         check_artwork(folder / "figures" / key, asset, width)
-    for i, asset in enumerate(("showcase_plate", "coordinate_plate"), 1):
+    for i, asset in enumerate(("showcase_plate", "coordinate_plate", "response_plate"), 1):
         check_artwork(folder / "plates" / f"Figure{i}", asset, 180, 112.5)
 
     assert (ASSETS / "Source Data.xlsx").read_bytes() == (folder / "Source Data.xlsx").read_bytes()
@@ -175,14 +181,24 @@ def test_published_atlas(tmp_path, study_home):
         assert source.sheetnames == rebuilt.sheetnames == [f"Fig {key[3:]}" for key in names]
         for original, new, (kind, _, count) in zip(source, rebuilt, PANELS, strict=True):
             rows = list(original.values)
-            start = 3 if kind in ("tension", "ternary") else 2
+            start = 3 if kind in ("tension", "ternary", "tradeoff") else 2
             assert original.freeze_panes == f"A{start + 1}"
             assert original.sheet_view.showGridLines
             assert sum(v is not None for row in rows[start:] for v in row) == count
-            assert not any(
-                x in str(rows[:start])
-                for x in ("Binding", "Specimen", "X unit", "Y unit", "Quantity")
-            )
+            forbidden = ["Binding", "X unit", "Y unit", "Quantity"]
+            if kind == "tradeoff":
+                assert rows[2][11:13] == ("Filler (wt%)", "SEA (J·g⁻¹)")
+                assert rows[2][15] == rows[2][19] == "Specimen ID"
+                ids = [row[15] for row in rows[start:]]
+                assert len(set(ids)) == 25 and ids == [row[19] for row in rows[start:]]
+            else:
+                forbidden.append("Specimen")
+            assert not any(x in str(rows[:start]) for x in forbidden)
+            if kind == "steps":
+                assert [row[0] for row in rows[start:]] == list(range(1, 29, 3))
+            if kind == "temperature":
+                assert len(rows[start:]) == 12 * 176
+                assert {row[2] for row in rows[start:]} == set(range(20, 131, 10))
             if kind == "violin":
                 assert len(rows) == 31 and rows[1] == ("0 wt%", "1 wt%", "2 wt%", "3 wt%")
             if kind == "ribbons":

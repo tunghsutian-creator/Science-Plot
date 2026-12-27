@@ -1983,6 +1983,147 @@ const requests = [
           }
         ],
         "name": "Fig2d"
+      },
+      {
+        "name": "Fig3a",
+        "panel_size": "120x55",
+        "bindings": {
+          "tests": {
+            "x_quantity": "Elongation",
+            "x_unit": "%",
+            "y_quantity": "Strength",
+            "y_unit": "MPa",
+            "color": 7,
+            "size": 8,
+            "x_summary": {
+              "source": "prepared/mechanical.csv",
+              "sample_id": 0,
+              "mean": 1,
+              "sd": 2,
+              "n": 3
+            },
+            "x_replicates": {
+              "source": "prepared/coupons.csv",
+              "sample_id": 0,
+              "specimen_id": 1,
+              "value": 2
+            },
+            "y_summary": {
+              "source": "prepared/mechanical.csv",
+              "sample_id": 0,
+              "mean": 4,
+              "sd": 5,
+              "n": 6
+            },
+            "y_replicates": {
+              "source": "prepared/coupons.csv",
+              "sample_id": 0,
+              "specimen_id": 1,
+              "value": 3
+            }
+          }
+        },
+        "views": [
+          {
+            "id": "main",
+            "rule_id": "ordinary_xy",
+            "bindings": [
+              "tests"
+            ],
+            "marks": "point",
+            "field_palette": "viridis",
+            "size_range_pt": [
+              3.3988233257996803,
+              7.6
+            ],
+            "size_domain": [
+              10,
+              50
+            ],
+            "size_zero_based": false,
+            "size_ticks": [
+              10,
+              30,
+              50
+            ],
+            "axes": {
+              "tick_direction": "in"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Fig3b",
+        "panel_size": "60x55",
+        "rule_id": "ordinary_xy",
+        "source": "prepared/cycles.csv",
+        "x": 0,
+        "y": 1,
+        "marks": "line",
+        "interpolation": "step-post",
+        "area_fill": {
+          "baseline": 0,
+          "opacity": 0.18
+        },
+        "axes": {
+          "tick_direction": "in",
+          "grid_lines": true
+        }
+      },
+      {
+        "name": "Fig3c",
+        "panel_size": "180x55",
+        "bindings": {
+          "scan": {
+            "source": "prepared/spectral_family.csv",
+            "x": 0,
+            "y": 1,
+            "parameter": 2
+          }
+        },
+        "views": [
+          {
+            "id": "main",
+            "rule_id": "ordinary_xy",
+            "bindings": [
+              "scan"
+            ],
+            "marks": "line",
+            "field_palette": "plasma",
+            "axes": {
+              "tick_direction": "in"
+            }
+          },
+          {
+            "id": "detail",
+            "zoom": {
+              "view": "main",
+              "x": [
+                428,
+                486
+              ],
+              "y": [
+                1,
+                22
+              ],
+              "callout": "corners"
+            },
+            "placement": {
+              "parent_view": "main",
+              "anchor": "top-left",
+              "size_mm": [
+                56,
+                21
+              ],
+              "margins_mm": [
+                8,
+                1.5,
+                2,
+                6
+              ]
+            }
+          }
+        ]
       }
     ],
     "title": "Composite Films · Nine synthetic panels"
@@ -2022,6 +2163,15 @@ const requests = [
           "Fig2b",
           "Fig2c",
           "Fig2d"
+        ]
+      },
+      {
+        "id": "Fig3",
+        "title": "Property maps and response curves",
+        "panels": [
+          "Fig3a",
+          "Fig3b",
+          "Fig3c"
         ]
       }
     ]
@@ -2091,6 +2241,31 @@ const requests = [
         "panel": "Fig2d",
         "row": 1,
         "col": 3
+      }
+    ]
+  },
+  {
+    "op": "propose",
+    "kind": "compose",
+    "group": "Fig3",
+    "cells": [
+      {
+        "kind": "panel",
+        "panel": "Fig3a",
+        "row": 0,
+        "col": 0
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig3b",
+        "row": 0,
+        "col": 4
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig3c",
+        "row": 1,
+        "col": 0
       }
     ]
   }
