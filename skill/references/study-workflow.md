@@ -4,7 +4,7 @@
 - 有 MCP 时用 `sciplot_study_list` 找课题，`sciplot_study_switch` 切换，或在工具参数 `paper` 中传绝对目录。新目录才调用 `sciplot_study_init`。
 - 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。
 - MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
-- 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。已有同目标待审项时先核对它。
+- 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。看到预览或待审状态后请勿重复提案，由审阅者先处置当前项。
 - 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
 
 ## 看清返修目标
@@ -78,10 +78,11 @@
 分图自动定跨度，外部素材用 placeholder 和 col_span、row_span、note。空位省略，cells 传空数组清除该组拼版。整页按阅读顺序编号，包括中间空位。末尾全空行会裁除。
 
 ## 复合提案和换刊
-批量操作用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
+要求先后独立审阅的步骤按顺序分次提交，每次采纳后先刷新 brief，再提交下一步。只有需要合并审阅、同时回退的操作才用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
 ```json
 {"op":"propose","kind":"batch","steps":[{"kind":"rename","renames":{"Fig1a":"Fig2a"}},{"kind":"compose","group":"Fig2","cells":[{"kind":"panel","panel":"Fig2a","row":0,"col":0}]}]}
 ```
+在灯箱内悬停查看采纳版的行号和读数，按 C 复制含分图、视图和图层的地址及数值。按住 Shift 拖动或点量尺。长度和分量按纸面毫米显示，只有匹配的线性物理量显示差值。松手或 Esc 清场。读数仅在本地前端提供。
 全稿改投用 `{"op":"propose","kind":"retarget","target_journal":"wiley"}`。选填 panels 限定已有分图。默认只换未锁定的分图，核对测量摘要和拼版。遇到 locked_retarget_conflict 向作者说明具体锁图。单栏与通栏的内置换刊档位分别为 nature 88／180、wiley 80／170、acs 82.5／178、elsevier 90／190、house 60／180 mm。另核对目标期刊的投稿要求。
 保持响应轴范围自动，原生测量可在有硬碰撞时留白或收边。显式固定范围和插图边距不会被改写。
 ## 绘图偏好与审定图配方

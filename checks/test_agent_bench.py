@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 30
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 42
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -68,6 +68,15 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert rows["window_span_and_raincloud"]["facts"]["minimum_clearance_pt"] >= 0
     assert rows["bubble_4d_tradeoff_cross"]["facts"]["error_strokes"] == 30
     assert rows["parametric_curves_step_zoom_callout"]["facts"]["step_measurements"] == 6
+    assert rows["waterfall_3d_operando_spectra"]["facts"]["observations"] == 48
+    for key in ("reaction_free_energy_pathway", "alluvial_energy_conservation"):
+        assert rows[key]["negative_control"] and rows[key]["attempts"] == [True, True]
+    assert rows["parallel_coordinates_screening"]["facts"]["rulers"] == 8
+    assert rows["joint_marginal_coupling"]["facts"]["alignment_error_mm"] == 0
+    assert rows["facet_grid_ghost_traces"]["facts"]["measured_rows"] == 48
+    final = rows["batch_and_whole_paper_retarget"]
+    assert final["verified_reports"] == 2 and final["facts"]["data_drift"] == 0
+    assert final["tools"].count("sciplot_study_propose") == 2
     assert rows["box_pin_spatial_revision"]["facts"]["box_pins_retired"] == 2
     assert not any(tmp_path.iterdir())
 
@@ -144,3 +153,43 @@ def test_vertical_spans_need_real_endpoint_labels(tmp_path, monkeypatch):
         row = trial.execute(vertical, len)
     assert row["completed"], row.get("failure")
     assert "endpoint_labels" in trial.events and row["attempts"] == [False, True]
+
+
+def test_batch_drift_detects_unrequested_style_or_evidence_change():
+    from copy import deepcopy
+    from benchmarks.sciplot_bench.atlas_checks import check_local_edit
+
+    mark = dict(style=dict(line_width_pt=0.8, color="#000000"))
+    old = dict(
+        declaration=dict(views=[dict(layers=[dict(marks=[mark])])]),
+        datasets={"signal": [1, 3, 5]},
+    )
+    candidate = deepcopy(old)
+    style = candidate["declaration"]["views"][0]["layers"][0]["marks"][0]["style"]
+    style["line_width_pt"] = 1.2
+    candidate["declaration"]["preference_origin"] = {"main": {"line_width_pt": "panel"}}
+    drift = []
+    check_local_edit(old, candidate, drift)
+    assert not drift
+    style["color"] = "#00ff00"
+    with pytest.raises(ValueError, match="Unrequested"):
+        check_local_edit(old, candidate, drift)
+    style["color"] = "#000000"
+    candidate["datasets"]["signal"].reverse()
+    with pytest.raises(ValueError, match="Unrequested"):
+        check_local_edit(old, candidate, drift)
+    assert drift == ["batch_nontarget_change"] * 2
+
+
+def test_wrong_error_cannot_count_as_a_planned_negative_control():
+    from types import SimpleNamespace
+    from benchmarks.sciplot_bench import atlas_checks, atlas_data
+
+    for case, filename in ((atlas_data.ENERGY, "co2.csv"), (atlas_data.FLOW, "draft.csv")):
+        trial = SimpleNamespace(case=case, events=set())
+        assert not atlas_checks.expected_rejection(
+            trial,
+            {"figures": [{"source": f"prepared/{filename}"}]},
+            {"structuredContent": {"message": "Unsupported field"}},
+        )
+        assert not trial.events

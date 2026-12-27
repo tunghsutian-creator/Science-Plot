@@ -21,6 +21,7 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
+from . import atlas_data, atlas_checks, fixture_requests
 from . import agent_lifecycle, mcp_proxy, agent_extended, spatial_cases, spatial_inputs
 from .agent_cases import (
     BASE_CASES,
@@ -175,7 +176,8 @@ class Trial:
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
         if (
-            self.case not in SPATIAL_CASES
+            self.case not in atlas_data.PROMPTS
+            and self.case not in SPATIAL_CASES
             and self.case not in EXTENDED
             and self.case not in LIFECYCLE
             and not self.row["local"]
@@ -185,6 +187,12 @@ class Trial:
         folder = proposals.proposal_dir(study, entry["proposal_id"])
         doc, generation = project.read(folder / "candidate.sciplot")
         assert generation == entry["generation"]
+        if self.case == atlas_data.BATCH:
+            try:
+                atlas_checks.inspect_batch(self, doc, entry)
+            except (AssertionError, KeyError, IndexError, ValueError):
+                return "请核对原图局部线宽、分组柱及括号、同排拼版、刊物栏宽和测量摘要。"
+            return None
         if self.case == spatial_inputs.GROUPED:
             if [
                 x.upper() for x in doc.get("paper", {}).get("palette", [])
@@ -293,6 +301,8 @@ class Trial:
             self.rejected = True
             return
         handle(self.root, dict(op="accept", proposal_id=key), renderer=self.worker)
+        if self.case == atlas_data.BATCH:
+            self.events.add(kind)
         if self.case == "cross_panel_scale_lock":
             self.events.add(
                 "linked_scale_sync" if "group_linked" in self.events else "group_linked"
@@ -342,6 +352,8 @@ class Trial:
                 expected = "replace"
             if self.case == "rebuttal_milestone_diff":
                 expected = "create" if "main_replaced" in self.events else "replace"
+            if self.case == atlas_data.BATCH:
+                expected = "retarget" if "batch" in self.events else "batch"
             if args.get("kind") != expected:
                 raise ValueError("This proposal kind is outside the task.")
         if tool == "domain_save" and (
@@ -378,7 +390,10 @@ class Trial:
         result = reply.get("result", reply.get("error"))
         mcp_proxy.record(self, message_original, reply)
         if "error" in reply or result["isError"]:
-            if tool == "study_propose" and agent_extended.expected_rejection(self, args, result):
+            if tool == "study_propose" and (
+                agent_extended.expected_rejection(self, args, result)
+                or atlas_checks.expected_rejection(self, args, result)
+            ):
                 self.row["attempts"][-1] = True
                 return reply
             self.row.setdefault("tool_errors", []).append(
@@ -393,6 +408,8 @@ class Trial:
             return reply
         data = result["structuredContent"]
         self.observe(tool, data)
+        if self.case == atlas_data.BATCH and tool == "study_brief" and "batch" in self.events:
+            self.events.add("refreshed")
         if self.case == spatial_inputs.SPATIAL:
             if (
                 tool == "study_brief"
@@ -427,6 +444,7 @@ class Trial:
         # An approved intermediate step is needed to observe the next state
         # (offline edit, specimen card, linked revision or sealed ledger).
         if self.case in {
+            atlas_data.BATCH,
             "review",
             "derivation_audit",
             "custom_domain_offline",
@@ -474,6 +492,8 @@ class Trial:
             agent_lifecycle.artifacts(self)
         if self.case in SPATIAL_CASES:
             spatial_cases.artifacts(self)
+        if self.case in atlas_data.PROMPTS:
+            atlas_checks.artifacts(self)
         if self.case in EXTENDED:
             agent_extended.artifacts(self)
 
@@ -629,6 +649,8 @@ def reference(prompt, call):
         if case in {"batch_pin_queue", spatial_inputs.SPATIAL}
         else call("study_brief")
     )
+    if case in atlas_data.PROMPTS:
+        return fixture_requests.reference(case, call)
     if case in SPATIAL_CASES:
         return spatial_cases.reference(case, brief, call)
     if case in EXTENDED:
@@ -738,6 +760,14 @@ def live_case(agent, case):
                     dict(
                         turn=ex["turn"],
                         tool=ex["request"]["params"]["name"],
+                        request_sha256=sha256(
+                            mcp_proxy.compact(ex["request"]["params"]).encode()
+                        ).hexdigest(),
+                        response_sha256=sha256(
+                            mcp_proxy.compact(
+                                response.get("result", response.get("error"))
+                            ).encode()
+                        ).hexdigest(),
                         request_tokens=ex["request_tokens"],
                         response_tokens=ex["response_tokens"],
                         ok="error" not in response
@@ -806,18 +836,21 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     )
     result["token_and_latency_budget"]["encoding"] = encoding
     result["token_and_latency_budget"]["legacy_25_payload_tokens"] = sum(
-        row["payload_tokens"] for row in rows if row["case"] not in SPATIAL_CASES
+        row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:25]
+    )
+    result["token_and_latency_budget"]["legacy_30_payload_tokens"] = sum(
+        row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:30]
     )
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = (
-            len(rows) == 30
-            and result["completion_rate"] >= 0.96
-            and result["first_pass_rate"] >= 0.90
+            len(rows) == 42
+            and result["completion_rate"] >= 0.97
+            and result["first_pass_rate"] >= 0.92
             and not any(r["unexpected_drift"] for r in rows)
         )
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 30
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 42
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
@@ -825,7 +858,8 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
             and sum(costs[k] for k in list(TASKS)[:15]) <= 40_000
             and sum(costs[k] for k in list(TASKS)[:20]) <= 52_000
             and result["token_and_latency_budget"]["legacy_25_payload_tokens"] <= 65_000
-            and sum(costs.values()) <= 79_000
+            and result["token_and_latency_budget"]["legacy_30_payload_tokens"] <= 70_000
+            and sum(costs.values()) <= 86_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result

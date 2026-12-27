@@ -51,7 +51,7 @@ PARTS = {
     "helpers": "__init__",
     "widgets": """__init__ widget axis axisbroken axisticks controlgraph graph grid plotters
                 pickable point textlabel page root key image colorbar shape line bar polygon
-                boxplot nonorthgraph""",
+                boxplot nonorthgraph scene3d graph3d axis3d plotters3d surface3d""",
     "dataimport": "__init__ base simpleread defn_standard defn_twod defn_nd",
     "plugins": "__init__ field datasetplugin",
 }

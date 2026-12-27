@@ -117,3 +117,15 @@ def test_compiler_is_independent_of_host_caches(package, tmp_path, monkeypatch):
         py_compile.compile(str(src), str(target), doraise=True)
     mac_runtime.compile_modules(jobs)
     assert before == [out.read_bytes() for _, out, _ in jobs]
+
+
+def test_bundled_scene_dependencies(package):
+    mac, stage, _, _ = package
+    renderer = stage / "third_party" / "veusz"
+    mac.renderer(renderer)
+    widgets = renderer / "veusz" / "widgets"
+    registered = (widgets / "__init__.py").read_text()
+    for part in ("scene3d", "graph3d", "axis3d", "plotters3d", "surface3d"):
+        assert (widgets / (part + ".py")).is_file()
+        assert "from ." + part + " import " in registered
+    assert not (widgets / "function3d.py").exists()

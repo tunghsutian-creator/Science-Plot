@@ -1132,6 +1132,37 @@ const requests = [
         }
       },
       {
+        "name": "Fig1f",
+        "source": "prepared/xrd.csv",
+        "x": 0,
+        "y": 1,
+        "z": 2,
+        "panel_size": "90x55",
+        "rule_id": "waterfall_3d",
+        "field_palette": "viridis",
+        "color_by": "y"
+      },
+      {
+        "name": "Fig1g",
+        "source": "prepared/grid.csv",
+        "x": 0,
+        "y": 1,
+        "z": 2,
+        "panel_size": "90x55",
+        "rule_id": "surface_3d",
+        "floor_contour": {
+          "enabled": true
+        },
+        "points": {
+          "binding_id": "samples",
+          "source": "prepared/observed.csv",
+          "x": 0,
+          "y": 1,
+          "z": 2,
+          "drop_lines": "floor"
+        }
+      },
+      {
         "name": "Fig2a",
         "panel_size": "120x55",
         "bindings": {
@@ -1985,6 +2016,32 @@ const requests = [
         "name": "Fig2d"
       },
       {
+        "name": "Fig2e",
+        "source": "prepared/co2.csv",
+        "rule_id": "energy_pathway",
+        "x": 0,
+        "y": [
+          2,
+          3
+        ],
+        "kind_column": 1,
+        "barriers": [
+          {
+            "series": "Cu (eV)",
+            "from": "*COOH",
+            "to": "TS1",
+            "text": "ΔG‡ = 0.60 eV"
+          }
+        ],
+        "panel_size": "90x55"
+      },
+      {
+        "name": "Fig2f",
+        "source": "prepared/energy.csv",
+        "rule_id": "alluvial_flow",
+        "panel_size": "90x55"
+      },
+      {
         "name": "Fig3a",
         "panel_size": "120x55",
         "bindings": {
@@ -2124,6 +2181,21 @@ const requests = [
             }
           }
         ]
+      },
+      {
+        "name": "Fig3d",
+        "source": "prepared/traces.csv",
+        "rule_id": "ordinary_xy",
+        "x": 2,
+        "y": 3,
+        "marks": "line",
+        "panel_size": "180x112.5",
+        "facet": {
+          "rows": "Temperature",
+          "cols": "Sample",
+          "strip": "bar",
+          "context_traces": true
+        }
       }
     ],
     "title": "Composite Films · Nine synthetic panels"
@@ -2152,7 +2224,9 @@ const requests = [
           "Fig1b",
           "Fig1c",
           "Fig1d",
-          "Fig1e"
+          "Fig1e",
+          "Fig1f",
+          "Fig1g"
         ]
       },
       {
@@ -2162,7 +2236,9 @@ const requests = [
           "Fig2a",
           "Fig2b",
           "Fig2c",
-          "Fig2d"
+          "Fig2d",
+          "Fig2e",
+          "Fig2f"
         ]
       },
       {
@@ -2171,7 +2247,8 @@ const requests = [
         "panels": [
           "Fig3a",
           "Fig3b",
-          "Fig3c"
+          "Fig3c",
+          "Fig3d"
         ]
       }
     ]
@@ -2210,6 +2287,18 @@ const requests = [
         "panel": "Fig1e",
         "row": 1,
         "col": 4
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig1f",
+        "row": 2,
+        "col": 0
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig1g",
+        "row": 2,
+        "col": 3
       }
     ]
   },
@@ -2241,6 +2330,18 @@ const requests = [
         "panel": "Fig2d",
         "row": 1,
         "col": 3
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig2e",
+        "row": 2,
+        "col": 0
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig2f",
+        "row": 2,
+        "col": 3
       }
     ]
   },
@@ -2265,6 +2366,12 @@ const requests = [
         "kind": "panel",
         "panel": "Fig3c",
         "row": 1,
+        "col": 0
+      },
+      {
+        "kind": "panel",
+        "panel": "Fig3d",
+        "row": 2,
         "col": 0
       }
     ]

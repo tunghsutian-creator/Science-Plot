@@ -25,13 +25,18 @@ PANELS = (
     ("rheology", 60, 136),
     ("violin", 60, 116),
     ("damping", 60, 1608),
+    ("waterfall", 90, 144),
+    ("surface", 90, 45),
     ("marginals", 120, 29463),
     ("ribbons", 60, 15),
     ("ternary", 90, 144),
     ("scan", 90, 1600),
+    ("pathway", 90, 30),
+    ("alluvial", 90, 15),
     ("tradeoff", 120, 215),
     ("steps", 60, 20),
     ("temperature", 180, 6336),
+    ("facets", 180, 192),
 )
 
 
@@ -162,16 +167,18 @@ def test_published_atlas(tmp_path, study_home):
     assert "Peel force (N) — n = 29 per group (4 groups)" in rows[0]
     assert "Mean ± SD (ddof=1)" in rows[0] and "4 traces shown" in rows[0]
     assert "Peel force (N) | n = 29 per group (4 groups) | Median, IQR (Q1–Q3)" in rows[3]
-    assert "Amount | Not registered" in rows[6]
-    assert "same specimens" in rows[9] and "n = 5 per group (5 groups)" in rows[9]
-    assert "Elongation (%) and Strength (MPa)" in rows[9] and "Mean ± SD" in rows[9]
+    assert "Amount | Not registered" in rows[8]
+    assert "Free energy (eV) | 2 traces shown" in rows[11]
+    assert "6 traces shown" in rows[16]
+    assert "same specimens" in rows[13] and "n = 5 per group (5 groups)" in rows[13]
+    assert "Elongation (%) and Strength (MPa)" in rows[13] and "Mean ± SD" in rows[13]
     assert "3–29 specimens per group" in text and "In d, values are shown as the median" in text
     assert "n = 116" not in text and "n = 232" not in text
     names = [fig["name"] for fig in steps[0]["figures"]]
     for key, (asset, width, _) in zip(names, PANELS, strict=True):
-        check_artwork(folder / "figures" / key, asset, width)
+        check_artwork(folder / "figures" / key, asset, width, 112.5 if asset == "facets" else 55)
     for i, asset in enumerate(("showcase_plate", "coordinate_plate", "response_plate"), 1):
-        check_artwork(folder / "plates" / f"Figure{i}", asset, 180, 112.5)
+        check_artwork(folder / "plates" / f"Figure{i}", asset, 180, 227.5 if i == 3 else 170)
 
     assert (ASSETS / "Source Data.xlsx").read_bytes() == (folder / "Source Data.xlsx").read_bytes()
     with (
@@ -181,7 +188,7 @@ def test_published_atlas(tmp_path, study_home):
         assert source.sheetnames == rebuilt.sheetnames == [f"Fig {key[3:]}" for key in names]
         for original, new, (kind, _, count) in zip(source, rebuilt, PANELS, strict=True):
             rows = list(original.values)
-            start = 3 if kind in ("tension", "ternary", "tradeoff") else 2
+            start = 3 if kind in ("tension", "ternary", "tradeoff", "surface", "facets") else 2
             assert original.freeze_panes == f"A{start + 1}"
             assert original.sheet_view.showGridLines
             assert sum(v is not None for row in rows[start:] for v in row) == count

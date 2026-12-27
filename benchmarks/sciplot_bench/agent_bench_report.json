@@ -3,13 +3,14 @@
   "first_pass_rate": 1,
   "mean_correction_turns": 0,
   "unintended_change_rate": 0.0,
-  "local_tasks": 10,
+  "local_tasks": 11,
   "token_and_latency_budget": {
-    "payload_tokens": 68818,
-    "median_latency_ms": 295.716,
-    "base_payload_tokens": 21555,
+    "payload_tokens": 75788,
+    "median_latency_ms": 236.431,
+    "base_payload_tokens": 21522,
     "encoding": "o200k_base",
-    "legacy_25_payload_tokens": 63880
+    "legacy_25_payload_tokens": 63832,
+    "legacy_30_payload_tokens": 68766
   },
   "passed": true,
   "tasks": [
@@ -36,8 +37,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1631,
-      "latency_ms": 635.648
+      "payload_tokens": 1633,
+      "latency_ms": 569.981
     },
     {
       "case": "pin",
@@ -59,8 +60,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3157,
-      "latency_ms": 279.021
+      "payload_tokens": 3170,
+      "latency_ms": 235.591
     },
     {
       "case": "toughness",
@@ -81,8 +82,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3020,
-      "latency_ms": 286.715
+      "payload_tokens": 3002,
+      "latency_ms": 246.724
     },
     {
       "case": "annotations",
@@ -101,8 +102,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2353,
-      "latency_ms": 289.855
+      "payload_tokens": 2360,
+      "latency_ms": 238.61
     },
     {
       "case": "review",
@@ -130,8 +131,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2256,
-      "latency_ms": 294.106
+      "payload_tokens": 2253,
+      "latency_ms": 244.088
     },
     {
       "case": "cycles",
@@ -152,8 +153,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 893,
-      "latency_ms": 119.851
+      "payload_tokens": 883,
+      "latency_ms": 95.1
     },
     {
       "case": "axes",
@@ -172,8 +173,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1468,
-      "latency_ms": 225.387
+      "payload_tokens": 1474,
+      "latency_ms": 203.225
     },
     {
       "case": "pair",
@@ -193,8 +194,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2411,
-      "latency_ms": 704.243
+      "payload_tokens": 2385,
+      "latency_ms": 692.656
     },
     {
       "case": "calibration",
@@ -214,8 +215,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2000,
-      "latency_ms": 185.657
+      "payload_tokens": 1990,
+      "latency_ms": 149.515
     },
     {
       "case": "remove",
@@ -234,8 +235,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2366,
-      "latency_ms": 137.712
+      "payload_tokens": 2372,
+      "latency_ms": 98.255
     },
     {
       "case": "derivation_audit",
@@ -261,8 +262,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3574,
-      "latency_ms": 132.888
+      "payload_tokens": 3581,
+      "latency_ms": 112.145
     },
     {
       "case": "clone_cross_study",
@@ -283,8 +284,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2882,
-      "latency_ms": 265.66
+      "payload_tokens": 2874,
+      "latency_ms": 206.295
     },
     {
       "case": "custom_domain_offline",
@@ -310,8 +311,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1799,
-      "latency_ms": 293.907
+      "payload_tokens": 1800,
+      "latency_ms": 217.057
     },
     {
       "case": "batch_pin_queue",
@@ -333,8 +334,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3574,
-      "latency_ms": 1292.073
+      "payload_tokens": 3593,
+      "latency_ms": 963.519
     },
     {
       "case": "ledger_fact_check",
@@ -374,8 +375,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3784,
-      "latency_ms": 6.817
+      "payload_tokens": 3743,
+      "latency_ms": 5.504
     },
     {
       "case": "arrhenius_top_axis",
@@ -399,8 +400,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 935,
-      "latency_ms": 297.325
+      "payload_tokens": 946,
+      "latency_ms": 206.639
     },
     {
       "case": "xrd_reference_sticks",
@@ -422,8 +423,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1488,
-      "latency_ms": 240.054
+      "payload_tokens": 1478,
+      "latency_ms": 174.962
     },
     {
       "case": "cross_panel_scale_lock",
@@ -462,8 +463,8 @@
         "group_linked",
         "linked_scale_sync"
       ],
-      "payload_tokens": 1257,
-      "latency_ms": 1721.665
+      "payload_tokens": 1252,
+      "latency_ms": 1236.016
     },
     {
       "case": "illustrator_live_link",
@@ -484,8 +485,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1398,
-      "latency_ms": 779.307
+      "payload_tokens": 1401,
+      "latency_ms": 240.549
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -522,8 +523,8 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6689,
-      "latency_ms": 581.255
+      "payload_tokens": 6734,
+      "latency_ms": 417.72
     },
     {
       "case": "perceptual_self_check",
@@ -548,8 +549,8 @@
         "preview",
         "svg_audited"
       ],
-      "payload_tokens": 10608,
-      "latency_ms": 303.757
+      "payload_tokens": 10600,
+      "latency_ms": 158.538
     },
     {
       "case": "ashby_literature_map",
@@ -574,8 +575,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 679,
-      "latency_ms": 272.288
+      "payload_tokens": 674,
+      "latency_ms": 198.409
     },
     {
       "case": "operando_vertical_profile",
@@ -595,8 +596,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 562,
-      "latency_ms": 329.982
+      "payload_tokens": 576,
+      "latency_ms": 210.119
     },
     {
       "case": "composition_stacked_ribbons",
@@ -624,8 +625,8 @@
         "invalid_total_rejected",
         "svg_audited"
       ],
-      "payload_tokens": 943,
-      "latency_ms": 357.45
+      "payload_tokens": 954,
+      "latency_ms": 197.746
     },
     {
       "case": "statistical_reporting_summary",
@@ -643,7 +644,7 @@
       "local": false,
       "completed": true,
       "facts": {
-        "sha256": "b600c079d86d7b3d35c67c8b3f258725fe66681473e9315741cb9a540ac06c84",
+        "sha256": "477714265253b13db1126883f38cce577240569daafcd28bebc35860afa80b57",
         "n": [
           5,
           6
@@ -660,8 +661,8 @@
         "summary",
         "svg_audited"
       ],
-      "payload_tokens": 2153,
-      "latency_ms": 36.129
+      "payload_tokens": 2104,
+      "latency_ms": 26.286
     },
     {
       "case": "screenshot_palette_grouped_archetype",
@@ -692,8 +693,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 630,
-      "latency_ms": 693.384
+      "payload_tokens": 627,
+      "latency_ms": 454.692
     },
     {
       "case": "window_span_and_raincloud",
@@ -718,8 +719,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 865,
-      "latency_ms": 433.349
+      "payload_tokens": 864,
+      "latency_ms": 249.212
     },
     {
       "case": "bubble_4d_tradeoff_cross",
@@ -744,8 +745,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 575,
-      "latency_ms": 522.621
+      "payload_tokens": 570,
+      "latency_ms": 299.304
     },
     {
       "case": "parametric_curves_step_zoom_callout",
@@ -770,8 +771,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 605,
-      "latency_ms": 1031.911
+      "payload_tokens": 604,
+      "latency_ms": 657.824
     },
     {
       "case": "box_pin_spatial_revision",
@@ -797,8 +798,344 @@
         "box_queue",
         "svg_audited"
       ],
-      "payload_tokens": 2263,
-      "latency_ms": 330.908
+      "payload_tokens": 2269,
+      "latency_ms": 179.913
+    },
+    {
+      "case": "waterfall_3d_operando_spectra",
+      "prompt": "用 prepared/xrd.csv 的原位 XRD 角度、温度、强度画 Fig1a，按温度分层绘制三维垂幕瀑布叠谱，保留所有谱点及半透明垂幕，纯矢量交付。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "observations": 48,
+        "curtains": 4,
+        "triangles": 88
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 444,
+      "latency_ms": 237.272
+    },
+    {
+      "case": "surface_3d_floor_contour",
+      "prompt": "用 prepared/grid.csv 的两个配方因子和强度画 Fig1a 三维连续着色响应曲面。把等高线投影到底面 Zmin，再用 prepared/observed.csv 叠加实测点和到底面的垂线。共用一个色条。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "grid_points": 12,
+        "samples": 3,
+        "floor_contours": 28
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 473,
+      "latency_ms": 373.998
+    },
+    {
+      "case": "scatter_3d_wall_shadows",
+      "prompt": "用 prepared/catalysts.csv 的前三列绘制 Fig1a 三维散点图。第四列按数值连续着色。在底面和两面背墙均作投影点、垂线。投影不是新观测。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "observations": 5,
+        "projections": 15
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 462,
+      "latency_ms": 257.661
+    },
+    {
+      "case": "reaction_free_energy_pathway",
+      "prompt": "用 prepared/co2.csv 做 Fig1a 两条催化剂 CO₂RR 自由能路径。稳态平台，TS1 用平滑鞍点拱线。对 Cu (eV) 的 *COOH 到 TS1 加决速步双箭头。先提交错误标注 ΔG‡ = 0.88 eV 验证拒收，再用正确标注 ΔG‡ = 0.60 eV 提交。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "negative_control": "Cu (eV) TS1 − *COOH: expected 0.60 eV, found 'ΔG‡ = 0.88 eV'.",
+      "facts": {
+        "barrier_eV": 0.6,
+        "states": 8,
+        "transitions": 2
+      },
+      "events": [
+        "negative_control",
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 681,
+      "latency_ms": 169.472
+    },
+    {
+      "case": "polar_orientation_rose",
+      "prompt": "用 prepared/saxs.csv 的角度和强度绘制 Fig1a 拉伸薄膜 SAXS 取向玫瑰图，180° 半圆，扇形面积与强度成正比，角度为扇区中心。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "sectors": 6,
+        "span_deg": 180,
+        "scaling": "area"
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 435,
+      "latency_ms": 132.001
+    },
+    {
+      "case": "triangle_correlation_matrix",
+      "prompt": "用 prepared/corr.csv 的 6×6 已算好构效相关系数方阵画 Fig1a。上三角用双极色阶和按绝对值映射面积的气泡，下三角按背景明暗自动黑白反白显示数值，对角线写变量名。色程 −1 至 1。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "cells": 36,
+        "bubbles": 15,
+        "contrast_labels": 15
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 434,
+      "latency_ms": 286.116
+    },
+    {
+      "case": "joint_marginal_coupling",
+      "prompt": "Fig1a 用顶层 joint_plot 做联合分布，主散点取 prepared/points.csv，顶部柱形边际取 prepared/hist.csv 的外部直方统计，右侧纵向实色填充边际取 prepared/kde.csv 的外部核密度。精确对齐净绘图框，标明派生关系。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "points": 6,
+        "alignment_error_mm": 0
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 497,
+      "latency_ms": 178.115
+    },
+    {
+      "case": "facet_grid_ghost_traces",
+      "prompt": "用 prepared/traces.csv 做 Fig1a 150×112.5 mm 变温折线分面，温度为两行、配方为三列，共用坐标范围。条带表头，每格都以浅灰色显示其余各组的幽灵参照线，不能把参照线重复算作实测。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "measured_rows": 48,
+        "facets": 6,
+        "context_traces": 36
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 456,
+      "latency_ms": 446.857
+    },
+    {
+      "case": "mirror_spectra_and_multibreak",
+      "prompt": "一次新建两张。Fig1a 用 prepared/ir.csv 共享波数轴，上方实测谱，下方标准参考谱倒置且保留正刻度。Fig1b 用 prepared/range.csv 画响应折线，双轴限 0–100，纵轴做两处 // 断轴，省略 10–35 和 50–80。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 2,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "positive_reference_points": 4,
+        "breaks": 2
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 516,
+      "latency_ms": 690.081
+    },
+    {
+      "case": "alluvial_energy_conservation",
+      "prompt": "先用 prepared/draft.csv 提交 Fig1a 三级机械能耗散桑基图，验证中间节点流量不守恒会被拒收。随后用给定的 prepared/energy.csv 闭合表正式绘图，保持中间节点严格守恒、平滑流带和节点流量标签，不自行调整数值。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "negative_control": "Unbalanced flow at Viscous: in − out = 1.0 (in 5.0, out 4.0).",
+      "facts": {
+        "links": 5,
+        "imbalance": 0
+      },
+      "events": [
+        "negative_control",
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 584,
+      "latency_ms": 152.583
+    },
+    {
+      "case": "parallel_coordinates_screening",
+      "prompt": "用 prepared/screen.csv 的十五种配方绘制 Fig1a 平行坐标图。按表头次序画八个独立物理量标尺，保留各列的刻度、名称和单位。突出已选最优配方 S07、S12，其他线退灰。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 1,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "profiles": 15,
+        "rulers": 8,
+        "tick_labels": 44
+      },
+      "events": [
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 511,
+      "latency_ms": 289.018
+    },
+    {
+      "case": "batch_and_whole_paper_retarget",
+      "prompt": "在现有 Nature 课题先提交单个 batch，依次只把 Fig1a 曲线线宽改为 1.2 pt、用 prepared/dense.csv 创建 Fig1b 88×55 mm 双系列分组柱（纵轴 Strength (MPa)，A:Cold 到 B:Hot 在 y=10 标 *** 括号，轴限自动）、再把二图从左到右同排拼入 Fig1，单栏图占两格，两图中间留一格间隔。审阅者采纳后重新查看课题，再将整稿一次改投 Wiley，核对数据不变。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_study_propose",
+        "sciplot_study_brief",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true,
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 2,
+      "audited_panels": 4,
+      "local": true,
+      "completed": true,
+      "frozen_sha256": "7eddd34c86ed54f9be1fd32180edce852f7401b682c073eadf1b4342a0929b8e",
+      "facts": {
+        "verified_panels": 2,
+        "track_mm": 170,
+        "data_drift": 0
+      },
+      "events": [
+        "batch",
+        "measurements_unchanged",
+        "refreshed",
+        "retarget",
+        "source_data_audited",
+        "svg_audited"
+      ],
+      "payload_tokens": 1529,
+      "latency_ms": 1590.521
     }
   ],
   "mode": "reference",

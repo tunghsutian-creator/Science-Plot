@@ -22,7 +22,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 ## 组合视图
 堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。多视图每个组分独立绑定相同的 x 和单列 y，按堆叠顺序列出绑定 ID。仅在无 views 的顶层宽表可给 y 列数组或 series。records 表用 Component 与可选 components 顺序。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。
 复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。实测曲线和散点在绑定上显式写 sample_id，单点也要从原表或用户说明核对样品名。图层 ID、text 和 label 不登记样品。只有原始试样身份明确时再给 specimen_id，不能把点数当成独立重复数。
-同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层在 bindings 中给 source，x 和 y 列只写在 layers 各项的 mappings 中。视图级可设 x_scale、y_scale（linear 或 log）、x_label、y_label 和 limits，axes 只管轴的呈现和方向。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
+同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。专用规则优先沿用识别出的轴标题和单位，避免用缩写替代物理量。普通视图 legend 仅传布尔值，zoom 视图省略 legend。自由图层在 bindings 中给 source，x 和 y 列只写在 layers 各项的 mappings 中。视图级可设 x_scale、y_scale（linear 或 log）、x_label、y_label 和 limits，axes 只管轴的呈现和方向。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json
 {"name":"Fig2a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
   "views":[{"id":"main","rule_id":"ordinary_xy","bindings":["signal"],"marks":"line"},
@@ -38,7 +38,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。放大视图沿用父图色条，省略 colorbar_visible。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
-- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都用 condition 选列，按列值分组，省略 conditions。簇图上方有括号与图例时，用 limits.y 给顶部图例留足高度，优先将 legend.location 置于较矮的柱组上方。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
+- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都用 condition 选列，按列值分组，省略 conditions。簇图上方有括号与图例时，避免居中重叠。优先让上限自动留白，手动给 limits.y 时要同时容纳最高误差棒、括号与图例。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
 - 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。绑定只给 source、x、low、high，量与单位写入视图 y_label。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
 ## 连续物理量
 - ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，直径两端均须大于 0，通常省略该项。size_zero_based 只控制数据域，size_ticks 标定图例。
@@ -49,13 +49,24 @@ ordinary_xy 权衡图用 marks=point，或给 errorbar 图层的 mappings 绑定
 联合复测用单个具名绑定。给 x_quantity、x_unit、x_summary、x_replicates，再给对应的 y_ 四项。两维各按下方 summary 和 replicates 示例选列，可共享文件。按样品、条件和组分核验各自 n、均值及 SD 或 SEM。连续 color、size 可选 X 汇总表的附加列。
 分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。外部 boxes 按样品 ID 逐一写入 whisker_low、q1、median、q3、whisker_high 数值，不传列号。复测与 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
 识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置。
-分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
+克隆插图更换量纲或标题时，先核对纵向标题能否放入插图高度。按需一起增大 placement.size_mm、margins_mm 和主图高度。分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
 {"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],"summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
     "replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},
   "views":[{"id":"bars","rule_id":"categorical","bindings":["strength"],"projection":{"bar":true,"errorbar":true,"points":false}}]}
 ```
 箱线投影 box 要提供与复测相符的 boxes。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
+
+## 空间图、分面和独立标尺
+先从 sciplot_rules_catalog 概览读取画法 ID，未知名称用 query 搜索，再按原样传 archetype 查短模板。按实际原表改列，保持量纲。
+- scatter_3d、line_3d、waterfall_3d、bar_3d 和 surface_3d 以 x、y、z 绑定物理列。相机 camera、box_aspect 可选。散点可映射 color、size，wall_projections 的 xy、xz、yz、drop_lines 均为布尔开关。瀑布谱按 y 分组，各组 x 有序。color_by="y" 可配 field_palette。
+- surface_3d 输入完整矩形网格。floor_contour={"enabled":true} 可选 levels。另附 points={"source":"prepared/samples.csv","x":0,"y":1,"z":2,"drop_lines":"floor"}，垂线也可落到 surface。所有曲面高度均由外部给出。
+- energy_pathway 宽表用 x 指步骤名，kind_column 指 state 或 ts，y 列数组为各路径。barriers 数组每项含 series（完整能量列表头）、from、to（步骤名）、text（含数值和单位时核对终态减初态）。取向角中心与强度用 orientation_rose 的 theta、r，角度范围由 coordinate={"kind":"polar","span_deg":360} 指定（也支持 180），默认按面积编码。
+- matrix_plot 直接读首列和首行同序标名的完整方阵，长表才指定 row_var、col_var、value。triangle 可选 split、upper、lower、full，diagonal 选 labels、cells 或 none。split 自带上三角面积气泡、下三角反白数值和 coolwarm 双极色阶，无需另外设置 upper、lower 或 field_palette。按物理值设 color_range，相关性由外部计算。
+- joint_plot 是分图顶层对象，main、top、right 分别绑定原始点、外部横轴汇总、外部纵轴汇总。边际表按物理量 x、计数或密度 y 绑定，标注 derived.inputs 和 method，右图自动旋转，密度填充用 area_fill=true。填充为纯色，透明度由主题限制，opacity 不得超过 0.45。
+- facet_grid 模板给 ordinary_xy 分图加 facet，长表用 rows、cols 列名或 by 加 ncol。strip="bar" 显示条带，context_traces=true 加浅灰参照。mirror_plot 模板用顶层 mirror 对象，axis="y" 配 top、bottom，保持原始正值。普通图多段断轴用 axis_break={"axis":"y","ranges":[[1,2],[6,8]]}，跨轴用 axis_breaks 数组。
+- alluvial_flow 用 source_node、target_node、value 列和可选阶段或分组列。中间节点默认严格守恒。node_labels 默认 value，也可用 percent。仅对已声明的开放流可设 allow_unbalanced_nodes。parallel_coordinates 的 axes 每项含 column、name 和 unit，按需提供 limits、scale、direction。highlight_samples 给样品名数组。多轴图建议沿用默认 180×100 mm，自动范围省略 limits。
+- 局部冲突只对自动端点和未固定边距尝试有限的原生重测。已指定 limits、固定尺寸或 100% 堆叠遇到冲突时，先复查测量回执和锁定范围。
 
 ## 二维图元与视图装饰
 - line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。

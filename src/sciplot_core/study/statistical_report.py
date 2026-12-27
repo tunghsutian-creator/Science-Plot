@@ -268,6 +268,9 @@ def audit_panel(fig, title, links):
             unknown.add(quantity)
         elif "line" in kinds:
             trace_units.append(quantity)
+            # A reaction pathway contributes a fact per state, but one trace per series.
+            if "state_kind" in fig["datasets"][fact["dataset_id"]]["columns"]:
+                label = ""
             traces[label].add(fact["dataset_id"])
         elif fact["specimen_id"]:
             sample_units.append(quantity)
