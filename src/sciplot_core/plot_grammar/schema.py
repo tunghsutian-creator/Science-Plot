@@ -766,6 +766,10 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        facet_strip=closed(
+            dict(top=TEXT, right=TEXT, style={"enum": ["minimal", "bar"]}, context_traces=BOOL),
+            ["style", "context_traces"],
+        ),
         matrix_plot=closed(
             dict(
                 variables={"type": "array", "items": TEXT, "uniqueItems": True, "minItems": 2},

@@ -342,6 +342,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "stack_bars",
                     "pathway",
                     "matrix_plot",
+                    "facet_strip",
                     "waterfall",
                     "contour",
                     "vector_key",
@@ -408,6 +409,10 @@ def _project_views(spec, scales, scopes, resolver):
         if spec.get("publication_spacing"):
             _curve_depth(result["layers"])
         views.append(result)
+    if any(v.get("facet_strip", {}).get("context_traces") for v in views):
+        from .facets import context
+
+        context(views)
     return views, flat_axes
 
 

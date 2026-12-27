@@ -227,3 +227,8 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 - `current/matrix_plot.py` 绑定 `matrix_plot` 方阵，首列为行变量，其余表头为列变量。长表按 row_var、col_var 和 value 绑定，可加 size_value 和 text。变量对必须完整且唯一，矩阵可不对称。宽表按表头确定绘制顺序，长表按行变量首次出现的顺序绘制。工作簿按输入行序恢复完整矩阵。组合视图可用 derived 关联上游绑定，原始列或上游来源变动后须按证据依赖复核。
 - triangle 可选 lower、upper、full 或 split，diagonal 可选 labels、cells 或 none。split 的上三角按绝对值或非负独立尺寸列映射圆面积，下三角使用外部文字或按 decimals 显示数值。格内文字按实际底色的相对亮度选择对比度较高的深色或白色，按单格范围核验原生字框。field_palette 默认 coolwarm，color_range 可显式给出。矩阵色条在 PDF 中使用原生渐变，在 SVG 中保留可编辑的色标。
 - `current/declaration.py` 把 joint_plot 展开为 v4 的 main、top、right 三个普通网格视图。每项指定 source、x、y 和 marks，边际表可用 derived 记录 inputs 与 method。主图的 x、y 分别和上方、右侧的自变量同量同单位。右侧按 vertical 交换显示映射，填充基线随轴交换。非负边际响应从零起，数值柱宽按不同箱中心的最小间距和印刷宽度上限确定。joint_plot 通过通用网格的 `weight_basis="plot"` 按 marginal_ratio 分配净绘图区比例，省略这一设置的既有网格保留原权重语义，gap_mm 控制网格单元间距，刻度字框另留物理边距。图例使用空白单元，连续色条使用网格外的独立槽位。频数、密度和矩阵值全部来自外部输入，渲染不估计统计量。
+
+### 分面与参照线
+
+- 分图用 `facet={"by":"Sample","ncol":3}` 折行，或 `facet={"rows":"Temperature","cols":"Sample"}` 展开正交网格。输入为单个 source 或已登记的 table，另给 x、y 和 line、point 或 point_line。order 接受单因子列表或按 rows、cols 指定的列表。未给顺序时遵循首次出现顺序。缺失水平、空组合、换表后分组覆盖改变均拒收。每个绑定保存原行号和因子值。
+- share_x、share_y 默认开启，按净绘图区分配网格，内轴省略重复标注。strip 选 minimal 或 bar，顶边和右边的物理字框随图审查。context_traces 需要两维都共轴。编译器在定域后为每格生成引用相同原始列的 guide，SVG 标为 context-trace。工程、手稿账本、统计声明和源数据只遍历原始前景层。

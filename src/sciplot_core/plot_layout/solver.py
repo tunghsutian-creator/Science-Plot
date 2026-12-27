@@ -222,6 +222,15 @@ def solve_layout(
                 reserve["top"] = min(reserve["top"], 2.0)
             if cell["column"] + cell["column_span"] < columns and "right" not in decorated:
                 reserve["right"] = min(reserve["right"], 2.0)
+            if strip := view.get("facet_strip"):
+                if "top" in strip:
+                    reserve["top"] = 8.0
+                if "right" in strip:
+                    reserve["right"] = 8.0
+                for side in ("bottom", "left"):
+                    axis = next(a for a in view["axes"] if a["side"] == side)
+                    if not axis.get("tick_labels_visible", True) and not axis["label_visible"]:
+                        reserve[side] = 1.8
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [
         {

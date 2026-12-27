@@ -60,7 +60,19 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if node.get("role") in ("grid", "zoom_callout"):
+        if node.get("strip"):
+            name = "annotations"
+            part = (
+                key,
+                "strip-" + node["strip"],
+                {"data-kind": "facet-strip", "data-side": node["strip"]},
+            )
+        elif node.get("role") == "strip_background":
+            name = "annotations"
+        elif key.startswith("context:") and key in marks:
+            name = "context"
+            part = (key, "trace", {"data-kind": "context-trace", "data-role": "guide"})
+        elif node.get("role") in ("grid", "zoom_callout"):
             name = node["role"]
             target = owner = node["line_target"]
         elif node.get("role") == "ribbon":

@@ -327,7 +327,10 @@ def native_publication_qa(
 
         verify_labels(ir, observations, result)
     if any(
-        "matrix_plot" in v or "pathway" in v or "radial_scaling" in v.get("coordinate", {})
+        "facet_strip" in v
+        or "matrix_plot" in v
+        or "pathway" in v
+        or "radial_scaling" in v.get("coordinate", {})
         for v in ir["views"]
     ):
         from .vector_path import verify_captions

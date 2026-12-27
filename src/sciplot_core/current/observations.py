@@ -302,6 +302,12 @@ def _data(fig, view, layer, src, distributions):
     link = src.get("link", {})
     label = _name(fig, src, layer)
     coord = view.get("coordinate", {})
+    if "facet_strip" in view:
+        length = len(cols["x"]["values"])
+        fields = {k: [value] * length for k, value in src["factors"].items()}
+        fields.update({col["label"]: col["values"] for col in cols.values()})
+        yield "series", label, fields
+        return
     if "matrix_plot" in view:
         from .matrix_plot import fields as matrix_fields
 

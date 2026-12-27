@@ -120,6 +120,10 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     from .categories import normalize
 
     req = expand_columns(deepcopy(raw_req))
+    if isinstance(req.get("facet"), dict) or req.keys() & {"facet_grid", "facet_wrap"}:
+        from .facets import expand as expand_facets
+
+        expand_facets(req, {} if cache is None else cache)
     if "joint_plot" in req:
         _joint(req)
     if "schema_version" not in req and any(

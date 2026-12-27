@@ -318,6 +318,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         x, y, w, h = panel["plot_mm"]
         # Give boundary glyphs a native clip outside the fixed coordinate frame.
         bleed = panel.get("bleed_mm", 0)
+        if "facet_strip" in view:
+            from .strips import headers
+
+            page_foreground.extend(headers(view, panel, layout))
         if view.get("panel_label"):
             page_foreground.append(
                 page_label(

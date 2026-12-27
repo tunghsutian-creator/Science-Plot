@@ -149,11 +149,15 @@ def assemble(
             if not isinstance(item, dict):
                 raise ValueError("Each figure must be an object.")
             link = None
-            if "table" in item:
+            direct = isinstance(item.get("facet"), dict) or item.keys() & {
+                "facet_grid",
+                "facet_wrap",
+            }
+            if "table" in item and not direct:
                 from .categories import registered
 
                 item = registered(item, tables)
-            if "table" in item or "groups" in item:
+            if ("table" in item or "groups" in item) and not direct:
                 if not tables:
                     raise ValueError("Declare the linked table in paper.tables.")
                 item, link = expand(item, tables, styles, cache)

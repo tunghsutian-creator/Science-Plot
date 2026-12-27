@@ -92,7 +92,11 @@ def _style(kind, profile, contract):
     return {}
 
 
-def _source_options(raw, profiles):
+def _source_options(raw, profiles, cache):
+    if "facet_filter" in raw:
+        from .facets import selected
+
+        raw = selected(raw, cache)
     only_keys(raw, COLUMNS | {"specimen_id", "derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
     if raw.get("sample_id") in profiles and "series_role" not in raw:
@@ -205,7 +209,11 @@ def _component(options, bindings, profiles, doc, cache, contract):
     else:
         opts["series"] = [
             dict(
-                (bindings[k] if "links" in options else _source_options(bindings[k], profiles)),
+                (
+                    bindings[k]
+                    if "links" in options
+                    else _source_options(bindings[k], profiles, cache)
+                ),
                 binding_id=k,
             )
             for k in keys
@@ -672,6 +680,7 @@ def bind_views(req, doc, cache):
             extensions = {
                 k: item.pop(k)
                 for k in (
+                    "facet_strip",
                     "waterfall",
                     "decorations",
                     "closed_lines",
