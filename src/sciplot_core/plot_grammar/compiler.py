@@ -666,18 +666,7 @@ def _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_gr
     return background
 
 
-def _compile_projected(
-    spec: dict[str, Any],
-    datasets: dict[str, dict[str, Any]],
-    display: dict[str, Any],
-    geometry: dict[str, list[Geometry]],
-    data_warnings: list[dict[str, Any]],
-    *,
-    scientific_hash: str,
-    presentation_hash: str,
-) -> dict[str, Any]:
-    from .ir import _seal_compiled_figure
-
+def _project_layout(spec, datasets):
     resolver = StyleResolver(spec)
     scales = {item["id"]: item for item in spec["scales"]}
     scopes = [spec["theme"]["project"], spec["theme"]["figure"]]
@@ -713,6 +702,52 @@ def _compile_projected(
     if side_key:
         layout["figure_guide_bounds_mm"] = side_key
     _limit_mark_widths(views, layout, scales, frame, resolver)
+    return (
+        resolver,
+        scales,
+        scopes,
+        views,
+        flat_axes,
+        guides,
+        composite,
+        layout_input,
+        panel_margins,
+        scalar_grids,
+        layout,
+    )
+
+
+def point_frame(spec, datasets):
+    """Physical frame for already validated, frozen XY measurements, without building ink."""
+    *_, layout = _project_layout(deepcopy(spec), datasets)
+    return layout
+
+
+def _compile_projected(
+    spec: dict[str, Any],
+    datasets: dict[str, dict[str, Any]],
+    display: dict[str, Any],
+    geometry: dict[str, list[Geometry]],
+    data_warnings: list[dict[str, Any]],
+    *,
+    scientific_hash: str,
+    presentation_hash: str,
+) -> dict[str, Any]:
+    from .ir import _seal_compiled_figure
+
+    (
+        resolver,
+        scales,
+        scopes,
+        views,
+        flat_axes,
+        guides,
+        composite,
+        layout_input,
+        panel_margins,
+        scalar_grids,
+        layout,
+    ) = _project_layout(spec, datasets)
     if resolver.binding is not None:
         resolve_house_legends(spec, guides, datasets, layout, resolver, geometry, views)
     guides = _final_guides(spec, views, layout, flat_axes, guides, composite, resolver)

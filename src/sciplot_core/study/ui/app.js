@@ -257,6 +257,12 @@ function figures() {
 }
 
 const present=lightbox({
+  async points({panel,base_generation,points_offset}){
+    const params=new URLSearchParams({panel,v:base_generation,epoch:state.study_epoch,offset:points_offset})
+    const res=await fetch('/api/panel_points?'+params)
+    if(!res.ok)throw Error((await res.json()).message)
+    return res.json()
+  },
   async provenance({panel,target,base_generation}){
     const params=new URLSearchParams({panel,target,v:base_generation,epoch:state.study_epoch})
     const res=await fetch('/api/derivation?'+params)

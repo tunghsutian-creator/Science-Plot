@@ -1,4 +1,8 @@
 const english={
+  "量尺 (Shift)":"Caliper (Shift)",
+  "复制测点和地址 (C)":"Copy point and address (C)",
+  "复制":"Copy",
+  "已复制":"Copied",
   "测量数据未变":"Frozen measurements verified",
   "回复信":"Reply",
   "审稿回复信":"Reviewer response",

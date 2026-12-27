@@ -1,5 +1,6 @@
 import { t, bindLabels } from './i18n.js'
 import { linkMenu } from './print.js'
+import { dataProbe } from './probe.js'
 import { canvasView } from './vector.js'
 import { $, icon, url, blink } from './common.js'
 import { annotations, locatePin } from './pins.js'
@@ -9,12 +10,19 @@ function controls(files) {
   return `<div class="viewer-bar glass row">
     ${button('exit-view','cross','关闭')}<h2 id="panel-title"></h2>
     ${button('point','pin','轻点或拖框批注 (P)')}
+    <button id="caliper" aria-pressed="false" title="量尺 (Shift)" aria-label="量尺 (Shift)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="m2 16 14-14 6 6-14 14zM6 12l3 3m1-7 2 2m2-6 3 3"/></svg>
+    </button>
     <button id="finalize" role="switch" aria-label="锁定定稿"></button>
     ${files?`<i class="divider"></i><a id="open-pdf" title="打开 PDF" aria-label="打开 PDF" target="_blank" rel="noopener">PDF</a>
     <a id="get-svg" title="下载 SVG" aria-label="下载 SVG">SVG</a>${linkMenu("")}`:''}
   </div>
   <div id="viewport">
     <div id="photo"></div><div id="mm-guides" hidden></div><div id="markers"></div>
+    <div id="probe" hidden><svg width="100%" height="100%"><line id="probe-line"/><circle id="probe-ring" r="7"/></svg></div>
+    <div id="probe-card" hidden><div><span id="probe-source"></span><strong id="probe-value"></strong></div>
+      <button id="copy-point" type="button" title="复制测点和地址 (C)"></button>
+    </div>
     <span id="image-loading" role="status" hidden><span data-label>正在加载图像…</span></span>
     <div id="pin-form" class="glass" hidden>
       <span id="pin-target" hidden></span>
@@ -355,7 +363,7 @@ function evidencePanel(provenance,jump,report){
   }}
 }
 
-export function lightbox({provenance,jump,write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
+export function lightbox({points,provenance,jump,write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
@@ -366,14 +374,16 @@ export function lightbox({provenance,jump,write,step,image,report,closed,preview
     return write({...data,base_generation:generation},done)
   }
   let name, revision, feedback, draftKey, savedNote
+  const probe=dataProbe(points)
   const evidence=evidencePanel(provenance,jump,report)
   const motion=viewerMotion(dialog,restore=>{
     evidence.close()
+    probe.reset()
     canvas.clear(true)
     revision=null
     if(restore)closed()
   },canReturn)
-  const pins=annotations(save), canvas=canvasView(step,pins,motion.changed), drafts=new Map()
+  const pins=annotations(save), canvas=canvasView(step,pins,motion.changed,probe), drafts=new Map()
   $('#exit-view').onclick=motion.leave
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
@@ -437,11 +447,11 @@ export function lightbox({provenance,jump,write,step,image,report,closed,preview
   }
   dialog.oncancel=e=>{
     e.preventDefault()
-    if(!evidence.close()&&!pins.dismiss())motion.leave()
+    if(!probe.cancel()&&!evidence.close()&&!pins.dismiss())motion.leave()
   }
   document.addEventListener('keydown',e=>{
     if(!dialog.open||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return
-    if(e.key==='Escape'&&(evidence.close()||pins.dismiss())){e.preventDefault();return}
+    if(e.key==='Escape'&&(probe.cancel()||evidence.close()||pins.dismiss())){e.preventDefault();return}
     if(e.target.matches('textarea,#note'))return
     const key=e.key.toLowerCase()
     if(key==='p'&&!e.repeat){
@@ -515,6 +525,7 @@ export function lightbox({provenance,jump,write,step,image,report,closed,preview
       // A second visit to the same panel must not reuse an earlier request.
       revision={key,pin:destination?.pin}
       canvas.clear()
+      probe.load(name,generation)
       clearTimeout(feedback)
       $('#annotation > svg').outerHTML=icon('note')
       // The gallery can still represent the previous generation during a refresh.

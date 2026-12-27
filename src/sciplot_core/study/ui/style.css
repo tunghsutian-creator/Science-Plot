@@ -294,7 +294,7 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 .viewer-bar a {min-height:30px;min-width:49px;background:var(--soft);padding:0 10px;
   font-size:12px;font-weight:620;letter-spacing:.01em;box-shadow:inset 0 1px 0 #ffffff24}
 #exit-view {background:var(--soft)}
-#point[aria-pressed=true] {color:white;background:var(--accent);outline-offset:1px}
+#caliper[aria-pressed=true],#point[aria-pressed=true] {color:white;background:var(--accent);outline-offset:1px}
 #finalize[aria-checked=true] {background:var(--ink);color:var(--bg)}
 #viewport {position:relative;width:100%;min-height:0;overscroll-behavior:contain;
   user-select:none;-webkit-user-select:none;z-index:2}
@@ -313,7 +313,18 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 #viewport.pointing #legend {pointer-events:bounding-box}
 #viewport.magnified #photo {cursor:grab;border-radius:0}
 #viewport.magnified #photo:active {cursor:grabbing}
-#viewport.pointing #photo {cursor:crosshair}
+#viewport.measuring #photo,#viewport.pointing #photo {cursor:crosshair}
+#probe {position:absolute;inset:0;pointer-events:none;color:#0077c9}
+#probe svg {display:block;fill:none;stroke:currentColor;stroke-width:1.6;filter:drop-shadow(0 0 1px white)}
+#probe-ring {fill:#0077c91a}
+#probe-card {position:absolute;top:9px;right:9px;max-width:min(49%,430px);pointer-events:none;
+  border:1px solid #ffffff30;border-radius:10px;background:#122233ec;color:#eff8ff;box-shadow:0 2px 8px #0002;
+  padding:8px 10px;overflow-wrap:anywhere;font:12px/1.5 system-ui;font-variant-numeric:tabular-nums}
+#probe-card:not([hidden]) {display:flex;align-items:center;gap:8px}
+#probe-card.opposite {right:auto;left:9px}
+#probe-value {display:block;font-size:13px;white-space:pre-wrap}
+#probe-source {color:#bcddfa}
+#copy-point {pointer-events:auto;background:#ffffff1f;color:white;min-height:30px;padding:0 8px;border-radius:6px}
 #markers {position:absolute;pointer-events:none}
 .marker {position:absolute;display:grid;place-items:center;translate:-50% -50%;width:30px;height:30px;
   pointer-events:auto;min-height:0;padding:0;background:transparent}

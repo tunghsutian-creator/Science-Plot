@@ -49,6 +49,7 @@ def resource():
             "comparison",
             "pins",
             "vector",
+            "probe",
             "viewer",
             "bridge",
         )
@@ -185,6 +186,10 @@ def action(study, worker, args):
     expected = args.get("base_generation")
     if op == "vector":
         return vector(study, worker, args["panel"], args.get("vector_cursor"), expected)
+    if op == "panel_points":
+        from .panel_points import panel_points
+
+        return panel_points(study, args["panel"], expected, args.get("points_offset", 0))
     if op == "pdf_view":
         data = exports.panel_pdf(study, args["panel"], expected)
         raw = worker.pdf_view(data, args["viewport"])

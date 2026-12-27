@@ -46,6 +46,7 @@ STATIC = {
             "pins",
             "comparison",
             "vector",
+            "probe",
             "viewer",
             "switcher",
             "menu",
@@ -299,6 +300,12 @@ class Handler(BaseHTTPRequestHandler):
         if "epoch" in query and query["epoch"] != [epoch]:
             raise project.Conflict("论文已切换，请刷新后重试。")
         (expected,) = query.get("v", [None])
+        if route == "/api/panel_points":
+            from .panel_points import panel_points
+
+            (panel,) = query["panel"]
+            (offset,) = query.get("offset", ["0"])
+            return self.send(200, encode_json_line(panel_points(w, panel, expected, int(offset))))
         if route == "/api/derivation":
             from .derivation import cards
 

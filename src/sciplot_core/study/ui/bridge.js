@@ -279,6 +279,7 @@ function openDetail(name,order=slides,destination) {
   }
 }
 const presentApp=lightbox({
+  points:args=>tool('panel_points',args),
   provenance:args=>tool('derivation',args),
   jump:name=>openDetail(name,study.grid.flatMap(g=>g.panels.map(p=>p.name))),
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),

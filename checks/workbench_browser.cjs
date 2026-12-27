@@ -707,6 +707,7 @@ async function embedded(){
   await p.setViewportSize({width:1280,height:860})
   await open(A,'Alpha')
   await app.locator('.tile').click()
+  await probeAndMeasure(p,app)
   const box=await drawRegion(p,app)
   assert.equal(study(A,'brief').context.panel_pins.Fig1a[0].kind,'box')
   await box.click()
@@ -1444,6 +1445,55 @@ async function panelLifecycle(){
   }
 }
 
+async function probeAndMeasure(page,host){
+  const photo=host.locator('#photo[data-points=ready] svg')
+  await photo.waitFor()
+  const data=await photo.locator('g[data-view-id]').first().evaluate(el=>({...el.dataset}))
+  const [l,t,w,h]=data.plotMm.split(',').map(Number)
+  const fraction=(k,v)=>{
+    const [lo,hi]=data[k+'Domain'].split(',').map(Number)
+    return (v-lo)/(hi-lo)
+  }
+  const xy=v=>[l+w*fraction('x',v),t+h*(1-fraction('y',v))]
+  const r=await photo.boundingBox(),mouse=page.mouse
+  const move=([x,y],extra=0)=>mouse.move(r.x+x*r.width/60+extra,r.y+y*r.height/55)
+  const card=host.locator('#probe-card')
+  await move(xy(1),11)
+  assert(await card.isHidden())
+  await move(xy(1),7)
+  assert.match(await card.textContent(),/Fig1a.*layer:main:.*#1.*x = 1.*y = 1/)
+  if(host===page){
+    await page.keyboard.press('c')
+    const copied=JSON.parse(await page.evaluate(()=>navigator.clipboard.readText()))
+    assert.deepEqual([copied.row,copied.x,copied.y,copied.panel],[1,1,1,'Fig1a'])
+  }
+  await page.keyboard.down('Shift')
+  await mouse.down()
+  await move(xy(3))
+  const mm=Math.hypot(...xy(3).map((v,i)=>v-xy(1)[i]))
+  assert.match(await card.textContent(),/ΔX = 2.*ΔY = 2/)
+  assert((await card.textContent()).includes(mm.toFixed(3)))
+  assert(await host.locator('#probe-line').isVisible())
+  await mouse.up()
+  await page.keyboard.up('Shift')
+  assert(await card.isHidden())
+  await host.locator('#caliper').click()
+  await move([2,2])
+  await mouse.down()
+  await move([5,6])
+  assert.match(await card.textContent(),/Δmm 5.00/)
+  assert.doesNotMatch(await card.textContent(),/ΔX/)
+  await page.keyboard.press('Escape')
+  await mouse.up()
+  assert(await card.isHidden()&&await photo.isVisible())
+  assert.equal(await host.locator('#caliper').getAttribute('aria-pressed'),'false')
+  await host.locator('#point').click()
+  await move(xy(2))
+  assert.match(await card.textContent(),/#2.*x = 2.*y = 2/)
+  await host.locator('#point').click()
+  console.log('PASS: frozen probe and caliper',host===page?'local':'embedded',mm)
+}
+
 async function drawRegion(page,host){
   const photo=host.locator('#photo svg')
   await photo.waitFor()
@@ -1524,6 +1574,7 @@ async function boxReview(){
     await p.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:url})
     await p.goto(url)
     await p.click('.tile')
+    await probeAndMeasure(p,p)
     const marker=await drawRegion(p,p)
     const read=async()=> (await call('study_brief',{scope:'revision_queue'})).structuredContent.revision_queue[0].pins[0]
     const pin=await read()

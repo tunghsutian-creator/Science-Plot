@@ -115,7 +115,7 @@ function pdfPage(source,panel,photo,failed) {
   return {width:panel.width_mm,height:panel.height_mm,update,clear}
 }
 
-export function canvasView(step,pins,onZoom) {
+export function canvasView(step,pins,onZoom,probe) {
   const frame=$('#viewport'), photo=$('#photo'), markers=$('#markers')
   const slider=$('#zoom'), percent=$('#percent')
   const swipe=paging(frame,step)
@@ -156,6 +156,7 @@ export function canvasView(step,pins,onZoom) {
     const bounds={width:w*scale+'px',height:h*scale+'px',left:px+'px',top:py+'px'}
     pdf?.update(px,py,w*scale,h*scale,frameBox)
     if(printing)Object.assign(guides.style,bounds)
+    probe.clear()
     Object.assign(photo.style,bounds)
     Object.assign(markers.style,bounds)
     pins.place()
