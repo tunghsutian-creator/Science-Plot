@@ -48,7 +48,13 @@ def fit_content(view, frame, multi):
         ):
             raise InsetSizeError("Media must fit its physical slot at the original aspect ratio.")
         box[:] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
-    if coord := view.get("coordinate"):
+    if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+        x, y, w, h = box
+        if w < 36 or h < 31:
+            raise InsetSizeError("3D axes need a larger panel.")
+        box[:] = [x + 14, y + 4, w - 23, h - 16]
+        frame["inset_bounds"] = "cell"
+    elif coord := view.get("coordinate"):
         # Millimetre allowances for the outward tick and title offsets in
         # coordinate_axes. Keep the projected data domain equilateral/circular.
         kind = coord["kind"]

@@ -122,7 +122,11 @@ def bind(view, datasets, options):
     for layer in view["layers"]:
         kinds = {m["type"] for m in layer["marks"]}
         mappings = layer["mappings"]
-        if "size" in mappings and "point" not in kinds:
+        if (
+            "size" in mappings
+            and "point" not in kinds
+            and view.get("coordinate", {}).get("kind") != "cartesian_3d"
+        ):
             raise ValueError("Size requires a point mark.")
         if "color" in mappings and not kinds & {"point", "line", "segment"}:
             raise ValueError("Map color to a point, line, or segment.")

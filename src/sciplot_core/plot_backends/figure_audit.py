@@ -188,9 +188,25 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
                     ir["layout"]["height_mm"] - margin("top") - margin("bottom") - 2 * bleed,
                 )
             )
+        spatial = {}
+        if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            from .spatial import audit as spatial_audit
+
+            spatial = spatial_audit(ir, view, loaded)
         for layer in view["layers"]:
             marks = []
             for mark in layer["marks"]:
+                if spatial:
+                    marks.append(
+                        dict(
+                            id=mark["id"],
+                            type=mark["type"],
+                            native_primitive_count=1,
+                            geometry_hash=spatial[mark["id"]],
+                            geometry_checked=True,
+                        )
+                    )
+                    continue
                 base_path = mark_path(view["id"], layer["id"], mark["id"])
                 if mark["type"] == "scalar_grid":
                     nodes = scalar_nodes(

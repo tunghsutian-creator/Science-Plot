@@ -312,6 +312,7 @@ def component(options, bindings, contract, cache):
             "field_palette",
         },
     )
+    spatial = options.get("coordinate", {}).get("kind") == "cartesian_3d"
     data, sources, layers, coords = {}, [], [], {}
     field = None
     cats = []
@@ -384,6 +385,7 @@ def component(options, bindings, contract, cache):
                     a: a
                     for a in cols
                     if a not in {"text", "reference", "c", "upper", "z", "x_err", "y_err"}
+                    or (spatial and a == "z")
                 },
                 marks=marks(entry, src, cols, contract),
                 style={},
@@ -419,7 +421,7 @@ def component(options, bindings, contract, cache):
     coord = options.get("coordinate", {"kind": "cartesian"})
     if coord != {"kind": "cartesian"}:
         kind = coord["kind"]
-        if kind not in ("ternary", "polar", "radar") or any(
+        if kind not in ("ternary", "polar", "radar", "cartesian_3d") or any(
             k in options
             for k in (
                 "limits",
@@ -438,6 +440,10 @@ def component(options, bindings, contract, cache):
                 "A segment needs Cartesian endpoints. Project a bound line for this coordinate system."
             )
         coord = dict(coord)
+        if spatial:
+            from .spatial import setup
+
+            setup(coord, data)
         if kind == "ternary":
             coord.setdefault(
                 "labels",

@@ -1,6 +1,7 @@
 """PlotIR v3: closed, resolved physical drawing state with a deterministic seal."""
 
 from copy import deepcopy
+from functools import cache
 from typing import Any
 
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
@@ -257,7 +258,7 @@ def _view_layers(view, scales, layers, ids, result):
                     "/views/layers",
                 )
             bound.add(layer[dimension + "_scale"])
-        if not mark_mappings_match(layer):
+        if not mark_mappings_match(layer, view):
             _invalid(
                 "Mark channel requirements must be represented exactly.", "/views/layers/mappings"
             )
@@ -437,6 +438,10 @@ def _projections(result, scales, compiled_display, compiled_scalar_grids):
         )
 
 
+# Public schema builders return independent objects. Only validators share this copy.
+_wire_schema = cache(ir_schema)
+
+
 def _validate(
     value: Any,
     *,
@@ -444,7 +449,7 @@ def _validate(
     compiled_display: dict[str, Any] | None = None,
     compiled_scalar_grids: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    validate_wire(value, ir_schema(), code="figure_ir_invalid")
+    validate_wire(value, _wire_schema(), code="figure_ir_invalid")
     assert isinstance(value, dict)
     result = deepcopy(value)
     _binding_styles(result)

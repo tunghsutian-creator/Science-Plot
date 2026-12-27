@@ -110,7 +110,9 @@ class Review:
 
     def blocked(self, item, cache):
         """Check both coordinates even if one fails. Use the builder's frozen tables."""
-        if "views" in item:
+        from .spatial import spatial
+
+        if "views" in item or spatial(item):
             return False
         from sciplot_core.plot_grammar.stacked_bars import expand_columns
 

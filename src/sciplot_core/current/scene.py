@@ -43,12 +43,30 @@ def observed_layout(ir, qa):
             for g in ir["guides"]
             if g.get("visible", True) and "location" in g
         },
-        domains={
-            a["id"]: next(s["domain"] for s in ir["scales"] if s["id"] == a["scale_id"])
-            for v in ir["views"]
-            for a in v["axes"]
-        },
+        domains=physical_domains(ir),
     )
+
+
+def physical_domains(ir):
+    result = {
+        a["id"]: next(s["domain"] for s in ir["scales"] if s["id"] == a["scale_id"])
+        for v in ir["views"]
+        for a in v["axes"]
+    }
+    for view in ir["views"]:
+        if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            from sciplot_core.plot_grammar.spatial import domains
+
+            result.update(
+                {
+                    f"axis:{view['id'][5:]}:{d}": limits
+                    for d, limits in domains(
+                        view["coordinate"],
+                        [ir["datasets"][layer["dataset_id"]] for layer in view["layers"]],
+                    ).items()
+                }
+            )
+    return result
 
 
 def reference(path, generation, fig):
@@ -71,6 +89,20 @@ class Panel:
         self.axes = {a["id"]: a for view in spec["views"] for a in view["axes"]}
         by_id = {s["id"]: s for s in spec["scales"]}
         self.scales = {k: by_id[a["scale_id"]] for k, a in self.axes.items()}
+        for view in spec["views"]:
+            if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+                from sciplot_core.plot_grammar.spatial import domains
+
+                coord = view["coordinate"]
+                ranges = domains(
+                    coord, [fig["datasets"][layer["dataset_id"]] for layer in view["layers"]]
+                )
+                for d, axis in coord["axes"].items():
+                    target = f"axis:{view['id'][5:]}:{d}"
+                    self.axes[target] = dict(id=target, **axis)
+                    self.scales[target] = dict(
+                        domain=ranges[d], direction=axis["direction"], transform=axis["scale"]
+                    )
         self.guides = {g["id"]: g for g in spec["guides"]}
         self.views = {v["id"]: v for v in spec["views"]}
         root = min((v for v in self.views.values() if "placement" not in v), key=lambda v: v["id"])

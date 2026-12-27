@@ -236,7 +236,11 @@ class ColorBar(axis.Axis):
 
             painter.save()
             painter.setClipRect(rclip & routside)
-            painter.drawImage(r, img)
+            vector_ramp = getattr(self.document, '_sciplot_paint_ramp', None)
+            if vector_ramp and s.direction == 'vertical':
+                vector_ramp(painter, r, img)
+            else:
+                painter.drawImage(r, img)
             #qtloops.plotImageAsRects(painter, r, img)
             painter.restore()
 

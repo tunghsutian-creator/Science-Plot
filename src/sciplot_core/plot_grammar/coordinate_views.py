@@ -70,6 +70,25 @@ def project_views(spec, data, *, check=False):
     for view in spec["views"]:
         if not (coord := view.get("coordinate")):
             continue
+        if coord["kind"] == "cartesian_3d":
+            from .spatial import projection
+
+            for layer, vertices in projection(view, data):
+                cols = data[layer["dataset_id"]]["columns"]
+                for i, d in enumerate("xy"):
+                    name = f"{view['id']}:{d}"
+                    col = dict(
+                        unit=cols[d]["unit"],
+                        label="Projected " + d,
+                        values=[p[i] if not i else -p[i] for p in vertices],
+                    )
+                    if check:
+                        if layer["mappings"][d] != name or cols.get(name) != col:
+                            raise ValueError("3D projection differs from the frozen XYZ data.")
+                    else:
+                        layer["mappings"][d] = name
+                        cols[name] = col
+            continue
         for layer in view["layers"]:
             cols = data[layer["dataset_id"]]["columns"]
             if scale_id := coord.get("scale_id"):

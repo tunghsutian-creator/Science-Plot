@@ -179,7 +179,7 @@ def color_parts(ir, *, check=False):
     from .mark_geometry import data_coordinates
 
     for view in ir["views"]:
-        if "continuous" not in view:
+        if "continuous" not in view or view.get("coordinate", {}).get("kind") == "cartesian_3d":
             continue
         scale = view["continuous"]
         for layer in view["layers"]:

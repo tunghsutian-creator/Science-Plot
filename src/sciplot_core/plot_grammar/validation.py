@@ -1,6 +1,7 @@
 """Reference, scientific scale and composition validation before any rendering."""
 
 from copy import deepcopy
+from functools import cache
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
@@ -19,9 +20,16 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
         fail(code, message, path, code.removeprefix("figure_"))
 
 
-def mark_mappings_match(layer: dict[str, Any]) -> bool:
+def mark_mappings_match(layer: dict[str, Any], view=None) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if view and view.get("coordinate", {}).get("kind") == "cartesian_3d":
+        return (
+            bool(kinds)
+            and kinds <= {"line", "point"}
+            and channels - {"size", "color"} == {"x", "y", "z"}
+            and layer["mappings"]["z"] == "z"
+        )
     if kinds & {"line", "segment", "point"}:
         channels.discard("color")
     if "line" in kinds and "parameter" in channels:
@@ -409,8 +417,12 @@ def _domain_rules(spec: dict[str, Any], *, pending_domains: bool) -> None:
             )
 
 
+# Cache only the private read-only schema. Every payload is still validated in full.
+_wire_schema = cache(figure_spec_schema)
+
+
 def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[str, Any]:
-    validate_wire(value, figure_spec_schema(), code="figure_spec_invalid")
+    validate_wire(value, _wire_schema(), code="figure_spec_invalid")
     assert isinstance(value, dict)
     spec = deepcopy(value)
     _domain_rules(spec, pending_domains=pending_domains)
@@ -464,7 +476,7 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                 used.add(name)
                 bound.add(name)
             _check(
-                mark_mappings_match(layer),
+                mark_mappings_match(layer, view),
                 "figure_mark_mappings",
                 "Scalar grids require distinct x, y and z columns."
                 if any(mark["type"] == "scalar_grid" for mark in layer["marks"])

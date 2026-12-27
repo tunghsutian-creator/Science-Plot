@@ -111,7 +111,20 @@ def exercise(mode, path):
                 path, worker, dict(name="sciplot_proposal_preview", arguments=dict(proposal_id=key))
             )
             assert repeated["content"][-1] == created["content"][-1]
-    assert "PyQt6" not in sys.modules
+            (path / "prepared" / "xyz.csv").write_text("X,Y,Z\n1,2,3\n2,3,4\n")
+            point = dict(
+                name="Fig3a", rule_id="scatter_3d", source="prepared/xyz.csv", x=0, y=1, z=2
+            )
+            spatial = mcp.call(
+                path,
+                worker,
+                dict(
+                    name="sciplot_study_propose",
+                    arguments=dict(kind="create", figures=[point], return_preview=True),
+                ),
+            )
+            assert not spatial["isError"] and spatial["content"][-1]["type"] == "image", spatial
+    assert "PyQt6" not in sys.modules and "veusz" not in sys.modules
 
 
 if __name__ == "__main__":

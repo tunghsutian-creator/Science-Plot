@@ -212,6 +212,8 @@ class _PanelKeys:
                 else 2.5
             )
         )
+        if self.view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            x += 6.5
         width = bubble_width(key)
         span = key["size_range_pt"][1] * PT_MM
         labels = key["size_ticks"]

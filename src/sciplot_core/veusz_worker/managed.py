@@ -39,7 +39,15 @@ def _audited_candidate(
 
     existing = QApplication.instance()
     app = existing or QApplication([])
+    spatial = any(v.get("coordinate", {}).get("kind") == "cartesian_3d" for v in ir["views"])
+    from contextlib import ExitStack
+
+    stack = ExitStack()
     try:
+        if spatial:
+            from .spatial import registered
+
+            stack.enter_context(registered())
         expected = document.Document()
         expected._sciplot_write_full_precision = True
         expected._sciplot_exact_scalar_grid = True
@@ -78,6 +86,7 @@ def _audited_candidate(
                 raise ValueError("Managed native document changed after its compilation audit.")
             yield loaded, result, audited_hash
     finally:
+        stack.close()
         if existing is None:
             app.quit()
 
@@ -135,7 +144,24 @@ def render_panel_pdf(
 
                     export(loaded, ir, svg, path)
                 else:
-                    paint_native_format(interface, fmt, path)
+                    if fmt == "pdf" and any(
+                        v.get("coordinate", {}).get("kind") == "cartesian_3d" and "continuous" in v
+                        for v in ir["views"]
+                    ):
+                        from .spatial import vector_ramp
+
+                        loaded._sciplot_paint_ramp = vector_ramp
+                    try:
+                        paint_native_format(interface, fmt, path)
+                        if fmt == "pdf" and all(
+                            v.get("coordinate", {}).get("kind") == "cartesian_3d"
+                            for v in ir["views"]
+                        ):
+                            from .spatial import verify_pdf
+
+                            verify_pdf(path)
+                    finally:
+                        loaded.__dict__.pop("_sciplot_paint_ramp", None)
         if file_sha256(candidate) != audited_hash or file_sha256(ir_path) != ir_sha256:
             raise ValueError("The generated panel's audited document or IR changed during export.")
         hashes = {fmt: file_sha256(path) for fmt, path in files.items()}

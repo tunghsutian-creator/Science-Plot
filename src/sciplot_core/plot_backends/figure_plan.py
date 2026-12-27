@@ -337,7 +337,8 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 "path": graph_path(view["id"]),
                 "settings": {
                     "Border/hide": True,
-                    "Background/hide": view["container"]["background"] == "transparent",
+                    "Background/hide": view["container"]["background"] == "transparent"
+                    or view.get("coordinate", {}).get("kind") == "cartesian_3d",
                     "Background/color": figure["background_color"],
                     "leftMargin": number_unit(x - bleed, "mm"),
                     "topMargin": number_unit(y - bleed, "mm"),
@@ -444,6 +445,12 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
 
             graph_nodes.extend(continuous_nodes(ir, view, graph_path(view["id"])))
         decorations(ir, view, panel, page_foreground)
+        if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            from .spatial import nodes as spatial_nodes
+
+            for node in spatial_nodes(ir, view, panel):
+                (page_foreground if node["type"] in {"line", "label"} else graph_nodes).append(node)
+            continue
         # Veusz draws children in reverse order, so highest canonical z comes first.
         for layer in sorted(
             view["layers"], key=lambda item: (item["z_order"], item["id"]), reverse=True

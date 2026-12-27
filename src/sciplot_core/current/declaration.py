@@ -32,6 +32,14 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
     from .continuous import normalize_fields
 
     normalize_fields(req)
+    from .spatial import spatial
+
+    if "schema_version" not in req and any(
+        spatial(v) for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
+    ):
+        from .spatial import normalize as normalize_spatial
+
+        normalize_spatial(req)
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item

@@ -127,7 +127,7 @@ def groups(ir, names):
             )
             if target in guides:
                 owner = guides[target].get("view_id", owner)
-        elif node["type"] == "graph":
+        elif node["type"] in {"graph", "scene3d"}:
             name = "frame"
         if "error_axis" in node:
             axis, row, stroke = node["error_axis"], node["error_row"], node["error_stroke"]
@@ -293,7 +293,7 @@ def _colorbar(item, definitions, key):
     item.set("fill", f"url(#{key})")
 
 
-def _document(raw, layers, mm, *, metadata, fields=()):
+def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
     source = ET.fromstring(raw)
     root = ET.Element(
         "svg",
@@ -342,8 +342,29 @@ def _document(raw, layers, mm, *, metadata, fields=()):
         group, address, owner, subgroup, title_lines = layers[int(record.attrib.pop("data-record"))]
         target = None
         axis = address.startswith("axis:")
+        original = (group, address, subgroup)
         for primitive in _labels(_flatten(record, {}), axis, title_lines):
+            group, address, subgroup = original
             item = primitive
+            if (
+                inks
+                and metadata.get(owner, {}).get("data-view-type") == "cartesian_3d"
+                and group.endswith("frame")
+            ):
+                code = next((item.get(k) for k in ("fill", "stroke") if item.get(k) in inks), None)
+                if code:
+                    address, mark, part, ink = inks[code]
+                    guide = part in ("xy", "xz", "yz") or part.startswith("drop-")
+                    group = ("guides-" if guide else "series-") + address.split(":")[-1]
+                    for k in ("fill", "stroke"):
+                        if item.get(k) == code:
+                            item.set(k, ink)
+                    subgroup = (
+                        mark,
+                        part,
+                        {"data-role": "guide" if guide else "data", "data-kind": part},
+                    )
+                    target = None
             if group == "paper" and item.get("stroke") == "none":
                 if group in targets:
                     continue
@@ -428,7 +449,13 @@ def export(document, ir, names, path):
     dpi = (EXPORT_DPI, EXPORT_DPI)
     size = document.pageSize(0, dpi=dpi, integer=False)
     helper = PaintHelper(document, size, dpi=dpi)
-    document.paintTo(helper, 0)
+    inks = {}
+    if any(v.get("coordinate", {}).get("kind") == "cartesian_3d" for v in ir["views"]):
+        document._sciplot_svg_inks = inks
+    try:
+        document.paintTo(helper, 0)
+    finally:
+        document.__dict__.pop("_sciplot_svg_inks", None)
     output = StringIO()
     mm = [ir["layout"][k + "_mm"] for k in ("width", "height")]
     device = svg_export.SVGPaintDevice(
@@ -461,6 +488,13 @@ def export(document, ir, names, path):
         for layer in view["layers"]
         if any(mark["type"] == "scalar_grid" for mark in layer["marks"])
     }
-    vector = _document(output.getvalue(), layers, mm, metadata=view_metadata(ir), fields=fields)
+    vector = _document(
+        output.getvalue(),
+        layers,
+        mm,
+        metadata=view_metadata(ir),
+        fields=fields,
+        inks={v: k for k, v in inks.items()},
+    )
     audit(vector)
     path.write_bytes(vector)

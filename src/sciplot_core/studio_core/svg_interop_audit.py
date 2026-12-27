@@ -8,10 +8,10 @@ from xml.etree import ElementTree as ET
 
 _ID = r"[A-Za-z0-9_-]+"
 _TARGET = re.compile(
-    rf"panel|(?:view|guide):{_ID}|(?:layer|decoration):{_ID}:{_ID}|axis:{_ID}:(?:[xy]|top)"
+    rf"panel|(?:view|guide):{_ID}|(?:layer|decoration):{_ID}:{_ID}|axis:{_ID}:(?:[xyz]|top)"
 )
 _URL = re.compile(r"""url\(\s*(['"]?)#([^\s'")]+)\1\s*\)""", re.IGNORECASE)
-_PROJECTED = {"ternary", "polar", "radar", "media_view"}
+_PROJECTED = {"ternary", "polar", "radar", "media_view", "cartesian_3d"}
 
 
 def _tag(node):
@@ -137,6 +137,8 @@ def _drawing(node, view=None, kind=None, target=None, field=False):
             if prefix == "panel" and view is not None:
                 raise ValueError(f"Invalid panel target inside view {view}.")
             if prefix == "axis":
+                if target.endswith(":z") and kind != "cartesian_3d":
+                    raise ValueError("Z axes require a 3D view.")
                 _titles(node)
             elif "data-title-count" in node.attrib:
                 raise ValueError(f"Missing axis target on {key}.")

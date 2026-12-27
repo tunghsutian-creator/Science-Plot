@@ -393,6 +393,10 @@ def properties(fig):
         prefix = name + "."
         result[prefix + "label"] = axis["label"]
         result[prefix + "range"] = scale["domain"]
+        if "scale" in axis:
+            result[prefix + "scale"] = axis["scale"]
+            result[prefix + "direction"] = axis["direction"]
+            continue
         result[prefix + "ticks"] = axis["ticks"]
         result[prefix + "padding"] = scale["domain_rule"].get("padding")
     for guide in fig["spec"]["guides"]:

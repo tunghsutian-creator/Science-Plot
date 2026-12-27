@@ -207,7 +207,14 @@ def _inspect(study, request):
             cells[i].extend([None] * max(0, expected - len(cells[i])))
     table = tables.Table(path, result["sha256"], sheet, cells)
     selected = {}
-    if "rule_id" in request:
+    if str(request.get("rule_id")).endswith("_3d"):
+        from sciplot_core.current.spatial import RULES
+
+        if request["rule_id"] not in RULES:
+            raise ValueError("Unknown spatial rule.")
+        # These are user-defined physical quantities. Profile every column, never infer XYZ.
+        result["rule_id"] = request["rule_id"]
+    elif "rule_id" in request:
         name, rule = contracts.rule_for(request["rule_id"])
         result["rule_id"] = name
         selected = _select(name, rule, table.headers, result["diagnostics"])

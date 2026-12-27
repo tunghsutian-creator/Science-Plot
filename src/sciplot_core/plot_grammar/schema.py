@@ -269,6 +269,17 @@ def media_schema():
 
 def coordinate_schema():
     label = {**TEXT, "minLength": 1}
+    spatial_axis = closed(
+        dict(
+            quantity=label,
+            unit=TEXT,
+            label=label,
+            scale={"enum": ["linear", "log"]},
+            direction={"enum": ["ascending", "descending"]},
+            limits=PAIR,
+        ),
+        ["quantity", "unit", "label", "scale", "direction"],
+    )
     spoke = closed(
         dict(
             name=label,
@@ -280,6 +291,22 @@ def coordinate_schema():
     )
     return {
         "oneOf": [
+            closed(
+                dict(
+                    kind={"const": "cartesian_3d"},
+                    camera={
+                        "oneOf": [
+                            {"enum": ["isometric", "front_left", "spectra_oblique"]},
+                            closed(
+                                dict(azimuth_deg=NUMBER, elevation_deg=NUMBER, distance=POSITIVE)
+                            ),
+                        ]
+                    },
+                    box_aspect={"type": "array", "items": POSITIVE, "minItems": 3, "maxItems": 3},
+                    axes=closed({d: spatial_axis for d in "xyz"}),
+                    wall_projections=closed(dict(xy=BOOL, xz=BOOL, yz=BOOL, drop_lines=BOOL), []),
+                )
+            ),
             closed(
                 dict(
                     scale_id=IDENTIFIER,

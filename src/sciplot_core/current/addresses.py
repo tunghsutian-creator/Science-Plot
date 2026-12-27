@@ -69,6 +69,9 @@ def catalog(ast):
             if obj["id"] in result:
                 raise ValueError("Each layer and axis requires a unique semantic ID.")
             result[obj["id"]] = obj
+        if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            for dim, axis in view["coordinate"]["axes"].items():
+                result[f"axis:{key}:{dim}"] = axis
         for d in view["decorations"]:
             result[f"decoration:{key}:{d['id']}"] = d
     for guide in ast["guides"].values():

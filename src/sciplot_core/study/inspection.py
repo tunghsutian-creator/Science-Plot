@@ -47,7 +47,11 @@ def shallow_target_config(target, obj):
             "container",
         )
         own["children"] = dict(
-            axes=[a["id"] for a in obj["axes"].values()],
+            axes=(
+                [f"axis:{obj['id']}:{d}" for d in "xyz"]
+                if obj.get("coordinate", {}).get("kind") == "cartesian_3d"
+                else [a["id"] for a in obj["axes"].values()]
+            ),
             layers=[layer["id"] for layer in obj["layers"]],
             decorations=[f"decoration:{obj['id']}:{d['id']}" for d in obj["decorations"]],
         )
@@ -55,6 +59,8 @@ def shallow_target_config(target, obj):
     if target.startswith("layer:"):
         return {**select(obj, "label", "visible", "z_order", "label_offsets"), **layer_style(obj)}
     if target.startswith("axis:"):
+        if "scale" in obj:
+            return select(obj, "quantity", "unit", "label", "scale", "direction", "limits")
         if "coupled_x" in obj:
             return dict(
                 select(

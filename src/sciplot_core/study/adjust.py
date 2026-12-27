@@ -183,6 +183,14 @@ def assign(ast, target, obj, fields):
             for k, v in value.items():
                 (ast["layout"] if k.endswith("_mm") else ast["grid"])[k] = v
         elif target.startswith("axis:"):
+            if "scale" in obj:
+                if key == "limits" and value == "auto":
+                    obj.pop("limits", None)
+                elif key in ("limits", "direction", "scale"):
+                    obj[key] = value
+                else:
+                    raise ValueError("Edit 3D axis limits, direction or scale.")
+                continue
             axis_change(ast, obj, key, value)
             if obj["side"] == "left" and key in {
                 "ticks_visible",

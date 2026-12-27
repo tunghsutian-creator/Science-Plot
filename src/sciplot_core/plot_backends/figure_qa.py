@@ -226,6 +226,8 @@ def native_publication_qa(
     native_marks = _NATIVE_MARKS | {"rule"}
     has_targets = any(item["role"] in {"annotation", "legend"} for item in observations)
     for view in ir["views"] if has_targets else ():
+        if view.get("coordinate", {}).get("kind") == "cartesian_3d":
+            continue
         panel = panels[view["id"]]
         x0, y0, width, height = panel["plot_mm"]
         for layer in view["layers"]:
@@ -317,6 +319,10 @@ def native_publication_qa(
     from .point_labels import audit as audit_labels
 
     audit_labels(ir, result, observations, panels, nodes, loaded)
+    if any(v.get("coordinate", {}).get("kind") == "cartesian_3d" for v in ir["views"]):
+        from .spatial import verify_labels
+
+        verify_labels(ir, observations, result)
     if patterned:
         result["limitations"].append("Dashed and dotted line stroke collisions are not assessed.")
     if occurrences:

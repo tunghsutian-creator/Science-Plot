@@ -48,7 +48,12 @@ def _colorbar(ir, view, mark, path, title, identity):
     # The outward scale belongs on the right edge of the bar. Left-facing
     # labels can overlap the field as the printed tick strings get wider.
     colorbar.update(
-        horzManual=1 + COLORBAR_GAP_MM / width,
+        horzManual=1
+        + (
+            COLORBAR_GAP_MM
+            + (6.5 if view.get("coordinate", {}).get("kind") == "cartesian_3d" else 0)
+        )
+        / width,
         vertManual=(height - bar_height)
         / height
         * {"right": 0.5, "top-right": 0, "bottom-right": 1}[mark.get("colorbar_location", "right")],
