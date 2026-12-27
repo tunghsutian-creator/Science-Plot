@@ -34,7 +34,7 @@ def axis_pair(role, coord, columns, policy, categories, grid):
         v
         for series in columns
         for key, col in series.items()
-        if key == role or key.startswith(role + "_")
+        if key == role or key.startswith(role + "_") and key != role + "_err"
         for v in col["values"]
         if v is not None
     ]
@@ -209,10 +209,14 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         if kind == "point":
             # Unlike paired marks, point-only measurements cannot be thinned.
             items = items[1:]
-    if "y_low" in columns:
+    if "y_low" in columns or "x_low" in columns:
         interval = options.get("interval_style", "auto")
-        if kind in ("line", "point_line") and (
-            interval == "band" or interval == "auto" and len(columns["y"]["values"]) >= 20
+        if "x_low" in columns and interval == "band":
+            raise ValueError("Use errorbar for X uncertainty.")
+        if (
+            "x_low" not in columns
+            and kind in ("line", "point_line")
+            and (interval == "band" or interval == "auto" and len(columns["y"]["values"]) >= 20)
         ):
             items.insert(
                 0,
@@ -224,7 +228,14 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         if kind == "bar":
             error["auto_contrast"] = True
             style["line_color"] = contract_value("bar.error_color", contract)
-        items.append(error)
+        if "x_low" in columns:
+            if "color" in columns:
+                style["line_color"] = contract_value("bar.error_color", contract)
+            if not any(m["type"] == "point" for m in items):
+                items.append(dict(id=identifier + ":center", type="point", style={}))
+            items.insert(0, error)
+        else:
+            items.append(error)
     return items
 
 
@@ -533,7 +544,9 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                 "id": ident,
                 "dataset_id": record["dataset_id"],
                 "binding_id": record["binding_id"],
-                "mappings": {col: col for col in cols if col not in {"text", "reference"}},
+                "mappings": {
+                    col: col for col in cols if col not in {"text", "reference", "x_err", "y_err"}
+                },
                 "mapping_semantics": {
                     "x": coords["x"]["quantity"],
                     "y": record["y_quantity"],
@@ -691,6 +704,8 @@ def rule_component(req, doc, cache, contract, link=None):
             req.pop("stack_bars")
     req, floor = _drawing_request(req, name, rule, link)
     data, records, coords, cats = measurements(req, name, rule, cache)
+    if "marks" not in req and any("x_low" in ds["columns"] for ds in data.values()):
+        req = dict(req, marks="point")
     kind = _mark_kind(req, rule, link, cats)
     _drawing_options(req, name, kind, coords)
     columns = [dataset["columns"] for dataset in data.values()]

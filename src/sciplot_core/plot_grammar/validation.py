@@ -52,6 +52,16 @@ def mark_mappings_match(layer: dict[str, Any]) -> bool:
             and channels == {"x", "y", "z"}
             and len(set(layer["mappings"].values())) == 3
         )
+    if {"x_low", "y_low"} <= channels:
+        order = [m["type"] for m in layer["marks"] if m["type"] in {"errorbar", "point"}]
+        if order != ["errorbar", "point"]:
+            return False
+        return {"errorbar", "point"} <= kinds <= {
+            "errorbar",
+            "point",
+            "line",
+            "text",
+        } and channels == {"x", "y", "x_low", "x_high", "y_low", "y_high"}
     if "x_low" in channels:
         return bool(kinds & {"errorbar", "band"}) and channels == {"x", "y", "x_low", "x_high"}
     bounds = {"x", "y_low", "y_high"}
@@ -458,7 +468,7 @@ def validate_figure_spec(value: Any, *, pending_domains: bool = False) -> dict[s
                 "figure_mark_mappings",
                 "Scalar grids require distinct x, y and z columns."
                 if any(mark["type"] == "scalar_grid" for mark in layer["marks"])
-                else "Bounds require y_low and y_high at the same original x. Only a band-only layer may omit y; unused mappings are rejected.",
+                else "Bind paired bounds on each measured axis. Paint the point above a two-axis errorbar. Only a band-only layer may omit y.",
                 "/views/layers/mappings",
             )
         sides = [axis["side"] for axis in view["axes"]]
@@ -693,8 +703,9 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                         "Every bar baseline must be positive on a log scale, including hidden bars.",
                         "/views/layers/marks/baseline",
                     )
-            if {"y_low", "x_low"} & layer["mappings"].keys():
-                dim = "x" if "x_low" in layer["mappings"] else "y"
+            for dim in "xy":
+                if dim + "_low" not in layer["mappings"]:
+                    continue
                 low = dataset["columns"][layer["mappings"][dim + "_low"]]["values"]
                 high = dataset["columns"][layer["mappings"][dim + "_high"]]["values"]
                 _check(
@@ -703,6 +714,32 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                     "Absolute uncertainty bounds must be ordered for every original row.",
                     "/views/layers/mappings",
                 )
+                original = layer["mappings"].get(dim)
+                widths = dataset["columns"].get(str(original) + "_err")
+                if widths or {"x_low", "y_low"} <= layer["mappings"].keys():
+                    center = dataset["columns"][original]
+                    _check(
+                        all(
+                            None not in (a, v, b) and a <= v <= b
+                            for a, v, b in zip(low, center["values"], high, strict=True)
+                        ),
+                        "figure_uncertainty_center",
+                        "Each measured center must lie within both limits.",
+                        "/views/layers/mappings",
+                    )
+                    if widths:
+                        _check(
+                            widths["unit"] == center["unit"]
+                            and all(
+                                w is not None and w >= 0 and (a, b) == (v - w, v + w)
+                                for w, a, v, b in zip(
+                                    widths["values"], low, center["values"], high, strict=True
+                                )
+                            ),
+                            "figure_uncertainty_width",
+                            "Half-width differs from the frozen interval.",
+                            "/views/layers/mappings",
+                        )
                 columns = [dataset["columns"][layer["mappings"]["x"]]["values"], low, high]
                 if "y" in layer["mappings"]:
                     columns.append(dataset["columns"][layer["mappings"]["y"]]["values"])

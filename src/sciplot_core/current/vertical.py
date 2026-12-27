@@ -8,6 +8,8 @@ SWAP = {
     "y_end": "x_end",
     "x": "y",
     "y": "x",
+    "x_low": "y_low",
+    "x_high": "y_high",
     "y_low": "x_low",
     "y_high": "x_high",
 }

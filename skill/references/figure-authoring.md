@@ -45,8 +45,10 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - marks=line 用 parameter 列分线，或 cycle 配 color_by=cycle。宽表可用含参数数值的 y 列数组，或在 series 中逐项给 color_value，同时给视图 color_quantity、color_unit 及响应量 y_quantity、y_unit。单条轨迹改绑逐行 color。正值可设 color_scale=log。
 - marks=quiver 用 x、y、dx、dy，vector_scale 指每单位分量对应的坐标增量。直接给终点时换成 x1、y1。两种方式都可加实测 color 和 vector_key，例如 {"length":10,"label":"10 mm/s","location":"top-right"}。保持两坐标轴单位相同。
 ## 统计与原始观测
+ordinary_xy 权衡图用 marks=point，或给 errorbar 图层的 mappings 绑定 x、y 和两轴误差。每轴可选绝对界 x_low、x_high 或非负半宽 x_err，纵轴同理。x_error_definition、y_error_definition 各选 SD、SEM、min_max、explicit_bounds。单有误差列不能认定 n。
+联合复测用单个具名绑定。给 x_quantity、x_unit、x_summary、x_replicates，再给对应的 y_ 四项。两维各按下方 summary 和 replicates 示例选列，可共享文件。按样品、条件和组分核验各自 n、均值及 SD 或 SEM。连续 color、size 可选 X 汇总表的附加列。
 分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。复测与外部 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
-识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置，标注 planned 的模板需对应版本支持。
+识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置。
 分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
 {"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],"summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
@@ -56,7 +58,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 箱线投影 box 要提供与复测相符的 boxes。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
 
 ## 二维图元与视图装饰
-- line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band、errorbar 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
+- line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
 - 样式放在单个 mark 内，如 `{"binding_id":"points","mappings":{"x":0,"y":1},"marks":[{"type":"point","style":{"marker":"circle","marker_color":"#3568C0","marker_size_pt":3}}]}`。线条用 line_color，多边形用 fill_color、border_color。Ashby 对比用 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
 - 线性或双对数等值辅助线用 `{"type":"iso_line","through":[1,10],"slope":1,"text":"E/ρ = 10 GPa cm³ g⁻¹","text_position":0.68}`。也可用 p1、p2 两点取代 through 与 slope。
 - polygon 的 group_id 区分多边形，ring_id 区分外环和孔，order 排顶点。每组首环为外边界，余环为孔。单环和单组可省对应列，省略 order 时沿用行序。默认描边与填充同色，style.fill_opacity 默认 0.34，范围 0 至 0.45。

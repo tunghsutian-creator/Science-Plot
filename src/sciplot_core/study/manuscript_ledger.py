@@ -121,7 +121,7 @@ def observations_for(fig, src, view, cols, indices):
     channels = ["z"] if "z" in cols else ["y"]
     if "categories" in src and "y_end" in cols:
         channels.append("y_end")
-    if coord.get("kind") in ("ternary", "polar"):
+    if "x_low" in cols or coord.get("kind") in ("ternary", "polar"):
         channels.insert(0, "x")
     if "c" in cols:
         channels.append("c")
@@ -167,8 +167,13 @@ def panel_facts(fig):
                     distributions[upstream].add(method)
         for key, parts in layers.items():
             src = sources[key]
-            if src.get("statistic_role") == "replicates" or (
-                src.get("statistic_role") != "summary" and not observations.is_observation(fig, src)
+            cross = src.get("statistic_role") == "x_summary"
+            if not cross and (
+                src.get("statistic_role") in ("replicates", "x_replicates", "y_replicates")
+                or (
+                    src.get("statistic_role") != "summary"
+                    and not observations.is_observation(fig, src)
+                )
             ):
                 continue
             link = src.get("link", {})
@@ -192,9 +197,8 @@ def panel_facts(fig):
                     for x in by_position
                 )
             for sid, category, indices in groups:
-                record, repeats, definition = statistics_for(
-                    fig, src, category, verified.get((key, sid)), marks
-                )
+                if not cross:
+                    default = statistics_for(fig, src, category, verified.get((key, sid)), marks)
                 boxes = src.get("boxes", {}).get(category) or by_position.get(category)
                 if not boxes:
                     boxes = next(
@@ -206,18 +210,35 @@ def panel_facts(fig):
                         ),
                         None,
                     )
-                for channel, quantity, unit, rows in observations_for(
-                    fig, src, view, cols, indices
-                ):
+                for channel, title, unit, rows in observations_for(fig, src, view, cols, indices):
+                    quantity = title
+                    if cross:
+                        record = fig["statistics"][src["statistic_id"]]["dimensions"][channel]
+                        repeats = record["values"]
+                        definition = "SEM" if "sem" in record else "SD"
+                        quantity = record["quantity"]
+                    elif channel == "x" and "x_low" in cols:
+                        record, repeats, definition = (
+                            {},
+                            None,
+                            src.get("x_error_definition", "explicit_bounds"),
+                        )
+                    else:
+                        record, repeats, definition = default
+                        if channel == "y" and "y_low" in cols:
+                            definition = src.get("y_error_definition", definition)
+                        elif "x_low" in cols:
+                            definition = None
                     values = repeats or rows
                     distribution = distributions.get(src["binding_id"], set())
                     population = bool(repeats or boxes or distribution)
                     if "quantiles" in distribution and not definition:
                         definition = "IQR"
                     bounds = {}
-                    if "y_low" in cols and channel == "y":
+                    if channel + "_low" in cols:
                         bounds = {
-                            k: [cols[k]["values"][i] for i in indices] for k in ("y_low", "y_high")
+                            k: [cols[k]["values"][i] for i in indices]
+                            for k in (channel + "_low", channel + "_high")
                         }
                     coords = {
                         k: [cols[k]["values"][i] for i in indices]

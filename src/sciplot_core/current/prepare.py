@@ -7,9 +7,12 @@ from pathlib import Path
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
 from .contracts import measurement_unit, quantity, resolve_axis
+from . import intervals
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    *intervals.CHANNELS,
+    *intervals.DEFINITIONS,
     "color_value",
     "parameter",
     "color",
@@ -268,6 +271,11 @@ def extra_columns(headers, opts, grid):
             cols[name] = index_for(headers, opts[name])
     if grid:
         cols["z"] = index_for(headers, opts["z"])
+    if opts.keys() & intervals.CHANNELS:
+        if grid or ("low" in opts or "high" in opts) and opts.keys() & {"y_err", "y_low", "y_high"}:
+            raise ValueError("Supply one set of uncertainty columns per axis on XY measurements.")
+        for k in sorted(opts.keys() & intervals.CHANNELS):
+            cols[k] = index_for(headers, opts[k])
     if "low" in opts or "high" in opts:
         if "low" not in opts or "high" not in opts or grid:
             raise ValueError("Supply both processed absolute lower and upper limits.")
@@ -329,6 +337,10 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         if layers:
             kind, channels = layers[opts["binding_id"]]
             cols.update({k: index_for(headers, v) for k, v in channels.items()})
+        if opts.keys() & intervals.CHANNELS and (
+            rule["x"] == "category" or len(set(cols.values())) != len(cols)
+        ):
+            raise ValueError("Map separate uncertainty columns on numeric axes.")
         start, sr, ur = _metadata(table, cols, opts)
         if (
             rule.get("sample_blocks")
@@ -380,8 +392,8 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                     units[role] = bound_axis(request, name, rule, opts, role, h, observed)["unit"]
                     continue
                 declared = (
-                    units["y"]
-                    if role.startswith("y_")
+                    units[role[0]]
+                    if role in intervals.CHANNELS
                     else opts.get("z_unit")
                     if role == "z"
                     else None
@@ -440,12 +452,21 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             single_point=bool(
                 role in ("masked", "flagged", "reference", "literature")
                 or role == "data"
-                and request.get("marks", rule.get("marks")) == "point"
+                and (
+                    request.get("marks", rule.get("marks")) == "point"
+                    or "marks" not in request
+                    and bool({"x_err", "x_low"} & cols.keys())
+                )
             ),
             line_gaps=bool(request.get("area_fill") or request.get("interpolation"))
             and not ("y_low" in cols or grid or rule["x"] == "category"),
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
+        )
+        definitions = (
+            intervals.bind(values, opts)
+            if opts.keys() & (intervals.CHANNELS | intervals.DEFINITIONS)
+            else {}
         )
         if stacking and not table.selection and "label" not in opts:
             sample = header(headers[cols["y"]])[0]
@@ -517,6 +538,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 "transforms": [],
             },
         }
+        details.update(definitions)
         if role != "data":
             details["series_role"] = role
         if "sample_id" in opts:
@@ -587,6 +609,8 @@ def refresh_series(f, src, change, cache):
     old = ds["columns"]
     indices = {}
     for key, column in old.items():
+        if key.endswith(("_low", "_high")) and key[0] + "_err" in old:
+            continue
         matches = [i for i, name in enumerate(table.headers) if name == column["label"]]
         if len(matches) != 1:
             raise ValueError(
@@ -618,6 +642,8 @@ def refresh_series(f, src, change, cache):
         ),
         single_point=len(old["x"]["values"]) == 1,
     )
+    if "x_low" in old or "y_err" in old:
+        intervals.bind(values, src)
     if rows.get("sample_row") is not None:
         identity = rows.get("sample_value", src.get("sample_id", src["sample"]))
         if region["sample_value"] != identity:

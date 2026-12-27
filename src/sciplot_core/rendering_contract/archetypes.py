@@ -115,6 +115,7 @@ def recipe(name):
         spec = dict(
             xy,
             marks="quiver",
+            panel_size="120x55",
             dx=2,
             dy=3,
             color=4,
@@ -139,14 +140,9 @@ def recipe(name):
         dumps(k) + ":" + dumps(v, ensure_ascii=False, separators=(",", ":"))
         for k, v in spec.items()
     ]
-    if len(fields) > 8:
+    while len(fields) > 8:
         fields[:2] = [",".join(fields[:2])]
     rows = ['{"name":"Fig1a"', *(" " + v for v in fields)]
     template = ",\n".join(rows) + "\n}"
     result = dict(archetype=name, columns=columns, switches=switches, template=template)
-    stage = {
-        "tradeoff_cross": "M6",
-    }.get(name)
-    if stage:
-        result.update(requires=stage, status="planned")
     return result

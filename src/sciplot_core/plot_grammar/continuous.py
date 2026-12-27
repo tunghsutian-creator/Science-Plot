@@ -70,7 +70,7 @@ def ticks(lo, hi):
     # Pick three nice, equally spaced representatives over the observed domain.
     span = hi - lo
     power = 10 ** floor(log10(span))
-    for factor in (0.5, 0.2, 0.1):
+    for factor in (2.0, 1.0, 0.5, 0.2, 0.1):
         step = power * factor
         if step > 0:
             mid = round((lo + span / 2) / step)

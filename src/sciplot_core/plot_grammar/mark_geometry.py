@@ -23,6 +23,7 @@ class Geometry:
     run_index: int = 0
     stroke_radius: float = 0.0
     rings: tuple[tuple[Point, ...], ...] = ()
+    error_axis: str | None = None
 
     def __post_init__(self):
         # Native nodes retain only the flattened odd-even operands. Recover rings
@@ -269,7 +270,7 @@ def mark_data_geometry(
         left, right = scalar_grid_edges(mark["grid"]["x_values"])
         bottom, top = scalar_grid_edges(mark["grid"]["y_values"])
         return [Geometry("polygon", ((left, bottom), (right, bottom), (right, top), (left, top)))]
-    if kind in {"band", "errorbar"} and "x_low" in data:
+    if kind == "band" and "x_low" in data:
         # Construct the same contiguous interval runs, then exchange axes.
         original = dict(x=data["y"], y=data["x"], y_low=data["x_low"], y_high=data["x_high"])
         return [
@@ -355,9 +356,13 @@ def mark_data_geometry(
                     )
                 )
             elif kind == "errorbar":
-                low, high = data["y_low"][index], data["y_high"][index]
-                if low is not None and high is not None:
-                    result.append(Geometry("path", ((x, low), (x, high)), mark.get("id")))
+                for d in "xy":
+                    if d + "_low" not in data:
+                        continue
+                    low, high = data[d + "_low"][index], data[d + "_high"][index]
+                    if low is not None and high is not None:
+                        points = ((low, y), (high, y)) if d == "x" else ((x, low), (x, high))
+                        result.append(Geometry("path", points, mark.get("id"), index, error_axis=d))
             elif kind == "rule":
                 result.append(Geometry(mark["orientation"], ((x, y),), mark.get("id")))
             else:  # text anchors

@@ -38,7 +38,7 @@ def _rows(options, fields, unit, cache):
         yield table, cols, n, values
 
 
-def check_stats(record):
+def check_stats(record, *, rel_tol=1e-12):
     values = record["values"]
     n = record["n"]
     roles = record.keys() & {"sd", "sem"}
@@ -59,7 +59,7 @@ def check_stats(record):
         ("mean", mean(values)),
         (spread, stdev(values) / (sqrt(n) if spread == "sem" else 1)),
     ):
-        if not isclose(record[role], actual, rel_tol=1e-12, abs_tol=1e-14):
+        if not isclose(record[role], actual, rel_tol=rel_tol, abs_tol=1e-14):
             raise ValueError(
                 f"{record['sample_id']} {role} does not match the full precision replicates. Expected {actual}, found {record[role]}."
             )
@@ -81,7 +81,7 @@ def check_box(record, summary):
         raise ValueError("External box differs from the bound specimens.")
 
 
-def join(binding, cache):
+def join(binding, cache, *, rel_tol=1e-12):
     only_keys(binding, {"summary", "replicates", "quantity", "unit", "n", "order", "boxes"})
     unit = canonical_unit(binding["unit"])
     summary, replicates = binding["summary"], binding["replicates"]
@@ -141,7 +141,7 @@ def join(binding, cache):
     if not groups:
         raise ValueError("Empty statistics binding.")
     for group in groups.values():
-        check_stats(group)
+        check_stats(group, rel_tol=rel_tol)
     sequence = [r["sample_id"] for r in groups.values()]
     if "order" in binding and binding["order"] not in (sequence, list(dict.fromkeys(sequence))):
         raise ValueError("Summary group order differs from the sample contract.")

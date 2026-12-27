@@ -1,6 +1,7 @@
 """Translate layer shorthand once. Only bindings, views and grid declarations leave this module."""
 
 from copy import deepcopy
+from . import intervals
 from .prepare import only_keys
 from sciplot_core.plot_grammar.continuous import COLOR_OPTIONS, SIZE_OPTIONS
 
@@ -101,7 +102,7 @@ def desugar_composite(req):
                 "style",
             },
             "band": {"low", "high"},
-            "errorbar": {"low", "high"},
+            "errorbar": {"low", "high", *intervals.CHANNELS, *intervals.DEFINITIONS},
         }
         if kind not in {*extra, "scatter", "fit", "bar"}:
             raise ValueError(f"Unknown layer type: {kind}")
@@ -133,7 +134,12 @@ def desugar_composite(req):
             mapping.update(y=item["low"], upper=item["high"])
         if not set(channels) <= mapping.keys():
             raise ValueError(f"Bind {channels} directly.")
-        if kind in ("errorbar", "band"):
+        if kind == "errorbar":
+            raw.update({k: item[k] for k in intervals.DEFINITIONS & item.keys()})
+            mapping.update({k: item[k] for k in intervals.CHANNELS & item.keys()})
+        if kind == "band" or kind == "errorbar" and item.keys() & {"low", "high"}:
+            if mapping.keys() & {"y_low", "y_high", "y_err"}:
+                raise ValueError("Declare the Y interval once.")
             if not {"low", "high"} <= item.keys():
                 raise ValueError("Specify low and high columns.")
             mapping.update(y_low=item["low"], y_high=item["high"])

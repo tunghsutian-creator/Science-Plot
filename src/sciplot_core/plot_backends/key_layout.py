@@ -148,7 +148,7 @@ class Ink(Clearance):
                     ]
                     if kind == "errorbar":
                         half = style["cap_width_pt"] * PT_MM / 2
-                        if "x_low" in data:
+                        if part.error_axis == "x":
                             obstacles.extend((a, b - half, a, b + half, radius) for a, b in points)
                         else:
                             obstacles.extend((a - half, b, a + half, b, radius) for a, b in points)

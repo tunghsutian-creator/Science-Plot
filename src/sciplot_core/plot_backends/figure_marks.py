@@ -331,7 +331,7 @@ def mark_geometry(
             (x, y), (u, v) = item.points
             result.append({"xPos": [x], "yPos": [y], "xPos2": [u], "yPos2": [v]})
             panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
-            vertical = "x_low" in data
+            vertical = item.error_axis == "x"
             endpoints = [(fraction(a, x_scale), fraction(b, y_scale)) for a, b in item.points]
             if vertical:
                 endpoints = [(b, a) for a, b in endpoints]
@@ -584,6 +584,15 @@ def mark_nodes(
                 "role": "annotation" if kind == "text" else "mark",
             }
         )
+    if kind == "errorbar" and {"x_low", "y_low"} <= layer["mappings"].keys():
+        # Each complete observation consists of X then Y, one shaft and two caps per axis.
+        for i, node in enumerate(nodes):
+            row, stroke = divmod(i, 6)
+            node.update(
+                error_axis="xy"[stroke // 3],
+                error_row=row,
+                error_stroke=("shaft", "low", "high")[stroke % 3],
+            )
     if (
         layer["role"] == "geometry"
         and kind in ("polygon", "line", "segment")

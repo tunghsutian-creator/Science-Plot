@@ -208,17 +208,38 @@ def bindings(fig, key, data):
     rows = {r["sample_id"]: r for r in data["summaries"]}
     result = []
     for src in fig["sources"]:
-        if lineage.table_key(src) != key or src.get("statistic_role") == "replicates":
+        role = src.get("statistic_role", "")
+        if lineage.table_key(src) != key or role in ("replicates", "x_replicates", "y_replicates"):
             continue
         dataset = src["dataset_id"]
-        cols = fig["datasets"][dataset]["columns"]
-        if (
-            src["y_quantity"].casefold() != data["quantity"].casefold()
-            or canonical_unit(data["unit"]) != cols["y"]["unit"]
-        ):
-            raise ValueError(
-                f"{key}: derivation quantity or unit does not match {src['y_quantity']} ({cols['y']['unit']})."
-            )
+        axis = {}
+        if role in ("x_summary", "y_summary"):
+            d = role[0]
+            group = src["statistic_id"]
+            dimension = fig["statistics"][group]["dimensions"][d]
+            # One schema-v1 manifest certifies one physical quantity. A wide
+            # summary may also carry a second, separately verified property.
+            if (
+                dimension["quantity"].casefold() != data["quantity"].casefold()
+                or canonical_unit(data["unit"]) != dimension["unit"]
+            ):
+                continue
+            dataset = group + ":x_summary"
+            combined = fig["datasets"][dataset]["columns"]
+            cols = {
+                "x": combined["x"],
+                **{"y" + suffix: combined[d + suffix] for suffix in ("", "_low", "_high")},
+            }
+            axis = {"channel": d}
+        else:
+            cols = fig["datasets"][dataset]["columns"]
+            if (
+                src["y_quantity"].casefold() != data["quantity"].casefold()
+                or canonical_unit(data["unit"]) != cols["y"]["unit"]
+            ):
+                raise ValueError(
+                    f"{key}: derivation quantity or unit does not match {src['y_quantity']} ({cols['y']['unit']})."
+                )
         for i, (category, sid, _) in enumerate(samples.identities(src)):
             if sid not in verified:
                 raise ValueError(f"{key}: no derivation summary for {sid}.")
@@ -228,6 +249,8 @@ def bindings(fig, key, data):
                 or src.get("statistics", {}).get(category)
                 or src.get("mean_evidence")
             )
+            if axis:
+                record = record["dimensions"][axis["channel"]]
             if record:
                 values = record["values"]
                 if len(values) != len(fact["values"]):
@@ -267,6 +290,7 @@ def bindings(fig, key, data):
             result.append(
                 dict(
                     dataset_id=dataset,
+                    **axis,
                     sample_id=sid,
                     error_definition=definition,
                     x=cols["x"]["values"][i],

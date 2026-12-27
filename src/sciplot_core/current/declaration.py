@@ -192,6 +192,7 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
 def bind_declaration(fig, definition=None):
     """Materialize validated rule defaults and measurement policies, never source files."""
     from .view_graph import binding_key
+    from .intervals import ROLES
 
     spec = fig["spec"]
     initial = definition or fig.get("declaration", {})
@@ -204,8 +205,8 @@ def bind_declaration(fig, definition=None):
                 inputs["replicates"]["table"] = source["paper_table"]
             else:
                 inputs["replicates"]["source"] = source.get("relative_path", source["file"])
-        elif "summary" in inputs:
-            for role in ("summary", "replicates"):
+        elif "summary" in inputs or "x_summary" in inputs:
+            for role in ROLES if "x_summary" in inputs else ("summary", "replicates"):
                 src = next(
                     s
                     for s in fig["sources"]
@@ -222,7 +223,7 @@ def bind_declaration(fig, definition=None):
         else:
             inputs["source"] = source.get("relative_path", source["file"])
         for key in ("sample_id", "specimen_id"):
-            if key in source and "summary" not in inputs:
+            if key in source and "summary" not in inputs and "x_summary" not in inputs:
                 inputs[key] = source[key]
         bindings[k] = inputs
     views = []

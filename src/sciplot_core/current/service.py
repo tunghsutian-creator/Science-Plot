@@ -388,7 +388,9 @@ def replace_series(fig, doc, options, cache):
             new.setdefault("sample_id", old["sample_id"])
         if new.get("sample_id") != old.get("sample_id"):
             raise ValueError("Preserve the project sample_id.")
-        if set(layer["mappings"]) != set(data[new["dataset_id"]]["columns"]):
+        if set(fig["datasets"][old["dataset_id"]]["columns"]) != set(
+            data[new["dataset_id"]]["columns"]
+        ):
             raise ValueError("Supply the original channels including their intervals.")
         if ("boxes" in old) != ("boxes" in new):
             raise ValueError("Keep the same measurement representation.")

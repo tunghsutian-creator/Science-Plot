@@ -4,6 +4,7 @@ from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .tables import snapshot, index_for, number, sample_value
+from . import intervals
 from .prepare import only_keys, _metadata
 from .statistical_binding import source
 from .panel import set_presentation
@@ -42,6 +43,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "x_unit",
             "y_unit",
             "z_unit",
+            *intervals.DEFINITIONS,
         },
     )
     table = snapshot(raw["source"], raw.get("sheet"), cache)
@@ -93,8 +95,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "c",
             "z",
             "upper",
-            "y_low",
-            "y_high",
+            *intervals.CHANNELS,
         },
     )
     start, sample_row, unit_row = _metadata(table, indices, raw)
@@ -141,6 +142,7 @@ def bind(key, raw, mapping, cache, slots=None):
                 for i, row in enumerate(table.rows[start:], start)
             ]
         columns[role] = dict(label=name, unit=unit, values=values)
+    definitions = intervals.bind(columns, raw)
     rows = list(range(start, len(table.rows)))
     if not rows:
         raise ValueError("Missing vertex rows.")
@@ -164,6 +166,7 @@ def bind(key, raw, mapping, cache, slots=None):
         src.update(raw_heat_flow(table, raw["raw_y"], start, columns, indices, quantity))
     if slots is not None:
         src["categories"] = slots
+    src.update(definitions)
     src["dictionaries"] = labels
     src["space"] = raw.get("space", "data")
     if src["space"] not in ("layout", "data"):
@@ -224,13 +227,10 @@ def marks(entry, src, columns, contract):
 
             only_keys(mark, {"type", "boxes"} if kind == "box" else {"type"})
             if kind in {"band", "errorbar"}:
-                if not {"y_low", "y_high"} <= columns.keys() or any(
-                    not lo <= v <= hi
-                    for lo, v, hi in zip(
-                        *(columns[k]["values"] for k in ("y_low", "y", "y_high")), strict=True
+                if not columns.keys() & {"y_low", "x_low"} or "x_low" in columns and kind == "band":
+                    raise ValueError(
+                        "Specify absolute intervals or nonnegative half-widths for error bars."
                     )
-                ):
-                    raise ValueError("Intervals must enclose the observations.")
                 result.append(
                     dict(type=kind, style=dict(border_width_pt=0) if kind == "band" else {})
                 )
@@ -276,6 +276,10 @@ def marks(entry, src, columns, contract):
         result.append(mark)
     if not result:
         raise ValueError("Supply at least one mark.")
+    if "x_low" in columns:
+        if not any(m["type"] == "point" for m in result):
+            result.append(dict(type="point", style={}))
+        result.sort(key=lambda m: m["type"] == "point")
     return result
 
 
@@ -376,7 +380,11 @@ def component(options, bindings, contract, cache):
                 x_scale="scale:x",
                 y_scale="scale:y",
                 mapping_semantics={a: v["quantity"] for a, v in coords.items()},
-                mappings={a: a for a in cols if a not in {"text", "reference", "c", "upper", "z"}},
+                mappings={
+                    a: a
+                    for a in cols
+                    if a not in {"text", "reference", "c", "upper", "z", "x_err", "y_err"}
+                },
                 marks=marks(entry, src, cols, contract),
                 style={},
                 z_order=entry.get("z_order", len(layers)),

@@ -77,7 +77,19 @@ def panel_entries(fig):
             )
             if link:
                 binding["link"] = link
-            if record:
+            if "dimensions" in record:
+                binding.update(
+                    dimensions={
+                        d: dict(
+                            quantity=r["quantity"],
+                            unit=r["unit"],
+                            replicates=r["n"],
+                            statistic="mean ± SEM" if "sem" in r else "mean ± sample SD",
+                        )
+                        for d, r in record["dimensions"].items()
+                    }
+                )
+            elif record:
                 binding.update(
                     replicates=len(record["values"]),
                     statistic="mean ± SEM"

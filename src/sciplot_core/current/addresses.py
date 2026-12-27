@@ -24,6 +24,8 @@ def decorations(view):
 
 def layer_key(layer, source, declared, siblings, dataset):
     binding = layer["binding_id"]
+    if source.get("statistic_role") == "x_summary":
+        return "cross-" + slug(source["sample_id"]) + "-" + slug(source["statistic_id"])
     if "statistic_role" in source:
         name = "bars" if source["statistic_role"] == "summary" else "points"
         suffix = "-" + slug(source["condition"]) if "condition" in source else ""

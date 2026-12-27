@@ -171,6 +171,9 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
                 profile = "bar"
             elif "boxplot" in marks:
                 profile = "box"
+            elif any({"x_low", "y_low"} <= s["mappings"].keys() for s in layers):
+                # Both numeric coordinates use measured limits and physical cap clearance.
+                profile = "curve"
             elif "errorbar" in marks or any(s.get("connected") for s in layers):
                 profile = "category"
             elif scale.get("quantity") == "offset_heat_flow":

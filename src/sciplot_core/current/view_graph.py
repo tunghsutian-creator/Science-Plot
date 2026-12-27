@@ -16,6 +16,7 @@ from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITI
 from . import themes, addresses
 from .panel import set_size, set_presentation
 from .prepare import only_keys, archive_script, COLUMNS
+from . import intervals
 from .statistical_binding import statistical_view, check_box, check_stats
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
@@ -162,6 +163,13 @@ def _component(options, bindings, profiles, doc, cache, contract):
         from .raincloud import component
 
         return component(options, bindings, profiles, contract, cache)
+    if any(set(intervals.ROLES) & bindings[k].keys() for k in keys):
+        from .bivariate import component
+
+        if len(keys) != 1 or options.get("rule_id") != "ordinary_xy":
+            raise ValueError("Use one joint statistics binding in an ordinary_xy view.")
+        key = keys[0]
+        return component(key, bindings[key], options, contract, cache, profiles)
     if any("summary" in bindings[k] for k in keys):
         if len(keys) != 1 or options.get("rule_id") != "categorical":
             raise ValueError("Declare a categorical view for each statistical binding.")
@@ -426,7 +434,7 @@ def resolve_tables(bindings, doc, cache):
     resolved = deepcopy(bindings)
     names = {}
     for key, raw in resolved.items():
-        for role in [k for k in ("summary", "replicates") if k in raw] or [None]:
+        for role in [k for k in ("summary", "replicates", *intervals.ROLES) if k in raw] or [None]:
             options = raw[role] if role else raw
             if "table" not in options:
                 continue
@@ -546,6 +554,8 @@ def bind_views(req, doc, cache):
     for raw in req["views"]:
         item = dict(raw)
         if "layers" in item:
+            for entry in item["layers"]:
+                intervals.definitions(entry, bindings.get(entry["binding_id"], {}))
             encoded[item["id"]] = continuous.extract(item, bindings)
         declared[item["id"]] = {
             entry["binding_id"]: _id(entry.pop("id"))
@@ -1051,7 +1061,13 @@ def validate_graph(fig):
     layers = {}
     sources = {}
     records = fig["statistics"]
+    owners = {s["dataset_id"]: s for s in fig["sources"]}
     for group, r in records.items():
+        if "dimensions" in r:
+            from .bivariate import validate
+
+            validate(fig, group, r, owners)
+            continue
         check_stats(r)
         for role in ("summary", "replicates"):
             columns = fig["datasets"][group + ":" + role]["columns"]
@@ -1112,6 +1128,11 @@ def validate_graph(fig):
                 style.update(mark.get("color_overrides", {}))
                 if any(mark["style"].get(k) != v for k, v in style.items()):
                     raise ValueError(f"Sample {sid} color differs from its figure contract.")
+    for source in list(sources.values()):
+        if source.get("statistic_role") == "x_summary":
+            for role in intervals.ROLES[1:]:
+                name = source["statistic_id"] + ":" + role
+                sources[name] = owners[name]
     if {binding_key(key) for key in sources} != fig["bindings"].keys():
         raise ValueError("Each declared binding must have an input source.")
     if sources.keys() != fig["datasets"].keys():
@@ -1241,7 +1262,13 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 raise ValueError("Supply columns or mappings once.")
             patch = dict(patch)
             patch["columns"] = patch.pop("mappings")
-        if "replicates" in raw:
+        if "x_summary" in raw:
+            only_keys(patch, set(intervals.ROLES))
+            for role in intervals.ROLES:
+                if "source" not in patch.get(role, {}):
+                    raise ValueError("Rebind both summary/replicate pairs together.")
+                raw[role].update(patch[role])
+        elif "replicates" in raw:
             only_keys(
                 patch,
                 {"summary", "replicates", "boxes"} if "summary" in raw else {"replicates", "boxes"},

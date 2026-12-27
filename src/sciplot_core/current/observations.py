@@ -133,6 +133,8 @@ def channels(data, src):
     positions = data.get("provenance", {}).get("sources", [{}])[0].get("column_indices", {})
     # Textual flow records keep their input order, including their measured weight.
     order = () if src.get("dictionaries") else ("x", "y", "c", "z", "y_low", "y_high")
+    if "x_low" in cols:
+        order = ("x", "x_low", "x_high", "x_err", "y", "y_low", "y_high", "y_err")
     keys = sorted(cols, key=lambda k: (positions.get(k, float("inf")), k))
     result = {}
     for key in dict.fromkeys((*order, *keys)):
@@ -160,7 +162,7 @@ def channels(data, src):
 def is_observation(fig, src):
     if (
         "media" in src
-        or src.get("statistic_role") == "summary"
+        or src.get("statistic_role") in ("summary", "x_summary", "y_summary")
         or src.get("series_role") in ("fit", "fit_component", "baseline", "reference", "literature")
     ):
         return False
@@ -246,6 +248,26 @@ def _headings(fig, view, layer, src, cols):
         labels["y"] = quantity[0] + " (1)"
     if src.get("y_quantity") in ("heat_flow", "offset_heat_flow"):
         labels["y"] = "Heat flow" + unit_suffix(cols["y"]["unit"])
+    if "x_low" in cols:
+        for d in "xy":
+            title = labels[d]
+            if d + "_low" not in cols:
+                continue
+            prefix = d.upper()
+            defn = src.get(d + "_error_definition")
+            labels[d] = (
+                f"{prefix} {'Mean' if defn in ('SD', 'SEM', 'min_max') else 'Center'} · {title}"
+            )
+            for suffix in ("low", "high", "err"):
+                key = d + "_" + suffix
+                if key in labels:
+                    label = (
+                        (defn if defn in ("SD", "SEM") else "Half-width")
+                        if suffix == "err"
+                        else suffix.title()
+                    )
+                    labels[key] = f"{prefix} {label} · {title}"
+        return labels
     for key, prefix in (("y_low", "Lower"), ("y_high", "Upper")):
         if key in labels:
             labels[key] = prefix + " · " + labels["y"]
@@ -519,6 +541,23 @@ def trace_graph_rows(fig):
     yield headers + extras
     seen = set()
     covered = covered_observations(fig, fig["datasets"])
+    for src in fig["sources"]:
+        if src.get("statistic_role") not in ("x_replicates", "y_replicates"):
+            continue
+        dim = src["statistic_role"][0]
+        r = fig["statistics"][src["statistic_id"]]["dimensions"][dim]
+        for specimen, value in zip(r["specimens"], r["values"], strict=True):
+            xy = [r["unit"], value, None, None] if dim == "x" else [None, None, r["unit"], value]
+            yield [
+                src["binding_id"].split(":")[0],
+                r["sample_id"],
+                specimen,
+                r.get("condition"),
+                r.get("component"),
+                r["quantity"],
+                *xy,
+                *[None] * (4 + len(extras)),
+            ]
     for _, src in unique_bindings(fig):
         if src["dataset_id"] in covered or not is_observation(fig, src):
             continue

@@ -197,6 +197,7 @@ def audit_panel(fig, title, links):
     evidence(fig, audit)
     marks = reporting_marks(fig)
     groups = defaultdict(dict)
+    shared = {}
     traces = defaultdict(set)
     trace_units = []
     sample_units = []
@@ -230,6 +231,19 @@ def audit_panel(fig, title, links):
                 "Confirm interval definition and supply replicate or derivation evidence."
             )
         if fact["n"] is not None:
+            if src.get("statistic_role") == "x_summary":
+                from sciplot_core.current.bivariate import paired
+
+                if paired(fig, src["statistic_id"]):
+                    shared.setdefault(fact["dataset_id"], {})[fact["channel"]] = (
+                        quantity,
+                        center,
+                        phrase,
+                        label,
+                        fact["n"],
+                    )
+                    continue
+                quantity = fact["channel"].upper() + " · " + quantity
             if not definition and (
                 src.get("statistic_role") == "summary"
                 or src.get("statistics")
@@ -242,6 +256,8 @@ def audit_panel(fig, title, links):
             group[label] = fact["n"]
             continue
         if definition:
+            if "x_low" in fig["datasets"][fact["dataset_id"]]["columns"]:
+                center = quantity + " — " + center
             audit.centers.append(center)
         kinds = marks[fact["target"]]
         if (
@@ -261,10 +277,16 @@ def audit_panel(fig, title, links):
             samples[label].add(fact["dataset_id"])
         else:
             unknown.add(quantity)
+    for pair in shared.values():
+        (qx, cx, px, label, n), (qy, cy, py, _, _) = pair.values()
+        quantity = qx + " and " + qy + " (same specimens)"
+        center = cx if cx == cy else f"{qx} — {cx} · {qy} — {cy}"
+        phrase = px if px == py else f"{px} for {qx} and {py} for {qy}"
+        groups[quantity, center, phrase][label] = n
     mixed = len(groups) + bool(traces) + bool(samples) + bool(unknown) > 1
     for (quantity, center, phrase), group in groups.items():
         count = sizes(group)
-        prefix = quantity + " — " if mixed else ""
+        prefix = quantity + " — " if mixed or shared else ""
         audit.counts.append(prefix + count)
         audit.sizes.extend(group.values())
         audit.centers.append(prefix + center)

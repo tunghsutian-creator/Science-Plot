@@ -231,8 +231,13 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None):
                 if name in paths and name in doc.get("paper", {}).get("tables", {}):
                     config = body.setdefault("paper", config)
                     config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
+            from sciplot_core.current.intervals import ROLES
+
             for binding in figure_req.get("bindings", {}).values():
-                for entry in [binding, binding.get("summary", {}), binding.get("replicates", {})]:
+                for entry in [
+                    binding,
+                    *(binding[k] for k in ("summary", "replicates", *ROLES) if k in binding),
+                ]:
                     name = entry.get("table")
                     if name in paths and name in doc.get("paper", {}).get("tables", {}):
                         config = body.setdefault("paper", config)

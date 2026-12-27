@@ -129,6 +129,13 @@ def groups(ir, names):
                 owner = guides[target].get("view_id", owner)
         elif node["type"] == "graph":
             name = "frame"
+        if "error_axis" in node:
+            axis, row, stroke = node["error_axis"], node["error_row"], node["error_stroke"]
+            part = (
+                key,
+                f"{axis}-error-{row}-{stroke}",
+                {"data-error-axis": axis, "data-row": str(row), "data-stroke": stroke},
+            )
         if key in detail:
             attrs = {
                 "data-" + k: str(node[k + "_id"]) for k in ("group", "ring") if k + "_id" in node

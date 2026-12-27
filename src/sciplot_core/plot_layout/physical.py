@@ -151,7 +151,7 @@ def projection(spec, properties, *, view, plot_size=None):
                         ink,
                         (
                             style.get("cap_width_pt", value("errorbar.adapter_cap_width_pt")) / 2
-                            if dim == "x"
+                            if ("y_low" if dim == "x" else "x_low") in layer["mappings"]
                             else 0
                         )
                         + style.get("line_width_pt", value("errorbar.line_width_pt")) / 2,

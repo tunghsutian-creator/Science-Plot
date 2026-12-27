@@ -68,7 +68,17 @@ def slots(fig):
                 name = catalog()["rules"].get(meta["rule_id"], {}).get("z", "scalar")
                 q["z"] = quantity(name, columns["z"]["unit"])
             slot = dict(rule_id=meta["rule_id"], quantities=q)
-            if "summary" in info:
+            if "x_summary" in info:
+                from sciplot_core.current.intervals import ROLES
+
+                slot.update(
+                    roles=list(ROLES),
+                    statistics={
+                        k: sorted(set(info[k]) - {"source", "table", "sha256", "sheet"})
+                        for k in ROLES
+                    },
+                )
+            elif "summary" in info:
                 slot.update(
                     roles=["summary", "replicates"],
                     statistics={

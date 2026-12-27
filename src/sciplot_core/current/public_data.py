@@ -84,8 +84,50 @@ def _comparisons(fig, view):
     return workbook.Block("Comparison", [("Comparison", fields)])
 
 
+def _crosses(fig):
+    """Export each measured group once, even when enlarged in several views."""
+    from .view_graph import binding_key
+    from sciplot_core.rendering_contract.quantities import unit_suffix
+
+    by_binding = defaultdict(list)
+    for src in fig.get("sources", ()):
+        if src.get("statistic_role") == "x_summary":
+            by_binding[binding_key(src["binding_id"])].append(src)
+    for group in by_binding.values():
+        summary = defaultdict(list)
+        trials = {d: defaultdict(list) for d in "xy"}
+        for src in group:
+            dims = fig["statistics"][src["statistic_id"]]["dimensions"]
+            cols = fig["datasets"][src["dataset_id"]]["columns"]
+            identity = {"Sample": src["sample_id"]}
+            for k in ("condition", "component"):
+                if k in dims["x"]:
+                    identity[k.title()] = dims["x"][k]
+            for k, v in identity.items():
+                summary[k].append(v)
+            for d, r in dims.items():
+                a = d.upper()
+                q = r["quantity"] + unit_suffix(r["unit"])
+                for field in ("mean", "low", "high", "sd" if "sd" in r else "sem"):
+                    label = field.upper() if field in ("sd", "sem") else field.title()
+                    summary[f"{a} {label} · {q}"].append(r[field])
+                summary[a + " n"].append(r["n"])
+                for k, v in identity.items():
+                    trials[d][k].extend([v] * r["n"])
+                trials[d]["Specimen ID"].extend(r["specimens"])
+                trials[d][q].extend(r["values"])
+            for k in ("color", "size"):
+                if k in cols:
+                    summary[cols[k]["label"]].extend(cols[k]["values"])
+        yield workbook.Block("Summary", [("Measurements", list(summary.items()))])
+        for d, fields in trials.items():
+            yield workbook.Block(
+                d.upper() + " observations", [("Independent specimens", list(fields.items()))]
+            )
+
+
 def blocks(fig):
-    result = []
+    result = list(_crosses(fig))
     for index, (view, items) in enumerate(observations.views(fig), 1):
         if any(
             "condition_name" in layer or "y_end" in layer["mappings"].values()
