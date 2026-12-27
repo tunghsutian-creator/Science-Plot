@@ -143,6 +143,20 @@ def blocks(fig):
         role = "Main" if index == 1 else f"View {index}"
         if view.get("placement", {}).get("parent_view"):
             role = "Inset"
+        if key := view.get("coordinate", {}).get("surface_binding"):
+            derived = "derived" in fig["bindings"][key]["input"]
+            for kind in ("grid", "series"):
+                groups = []
+                title = "Measured samples"
+                for role_name, name, fields in items:
+                    if kind != role_name:
+                        continue
+                    if kind == "grid":
+                        title = "Bound grid" if not derived else "Externally derived grid"
+                    groups.append((title if kind == "grid" else name, list(fields.items())))
+                if groups:
+                    result.append(workbook.Block(f"{role}: {title}", groups))
+            continue
         for quantity, group in groupby(items, _quantity):
             if quantity:
                 # One column per sample, under a shared quantity.

@@ -132,6 +132,10 @@ def domains(coord, datasets):
                 for xs in groups.values()
             ):
                 raise ValueError("Each spectrum needs two or more ordered X observations.")
+    if "surface_binding" in coord:
+        from .surface import field
+
+        field(coord, {ds["id"]: ds for ds in datasets})
     return result
 
 

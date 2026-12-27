@@ -354,7 +354,8 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                 code = next((item.get(k) for k in ("fill", "stroke") if item.get(k) in inks), None)
                 if code:
                     address, mark, part, ink = inks[code]
-                    guide = part in ("xy", "xz", "yz") or part.startswith("drop-")
+                    part, _, level = part.partition(":")
+                    guide = part in ("xy", "xz", "yz", "floor-contour") or part.startswith("drop-")
                     group = ("guides-" if guide else "series-") + address.split(":")[-1]
                     for k in ("fill", "stroke"):
                         if item.get(k) == code:
@@ -362,7 +363,11 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                     subgroup = (
                         mark,
                         part,
-                        {"data-role": "guide" if guide else "data", "data-kind": part},
+                        {
+                            "data-role": "guide" if guide else "data",
+                            "data-kind": part,
+                            **({"data-level": level} if level else {}),
+                        },
                     )
                     target = None
             if group == "paper" and item.get("stroke") == "none":

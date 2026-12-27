@@ -493,7 +493,8 @@ def views(fig):
         )
         covered = covered_observations(fig, layers)
         for src, layer in pairs:
-            if src["dataset_id"] in covered or not is_observation(fig, src):
+            surface = view.get("coordinate", {}).get("surface_binding") == src["dataset_id"]
+            if src["dataset_id"] in covered or (not surface and not is_observation(fig, src)):
                 continue
             if graph:
                 ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]
@@ -502,7 +503,7 @@ def views(fig):
                     continue
                 seen.add(identity)
             for kind, label, fields in _data(fig, view, layer, src, distributions):
-                parts.append((src, kind, label, fields))
+                parts.append((src, "grid" if surface else kind, label, fields))
         if parts:
             yield view, _combine(fig, parts)
 
@@ -577,7 +578,10 @@ def trace_graph_rows(fig):
         )
         ref = ds["provenance"]["sources"][0]
         origin = origin_key(src, ref)
-        for index, row in enumerate(ref["rows"]):
+        cells = ref["rows"]
+        if cols := src.get("matrix_columns"):
+            cells = [(r, c) for r in cells for c in cols]
+        for index, row in enumerate(cells):
             ident = (origin, row)
             if ident in seen:
                 continue

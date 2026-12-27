@@ -28,7 +28,11 @@ def columns(view, datasets, channel):
         elif channel == "color" and "parameter" in layer["mappings"]:
             yield datasets[layer["dataset_id"]]["columns"][layer["mappings"]["parameter"]]
         elif channel in layer["mappings"]:
-            yield datasets[layer["dataset_id"]]["columns"][layer["mappings"][channel]]
+            column = datasets[layer["dataset_id"]]["columns"][layer["mappings"][channel]]
+            coord = view.get("coordinate", {})
+            if channel == "color" and coord.get("surface_binding") == layer["dataset_id"]:
+                column = dict(column, label=coord["axes"]["z"]["label"])
+            yield column
 
 
 def values(view, datasets, channel):

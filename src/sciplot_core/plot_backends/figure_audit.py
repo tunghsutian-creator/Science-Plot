@@ -97,6 +97,11 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
         for mid, grid in grids.items()
         for name, data, coords in native_tiles(mid, grid)
     }
+    if any("surface_binding" in v.get("coordinate", {}) for v in ir["views"]):
+        from .surface import tables
+
+        for name, data, coords, unit in tables(ir):
+            expected_grids[name] = (data, coords, unit)
     if set(loaded.data) != set(arrays) | expected_grids.keys():
         raise ValueError("Managed Figure has undeclared or missing native datasets.")
     for name in arrays:

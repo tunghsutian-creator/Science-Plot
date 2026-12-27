@@ -12,7 +12,7 @@ from sciplot_core.plot_grammar.authoring import (
     view_legend,
 )
 from sciplot_core.plot_grammar.domain_values import numeric_axis
-from sciplot_core.plot_grammar.scalar_grids import scalar_grid_edges
+from sciplot_core.plot_grammar.scalar_grids import grid_values, scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
 
 from . import project
@@ -105,18 +105,6 @@ def grid_extent(grid, cols, role, *, profiles):
         raise ValueError("Each sample profile requires at least two positions.")
     edges = [scalar_grid_edges(sorted(xs)) for xs in rows.values()]
     return min(a for a, _ in edges), max(b for _, b in edges)
-
-
-def grid_values(cols, *, profiles=False, sparse=False):
-    xs, ys = (cols[r]["values"] for r in ("x", "y"))
-    gx, gy = sorted(set(xs)), sorted(set(ys))
-    if (
-        min(len(gx), len(gy)) < 2
-        or (not profiles and not sparse and len(gx) * len(gy) != len(xs))
-        or len(set(zip(xs, ys, strict=True))) != len(xs)
-    ):
-        raise ValueError("Provide exactly one value per grid coordinate, at least 2 by 2.")
-    return {"x_values": gx, "y_values": gy}
 
 
 def marks(identifier, options, kind, columns, grid, *, contract, slots=None, position=1):

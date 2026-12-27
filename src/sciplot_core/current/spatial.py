@@ -9,9 +9,12 @@ RULES = {
     "line_3d": "line",
     "waterfall_3d": "line",
     "bar_3d": "point",
+    "surface_3d": "surface_3d",
 }
 SOLID_OPTIONS = {"waterfall_curtain", "fill_opacity", "color_by", "z_base", "bar_3d"}
+SURFACE_OPTIONS = {"mesh_width_pt", "floor_contour", "drop_lines"}
 SOURCE = {
+    "matrix",
     "source",
     "sheet",
     "table",
@@ -49,7 +52,15 @@ def normalize(req):
         coord = view.setdefault("coordinate", {"kind": "cartesian_3d"})
         if not isinstance(coord, dict) or coord.get("kind") != "cartesian_3d":
             raise ValueError("3D marks require cartesian_3d coordinates.")
-        for key in ("camera", "box_aspect", "wall_projections", "limits", "axes", *SOLID_OPTIONS):
+        for key in (
+            "camera",
+            "box_aspect",
+            "wall_projections",
+            "limits",
+            "axes",
+            *SOLID_OPTIONS,
+            *SURFACE_OPTIONS,
+        ):
             if key in view:
                 if key in coord:
                     raise ValueError(f"Declare {key} once.")
@@ -91,6 +102,17 @@ def normalize(req):
                         layer["style"] = item.pop("style")
                     bindings[key] = item
                     layers.append(layer)
+        if "points" in view:
+            points = dict(view.pop("points"))
+            key = points.pop("binding_id", view["id"] + "_samples")
+            if key in bindings:
+                raise ValueError("Use a distinct sample binding.")
+            overlay = dict(binding_id=key, marks="point")
+            for opt in ("drop_lines", "style"):
+                if opt in points:
+                    overlay[opt] = points.pop(opt)
+            view["layers"].append(overlay)
+            bindings[key] = points
         for layer in view["layers"]:
             key = layer["binding_id"]
             raw = bindings[key]
@@ -100,7 +122,11 @@ def normalize(req):
                 raw["columns"] = {k: raw.pop(k) for k in list(raw) if k in CHANNELS}
             mapping = layer.get("mappings", raw.get("columns"))
             only_keys(mapping, CHANNELS)
-            if "y_value" in raw:
+            if "matrix" in raw:
+                from .surface import matrix_labels
+
+                matrix_labels(raw, coord, mapping)
+            elif "y_value" in raw:
                 if not coord.get("waterfall_curtain") or set(mapping) != {"x", "z"}:
                     raise ValueError("For a wide spectrum bind x, z and one y_value.")
                 axis = coord.get("axes", {}).get("y", coord.get("y", {}))
@@ -120,11 +146,20 @@ def normalize(req):
                 dict(type=k, style=style.copy()) if isinstance(k, str) else k
                 for k in (kinds if isinstance(kinds, list) else [kinds])
             ]
+            if "drop_lines" in layer:
+                layer["marks"][0]["drop_lines"] = layer.pop("drop_lines")
             for mark in layer["marks"]:
+                if mark["type"] == "surface_3d":
+                    if "surface_binding" in coord:
+                        raise ValueError("Use one rectangular surface per view.")
+                    coord["surface_binding"] = key
+                    mark["type"] = "point"
+                elif "matrix" in raw:
+                    raise ValueError("Matrix coordinates require surface_3d.")
                 if mark["type"] == "bar_3d":
                     coord["bar_3d"] = True
                     mark["type"] = "point"
-                for option in SOLID_OPTIONS & mark.keys():
+                for option in (SOLID_OPTIONS | SURFACE_OPTIONS) & mark.keys():
                     val = mark.pop(option)
                     if coord.setdefault(option, val) != val:
                         raise ValueError(f"Use one {option} per 3D view.")
@@ -133,6 +168,10 @@ def normalize(req):
                 for m in layer["marks"]
             ):
                 raise ValueError("Use 3D point or line marks.")
+        if "surface_binding" in coord or SURFACE_OPTIONS & coord.keys() or rule == "surface_3d":
+            from .surface import normalize_surface
+
+            normalize_surface(view, bindings)
         if SOLID_OPTIONS & coord.keys():
             from .spatial_factors import normalize_solid
 
@@ -143,7 +182,7 @@ def normalize(req):
 def spatial(view):
     return isinstance(view, dict) and (
         str(view.get("rule_id")) in RULES
-        or view.get("marks") in ("bar_3d", ["bar_3d"])
+        or view.get("marks") in ("bar_3d", ["bar_3d"], "surface_3d", ["surface_3d"])
         or (
             isinstance(view.get("coordinate"), dict)
             and view["coordinate"].get("kind") == "cartesian_3d"
@@ -164,6 +203,8 @@ def setup(coord, data):
             "limits",
             "wall_projections",
             *SOLID_OPTIONS,
+            *SURFACE_OPTIONS,
+            "surface_binding",
             *"xyz",
         },
     )
@@ -172,7 +213,7 @@ def setup(coord, data):
     only_keys(axes, set("xyz"))
     only_keys(limits, set("xyz"))
     for d in "xyz":
-        col = next(iter(data.values()))["columns"][d]
+        col = data[coord.get("surface_binding", next(iter(data)))]["columns"][d]
         axis = axes.setdefault(d, coord.pop(d, {}))
         only_keys(axis, {"quantity", "unit", "label", "scale", "direction", "limits", "categories"})
         name = axis.setdefault("quantity", header(col["label"])[0])

@@ -15,11 +15,16 @@ from sciplot_core.plot_grammar.continuous import color, diameter
 @contextmanager
 def registered():
     # Register only for this document. Do not alter subsequent 2D stylesheets.
+    from .surface import MeasuredSurface
+
+    previous = document.thefactory.regwidgets[MeasuredSurface.typename]
+    document.thefactory.register(MeasuredSurface)
     document.thefactory.register(SpatialPlotter)
     try:
         yield
     finally:
         del document.thefactory.regwidgets[SpatialPlotter.typename]
+        document.thefactory.register(previous)
 
 
 class SpatialPlotter(GenericPlotter3D):
@@ -43,6 +48,10 @@ class SpatialPlotter(GenericPlotter3D):
             base = axes[2].dataToLogicalCoords(np.array([spec["z_base"]]))[0]
             pens.solids(points, values, base)
             return root
+        if spec.get("drop_lines", "none") != "none":
+            from .surface import drops
+
+            drops(pens, points, values, axes, self.document.data[spec["grid"]], spec["drop_lines"])
         pens.series(points, values)
         for dim, wall, side in ((2, "xy", 0), (1, "xz", 1), (0, "yz", 0)):
             if walls.get(wall):
@@ -69,8 +78,10 @@ class Primitives:
             ink = self.inks.setdefault(key, f"#{len(self.inks) + 1:06x}")
         return tuple(int(ink[i : i + 2], 16) / 255 for i in (1, 3, 5))
 
-    def lines(self, a, b, ink, width, part, dash=False):
-        prop = threed.LineProp(*self.rgb(ink, part), width=width * self.factor, refl=0)
+    def lines(self, a, b, ink, width, part, dash=False, opacity=1):
+        prop = threed.LineProp(
+            *self.rgb(ink, part), width=width * self.factor, refl=0, trans=1 - opacity
+        )
         if dash:
             prop.setDashPattern(threed.ValVector(np.array([3.0, 3.0])))
         self.root.addObject(

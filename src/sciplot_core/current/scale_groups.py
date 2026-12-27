@@ -103,7 +103,20 @@ def _field(view):
 def _member(fig, target):
     spec = fig["spec"]
     v = next((v for v in spec["views"] if v["id"] == "view:" + target["view"]), None)
-    if v is None or "media" in v or "coordinate" in v:
+    # A 3D color group addresses a real scalar field. Its hidden 2D layout
+    # scales must never participate in an axis synchronization group.
+    if (
+        v is None
+        or "media" in v
+        or (
+            "coordinate" in v
+            and not (
+                v["coordinate"]["kind"] == "cartesian_3d"
+                and "continuous" in v
+                and "axis" not in target
+            )
+        )
+    ):
         raise ValueError(f"Unknown or non-Cartesian group target {target}.")
     if "axis" in target:
         dim = target["axis"]

@@ -18,6 +18,8 @@ def extract(item, bindings):
     opts = {}
     channels = set()
     coord = item.get("coordinate")
+    if isinstance(coord, dict) and "surface_binding" in coord:
+        channels.add("color")
     if isinstance(coord, dict) and coord.get("color_by") == (
         "y" if coord.get("waterfall_curtain") else "z"
     ):

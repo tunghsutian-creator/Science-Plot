@@ -27,6 +27,29 @@ def ticks(axis, limits):
     return list(zip(values, labels, strict=True))
 
 
+def title_positions(coord, cam, panel, size):
+    """Keep the two horizontal titles on their respective sides of the lower corner."""
+    from sciplot_core.plot_layout.decorations import text_width_mm
+
+    cell = panel["cell_mm"]
+    box = panel["plot_mm"]
+    positions = {}
+    for i, d in enumerate("xy"):
+        edge = list(cam.edge(i, box)[0])
+        edge[i] = 0.5
+        positions[d] = cam.screen(edge, box)[0]
+    left, right = sorted(positions, key=positions.get)
+    widths = [text_width_mm(coord["axes"][d]["label"], size) for d in (left, right)]
+    available = cell[2] - 4
+    scale = min(1, available / sum(widths))
+    a, b = (v * scale for v in widths)
+    mid = (positions[left] + positions[right]) / 2
+    gap = min(max(mid, cell[0] + a + 2), cell[0] + cell[2] - b - 2)
+    positions[left] = max(cell[0] + 1 + a / 2, min(positions[left], gap - a / 2 - 1))
+    positions[right] = min(cell[0] + cell[2] - 1 - b / 2, max(positions[right], gap + b / 2 + 1))
+    return positions
+
+
 def labels(ir, view, panel, cam, limits):
     from .figure_plan import page_label
 
@@ -36,6 +59,7 @@ def labels(ir, view, panel, cam, limits):
     box = panel["plot_mm"]
     style = dict(view["axes"][0]["style"], align_h="center", align_v="center")
     owner = view["id"]
+    bottom = title_positions(coord, cam, panel, style["font_size_pt"])
     for i, d in enumerate("xyz"):
         axis = coord["axes"][d]
         edge, nx, ny = cam.edge(i, box)
@@ -48,7 +72,7 @@ def labels(ir, view, panel, cam, limits):
             return x + nx * offset, y + ny * offset
 
         x, y = at(0.5)
-        pos = [box[0] - 10.7, y] if i == 2 else [x, box[1] + box[3] + 8.1]
+        pos = [box[0] - 10.7, y] if i == 2 else [bottom[d], box[1] + box[3] + 8.1]
         node = page_label(
             target,
             axis["label"],
@@ -222,6 +246,10 @@ def nodes(ir, view, panel):
             },
         )
     extra = solid(ir, view, limits)
+    if "surface_binding" in coord:
+        from .surface import geometry, settings as surface_settings
+
+        grid, _, levels = geometry(ir, view)
     for layer in view["layers"]:
         key = layer["dataset_id"]
         columns = {
@@ -242,12 +270,21 @@ def nodes(ir, view, panel):
                 bubble=view.get("bubble"),
                 **extra,
             )
+            native = "sciplot3d"
+            options = {}
+            if key == coord.get("surface_binding"):
+                native = "surface3d"
+                spec.update(levels=levels)
+                options = surface_settings(spec, coord, grid)
+            elif "surface_binding" in coord:
+                spec.update(drop_lines=coord["drop_lines"], grid=grid)
             yield dict(
-                type="sciplot3d",
+                type=native,
                 path=graph + "/" + native_name("mark", mark["id"]),
                 view_id=owner,
                 mark_id=mark["id"],
                 settings={
+                    **options,
                     "hide": not layer["visible"],
                     "geometry": json.dumps(
                         spec, sort_keys=True, separators=(",", ":"), allow_nan=False

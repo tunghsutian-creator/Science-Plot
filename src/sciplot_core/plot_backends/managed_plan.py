@@ -15,6 +15,11 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
         from sciplot_core.plot_backends.scalar_grid import bind_scalar_grids
 
         bind_scalar_grids(interface, ir)
+    if any("surface_binding" in v.get("coordinate", {}) for v in ir["views"]):
+        from .surface import tables
+
+        for name, data, coords, _ in tables(ir):
+            interface.SetData2D(name, data, **coords)
     palettes = {}
     for view in ir["views"]:
         if "continuous" in view:

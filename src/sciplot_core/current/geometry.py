@@ -45,6 +45,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "z_unit",
             "y_value",
             "factor_labels",
+            "matrix",
             *intervals.DEFINITIONS,
         },
     )
@@ -53,6 +54,10 @@ def bind(key, raw, mapping, cache, slots=None):
         from .project import Conflict
 
         raise Conflict(f"Source digest differs for {key}.")
+    if "matrix" in raw:
+        from .surface import bind_matrix
+
+        return bind_matrix(table, key, raw)
     alias = {
         "a": "x",
         "b": "y",
@@ -466,6 +471,16 @@ def component(options, bindings, contract, cache):
         if spatial:
             from .spatial import setup
 
+            if surface := coord.get("surface_binding"):
+                from .figure import grid_values
+
+                grid = data[surface]["columns"]
+                if any(v is None for col in grid.values() for v in col["values"]):
+                    raise ValueError("Supply complete finite surface measurements.")
+                grid_values(grid)
+                for layer in layers:
+                    if layer["dataset_id"] == surface:
+                        layer["mappings"]["color"] = "z"
             setup(coord, data)
             if (channel := coord.get("color_by")) == (
                 "y" if coord.get("waterfall_curtain") else "z"

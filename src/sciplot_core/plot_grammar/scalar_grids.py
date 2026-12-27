@@ -12,6 +12,18 @@ from sciplot_core.policy.visual_identity import published_palette
 COLORBAR_RIGHT_MARGIN_MM = 15.0
 
 
+def grid_values(cols, *, profiles=False, sparse=False):
+    xs, ys = (cols[r]["values"] for r in ("x", "y"))
+    gx, gy = sorted(set(xs)), sorted(set(ys))
+    if (
+        min(len(gx), len(gy)) < 2
+        or (not profiles and not sparse and len(gx) * len(gy) != len(xs))
+        or len(set(zip(xs, ys, strict=True))) != len(xs)
+    ):
+        raise ValueError("Provide exactly one value per grid coordinate, at least 2 by 2.")
+    return {"x_values": gx, "y_values": gy}
+
+
 def scalar_grid_edges(centres: list[float]) -> tuple[float, float]:
     """Outer edges use the same half-cell convention as the native dataset."""
     return centres[0] - 0.5 * (centres[1] - centres[0]), centres[-1] + 0.5 * (

@@ -24,6 +24,15 @@ def mark_mappings_match(layer: dict[str, Any], view=None) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
     if view and view.get("coordinate", {}).get("kind") == "cartesian_3d":
+        coord = view["coordinate"]
+        if grid := coord.get("surface_binding"):
+            if (
+                kinds != {"point"}
+                or len(layer["marks"]) != 1
+                or ("color" in channels) != (grid == layer["dataset_id"])
+                or layer["mappings"].get("color", "z") != "z"
+            ):
+                return False
         return (
             bool(kinds)
             and kinds <= {"line", "point"}

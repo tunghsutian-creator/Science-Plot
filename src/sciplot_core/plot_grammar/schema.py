@@ -306,6 +306,15 @@ def coordinate_schema():
                     box_aspect={"type": "array", "items": POSITIVE, "minItems": 3, "maxItems": 3},
                     axes=closed({d: spatial_axis for d in "xyz"}),
                     wall_projections=closed(dict(xy=BOOL, xz=BOOL, yz=BOOL, drop_lines=BOOL), []),
+                    surface_binding=IDENTIFIER,
+                    mesh_width_pt=NUMBER,
+                    floor_contour=closed(
+                        dict(
+                            enabled=BOOL, levels={"type": "array", "items": NUMBER, "minItems": 1}
+                        ),
+                        ["enabled"],
+                    ),
+                    drop_lines={"enum": ["none", "floor", "surface"]},
                     waterfall_curtain=BOOL,
                     bar_3d=BOOL,
                     fill_opacity={"type": "number", "minimum": 0, "maximum": 0.45},
