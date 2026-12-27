@@ -150,6 +150,7 @@ def assemble(
                 raise ValueError("Each figure must be an object.")
             link = None
             direct = isinstance(item.get("facet"), dict) or item.keys() & {
+                "mirror",
                 "facet_grid",
                 "facet_wrap",
             }

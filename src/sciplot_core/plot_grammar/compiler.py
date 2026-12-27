@@ -343,6 +343,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "pathway",
                     "matrix_plot",
                     "facet_strip",
+                    "mirror_side",
                     "waterfall",
                     "contour",
                     "vector_key",

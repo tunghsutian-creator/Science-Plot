@@ -327,7 +327,8 @@ def native_publication_qa(
 
         verify_labels(ir, observations, result)
     if any(
-        "facet_strip" in v
+        "mirror_side" in v
+        or "facet_strip" in v
         or "matrix_plot" in v
         or "pathway" in v
         or "radial_scaling" in v.get("coordinate", {})

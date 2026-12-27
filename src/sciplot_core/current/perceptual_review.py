@@ -47,6 +47,7 @@ def _quantile(values, q):
 def _compression(fig, view, axis, scale, scales, sources):
     if (
         view.keys() & {"zoom_of", "display_stack", "waterfall"}
+        or "axes" in view.get("axis_break", {})
         or view.get("axis_break", {}).get("axis") == scale["dimension"]
     ):
         return

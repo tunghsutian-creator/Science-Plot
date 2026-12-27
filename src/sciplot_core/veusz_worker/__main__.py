@@ -11,6 +11,11 @@ from .managed import render_panel_pdf, measure_panel
 
 def dispatch(job, folder):
     op = job.get("op", "render")
+    if op == "label_width":
+        from sciplot_core.plot_backends.key_layout import advance
+
+        style = dict(font_family=job["family"], font_size_pt=job["size"])
+        return dict(width_mm=max(advance(text, style) for text in job["labels"]))
     if op == "measure":
         return measure_panel(folder / "current.json")
     if op == "render":

@@ -222,6 +222,12 @@ def solve_layout(
                 reserve["top"] = min(reserve["top"], 2.0)
             if cell["column"] + cell["column_span"] < columns and "right" not in decorated:
                 reserve["right"] = min(reserve["right"], 2.0)
+            side = view.get("mirror_side")
+            if side:
+                seam = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[side]
+                reserve[seam] = 1.6 if side in ("left", "right") else 0.0
+                if side == "left":
+                    reserve["left"] = 4.0
             if strip := view.get("facet_strip"):
                 if "top" in strip:
                     reserve["top"] = 8.0

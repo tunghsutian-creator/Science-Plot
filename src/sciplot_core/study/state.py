@@ -6,7 +6,7 @@ from copy import deepcopy
 from math import isfinite
 from sciplot_core.current.addresses import catalog
 from pathlib import Path
-from .regions import validate_box
+from .regions import validate_box, validate_segment
 from .transaction import install as install, recover
 from uuid import uuid4
 
@@ -67,7 +67,8 @@ def edit_pins(ctx, req, figures):
     if action in {"add_pin", "update_pin"}:
         fields = {"x", "y", "text"} if action == "add_pin" else {"id", "text"}
         if action == "add_pin" and isinstance(data, dict):
-            ast = next(f["declaration"] for f in figures if f["name"] == name)
+            figure = next(f for f in figures if f["name"] == name)
+            ast = figure["declaration"]
             target = data.get("target", "panel")
             objects = catalog(ast)
             if not isinstance(target, str) or target not in objects:
@@ -117,11 +118,14 @@ def edit_pins(ctx, req, figures):
                     or not all(numeric(point[k]) for k in "xy")
                     or not any(
                         v["id"] == point["view_id"]
-                        and not {"coordinate", "media", "axis_break", "waterfall"} & v.keys()
+                        and not {"coordinate", "media", "waterfall"} & v.keys()
                         for v in ast["views"]
                     )
                 ):
                     raise ValueError("Expected finite Cartesian data coordinates.")
+            if coords := data.get("data_at", data.get("data_box")):
+                if "axis_break" in objects["view:" + coords["view_id"]]:
+                    validate_segment(figure, data, coords)
         if not isinstance(data, dict) or data.keys() != fields:
             raise ValueError(f"Expected pin fields: {sorted(fields)}")
         text = data["text"]

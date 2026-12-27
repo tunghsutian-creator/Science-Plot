@@ -1,4 +1,4 @@
-"""Page-space strip titles and their print clearance boxes."""
+"""Page-space strip and spine titles with their print clearance boxes."""
 
 from .native_primitives import native_name
 
@@ -55,3 +55,33 @@ def headers(view, panel, layout):
                     "Border/width": "0.35pt",
                 },
             )
+
+
+def categories(view, panel, layout, scales):
+    from .figure_plan import page_label
+    from .figure_marks import fraction
+
+    axis = view["axes"][1]
+    style = dict(
+        axis["style"],
+        align_h="center",
+        align_v="center",
+        font_size_pt=axis["style"].get("tick_font_size_pt", axis["style"]["font_size_pt"]),
+    )
+    x, y, w, h = panel["plot_mm"]
+    gap = next(p["plot_mm"][0] for p in layout["panels"] if p["view_id"] == "view:right") - x - w
+    for j, (tick, label) in enumerate(zip(axis["ticks"], axis["tick_labels"], strict=True)):
+        center = y + h * (1 - fraction(tick, scales[axis["scale_id"]]))
+        box = [x + w + 0.6, y, gap - 1.2, h]
+        node = page_label(
+            f"{axis['id']}:category:{j}",
+            label,
+            [x + w + gap / 2, center],
+            style,
+            layout,
+            role="tick_label",
+            view_id=view["id"],
+            allowed=box,
+        )
+        node.update(mirror_label=axis["id"], avoid_mm=box)
+        yield node

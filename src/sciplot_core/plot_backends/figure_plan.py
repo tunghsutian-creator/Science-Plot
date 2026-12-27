@@ -318,6 +318,30 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         x, y, w, h = panel["plot_mm"]
         # Give boundary glyphs a native clip outside the fixed coordinate frame.
         bleed = panel.get("bleed_mm", 0)
+        if view.get("mirror_side") == "top":
+            axis = view["axes"][1]
+            style = dict(
+                axis["style"],
+                align_h="right",
+                align_v="center",
+                font_size_pt=axis["style"].get("tick_font_size_pt", axis["style"]["font_size_pt"]),
+            )
+            page_foreground.append(
+                page_label(
+                    axis["id"] + ":tick:zero",
+                    "0",
+                    [x - 2.1, y + h],
+                    style,
+                    layout,
+                    role="tick_label",
+                    view_id=view["id"],
+                    allowed=[0, y + h - 2.2, x, 4.4],
+                )
+            )
+        if view.get("mirror_side") == "left":
+            from .strips import categories
+
+            page_foreground.extend(categories(view, panel, layout, scales))
         if "facet_strip" in view:
             from .strips import headers
 

@@ -17,7 +17,7 @@ function inverse(d,axis,f){
 
 function inDomain(d){
   // Vertical curves already carry rotated, physical x/y domains in the SVG.
-  return d.xDomain&&d.yDomain&&!d.viewType
+  return d.xDomain&&d.yDomain&&(!d.viewType||(d.viewType==='axis_break'&&d.segment!==undefined))
 }
 
 function region(start,end,width,height){
@@ -48,6 +48,7 @@ export function locateBox(svg,pin,width,height){
     const top=Math.max(t,y0*height),bottom=Math.min(t+h,y1*height)
     if(right<=left||bottom<=top)continue
     const fraction=(right-left)*(bottom-top)/((x1-x0)*width*(y1-y0)*height)
+    if(d.viewType==='axis_break'&&fraction<1-1e-10)continue
     if(fraction>=.5-1e-10)hits.push({d,fraction,area:w*h,a:(left-l)/w,b:(top-t)/h,c:(right-l)/w,e:(bottom-t)/h})
   }
   // Prefer a contained inset over the surrounding plot. Never infer a raw

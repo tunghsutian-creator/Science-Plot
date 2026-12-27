@@ -60,7 +60,17 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if node.get("strip"):
+        if node.get("role") == "break_slash":
+            name, target = "axes", node["axis_target"]
+            part = (path, "slash-" + str(node["slash"]), {"data-kind": "break-slash"})
+        elif "axis_target" in node and node["type"] == "label":
+            name, target = "axes", node["axis_target"]
+            owner = "view:" + target.split(":")[1]
+        elif node.get("mirror_label"):
+            name = "axes"
+            target = node["mirror_label"]
+            part = (key, "category", {"data-kind": "mirror-category"})
+        elif node.get("strip"):
             name = "annotations"
             part = (
                 key,
@@ -197,8 +207,9 @@ def view_metadata(ir):
         else:
             if "waterfall" in view:
                 attrs["data-view-type"] = "waterfall"
-            elif "axis_break" in view:
+            elif "segment" in panels[key]:
                 attrs["data-view-type"] = "axis_break"
+                attrs["data-segment"] = str(panels[key]["segment"])
             for axis in view["axes"]:
                 scale = scales[axis["scale_id"]]
                 dim = scale["dimension"]

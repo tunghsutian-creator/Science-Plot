@@ -124,6 +124,23 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         from .facets import expand as expand_facets
 
         expand_facets(req, {} if cache is None else cache)
+    for item in [req, *req["views"]] if isinstance(req.get("views"), list) else [req]:
+        if isinstance(item, dict) and "axis_breaks" in item:
+            if "axis_break" in item:
+                raise ValueError("Declare axis_break or axis_breaks once.")
+            breaks = item.pop("axis_breaks")
+            if (
+                not isinstance(breaks, list)
+                or len(breaks) != 2
+                or not all(isinstance(b, dict) for b in breaks)
+                or {b.get("axis") for b in breaks} != {"x", "y"}
+            ):
+                raise ValueError("For axis_breaks declare one x and one y break.")
+            item["axis_break"] = dict(axes=sorted(breaks, key=lambda b: b["axis"]))
+    if "mirror" in req:
+        from .mirror import expand as expand_mirror
+
+        expand_mirror(req)
     if "joint_plot" in req:
         _joint(req)
     if "schema_version" not in req and any(

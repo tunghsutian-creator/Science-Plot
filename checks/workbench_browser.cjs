@@ -1467,6 +1467,55 @@ async function drawRegion(page,host){
   return marker
 }
 
+async function segmentReview(){
+  const root=path.join(tmp,'Split axes'),p=await page()
+  study(root,'init')
+  fs.writeFileSync(root+'/prepared/steps.csv','Time (s),Power (W)\n1,1\n6,7\n45,39\n50,41\n90,85\n98,98\n')
+  const figures=[{name:'Fig1a',panel_size:'150x112.5',rule_id:'ordinary_xy',source:'prepared/steps.csv',x:0,y:1,
+    limits:{x:[0,100],y:[0,100]},axis_breaks:[{axis:'x',range:[20,73]},{axis:'y',ranges:[[10,35],[50,80]],weights:[1,1.5,1]}]}]
+  const proposal=study(root,'propose',{kind:'create',figures})
+  study(root,'accept',{proposal_id:proposal.proposal_id})
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.click('.tile')
+    await p.locator('#photo g[data-segment]').first().waitFor()
+    const parts=await p.locator('#photo g[data-segment]').evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.segment,{...n.dataset}])))
+    assert.equal(Object.keys(parts).length,6)
+    const drafts=async(part,box,cross=false)=>{
+      await p.click('#point')
+      const r=await p.locator('#photo').boundingBox()
+      const [a,b,w,h]=part.plotMm.split(',').map(Number)
+      const xy=(u,v)=>[r.x+r.width*(a+w*u)/150,r.y+r.height*(b+h*v)/112.5]
+      const start=xy(.25,.3)
+      await p.mouse.move(...start)
+      await p.mouse.down()
+      if(box)await p.mouse.move(...xy(cross?1.25:.75,.7),{steps:4})
+      await p.mouse.up()
+      await p.locator('#pin-form').waitFor()
+      const pin=await p.locator('.marker.pending').evaluate(el=>el.pin)
+      if(cross)assert(!pin.data_box)
+      else{
+        const data=box?pin.data_box:pin.data_at
+        assert.equal(data.view_id,'main')
+        for(const [i,k] of ['x','y'].entries()){
+          const [lo,hi]=part[k+'Domain'].split(',').map(Number)
+          const expected=i?[.3,.7]:[.25,.75]
+          const values=box?data[k]:[data[k]]
+          values.forEach((v,j)=>assert(Math.abs((v-lo)/(hi-lo)-(box?expected[j]:i?.7:.25))<.025))
+        }
+      }
+      await p.click('#cancel-pin')
+    }
+    for(const part of Object.values(parts)){
+      await drafts(part,false)
+      await drafts(part,true)
+    }
+    await drafts(parts[0],true,true)
+    console.log('PASS: point and box inversion in all six segments, no cross-gap interval')
+  }finally{await p.close();await stop()}
+}
+
 async function boxReview(){
   const root=path.join(tmp,'Region review'),p=await page()
   setup(root,'Region review','Y')
@@ -1729,6 +1778,7 @@ async function check(){
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await boxReview()
+  await segmentReview()
   await rebuttalKit()
   await milestoneReview()
   await liveLinks()

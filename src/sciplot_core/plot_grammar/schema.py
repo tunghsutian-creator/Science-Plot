@@ -731,7 +731,25 @@ def figure_layout_schema() -> dict[str, Any]:
 
 
 def break_schema():
-    return closed({"axis": {"enum": ["x", "y"]}, "range": PAIR, "weights": PAIR}, ["axis", "range"])
+    options = {
+        "axis": {"enum": ["x", "y"]},
+        "weights": {"type": "array", "items": NUMBER, "minItems": 2},
+    }
+    single = {
+        "oneOf": [
+            closed(dict(options, range=PAIR), ["axis", "range"]),
+            closed(
+                dict(options, ranges={"type": "array", "items": PAIR, "minItems": 1}),
+                ["axis", "ranges"],
+            ),
+        ]
+    }
+    return {
+        "oneOf": [
+            single,
+            closed(dict(axes={"type": "array", "items": single, "minItems": 2, "maxItems": 2})),
+        ]
+    }
 
 
 def placement_schema():
@@ -766,6 +784,7 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        mirror_side={"enum": ["top", "bottom", "left", "right"]},
         facet_strip=closed(
             dict(top=TEXT, right=TEXT, style={"enum": ["minimal", "bar"]}, context_traces=BOOL),
             ["style", "context_traces"],

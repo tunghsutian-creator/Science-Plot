@@ -118,6 +118,14 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
         size = budgets.get(scale["id"])
         dimension = scale["dimension"]
         values = list(shared[1]) if shared else _scale_values(spec, geometries, scale)
+        if not shared and dimension == "x" and spec["views"][0].get("mirror_side") == "left":
+            for other in spec["scales"]:
+                if (
+                    other["dimension"] == "x"
+                    and other["id"] != scale["id"]
+                    and other["unit"] == scale["unit"]
+                ):
+                    values = [*values, *_scale_values(spec, geometries, other)]
         rule = scale["domain_rule"]
         automatic = any(rule[endpoint]["mode"] != "fixed" for endpoint in ("minimum", "maximum"))
         if automatic and not values:
@@ -305,6 +313,9 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
                         axis_id=axis["id"],
                         ticks=outside,
                     )
+            if view.get("mirror_side") in ("top", "bottom") and axis["side"] == "left":
+                # The seam owns a single measured zero, including for manual ticks.
+                axis["ticks"] = [v for v in axis["ticks"] if v != 0]
     domains = {s["id"]: s["domain"] for s in spec["scales"]}
     windows = {
         v["id"]: {a["side"]: domains[a["scale_id"]] for a in v["axes"]} for v in spec["views"]

@@ -81,24 +81,30 @@ def ornaments(ir, view, panel, graphs, foreground):
             raise ValueError("The inset must zoom into the main axes.")
         rect(f"zoom{i}", x1, 1 - y2, x2, 1 - y1, True)
     if "break_axis" in panel:
-        i = "xy".index(panel["break_axis"])
-        ax = view["axes"][i]
         px, py, pw, ph = panel["base_frame"]
-        for j, offset in enumerate([0.42, 1.98]):
-            cx, cy = (px, py + h + offset) if i else (px + w + offset, py + ph)
-            stroke(f"slash{j}", (cx - 0.62, cy + 1), (cx + 0.62, cy - 1))
-        pos = [px - 11, py + ph / 2] if i else [px + pw / 2, py + ph + 8]
-        foreground.append(
-            page_label(
-                "break-label" + view["id"],
-                ax["label"],
-                pos,
-                dict(ax["style"], align_h="center", align_v="center"),
-                layout,
-                role="axis_label",
-                angle=-90 if i else 0,
+        for dim, centers in panel["break_gaps"].items():
+            i = "xy".index(dim)
+            ax = view["axes"][i]
+            for index, middle in enumerate(centers):
+                for j, offset in enumerate((-0.62, 0.62)):
+                    cx, cy = (px, middle + offset) if i else (middle + offset, py + ph)
+                    stroke(f"slash{dim}{index}_{j}", (cx - 0.65, cy + 0.85), (cx + 0.65, cy - 0.85))
+                    foreground[-1].update(
+                        role="break_slash", axis_target=ax["id"], slash=index * 2 + j
+                    )
+            pos = [px - 11, py + ph / 2] if i else [px + pw / 2, py + ph + 8]
+            foreground.append(
+                page_label(
+                    ax["id"] + ":break-title",
+                    ax["label"],
+                    pos,
+                    dict(ax["style"], align_h="center", align_v="center"),
+                    layout,
+                    role="axis_label",
+                    angle=-90 if i else 0,
+                )
             )
-        )
+            foreground[-1]["axis_target"] = ax["id"]
 
     def label(name, text, pos, align="center", angle=0, role="axis_label", size=6):
         style = dict(view["axes"][0]["style"], align_h=align, align_v="center", font_size_pt=size)

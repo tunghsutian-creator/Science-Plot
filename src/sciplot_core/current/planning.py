@@ -117,6 +117,7 @@ class Review:
         if (
             "views" in item
             or "joint_plot" in item
+            or "mirror" in item
             or isinstance(item.get("facet"), dict)
             or item.keys() & {"facet_grid", "facet_wrap"}
             or spatial(item)

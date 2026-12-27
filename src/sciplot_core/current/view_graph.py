@@ -681,6 +681,7 @@ def bind_views(req, doc, cache):
                 k: item.pop(k)
                 for k in (
                     "facet_strip",
+                    "mirror_side",
                     "waterfall",
                     "decorations",
                     "closed_lines",
@@ -789,6 +790,10 @@ def bind_views(req, doc, cache):
                 for layer in points:
                     layer["point_dodge"] = dodge
             view.update(deepcopy(extensions))
+            if "mirror_side" in view:
+                from .mirror import orient
+
+                orient(view, part["spec"]["scales"])
             if (
                 vector_scale is not None
                 or vector_key is not None
@@ -980,6 +985,10 @@ def bind_views(req, doc, cache):
 
     journal = doc.get("paper", {}).get("journal", "house")
     apply(spec, journal)
+    if spec["views"][0].get("mirror_side") == "left":
+        from .mirror import corridor
+
+        corridor(spec)
     if "panel_size" in req:
         size = req["panel_size"]
         if size == "toc":
@@ -1055,6 +1064,10 @@ def validate_graph(fig):
     from .geometry import lineage
 
     lineage(fig)
+    if any("mirror_side" in v for v in fig["spec"]["views"]):
+        from .mirror import validate
+
+        validate(fig)
     for view in fig["spec"]["views"]:
         if "radial_scaling" in view.get("coordinate", {}):
             from sciplot_core.plot_grammar.sectors import partition
@@ -1209,6 +1222,9 @@ def validate_graph(fig):
                 or axis.get("tick_labels_visible", True)
                 and axis["visible"]
             ):
+                continue
+            if view.get("mirror_side") in ("left", "right"):
+                # Both sets of ticks are checked against the shared central column above.
                 continue
             groups = list(
                 dict.fromkeys(

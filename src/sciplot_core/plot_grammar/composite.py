@@ -36,7 +36,7 @@ def split(frame, i, weights, gap):
     for wt in weights:
         box = list(frame)
         box[i] = cursor
-        box[i + 2] = (frame[i + 2] - gap) * wt / sum(weights)
+        box[i + 2] = (frame[i + 2] - gap * (len(weights) - 1)) * wt / sum(weights)
         if box[i + 2] < 10:
             raise ValueError("Increase panel size for this split.")
         yield box
@@ -86,29 +86,29 @@ def validate_decorations(view, scales, panel):
                 numbers([d["value"]], 1)
 
 
-def frames(ir, br):
-
-    (panel,) = ir["layout"]["panels"]
-    box = panel["plot_mm"]
-    domains = [list(s["domain"]) for s in ir["scales"]]
-    result = []
-    if set(br) - {"axis", "range", "weights"}:
-        raise ValueError("Use axis, range and optional weights.")
-    i = dimension(br["axis"])
-    a, b = interval(br["range"])
-    lo, hi = domains[i]
-    if not lo < a < b < hi:
-        raise ValueError("Both sides of a break need a visible interval.")
-    limits = [[lo, a], [b, hi]]
-    weights = numbers(br.get("weights", [1, 1]), 2)
-    if i:
+def _segments(frame, scale, spec):
+    """Pair the physical reading order with the original, increasing intervals."""
+    i = dimension(scale["dimension"])
+    if not spec:
+        return [(frame, scale["domain"])]
+    low, high = scale["domain"]
+    gaps = spec["ranges"] if "ranges" in spec else [spec["range"]]
+    limits = []
+    for bounds in gaps:
+        a, b = interval(bounds)
+        if not low < a < b < high:
+            raise ValueError(
+                "Keep each break inside its domain with positive visible intervals in ascending order."
+            )
+        limits.append([low, a])
+        low = b
+    limits.append([low, high])
+    count = len(limits)
+    weights = numbers(spec.get("weights", [1] * count), count)
+    if bool(i) != (scale["direction"] == "descending"):
         weights = weights[::-1]
         limits.reverse()
-    for frame, dom in zip(split(box, i, weights, 2.5), limits, strict=True):
-        ranges = list(domains)
-        ranges[i] = dom
-        result.append(dict(box=frame, domains=ranges, split=i))
-    return result
+    return list(zip(split(frame, i, weights, 2.5), limits, strict=True))
 
 
 def ticks(scale, length, compact):
@@ -124,84 +124,96 @@ def ticks(scale, length, compact):
 
 
 def expand_units(ir, br):
-    units = frames(ir, br)
+    """Every visible Cartesian product has its own clip and invertible scales."""
     (old,) = ir["views"]
-    layout = ir["layout"]
-    (panel,) = layout["panels"]
+    (panel,) = ir["layout"]["panels"]
+    frame = panel["plot_mm"]
+    breaks = {b["axis"]: b for b in br.get("axes", [br])}
+    if len(breaks) != len(br.get("axes", [br])):
+        raise ValueError("Do not duplicate a broken axis.")
+    xs, ys = [_segments(frame, s, breaks.get(s["dimension"])) for s in ir["scales"]]
     views, panels, scales = [], [], []
-    for n, unit in enumerate(units):
-        box = unit["box"]
-        k = unit["split"]
-        suffix = f":segment:{n}" if n else ""
-        vid = old["id"] + suffix
-        view = deepcopy(old)
-        view["id"] = vid
-        if n:
-            for layer in view["layers"]:
-                layer["id"] += suffix
-                for mark in layer["marks"]:
-                    mark["id"] += suffix
-                layer["legend"]["visible"] = False
-        cell = list(panel["cell_mm"])
-        part = dict(panel, view_id=vid, plot_mm=box, cell_mm=cell)
-        if not n:
-            part.update(break_axis="xy"[k], base_frame=panel["plot_mm"])
-        inner = (("right", "left"), ("bottom", "top"))[k][n]
-        view["container"]["frame_sides"][inner] = False
-        part[("column", "row")[k]] = n
-        end = cell[k] + cell[k + 2] if n else box[k] + box[k + 2]
-        if n:
-            cell[k] = box[k]
-        cell[k + 2] = end - cell[k]
-        for j, (a, original) in enumerate(zip(view["axes"], ir["scales"], strict=True)):
-            a["view_id"] = vid
-            scale = dict(original, domain=unit["domains"][j])
-            if "bleed_mm" in part:
-                lo, hi = scale["domain"]
-                pad = (hi - lo) * part["bleed_mm"] / box[2 + j]
-                scale["native_domain"] = [lo - pad, hi + pad]
+    for row, (vertical, ydomain) in enumerate(ys):
+        for col, (horizontal, xdomain) in enumerate(xs):
+            n = len(views)
+            box = [horizontal[0], vertical[1], horizontal[2], vertical[3]]
+            suffix = f":segment:{n}" if n else ""
+            view = deepcopy(old)
+            view["id"] += suffix
             if n:
-                scale["id"] += suffix
+                view["panel_label"] = None
+                for layer in view["layers"]:
+                    layer["id"] += suffix
+                    for mark in layer["marks"]:
+                        mark["id"] += suffix
+                    layer["legend"]["visible"] = False
+            cell = list(panel["cell_mm"])
+            part = dict(panel, view_id=view["id"], plot_mm=box, cell_mm=cell, segment=n)
+            if not n:
+                part.update(
+                    break_axis=next(iter(breaks)),
+                    base_frame=frame,
+                    break_gaps={
+                        axis: [b[i] + b[i + 2] + 1.25 for b, _ in lanes[:-1]]
+                        for i, (axis, lanes) in enumerate(zip("xy", (xs, ys), strict=True))
+                        if axis in breaks
+                    },
+                )
+            sides = view["container"]["frame_sides"]
+            for j, (a, original) in enumerate(zip(view["axes"], ir["scales"], strict=True)):
+                dim = "xy"[j]
+                index = (col, row)[j]
+                last = len((xs, ys)[j]) - 1
+                if last:
+                    begin, end = (("left", "right"), ("top", "bottom"))[j]
+                    edge = cell[j] + cell[j + 2] if index == last else box[j] + box[j + 2]
+                    if index:
+                        cell[j] = box[j]
+                        sides[begin] = False
+                    if index != last:
+                        sides[end] = False
+                    cell[j + 2] = edge - cell[j]
+                    part[("column", "row")[j]] = index
+                a["view_id"] = view["id"]
                 a["id"] += suffix
+                scale = dict(original, domain=(xdomain, ydomain)[j], id=original["id"] + suffix)
+                if "bleed_mm" in part:
+                    lo, hi = scale["domain"]
+                    pad = (hi - lo) * part["bleed_mm"] / box[2 + j]
+                    scale["native_domain"] = [lo - pad, hi + pad]
                 a["scale_id"] = scale["id"]
                 for layer in view["layers"]:
-                    layer["xy"[j] + "_scale"] = scale["id"]
-            scales.append(scale)
-            if k == j:
-                a.pop("tick_labels", None)
-                a.update(
-                    ticks=ticks(scale, box[2 + j], False), minor_ticks=[], tick_notation="general"
-                )
-                a["style"]["minor_ticks_visible"] = False
-                if k == j:
-                    lo, hi = scale["domain"]
-                    pad = (hi - lo) * min(0.19, (4 if j == 0 else 2) / box[2 + j])
-                    a["ticks"] = [
-                        t
-                        for t in a["ticks"]
-                        if (n == 0 or (t < hi - pad if j else t > lo + pad))
-                        and (n == len(units) - 1 or (t > lo + pad if j else t < hi - pad))
-                    ]
-            if j != k and n != (1 if k else 0):
-                a.update(
-                    visible=False,
-                    label_visible=False,
-                    ticks=[],
-                    minor_ticks=[],
-                    decorations_visible=False,
-                )
-                a["style"]["minor_ticks_visible"] = False
-            if k == j:
-                a["label_visible"] = False
-        views.append(view)
-        panels.append(part)
-    return dict(
-        ir,
-        layout=dict(layout, panels=panels),
-        views=views,
-        scales=scales,
-        guides=[],
-    )
+                    layer[dim + "_scale"] = scale["id"]
+                scales.append(scale)
+                if last:
+                    if scale["quantity"] == "category":
+                        raise ValueError("Axis breaks require a numeric scale.")
+                    a.pop("tick_labels", None)
+                    a.update(minor_ticks=[], tick_notation="general", label_visible=False)
+                    a["style"]["minor_ticks_visible"] = False
+                    from .mark_geometry import fraction
+
+                    pad = min(0.19, (4 if j == 0 else 2) / box[2 + j])
+                    a["ticks"] = []
+                    for tick in ticks(scale, box[2 + j], False):
+                        position = fraction(tick, scale)
+                        if j:
+                            position = 1 - position
+                        if (not index or position > pad) and (index == last or position < 1 - pad):
+                            a["ticks"].append(tick)
+                if (j == 0 and row != len(ys) - 1) or (j == 1 and col):
+                    a.update(
+                        visible=False,
+                        label_visible=False,
+                        ticks=[],
+                        minor_ticks=[],
+                        decorations_visible=False,
+                    )
+                    a["style"]["minor_ticks_visible"] = False
+                    a.pop("tick_labels", None)
+            views.append(view)
+            panels.append(part)
+    return dict(ir, layout=dict(ir["layout"], panels=panels), views=views, scales=scales, guides=[])
 
 
 def expand_instances(ir, spec):
@@ -246,30 +258,32 @@ def expand_instances(ir, spec):
         )
         # Only the broken dimension gets new scale identities. The orthogonal
         # domain still belongs to every explicitly linked cell.
-        kept = next(
-            a["scale_id"] for a in view["axes"] if scales[a["scale_id"]]["dimension"] != br["axis"]
-        )
-        dim = scales[kept]["dimension"]
+        broken = {b["axis"] for b in br.get("axes", [br])}
         local_scales = {s["id"]: s for s in part["scales"]}
-        for segment in part["views"]:
-            for a in segment["axes"]:
-                if local_scales[a["scale_id"]]["dimension"] == dim:
-                    a["scale_id"] = kept
-            for layer in segment["layers"]:
-                layer[dim + "_scale"] = kept
+        for original in axes:
+            kept = original["scale_id"]
+            dim = scales[kept]["dimension"]
+            if dim in broken:
+                continue
+            for segment in part["views"]:
+                for a in segment["axes"]:
+                    if local_scales[a["scale_id"]]["dimension"] == dim:
+                        a["scale_id"] = kept
+                for layer in segment["layers"]:
+                    layer[dim + "_scale"] = kept
         if top:
             from sciplot_core.current.coupled_axes import project
 
             for i, (segment, frame) in enumerate(
                 zip(part["views"], part["layout"]["panels"], strict=True)
             ):
-                if br["axis"] == "y" and i:
+                if frame["plot_mm"][1] != panel["plot_mm"][1]:
                     continue
                 axis = deepcopy(top)
                 axis.update(view_id=segment["id"], scale_id=segment["axes"][0]["scale_id"])
                 if i:
                     axis.update(id=axis["id"] + f":segment:{i}", label_visible=False)
-                if br["axis"] == "x":
+                if "x" in broken:
                     scale = local_scales[axis["scale_id"]]
                     if "ticks" in top["coupled_x"]:
                         lo, hi = scale["domain"]

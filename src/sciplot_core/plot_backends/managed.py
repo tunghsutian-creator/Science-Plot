@@ -267,6 +267,14 @@ class Renderer:
         if self.process is None:
             self._start()
 
+    def label_width(self, labels, family, size):
+        """Measure the longest category in the same isolated Qt font environment."""
+        with self.lease, TemporaryDirectory() as directory:
+            result = self._exchange(
+                Path(directory), dict(op="label_width", labels=labels, family=family, size=size)
+            )
+            return result["width_mm"]
+
     def measure(self, ir):
         """Submit one isolated native measurement. Never populate the export cache."""
 

@@ -61,7 +61,42 @@ def validate_box(data, objects, layout):
                 raise ValueError("Relative box falls outside the parent.")
         elif (
             region.keys() != {"x", "y", "view_id"}
-            or {"waterfall", "axis_break", "media", "coordinate"} & owner.keys()
+            or {"waterfall", "media", "coordinate"} & owner.keys()
             or not all(numbers(region[d], 2) and region[d][0] < region[d][1] for d in "xy")
         ):
             raise ValueError("Use ascending, finite Cartesian data_box intervals.")
+
+
+def validate_segment(fig, pin, coords):
+    """Project supplied values back into one complete, sealed Cartesian frame."""
+    from sciplot_core.current.figure import compile_plot
+    from sciplot_core.plot_grammar.mark_geometry import fraction
+
+    ir = compile_plot(fig)
+    layout = ir["layout"]
+    scales = {s["id"]: s for s in ir["scales"]}
+    owner = "view:" + coords["view_id"]
+    box = pin.get("box")
+    for view, panel in zip(ir["views"], layout["panels"], strict=True):
+        if "segment" not in panel or view["id"].partition(":segment:")[0] != owner:
+            continue
+        frame = panel["plot_mm"]
+        for i, dim in enumerate("xy"):
+            values = coords[dim] if box else [coords[dim]]
+            scale = scales[view["layers"][0][dim + "_scale"]]
+            if scale["transform"] == "log" and values[0] <= 0:
+                break
+            projected = sorted(fraction(v, scale) for v in values)
+            if i:
+                projected = [1 - v for v in reversed(projected)]
+            physical = box[i::2] if box else [pin[dim]]
+            length = layout[("width_mm", "height_mm")[i]]
+            actual = [(v * length - frame[i]) / frame[2 + i] for v in physical]
+            if any(
+                not -1e-9 <= v <= 1 + 1e-9 or abs(u - v) > 1e-8
+                for u, v in zip(projected, actual, strict=True)
+            ):
+                break
+        else:
+            return
+    raise ValueError("Pin coordinates must match one continuous segment without crossing a break.")

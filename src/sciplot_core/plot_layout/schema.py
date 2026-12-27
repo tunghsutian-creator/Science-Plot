@@ -73,6 +73,8 @@ def resolved_layout_schema(*, allow_empty: bool = False) -> dict[str, Any]:
         z_order={"type": "integer"},
         break_axis={"enum": ["x", "y"]},
         base_frame=RECT,
+        segment={"type": "integer", "minimum": 0},
+        break_gaps=closed({axis: {"type": "array", "items": NONNEGATIVE} for axis in "xy"}, []),
     )
     return closed(
         {
