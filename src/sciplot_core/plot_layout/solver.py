@@ -200,6 +200,28 @@ def solve_layout(
                 ):
                     resolved["bottom"] = 0.0
             budgets[view_id] = resolved
+    # Allocate intersecting aligned stacks by drawable span. The early scale
+    # budget pass has no resolved axes yet, so read visibility on the view.
+    by_plot = layout.get("weight_basis") == "plot"
+    if by_plot and panel_margins_mm is not None:
+        for cell in layout["cells"]:
+            view = by_id[cell["view_id"]]
+            reserve = budgets[view["id"]]
+            for dim, side in (("x", "bottom"), ("y", "left")):
+                if dim not in view.get("align", ()):
+                    continue
+                axis = next((a for a in view["axes"] if a["side"] == side), None)
+                if axis and not any(
+                    axis.get(k, True)
+                    for k in ("ticks_visible", "label_visible", "tick_labels_visible")
+                ):
+                    # Leave room for half of the perpendicular zero label.
+                    reserve[side] = 1.65
+            decorated = {a["side"] for a in view["axes"] if a.get("visible", True)}
+            if cell["row"] and "top" not in decorated and not view.get("panel_label"):
+                reserve["top"] = min(reserve["top"], 2.0)
+            if cell["column"] + cell["column_span"] < columns and "right" not in decorated:
+                reserve["right"] = min(reserve["right"], 2.0)
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [
         {
@@ -231,6 +253,12 @@ def solve_layout(
         for row in range(rows)
     ]
     margin = {key: float(value) for key, value in layout["outer_margins_mm"].items()}
+    if by_plot:
+        from .placements import outer_colorbar
+        from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
+
+        if any(outer_colorbar(v) for v in views):
+            margin["right"] += COLORBAR_RIGHT_MARGIN_MM
     guide = _figure_guide(guides or [])
     guide_width, guide_height = guide_size(guide) if guide else (0.0, 0.0)
     guide_side = str(guide["location"]) if guide else ""
@@ -290,10 +318,12 @@ def solve_layout(
         (widths, horizontal, layout["column_weights"], "y"),
         (heights, vertical, layout["row_weights"], "x"),
     ):
-        if (
-            len(sizes) > 1
-            and len(layout["cells"]) == len(sizes)
-            and all(dimension in by_id[c["view_id"]].get("align", []) for c in layout["cells"])
+        if len(sizes) > 1 and (
+            by_plot
+            or (
+                len(layout["cells"]) == len(sizes)
+                and all(dimension in by_id[c["view_id"]].get("align", []) for c in layout["cells"])
+            )
         ):
             fixed = [sum(e.values()) for e in edges]
             spans = _allocate(sum(sizes) - sum(fixed), weights)

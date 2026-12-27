@@ -212,11 +212,15 @@ def mark_data_geometry(
     kind = mark["type"]
     if mark.get("horizontal"):
         original = dict(x=data["y"], y=data["x"])
+        if display:
+            display = dict(display, x=display["y"], y=display["x"])
         if "x_end" in data:
             original["y_end"] = data["x_end"]
         return [
             Geometry(p.kind, tuple((y, x) for x, y in p.points), p.mark_id)
-            for p in mark_data_geometry(original, dict(mark, horizontal=False))
+            for p in mark_data_geometry(
+                original, dict(mark, horizontal=False), axis_min=axis_min, display=display
+            )
         ]
     if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
         from .line_display import geometry

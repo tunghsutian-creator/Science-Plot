@@ -10,6 +10,12 @@ def inset_bounds(frame):
     return frame["cell_mm"] if frame.get("inset_bounds") == "cell" else frame["plot_mm"]
 
 
+def outer_colorbar(view):
+    """Keep intersecting aligned axes together and move the scale beyond both."""
+    field = view.get("continuous", {})
+    return field.get("colorbar_location") == "outer-right" and field.get("colorbar_visible", True)
+
+
 def fit_content(view, frame, multi):
     from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
 
@@ -21,7 +27,9 @@ def fit_content(view, frame, multi):
         # ordinary right margin when there is no secondary axis there.
         right = frame["cell_mm"][0] + frame["cell_mm"][2] - box[0] - box[2]
         box[2] -= max(0, COLORBAR_RIGHT_MARGIN_MM - right)
-    if view.get("continuous", {}).get("colorbar_visible", "continuous" in view):
+    if view.get("continuous", {}).get(
+        "colorbar_visible", "continuous" in view
+    ) and not outer_colorbar(view):
         box[2] -= COLORBAR_RIGHT_MARGIN_MM
     if "bubble" in view and view["bubble"].get("visible", True):
         from sciplot_core.plot_grammar.continuous import bubble_width

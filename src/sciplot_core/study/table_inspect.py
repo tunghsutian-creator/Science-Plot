@@ -216,6 +216,7 @@ def _inspect(study, request):
         result["rule_id"] = request["rule_id"]
     elif request.get("rule_id") in (
         "energy_pathway",
+        "matrix_plot",
         "orientation_rose",
         "polar_bar",
         "rose_sector",

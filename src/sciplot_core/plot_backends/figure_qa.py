@@ -245,6 +245,9 @@ def native_publication_qa(
                     style = mark["style"]
                     if not visible_mark(kind, style):
                         continue
+                    if "matrix_plot" in view:
+                        drawn_marks[mark["id"]] = layer, mark
+                        continue
                     if kind == "point" and style.get("marker_density") == "physical":
                         continue  # already checked on the actual painter
                     if kind == "point":
@@ -323,7 +326,10 @@ def native_publication_qa(
         from .spatial import verify_labels
 
         verify_labels(ir, observations, result)
-    if any("pathway" in v or "radial_scaling" in v.get("coordinate", {}) for v in ir["views"]):
+    if any(
+        "matrix_plot" in v or "pathway" in v or "radial_scaling" in v.get("coordinate", {})
+        for v in ir["views"]
+    ):
         from .vector_path import verify_captions
 
         verify_captions(nodes, observations, result)

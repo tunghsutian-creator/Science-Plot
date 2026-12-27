@@ -105,6 +105,22 @@ def projection(spec, properties, *, view, plot_size=None):
                     _, height, inset = guide_metrics(dict(guide, entries=entries, style=style))
                     top = max(top, height + inset + value("legend.curve_clearance_mm"))
         pad = [0, 0, 0, top]
+        if (
+            spec["composition"].get("weight_basis") == "plot"
+            and view.get("align")
+            and "category" not in (x, y)
+            and not rows
+            and not key
+        ):
+            # A short numeric frequency axis has no categorical heading lane.
+            # Its independent positions still participate in the shared extent.
+            horizontal = any(
+                m.get("horizontal")
+                for layer in layers
+                for m in layer["marks"]
+                if m["type"] == "bar"
+            )
+            pad = [0, min(2.0, w * 0.15), 0, 0] if horizontal else [0, 0, 0, min(2.0, h * 0.15)]
     elif "boxplot" in marks:
         pad = frame["box_mm"]
     elif x == "category" or any("point_label" in layer for layer in layers):

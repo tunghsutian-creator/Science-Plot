@@ -56,13 +56,24 @@ def _colorbar(ir, view, mark, path, title, identity):
         / width,
         vertManual=(height - bar_height)
         / height
-        * {"right": 0.5, "top-right": 0, "bottom-right": 1}[mark.get("colorbar_location", "right")],
+        * {"right": 0.5, "outer-right": 0.5, "top-right": 0, "bottom-right": 1}[
+            mark.get("colorbar_location", "right")
+        ],
         otherPosition=1.0,
         reflect=False,
     )
     # Colorbar precedes image in the native tree, which paints in reverse.
     cell_left, cell_top, cell_width, cell_height = panel["cell_mm"]
     plot_right = left + width
+    from sciplot_core.plot_layout.placements import outer_colorbar
+
+    if outer_colorbar(view):
+        from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
+
+        edge = max(p["cell_mm"][0] + p["cell_mm"][2] for p in ir["layout"]["panels"])
+        colorbar["horzManual"] += (edge - plot_right) / width
+        plot_right = cell_left = edge
+        cell_width = COLORBAR_RIGHT_MARGIN_MM
     bar = {
         "type": "colorbar",
         "path": path + "_colorbar",

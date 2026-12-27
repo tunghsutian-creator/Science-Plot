@@ -45,7 +45,10 @@ def bind(key, raw, mapping, cache, slots=None):
             "z_unit",
             "y_value",
             "factor_labels",
+            "bin_centers",
+            "zero_y",
             "matrix",
+            "matrix_plot",
             "pathway",
             *intervals.DEFINITIONS,
         },
@@ -59,6 +62,10 @@ def bind(key, raw, mapping, cache, slots=None):
         from .pathway import bind as bind_pathway
 
         return bind_pathway(table, key, raw, mapping)
+    if "matrix_plot" in raw:
+        from .matrix_plot import bind as bind_cells
+
+        return bind_cells(table, key, raw, mapping)
     if "matrix" in raw:
         from .surface import bind_matrix
 
@@ -197,6 +204,20 @@ def bind(key, raw, mapping, cache, slots=None):
         src.update(raw_heat_flow(table, raw["raw_y"], start, columns, indices, quantity))
     if slots is not None:
         src["categories"] = slots
+    if raw.get("bin_centers"):
+        from itertools import pairwise
+
+        centers = columns["x"]["values"]
+        if (
+            len(centers) < 2
+            or None in centers
+            or len(set(centers)) != len(centers)
+            or any(v is None or v < 0 for v in columns["y"]["values"])
+        ):
+            raise ValueError(
+                "Supply distinct numeric bin centers and nonnegative measured heights."
+            )
+        src["bin_width"] = 0.9 * min(b - a for a, b in pairwise(sorted(centers)))
     src.update(definitions)
     src["dictionaries"] = labels
     src["space"] = raw.get("space", "data")
@@ -305,6 +326,10 @@ def marks(entry, src, columns, contract):
         if kind == "polygon" and "fill_opacity" in style:
             validate_polygon_opacity(style["fill_opacity"], contract)
         result.append(mark)
+    if "bin_width" in src:
+        for mark in result:
+            if mark["type"] == "bar":
+                mark["width_data"] = src["bin_width"]
     if not result:
         raise ValueError("Supply at least one mark.")
     if "x_low" in columns:
@@ -342,6 +367,7 @@ def component(options, bindings, contract, cache):
             "coordinate",
             "field_palette",
             "pathway",
+            "matrix_plot",
         },
     )
     spatial = options.get("coordinate", {}).get("kind") == "cartesian_3d"
@@ -438,6 +464,8 @@ def component(options, bindings, contract, cache):
                         "x_err",
                         "y_err",
                         "state_kind",
+                        "cell_size",
+                        "cell_text",
                         "theta_high",
                         "sector_width",
                     }
@@ -454,7 +482,14 @@ def component(options, bindings, contract, cache):
             )
         )
     pairs = [
-        axis_pair(k, c, [d["columns"] for d in data.values()], {}, cats, {})
+        axis_pair(
+            k,
+            c,
+            [d["columns"] for d in data.values()],
+            dict(zero_y=all(bindings[key].get("zero_y") for key in data)),
+            cats,
+            {},
+        )
         for k, c in coords.items()
     ]
     spec = single_view_figure(
@@ -476,6 +511,10 @@ def component(options, bindings, contract, cache):
             )
         view["contour"] = field
     set_presentation(view, options)
+    if "matrix_plot" in options:
+        from .matrix_plot import setup as setup_matrix
+
+        setup_matrix(spec, options["matrix_plot"], sources[0])
     coord = options.get("coordinate", {"kind": "cartesian"})
     if coord != {"kind": "cartesian"}:
         kind = coord["kind"]

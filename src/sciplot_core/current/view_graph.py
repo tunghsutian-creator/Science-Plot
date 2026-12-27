@@ -458,7 +458,7 @@ def resolve_tables(bindings, doc, cache):
 
 
 def grid_layout(views, cells, guides, grid, shared):
-    only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
+    only_keys(grid, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm", "weight_basis"})
     rows = max(c["row"] + c["row_span"] for c in cells)
     cols = max(c["column"] + c["column_span"] for c in cells)
     for guide in guides:
@@ -489,6 +489,7 @@ def grid_layout(views, cells, guides, grid, shared):
         rows=rows,
         columns=cols,
         capabilities=["sparse", "spans"],
+        **({"weight_basis": grid["weight_basis"]} if "weight_basis" in grid else {}),
         row_weights=grid.get("row_weights", [1] * rows),
         column_weights=grid.get("column_weights", [1] * cols),
         resolve=resolve,
@@ -913,6 +914,13 @@ def bind_views(req, doc, cache):
         if "weights" in stack:
             grid["row_weights" if dim == "x" else "column_weights"] = stack["weights"]
     scales = _share(scales, views, groups)
+    for view in views.values():
+        if (
+            grid.get("weight_basis") == "plot"
+            and {"x", "y"} <= set(view.get("align", ()))
+            and view.get("continuous", {}).get("colorbar_visible", "continuous" in view)
+        ):
+            view["continuous"]["colorbar_location"] = "outer-right"
     if "shared_legend" in req:
         guides.append(_guide(views, profiles, req["shared_legend"]))
     spec = dict(next(iter(parts.values()))["spec"])
@@ -1043,6 +1051,17 @@ def validate_graph(fig):
             from sciplot_core.plot_grammar.sectors import partition
 
             partition(view, fig["datasets"])
+        if "matrix_plot" in view:
+            from sciplot_core.plot_grammar.matrix_plot import validate
+
+            validate(view, fig["datasets"])
+            key = view["layers"][0]["dataset_id"]
+            src = next(s for s in fig["sources"] if s["dataset_id"] == key)
+            if any(
+                view["matrix_plot"].get(k) != src["matrix_plot"].get(k)
+                for k in ("variables", "cell_text")
+            ):
+                raise ValueError("The matrix labels differ from the bound variables or text.")
         if "pathway" in view:
             from sciplot_core.plot_grammar.pathway import barriers
 
@@ -1317,6 +1336,10 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 raise ValueError("The sample row changed. Review the binding before replacement.")
             part = dict(datasets={key: ds}, sources=[src])
             for layer, _ in bound_layers(candidate):
+                if layer["dataset_id"] == key and "bin_width" in src:
+                    for m in layer["marks"]:
+                        if m["type"] == "bar":
+                            m["width_data"] = src["bin_width"]
                 if layer["dataset_id"] == key and "text" in ds["columns"]:
                     for m in layer["marks"]:
                         if m["type"] == "text":

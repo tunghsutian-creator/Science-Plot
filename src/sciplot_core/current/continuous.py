@@ -16,7 +16,7 @@ from sciplot_core.policy.visual_identity import field_palette
 def extract(item, bindings):
     """Gather inline settings before the usual rule or primitive validation."""
     opts = {}
-    channels = set()
+    channels = {"color"} if "matrix_plot" in item else set()
     coord = item.get("coordinate")
     if isinstance(coord, dict) and "surface_binding" in coord:
         channels.add("color")

@@ -398,13 +398,22 @@ def measure_views(ir, report, observations, ink):
     envelopes = {}
     edges = {}
     pairs = []
+    outer = {}
     for item in observations:
         box = item["bounds_mm"]
+        if (
+            item["role"] == "colorbar"
+            and views.get(item.get("view_id"), {}).get("continuous", {}).get("colorbar_location")
+            == "outer-right"
+        ):
+            # A detached scale owns its own slot, not the intervening view.
+            outer[item["semantic_id"]] = item["allowed_bounds_mm"]
         labels.append(
             dict(
                 id=item["semantic_id"],
                 view_id=item["semantic_id"]
-                if item["semantic_id"] in legends and "cell_mm" in legends[item["semantic_id"]]
+                if item["semantic_id"] in outer
+                or (item["semantic_id"] in legends and "cell_mm" in legends[item["semantic_id"]])
                 else item.get("view_id"),
                 role=item["role"],
                 text=item.get("text", ""),
@@ -501,6 +510,11 @@ def measure_views(ir, report, observations, ink):
                     _rectangle_gap(guide["rect_mm"], envelopes[view_id]),
                     gap,
                 )
+    for key, rect in outer.items():
+        gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
+        for peer, box in envelopes.items():
+            compare(key, peer, "colorbar", _rectangle_gap(rect, box), gap)
+        envelopes[key] = rect
     for a, b in combinations(panels, 2):
         parent = panels[a].get("parent_view")
         if parent != panels[b].get("parent_view"):

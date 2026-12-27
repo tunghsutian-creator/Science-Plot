@@ -27,6 +27,7 @@ def grid_schema() -> dict[str, Any]:
         "columns": integer,
         "cells": {"type": "array", "items": cell},
         "row_weights": {"type": "array", "items": POSITIVE},
+        "weight_basis": {"const": "plot"},
         "column_weights": {"type": "array", "items": POSITIVE},
         "capabilities": {
             "type": "array",
@@ -34,7 +35,7 @@ def grid_schema() -> dict[str, Any]:
             "items": {"enum": ["sparse", "spans"]},
         },
     }
-    return closed(fields, [key for key in fields if key != "capabilities"])
+    return closed(fields, [key for key in fields if key not in {"capabilities", "weight_basis"}])
 
 
 def layout_schema() -> dict[str, Any]:

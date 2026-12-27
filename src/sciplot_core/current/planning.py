@@ -116,8 +116,9 @@ class Review:
 
         if (
             "views" in item
+            or "joint_plot" in item
             or spatial(item)
-            or item.get("rule_id") == "energy_pathway"
+            or item.get("rule_id") in ("energy_pathway", "matrix_plot")
             or requested(item)
         ):
             return False

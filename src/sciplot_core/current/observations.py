@@ -134,7 +134,8 @@ def channels(data, src):
     # Textual flow records keep their input order, including their measured weight.
     order = (
         ()
-        if (src.get("dictionaries") and "z" not in cols)
+        if "matrix_plot" in src
+        or (src.get("dictionaries") and "z" not in cols)
         or cols.keys() & {"theta_high", "sector_width"}
         else ("x", "y", "c", "z", "y_low", "y_high")
     )
@@ -301,6 +302,11 @@ def _data(fig, view, layer, src, distributions):
     link = src.get("link", {})
     label = _name(fig, src, layer)
     coord = view.get("coordinate", {})
+    if "matrix_plot" in view:
+        from .matrix_plot import fields as matrix_fields
+
+        yield "series", label, matrix_fields(cols, src)
+        return
     if "pathway" in view:
         fields = {cols["x"]["label"]: src["categories"]}
         if "state_kind" in cols:
@@ -503,7 +509,9 @@ def views(fig):
         covered = covered_observations(fig, layers)
         for src, layer in pairs:
             surface = view.get("coordinate", {}).get("surface_binding") == src["dataset_id"]
-            if src["dataset_id"] in covered or (not surface and not is_observation(fig, src)):
+            if src["dataset_id"] in covered or (
+                not surface and "matrix_plot" not in view and not is_observation(fig, src)
+            ):
                 continue
             if graph:
                 ref = fig["datasets"][src["dataset_id"]]["provenance"]["sources"][0]

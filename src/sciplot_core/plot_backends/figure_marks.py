@@ -129,7 +129,8 @@ def mark_geometry(
             points.append(settings)
         return points
     if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
-        scale = next(s for s in ir["scales"] if s["id"] == layer["y_scale"])
+        dim = "x_scale" if mark.get("horizontal") else "y_scale"
+        scale = next(s for s in ir["scales"] if s["id"] == layer[dim])
         if scale["transform"] == "log" and mark.get("area_fill", {}).get("baseline") == 0:
             raise ValueError("Use area_fill baseline axis_min with a log axis.")
         display = ir.get("display_curves", {}).get(mark["id"], {}).get("curve")

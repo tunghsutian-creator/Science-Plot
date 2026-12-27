@@ -11,6 +11,102 @@ from .panel import panel_size
 PanelDeclaration = dict[str, Any]
 
 
+def _joint(req):
+    """Expand the three prepared series into ordinary grid views before binding."""
+    from sciplot_core.plot_grammar.continuous import COLOR_OPTIONS, numeric
+
+    only_keys(req, {"name", "panel_size", "min_width_mm", "script", "joint_plot", "samples"})
+    parts = req.pop("joint_plot")
+    only_keys(parts, {"main", "top", "right", "marginal_ratio", "gap_mm"})
+    ratio = parts.get("marginal_ratio", 0.24)
+    gap = parts.get("gap_mm", 1.4)
+    if not numeric(ratio) or not 0 < ratio < 1 or not numeric(gap) or gap < 0:
+        raise ValueError("Choose a marginal_ratio between zero and one and a nonnegative gap_mm.")
+    if "min_width_mm" not in req:
+        req.setdefault("panel_size", "90x85")
+    bindings = req["bindings"] = {}
+    views = req["views"] = []
+    for key, row, column in (("main", 1, 0), ("top", 0, 0), ("right", 1, 1)):
+        part = parts.get(key)
+        if not isinstance(part, dict) or not {"source", "x", "y"} <= part.keys():
+            raise ValueError(f"Bind source, x and y for the {key} view.")
+        main = key == "main"
+        kind = part.pop("marks", "point" if main else "line")
+        if kind not in (("point", "line") if main else ("bar", "line")):
+            raise ValueError("Use main points or lines and external line or bar marginals.")
+        channels = ("x", "y", "color") if main else ("x", "y")
+        raw = bindings[key] = {
+            k: part.pop(k)
+            for k in (
+                "source",
+                "sheet",
+                "sha256",
+                "label",
+                "derived",
+                "x_unit",
+                "y_unit",
+                "x_quantity",
+                "y_quantity",
+                "sample_id",
+                "specimen_id",
+            )
+            if k in part
+        }
+        raw["columns"] = {k: part.pop(k) for k in channels if k in part}
+        mark = dict(type=kind)
+        if kind == "bar":
+            raw["bin_centers"] = True
+        elif "style" in part:
+            mark["style"] = part.pop("style")
+        if kind == "line":
+            for prop in ("area_fill", "interpolation"):
+                if prop in part:
+                    mark[prop] = part.pop(prop)
+            if not main and mark.get("area_fill") is True:
+                mark["area_fill"] = dict(baseline=0)
+        view = dict(
+            id=key,
+            rule_id="geometry",
+            placement=dict(row=row, column=column),
+            layers=[dict(binding_id=key, marks=[mark])],
+        )
+        views.append(view)
+        if main:
+            legend = part.pop("legend", False)
+            if type(legend) is not bool:
+                raise ValueError("Use a boolean main legend.")
+            if legend:
+                sid = raw.setdefault("sample_id", raw.get("label", "main"))
+                req.setdefault("samples", {}).setdefault(
+                    sid, dict(legend_label=raw.get("label", sid))
+                )
+                req["shared_legend"] = dict(cell=dict(row=0, column=1))
+            only_keys(part, COLOR_OPTIONS | {"x_label", "y_label", "ticks", "panel_label"})
+        else:
+            if "shared_legend" in req:
+                raw.setdefault("sample_id", bindings["main"]["sample_id"])
+            raw["zero_y"] = True
+            dim = "x" if key == "top" else "y"
+            view["axes"] = {
+                dim: dict(ticks_visible=False, tick_labels_visible=False, label_visible=False)
+            }
+            if key == "right":
+                view["orientation"] = "vertical"
+            only_keys(part, {"x_label", "y_label", "ticks"})
+        view.update(part)
+    req["grid"] = dict(
+        row_weights=[ratio, 1],
+        column_weights=[1, ratio],
+        gap_x_mm=gap,
+        gap_y_mm=gap,
+        weight_basis="plot",
+    )
+    req["share_scales"] = [
+        dict(axis="x", views=["main", "top"], align=True),
+        dict(axis="y", views=["main", "right"], align=True),
+    ]
+
+
 def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> PanelDeclaration:
     """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
     from .composite import desugar_composite
@@ -24,6 +120,15 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     from .categories import normalize
 
     req = expand_columns(deepcopy(raw_req))
+    if "joint_plot" in req:
+        _joint(req)
+    if "schema_version" not in req and any(
+        isinstance(v, dict) and v.get("rule_id") == "matrix_plot"
+        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
+    ):
+        from .matrix_plot import normalize as normalize_matrix
+
+        normalize_matrix(req, {} if cache is None else cache)
     if "raincloud" in req or "replicates" in req or req.get("views"):
         from .raincloud import normalize as distributions
 

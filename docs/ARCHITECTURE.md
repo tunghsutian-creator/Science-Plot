@@ -221,3 +221,9 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 - `orientation_rose` 和极坐标层的 `rose_sector` 默认按面积缩放，`polar_bar` 默认按半径线性缩放。绑定 theta 和 r，可给 width_deg 常量或列名，或用 theta_low 与 theta_high 取代中心与宽度。角度表头或 unit 指明 ° 或 rad。span_deg 取 180 或 360，可给 domain_deg、origin_deg 与 clockwise。未给起点时按非负域或正负对称域解释。全圆接缝按周期查重，半圆端点不得越界。
 - r 列表或 series 按 position 选择 grouped 或 stacked，多个条件共用同序角槽。inner_radius 是留空的半径比例。面积模式下累计值线性对应外径平方与内径平方之差，等角宽扇区的面积正比于响应。径向刻度共用同一变换。实测列与渲染几何分离，工作簿保留真实角度、边界、列宽和响应，复绘时重验物理投影、原生闭合路径和刻度字框。
+
+### 外部矩阵与边际分布
+
+- `current/matrix_plot.py` 绑定 `matrix_plot` 方阵，首列为行变量，其余表头为列变量。长表按 row_var、col_var 和 value 绑定，可加 size_value 和 text。变量对必须完整且唯一，矩阵可不对称。宽表按表头确定绘制顺序，长表按行变量首次出现的顺序绘制。工作簿按输入行序恢复完整矩阵。组合视图可用 derived 关联上游绑定，原始列或上游来源变动后须按证据依赖复核。
+- triangle 可选 lower、upper、full 或 split，diagonal 可选 labels、cells 或 none。split 的上三角按绝对值或非负独立尺寸列映射圆面积，下三角使用外部文字或按 decimals 显示数值。格内文字按实际底色的相对亮度选择对比度较高的深色或白色，按单格范围核验原生字框。field_palette 默认 coolwarm，color_range 可显式给出。矩阵色条在 PDF 中使用原生渐变，在 SVG 中保留可编辑的色标。
+- `current/declaration.py` 把 joint_plot 展开为 v4 的 main、top、right 三个普通网格视图。每项指定 source、x、y 和 marks，边际表可用 derived 记录 inputs 与 method。主图的 x、y 分别和上方、右侧的自变量同量同单位。右侧按 vertical 交换显示映射，填充基线随轴交换。非负边际响应从零起，数值柱宽按不同箱中心的最小间距和印刷宽度上限确定。joint_plot 通过通用网格的 `weight_basis="plot"` 按 marginal_ratio 分配净绘图区比例，省略这一设置的既有网格保留原权重语义，gap_mm 控制网格单元间距，刻度字框另留物理边距。图例使用空白单元，连续色条使用网格外的独立槽位。频数、密度和矩阵值全部来自外部输入，渲染不估计统计量。

@@ -125,6 +125,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             }
         if kind == "line":
             fields.update(
+                horizontal=BOOL,
                 interpolation={"enum": ["linear", "step-post", "step-mid", "step-pre"]},
                 area_fill=closed(
                     dict(
@@ -703,11 +704,12 @@ def composition_schema() -> dict[str, Any]:
         "columns": integer,
         "cells": {**grid["cells"], "minItems": 1},
         "capabilities": grid["capabilities"],
+        "weight_basis": grid["weight_basis"],
         "column_weights": {"type": "array", "minItems": 1, "items": POSITIVE},
         "row_weights": {"type": "array", "minItems": 1, "items": POSITIVE},
         "resolve": {"type": "array", "items": resolve},
     }
-    return closed(fields, [key for key in fields if key != "capabilities"])
+    return closed(fields, [key for key in fields if key not in {"capabilities", "weight_basis"}])
 
 
 def figure_layout_schema() -> dict[str, Any]:
@@ -764,6 +766,16 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        matrix_plot=closed(
+            dict(
+                variables={"type": "array", "items": TEXT, "uniqueItems": True, "minItems": 2},
+                triangle={"enum": ["lower", "upper", "split", "full"]},
+                diagonal={"enum": ["labels", "cells", "none"]},
+                decimals={"type": "integer", "minimum": 0, "maximum": 12},
+                cell_text={"type": "array", "items": TEXT, "uniqueItems": True, "minItems": 1},
+            ),
+            ["variables", "triangle", "diagonal", "decimals"],
+        ),
         pathway=closed(
             dict(
                 series={"type": "array", "items": TEXT, "minItems": 1, "uniqueItems": True},
@@ -820,7 +832,7 @@ def primitives():
                 color_scale_id=IDENTIFIER,
                 colorbar_visible=BOOL,
                 automatic_color_range=BOOL,
-                colorbar_location={"enum": ["right", "top-right", "bottom-right"]},
+                colorbar_location={"enum": ["right", "top-right", "bottom-right", "outer-right"]},
             ),
             ["title", "color_range", "field_palette", "automatic_color_range"],
         ),

@@ -70,7 +70,7 @@ def project(view, scales, settings):
     elif (
         view.keys() & {"coordinate", "media", "display_stack", "contour"}
         or any(
-            m["type"] not in {"point", "line", "band", "errorbar"}
+            m["type"] not in {"point", "line", "band", "errorbar", "bar"}
             for layer in view["layers"]
             for m in layer["marks"]
         )
@@ -79,6 +79,11 @@ def project(view, scales, settings):
         raise ValueError(
             "Vertical orientation requires a Cartesian curve with points or intervals."
         )
+    if not bars:
+        for layer in view["layers"]:
+            for mark in layer["marks"]:
+                if mark["type"] == "bar" or mark.keys() & {"area_fill", "interpolation"}:
+                    mark["horizontal"] = True
     view["orientation"] = "horizontal_bars" if bars else "vertical"
     view["axes"].reverse()
     scales.reverse()

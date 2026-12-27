@@ -248,6 +248,25 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
         ):
             # Keep the zero anchor on narrow facets. A fixed tick list still wins.
             ticks = ticks[(ticks.index(0) % 2 if 0 in ticks else 0) :: 2]
+        if (
+            size
+            and scale["transform"] == "linear"
+            and rule["minimum"]["mode"] == "auto_zero_if_nonnegative"
+            and spec["composition"].get("weight_basis") == "plot"
+            and len(ticks) > 2
+        ):
+            span = size[dimension][0]
+            if span < 20:
+                spacing = 7 if dimension == "x" else 4.2
+                from math import ceil
+
+                stride = min(
+                    len(ticks) - 1,
+                    max(
+                        1, ceil(spacing * (domain[1] - domain[0]) / ((ticks[1] - ticks[0]) * span))
+                    ),
+                )
+                ticks = ticks[ticks.index(0) % stride if 0 in ticks else 0 :: stride]
         yield scale, domain, ticks
 
 
