@@ -118,7 +118,7 @@ def edit_pins(ctx, req, figures):
                     or not all(numeric(point[k]) for k in "xy")
                     or not any(
                         v["id"] == point["view_id"]
-                        and not {"coordinate", "media", "waterfall"} & v.keys()
+                        and not {"coordinate", "media", "waterfall", "record_plot"} & v.keys()
                         for v in ast["views"]
                     )
                 ):

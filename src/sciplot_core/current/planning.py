@@ -121,7 +121,14 @@ class Review:
             or isinstance(item.get("facet"), dict)
             or item.keys() & {"facet_grid", "facet_wrap"}
             or spatial(item)
-            or item.get("rule_id") in ("energy_pathway", "matrix_plot")
+            or item.get("rule_id")
+            in (
+                "energy_pathway",
+                "matrix_plot",
+                "alluvial",
+                "alluvial_flow",
+                "parallel_coordinates",
+            )
             or requested(item)
         ):
             return False

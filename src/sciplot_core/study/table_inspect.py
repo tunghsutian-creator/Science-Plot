@@ -217,6 +217,9 @@ def _inspect(study, request):
     elif request.get("rule_id") in (
         "energy_pathway",
         "matrix_plot",
+        "alluvial",
+        "alluvial_flow",
+        "parallel_coordinates",
         "orientation_rose",
         "polar_bar",
         "rose_sector",

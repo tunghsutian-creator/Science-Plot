@@ -23,6 +23,17 @@ NAMES = {
     "ashby": ("ashby plot", "材料选择图"),
     "operando_vertical": ("operando", "原位谱图"),
     "stacked_ribbons": ("stacked bars", "ribbons", "堆叠柱"),
+    "scatter_3d": ("3d scatter", "三维散点"),
+    "waterfall_3d": ("3d waterfall", "三维瀑布"),
+    "surface_3d": ("3d surface", "响应曲面"),
+    "energy_pathway": ("reaction energy", "反应能垒", "能量路径"),
+    "orientation_rose": ("rose_sector", "polar_bar", "取向玫瑰图"),
+    "matrix_plot": ("matrix", "相关矩阵"),
+    "joint_plot": ("joint", "联合分布图"),
+    "facet_grid": ("facet", "facet_wrap", "分面图"),
+    "mirror_plot": ("mirror", "butterfly", "镜像谱", "蝴蝶图"),
+    "alluvial_flow": ("alluvial", "sankey", "桑基图", "冲积图"),
+    "parallel_coordinates": ("parallel coordinates", "平行坐标图"),
 }
 
 
@@ -131,15 +142,120 @@ def recipe(name):
         spec = dict(xy, marks="line", orientation="vertical")
         columns = ["Time (s)", "Potential (V)"]
         switches = ["orientation", "y_direction"]
+    elif name in ("scatter_3d", "waterfall_3d", "surface_3d"):
+        spec = dict(rule_id=name, source=path, x=0, y=1, z=2)
+        columns = ["Time (s)", "Load (N)", "Voltage (V)"]
+        switches = ["camera", "box_aspect"]
+        if name == "scatter_3d":
+            spec["wall_projections"] = dict(xy=True, xz=True, yz=True, drop_lines=True)
+            switches.extend(["wall_projections", "line_3d", "bar_3d"])
+        elif name == "waterfall_3d":
+            spec.update(color_by="y", field_palette="viridis")
+            switches.extend(["z_base", "fill_opacity", "one ordered x trace per y level"])
+        else:
+            spec["floor_contour"] = dict(enabled=True)
+            switches.extend(["complete rectangular grid", "mesh_width_pt", "points"])
+    elif name == "energy_pathway":
+        spec = dict(rule_id=name, source=path, x=0, y=[2, 3], kind_column=1, energy_labels="auto")
+        columns = ["Step", "StateKind", "A (eV)", "B (eV)"]
+        switches = ["state or ts", "barriers", "records"]
+    elif name == "orientation_rose":
+        spec = dict(rule_id=name, source=path, theta=0, r=1, span_deg=180)
+        columns = ["Angle (°)", "Fraction (%)"]
+        switches = ["radial_scaling", "inner_radius", "clockwise", "width_deg"]
+    elif name == "matrix_plot":
+        spec = dict(rule_id=name, source=path, row_var=0, col_var=1, value=2, triangle="split")
+        columns = ["Row", "Col", "Estimate"]
+        switches = ["supply all cells", "diagonal", "size_value", "text", "field_palette"]
+    elif name == "joint_plot":
+
+        def margin(file, method, marks):
+            return dict(
+                source="prepared/" + file,
+                x=0,
+                y=1,
+                marks=marks,
+                derived=dict(inputs=["main"], method=method),
+            )
+
+        spec = dict(
+            panel_size="90x85",
+            joint_plot=dict(
+                main=dict(source=path, x=0, y=1, marks="point"),
+                top=margin("bins.csv", "histogram", "bar"),
+                right=margin("density.csv", "kde", "line"),
+            ),
+        )
+        columns = {
+            "data.csv": ["Load (N)", "Time (s)"],
+            "bins.csv": ["Load (N)", "Count"],
+            "density.csv": ["Time (s)", "Density"],
+        }
+        switches = ["bind both prepared marginal tables", "marginal_ratio", "gap_mm"]
+    elif name == "facet_grid":
+        spec = dict(
+            xy,
+            x=2,
+            y=3,
+            panel_size="150x112.5",
+            marks="line",
+            facet=dict(rows="Temperature", cols="Sample", strip="bar", context_traces=True),
+        )
+        columns = ["Sample", "Temperature (K)", "Time (s)", "Signal (V)"]
+        switches = ["order", "wrap with by and ncol", "context_traces"]
+    elif name == "mirror_plot":
+        spec = dict(
+            source=path,
+            x=0,
+            panel_size="120x85",
+            mirror=dict(axis="y", top=dict(y=1), bottom=dict(y=2)),
+        )
+        columns = ["Shift (cm⁻¹)", "Observed (V)", "Reference (V)"]
+        switches = ["positive magnitudes", "axis x with left and right for category bars"]
+    elif name == "alluvial_flow":
+        spec = dict(rule_id=name, source=path, source_node=0, target_node=1, value=2)
+        columns = ["source_node", "target_node", "value"]
+        switches = [
+            "positive flows on a 2–5 stage DAG",
+            "stage_from and stage_to",
+            "group",
+            "node_labels",
+            "allow_unbalanced_nodes",
+        ]
+    elif name == "parallel_coordinates":
+        axes = [
+            dict(column=i, name=label, unit=unit, limits="auto")
+            for i, (label, unit) in enumerate(
+                [("Force", "N"), ("Time", "s"), ("Power", "W"), ("Mass", "g")], 1
+            )
+        ]
+        spec = dict(rule_id=name, source=path, sample_id=0, axes=axes)
+        columns = ["Sample", "Force (N)", "Time (s)", "Power (W)", "Mass (g)"]
+        switches = [
+            "4–12 axes with scale and direction",
+            "highlight_samples",
+            "color_by with field_palette",
+        ]
     else:
         spec = dict(cat, y=[1, 2], stack_bars=dict(enabled=True, ribbons=True))
         columns = ["Sample", "Part A (%)", "Part B (%)"]
         switches = ["ribbons", "composition_100", "segment_labels"]
 
-    fields = [
-        dumps(k) + ":" + dumps(v, ensure_ascii=False, separators=(",", ":"))
-        for k, v in spec.items()
-    ]
+    def encode(v):
+        return dumps(v, ensure_ascii=False, separators=(",", ":"))
+
+    fields = []
+    for k, v in spec.items():
+        value = encode(v)
+        if k == "joint_plot":
+            value = (
+                "{\n  "
+                + ",\n  ".join(dumps(side) + ":" + encode(part) for side, part in v.items())
+                + "}"
+            )
+        elif k == "axes":
+            value = "[\n  " + ",\n  ".join(map(encode, v)) + "]"
+        fields.append(dumps(k) + ":" + value)
     while len(fields) > 8:
         fields[:2] = [",".join(fields[:2])]
     rows = ['{"name":"Fig1a"', *(" " + v for v in fields)]

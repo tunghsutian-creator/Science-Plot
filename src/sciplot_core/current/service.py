@@ -149,11 +149,16 @@ def assemble(
             if not isinstance(item, dict):
                 raise ValueError("Each figure must be an object.")
             link = None
-            direct = isinstance(item.get("facet"), dict) or item.keys() & {
-                "mirror",
-                "facet_grid",
-                "facet_wrap",
-            }
+            direct = (
+                item.get("rule_id") in ("alluvial", "alluvial_flow", "parallel_coordinates")
+                or isinstance(item.get("facet"), dict)
+                or item.keys()
+                & {
+                    "mirror",
+                    "facet_grid",
+                    "facet_wrap",
+                }
+            )
             if "table" in item and not direct:
                 from .categories import registered
 

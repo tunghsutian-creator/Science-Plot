@@ -237,3 +237,10 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 - `mirror={"axis":"y","top":[{"y":1}],"bottom":[{"y":2}]}` 可共用分图的 source 与 x，也可各自绑定独立文件或引用已声明的 binding ID。两半共横轴，在一条零线上对接，下半用递减的物理纵轴。响应须非负。改为 axis=x 和 left、right 两个绑定时，按同序分类绘制背靠背横条。同单位的两翼自动范围合用实测跨度。隔离进程测量最长类别字宽后留出中廊，重开时沿用冻结尺寸。
 - axis_break 可给 range 或按升序排列的 ranges，weights 顺序与递增数据段一致。axis_breaks 同时给出 x、y 两个定义。每个未断区间的组合使用独立原生裁剪框，每处断口为两条矢量斜线。SVG 的 data-segment 标明连续段，仍以原始视图寻址。工作台与嵌入式应用按段内的物理框、轴向及线性或对数变换反算，跨断口不生成数据范围。服务端复投影核对分段批注。
+
+### 边流量表与多量纲剖面
+
+- `rule_id="alluvial_flow"` 直接绑定 source_node、target_node、value，也可逐项给别名或从零起的列号。可选 stage_from 与 stage_to 要成对出现，每个节点名只能属于一个阶段。无显式阶段时按拓扑深度分 2 至 5 列。group 给流带分配离散颜色与图例。value 必须为有限正数，有向环一律拒收。
+- 中间节点按十进制记录值检查 `abs(in - out) <= max(1e-6, 1e-4 * in)`。只有明确声明 `allow_unbalanced_nodes=true` 才允许缺口。两侧端口保持实测流量，柱高由较大一侧确定。node_labels 默认为 value，percent 以该阶段总量为分母，计入跨阶段直通流。所有阶段共用同一毫米比例，列内用加权重心排序，交叉较少。流带边界为水平出入的三次贝塞尔曲线，fill_opacity 默认 0.38，上限 0.42。
+- `rule_id="parallel_coordinates"` 绑定宽表，每行一个样品，sample_id 默认为首列。可用 source、已登记的 table 或 `records={"table":"design","sample_id":"Sample"}`。按顺序给出 4 至 12 个 axes，例如 `{"column":2,"name":"Time","unit":"s","limits":[1,100],"scale":"log","direction":"descending"}`。名称和单位缺省时读表头，默认自动范围、线性递增，显式范围需包含全部观测。各轴的线、刻度、两行标题和剖面使用同一物理映射。
+- 平行坐标默认逐样品离散着色。指定 color_by 和 field_palette 时按实测目标列及独立色条连续着色。highlight_samples 指定高亮样品，其他剖面退为浅灰细线。记录表在工程中保留原列索引、行号和分类词典，工作簿按原顺序完整导出，指标轴和派生颜色不重复记账。两种图的原生文字均接受 720 dpi 字框检查，SVG 使用独立视图标识，不提供虚构的笛卡尔反算。按需向 `sciplot_rules_catalog` 传入 archetype 可读取上述图及前三个战役其他画法的短模板。

@@ -155,6 +155,7 @@ def render_panel_pdf(
                         and (
                             v.get("coordinate", {}).get("kind") == "cartesian_3d"
                             or "matrix_plot" in v
+                            or "record_plot" in v
                             or v["continuous"].get("colorbar_location") == "outer-right"
                         )
                         for v in ir["views"]
@@ -166,6 +167,7 @@ def render_panel_pdf(
                         paint_native_format(interface, fmt, path)
                         if fmt == "pdf" and all(
                             "matrix_plot" in v
+                            or "record_plot" in v
                             or v.get("coordinate", {}).get("kind") == "cartesian_3d"
                             for v in ir["views"]
                         ):

@@ -11,7 +11,15 @@ _TARGET = re.compile(
     rf"panel|(?:view|guide):{_ID}|(?:layer|decoration):{_ID}:{_ID}|axis:{_ID}:(?:[xyz]|top)"
 )
 _URL = re.compile(r"""url\(\s*(['"]?)#([^\s'")]+)\1\s*\)""", re.IGNORECASE)
-_PROJECTED = {"ternary", "polar", "radar", "media_view", "cartesian_3d"}
+_PROJECTED = {
+    "ternary",
+    "polar",
+    "radar",
+    "media_view",
+    "cartesian_3d",
+    "alluvial_flow",
+    "parallel_coordinates",
+}
 
 
 def _tag(node):

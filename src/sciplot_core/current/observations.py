@@ -308,6 +308,9 @@ def _data(fig, view, layer, src, distributions):
         fields.update({col["label"]: col["values"] for col in cols.values()})
         yield "series", label, fields
         return
+    if "record_plot" in view:
+        yield "series", label, {c["label"]: c["values"] for c in cols.values()}
+        return
     if "matrix_plot" in view:
         from .matrix_plot import fields as matrix_fields
 
@@ -516,7 +519,9 @@ def views(fig):
         for src, layer in pairs:
             surface = view.get("coordinate", {}).get("surface_binding") == src["dataset_id"]
             if src["dataset_id"] in covered or (
-                not surface and "matrix_plot" not in view and not is_observation(fig, src)
+                not surface
+                and not view.keys() & {"matrix_plot", "record_plot"}
+                and not is_observation(fig, src)
             ):
                 continue
             if graph:

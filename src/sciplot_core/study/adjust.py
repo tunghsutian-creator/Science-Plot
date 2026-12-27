@@ -302,7 +302,7 @@ def zoom_component(ast, raw, placement):
     if (
         not source
         or placement.get("parent_view") != parent
-        or source.keys() & {"coordinate", "media", "axis_break", "waterfall"}
+        or source.keys() & {"coordinate", "media", "axis_break", "waterfall", "record_plot"}
     ):
         raise ValueError(
             "Choose an existing unbroken Cartesian view and matching placement.parent_view."

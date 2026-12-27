@@ -34,6 +34,44 @@ BOOL = {"type": "boolean"}
 PAIR = {"type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER}
 
 
+def record_plot_schema():
+    names = {"type": "array", "items": TEXT, "uniqueItems": True}
+    dictionaries = {"type": "object", "propertyNames": IDENTIFIER, "additionalProperties": names}
+    ruler = closed(
+        dict(
+            column=IDENTIFIER,
+            name=TEXT,
+            unit=TEXT,
+            limits={"oneOf": [PAIR, {"const": "auto"}]},
+            scale={"enum": ["linear", "log"]},
+            direction={"enum": ["ascending", "descending"]},
+        )
+    )
+    return {
+        "oneOf": [
+            closed(
+                dict(
+                    kind={"const": "alluvial_flow"},
+                    dictionaries=dictionaries,
+                    allow_unbalanced_nodes=BOOL,
+                    fill_opacity={**POSITIVE, "maximum": 0.42},
+                    node_labels={"enum": ["value", "percent"]},
+                )
+            ),
+            closed(
+                dict(
+                    kind={"const": "parallel_coordinates"},
+                    dictionaries=dictionaries,
+                    highlight_samples=names,
+                    color_column=IDENTIFIER,
+                    axes={"type": "array", "minItems": 4, "maxItems": 12, "items": ruler},
+                ),
+                ["kind", "dictionaries", "highlight_samples", "axes"],
+            ),
+        ]
+    }
+
+
 def quantity_members_schema() -> dict[str, Any]:
     return {
         "type": "array",
@@ -789,6 +827,7 @@ def primitives():
             dict(top=TEXT, right=TEXT, style={"enum": ["minimal", "bar"]}, context_traces=BOOL),
             ["style", "context_traces"],
         ),
+        record_plot=record_plot_schema(),
         matrix_plot=closed(
             dict(
                 variables={"type": "array", "items": TEXT, "uniqueItems": True, "minItems": 2},

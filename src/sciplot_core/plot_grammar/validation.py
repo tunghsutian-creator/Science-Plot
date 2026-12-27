@@ -619,6 +619,10 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
     scales = {scale["id"]: scale for scale in spec["scales"]}
     shared_colors = {}
     for view in spec["views"]:
+        if "record_plot" in view:
+            from .record_plot import validate as validate_records
+
+            validate_records(view, datasets)
         if "matrix_plot" in view:
             from .matrix_plot import validate as validate_matrix
 

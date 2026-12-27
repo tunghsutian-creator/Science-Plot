@@ -211,7 +211,7 @@ def test_density_evidence_required(tmp_path, error):
         build(req)
 
 
-ARCHETYPES = "grouped_bars span_bar dumbbell lollipop raincloud step_area_zoom bubble_4d parametric_curves tradeoff_cross quiver_field ashby operando_vertical stacked_ribbons".split()
+ARCHETYPES = "grouped_bars span_bar dumbbell lollipop raincloud step_area_zoom bubble_4d parametric_curves tradeoff_cross quiver_field ashby operando_vertical stacked_ribbons scatter_3d waterfall_3d surface_3d energy_pathway orientation_rose matrix_plot joint_plot facet_grid mirror_plot alluvial_flow parallel_coordinates".split()
 
 
 def test_catalog_index_and_templates(tmp_path):

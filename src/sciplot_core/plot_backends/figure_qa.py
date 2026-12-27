@@ -245,7 +245,7 @@ def native_publication_qa(
                     style = mark["style"]
                     if not visible_mark(kind, style):
                         continue
-                    if "matrix_plot" in view:
+                    if "matrix_plot" in view or "record_plot" in view:
                         drawn_marks[mark["id"]] = layer, mark
                         continue
                     if kind == "point" and style.get("marker_density") == "physical":
@@ -330,6 +330,7 @@ def native_publication_qa(
         "mirror_side" in v
         or "facet_strip" in v
         or "matrix_plot" in v
+        or "record_plot" in v
         or "pathway" in v
         or "radial_scaling" in v.get("coordinate", {})
         for v in ir["views"]

@@ -8,11 +8,18 @@ from .native_primitives import native_name
 
 def uses_paths(view):
     return (
-        "matrix_plot" in view or "pathway" in view or "radial_scaling" in view.get("coordinate", {})
+        "record_plot" in view
+        or "matrix_plot" in view
+        or "pathway" in view
+        or "radial_scaling" in view.get("coordinate", {})
     )
 
 
 def nodes(ir, view, panel):
+    if "record_plot" in view:
+        from .record_plot import draw as draw_records
+
+        return draw_records(ir, view, panel)
     if "matrix_plot" in view:
         from .matrix_plot import draw as draw_cells
 

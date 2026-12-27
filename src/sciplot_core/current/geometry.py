@@ -48,6 +48,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "bin_centers",
             "zero_y",
             "matrix",
+            "record_plot",
             "matrix_plot",
             "pathway",
             *intervals.DEFINITIONS,
@@ -62,6 +63,10 @@ def bind(key, raw, mapping, cache, slots=None):
         from .pathway import bind as bind_pathway
 
         return bind_pathway(table, key, raw, mapping)
+    if "record_plot" in raw:
+        from .record_plot import bind as bind_records
+
+        return bind_records(table, key, raw, mapping)
     if "matrix_plot" in raw:
         from .matrix_plot import bind as bind_cells
 
@@ -367,6 +372,7 @@ def component(options, bindings, contract, cache):
             "coordinate",
             "field_palette",
             "pathway",
+            "record_plot",
             "matrix_plot",
         },
     )
@@ -511,6 +517,10 @@ def component(options, bindings, contract, cache):
             )
         view["contour"] = field
     set_presentation(view, options)
+    if "record_plot" in options:
+        from .record_plot import setup as setup_records
+
+        setup_records(view, sources[0])
     if "matrix_plot" in options:
         from .matrix_plot import setup as setup_matrix
 

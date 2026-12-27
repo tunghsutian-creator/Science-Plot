@@ -342,6 +342,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "stack_bars",
                     "pathway",
                     "matrix_plot",
+                    "record_plot",
                     "facet_strip",
                     "mirror_side",
                     "waterfall",

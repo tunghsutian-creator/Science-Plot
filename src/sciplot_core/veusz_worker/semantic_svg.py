@@ -202,6 +202,8 @@ def view_metadata(ir):
             attrs["data-orientation"] = view["orientation"]
         if "media" in view:
             attrs["data-view-type"] = "media_view"
+        elif "record_plot" in view:
+            attrs["data-view-type"] = view["record_plot"]["kind"]
         elif "coordinate" in view:
             attrs["data-view-type"] = view["coordinate"]["kind"]
         else:
@@ -444,7 +446,7 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                 # Qt records closeSubpath as a final line back to the first point.
                 # Preserve closure explicitly for editors even after SVG rounding.
                 if (
-                    subgroup[2].get("data-kind") == "rose_sector"
+                    subgroup[2].get("data-kind") in ("rose_sector", "ribbon")
                     and item.tag == "path"
                     and not item.get("d", "").lower().endswith("z")
                 ):

@@ -312,7 +312,7 @@ def _share(scales, views, groups):
         if dim not in ("x", "y") or len(set(names)) != len(names) or len(names) < 2:
             raise ValueError("Share x or y across at least two different views.")
         owners = [views[k] for k in names]
-        if any("coordinate" in v or "media" in v for v in owners):
+        if any("coordinate" in v or "media" in v or "record_plot" in v for v in owners):
             raise ValueError("Projected x/y are private coordinate axes.")
         if group.get("align"):
             for v in owners:
@@ -699,7 +699,7 @@ def bind_views(req, doc, cache):
                     raise ValueError("Use zoom.callout none, box or corners.")
                 if not parent or zoom["view"] != parent:
                     raise ValueError("Zoom must reuse the declared parent.")
-                if "coordinate" in views[parent] or "media" in views[parent]:
+                if {"coordinate", "media", "record_plot"} & views[parent].keys():
                     raise ValueError("Choose an independent child for a non-Cartesian parent.")
                 part = deepcopy(parts[parent])
                 view = sole_view(part["spec"])
@@ -1073,6 +1073,20 @@ def validate_graph(fig):
             from sciplot_core.plot_grammar.sectors import partition
 
             partition(view, fig["datasets"])
+        if "record_plot" in view:
+            from sciplot_core.plot_grammar.record_plot import validate
+
+            validate(view, fig["datasets"])
+            key = view["layers"][0]["dataset_id"]
+            src = next(s for s in fig["sources"] if s["dataset_id"] == key)
+            original = fig["bindings"][key]["input"]["record_plot"]
+            if any(view["record_plot"].get(k) != v for k, v in original.items() if k != "axes"):
+                raise ValueError("The record policy differs from the approved binding.")
+            if (
+                view["record_plot"] != src["record_plot"]
+                or src["dictionaries"] != view["record_plot"]["dictionaries"]
+            ):
+                raise ValueError("The record plot is detached from its bound table.")
         if "matrix_plot" in view:
             from sciplot_core.plot_grammar.matrix_plot import validate
 

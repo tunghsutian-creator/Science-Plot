@@ -118,6 +118,11 @@ def observations_for(fig, src, view, cols, indices):
             if value is not None:
                 yield f"spoke:{j}", axes[j]["name"], axes[j]["unit"], [value]
         return
+    if view.get("record_plot", {}).get("kind") == "parallel_coordinates":
+        for axis in view["record_plot"]["axes"]:
+            key = axis["column"]
+            yield key, axis["name"], axis["unit"], [cols[key]["values"][i] for i in indices]
+        return
     channels = ["z"] if "z" in cols else ["y"]
     if "categories" in src and "y_end" in cols:
         channels.append("y_end")

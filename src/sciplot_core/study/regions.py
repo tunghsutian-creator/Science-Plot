@@ -61,7 +61,7 @@ def validate_box(data, objects, layout):
                 raise ValueError("Relative box falls outside the parent.")
         elif (
             region.keys() != {"x", "y", "view_id"}
-            or {"waterfall", "media", "coordinate"} & owner.keys()
+            or {"waterfall", "media", "coordinate", "record_plot"} & owner.keys()
             or not all(numbers(region[d], 2) and region[d][0] < region[d][1] for d in "xy")
         ):
             raise ValueError("Use ascending, finite Cartesian data_box intervals.")

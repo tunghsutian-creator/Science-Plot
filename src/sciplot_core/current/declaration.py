@@ -144,6 +144,14 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     if "joint_plot" in req:
         _joint(req)
     if "schema_version" not in req and any(
+        isinstance(v, dict)
+        and v.get("rule_id") in ("alluvial", "alluvial_flow", "parallel_coordinates")
+        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
+    ):
+        from .record_plot import normalize as normalize_records
+
+        normalize_records(req)
+    if "schema_version" not in req and any(
         isinstance(v, dict) and v.get("rule_id") == "matrix_plot"
         for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
     ):
