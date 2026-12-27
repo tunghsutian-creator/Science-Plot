@@ -98,8 +98,15 @@ def assemble(
         profile(name)
         if doc["figures"] and name != doc.get("paper", {}).get("journal", "house"):
             raise ValueError("Switch the whole paper with revise.")
-    if "paper" in request and set(request["paper"]) <= {"theme", "journal"}:
-        if doc["figures"]:
+    if "palette" in request.get("paper", {}):
+        from sciplot_core.rendering_contract.palettes import swatches
+
+        value = request["paper"]["palette"]
+        swatches(value)
+        if doc["figures"] and value != doc.get("paper", {}).get("palette"):
+            raise ValueError("Use one frozen palette for the whole paper.")
+    if "paper" in request and set(request["paper"]) <= {"theme", "journal", "palette"}:
+        if doc["figures"] and ("palette" not in request["paper"] or "theme" in request["paper"]):
             raise ValueError("Switch the whole paper with revise.")
         doc.setdefault("paper", dict(samples={}, units={}))
         if "theme" in request["paper"]:
@@ -131,6 +138,8 @@ def assemble(
             cache["paper_tables"] = tables
             tables = register(doc, tables, cache, verified=verified)
 
+    if "palette" in request.get("paper", {}):
+        doc["paper"]["palette"] = request["paper"]["palette"]
     if "journal" in request.get("paper", {}):
         doc["paper"]["journal"] = request["paper"]["journal"]
     for number, definition in enumerate(figures, 1):
@@ -249,6 +258,12 @@ def edit_target(fig, change):
     if target == view["id"]:
         if prop in ("panel.size", "panel_size", "size"):
             return set_size(fig, value)
+        if prop in {"axes", "tick_direction", "grid_lines"}:
+            from .panel import set_presentation
+
+            return set_presentation(
+                view, dict(axis_layout=value if prop == "axes" else {prop: value})
+            )
         if prop in {"container", "axis_layout"}:
             from .panel import set_presentation
 

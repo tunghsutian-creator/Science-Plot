@@ -20,7 +20,16 @@ def binding(name):
 
 
 def active(doc, cache):
-    name = canonical(doc.get("paper", {}).get("theme", "default"))
+    paper = doc.get("paper", {})
+    name = canonical(paper.get("theme", "default"))
+    if "palette" in paper:
+        from sciplot_core.rendering_contract.palettes import bind_palette
+
+        if doc["figures"]:
+            return doc["figures"][0]["spec"]["rendering_contract"]
+        if "paper_palette" not in cache:
+            cache["paper_palette"] = bind_palette(binding(name), paper["palette"])
+        return cache["paper_palette"]
     if name in BUILTINS:
         return binding(name)
     if doc["figures"]:
@@ -41,6 +50,11 @@ def label(contract):
 def profiles(styles, contract):
     if not contract or contract["contract_id"] == HOUSE_ID:
         return styles
+    if contract["contract_id"] == CUSTOM_ID:
+        from sciplot_core.rendering_contract.palettes import SWATCHES, LEGACY
+
+        if label(contract) in {*SWATCHES, *LEGACY, "paper_palette"}:
+            return styles
     colors = contract_value("palette.colors", contract)
     # Assign one swatch per distinct formulation colour. Preserve reference and condition encodings.
     keys = dict.fromkeys(
@@ -75,6 +89,10 @@ def revise(edit, name):
     name = canonical(name)
     contract = binding(name)
     policy = edit.doc.setdefault("paper", dict(samples={}, units={}))
+    if "palette" in policy:
+        from sciplot_core.rendering_contract.palettes import bind_palette
+
+        contract = bind_palette(contract, policy["palette"])
     policy["theme"] = name
     changed = []
     for fig in edit.doc["figures"]:

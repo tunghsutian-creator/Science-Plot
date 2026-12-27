@@ -170,7 +170,11 @@ def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any
 
 
 def mark_data_geometry(
-    data: dict[str, list[Any]], mark: dict[str, Any], *, display: dict[str, Any] | None = None
+    data: dict[str, list[Any]],
+    mark: dict[str, Any],
+    *,
+    display: dict[str, Any] | None = None,
+    axis_min=None,
 ) -> list[Geometry]:
     """The one data-primitive writer for viewport projection and native adapters.
 
@@ -179,6 +183,10 @@ def mark_data_geometry(
     """
     result: list[Geometry] = []
     kind = mark["type"]
+    if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
+        from .line_display import geometry
+
+        return geometry(data, mark, display, axis_min)
     if "parts" in mark:
         return [
             Geometry(

@@ -60,7 +60,10 @@ def groups(ir, names):
         target = owner or "panel"
         name = "guides" if owner else "paper"
         part = None
-        if node.get("role") == "ribbon":
+        if node.get("role") in ("grid", "zoom_callout"):
+            name = node["role"]
+            target = owner = node["line_target"]
+        elif node.get("role") == "ribbon":
             name = "ribbons"
         elif node.get("segment_target"):
             name, target = "segment-labels", node["segment_target"]
@@ -357,6 +360,8 @@ def _document(raw, layers, mm, *, metadata, fields=()):
                 )
                 previous = identity
             parent = targets[group]
+            if group.split("__")[-1] in ("grid", "zoom_callout"):
+                parent.set("data-kind", group.split("__")[-1])
             if axis:
                 parent.set(
                     "data-title-count", "1" if title_lines else parent.get("data-title-count", "0")

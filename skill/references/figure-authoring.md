@@ -12,7 +12,7 @@
 ```json
 {"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
 ```
-具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。显式 paper.samples 每项必填 color 和 marker，可选 label。使用默认配色时可省略整个样品表。全稿复用 ID，区分样品与试样。
+具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。显式 paper.samples 给 color、marker，可选 label。指定 palette 时可省略色形。使用默认配色时可省略整个样品表。全稿复用 ID，区分样品与试样。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 
 ## 规格、领域与局部操作
@@ -24,8 +24,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。实测曲线和散点在绑定上显式写 sample_id，单点也要从原表或用户说明核对样品名。图层 ID、text 和 label 不登记样品。只有原始试样身份明确时再给 specimen_id，不能把点数当成独立重复数。
 同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层在 bindings 中给 source，x 和 y 列只写在 layers 各项的 mappings 中。视图级可设 x_scale、y_scale（linear 或 log）、x_label、y_label 和 limits，axes 只管轴的呈现和方向。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json
-{
-  "name":"Fig2a","panel_size":"120x55",
+{"name":"Fig2a","panel_size":"120x55",
   "bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
   "views":[
     {"id":"main","rule_id":"ordinary_xy","bindings":["signal"],"marks":"line"},
@@ -40,13 +39,14 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - `"share_scales":[{"axis":"x","views":["map","top"],"align":true}]` 对齐净轴框。相同物理量、单位、方向与范围方可共轴。热图与边际图共用空间轴，连续色阶可指定相同 color_scale_id。
 - 原位伴随曲线在视图给 orientation=vertical，原表 x 自变量沿纸面 y，响应 y 及 low/high 沿纸面 x，可设 axes.x.direction=descending。与热图按 y 共享并对齐，单位须一致。
 - 同图 samples 可设 legend_label、category_label、color、bar_fill。显式颜色优先，其余继承 paper.samples 或主题色板。shared_legend 在 anchor_view 指定角落 location 或占用独立 cell，order 每个样品恰好一次。
+- paper_config.palette 可传 2–16 个 #RRGGBB 或 nature_npg、science_aaas、acs_vivid、wiley_clean、lancet_clinical、paired_10、warm_cool_6、control_first_bright、tol_bright、okabe_ito。显式图层色优先，其次样品色，均随工程冻结。场色板另用 field_palette。
+- axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
 ## 统计与原始观测
 分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
-{
-  "name":"Fig2b","panel_size":"90x55",
+{"name":"Fig2b","panel_size":"90x55",
   "bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],
     "summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
     "replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},

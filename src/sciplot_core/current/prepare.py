@@ -64,6 +64,8 @@ FIGURE = COLUMNS | {
     "phase_range_deg",
     "bar_panel_fraction",
     "line_width_pt",
+    "interpolation",
+    "area_fill",
     "color_range",
     "field_palette",
     "marks",
@@ -427,6 +429,8 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 or role == "data"
                 and request.get("marks", rule.get("marks")) == "point"
             ),
+            line_gaps=bool(request.get("area_fill") or request.get("interpolation"))
+            and not ("y_low" in cols or grid or rule["x"] == "category"),
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
         )
@@ -590,6 +594,13 @@ def refresh_series(f, src, change, cache):
         unit_row=rows.get("unit_row"),
         categorical="categories" in src,
         grouped="boxes" in src,
+        line_gaps=any(
+            m.get("interpolation") or m.get("area_fill")
+            for v in f["spec"]["views"]
+            for layer in v["layers"]
+            if layer["dataset_id"] == src["dataset_id"]
+            for m in layer["marks"]
+        ),
         single_point=len(old["x"]["values"]) == 1,
     )
     if rows.get("sample_row") is not None:

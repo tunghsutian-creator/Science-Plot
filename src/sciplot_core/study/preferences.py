@@ -211,6 +211,8 @@ def explicit(view):
     if "error_color" in view.get("projection", {}):
         result.add("errorbar.color")
     for side, axis in view.get("axes", {}).items():
+        if side in ("tick_direction", "grid_lines"):
+            continue
         if "minor_ticks_visible" in axis:
             result.add("axis.minor_ticks_visible")
         if side in {"y", "left"}:

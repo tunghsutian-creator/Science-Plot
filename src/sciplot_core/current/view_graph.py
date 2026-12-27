@@ -266,7 +266,17 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
             sample = source.get("sample_id")
             if sample in profiles and "link" not in source:
-                mark["style"].update(_style(mark["type"], profiles[sample], contract))
+                inherited = _style(mark["type"], profiles[sample], contract)
+                if layer["role"] == "geometry":
+                    colors = {
+                        k: v
+                        for k, v in mark["style"].items()
+                        if k in inherited and k.endswith("_color") and v != inherited[k]
+                    }
+                    if colors:
+                        mark["color_overrides"] = colors
+                        inherited.update(colors)
+                mark["style"].update(inherited)
 
 
 def _share(scales, views, groups):
@@ -519,6 +529,7 @@ def bind_views(req, doc, cache):
     cells, scales, guides = [], [], []
     queue = []
     spectral_marks = {}
+    line_marks = {}
     coupled = {}
     declared = {}
     for raw in req["views"]:
@@ -559,7 +570,12 @@ def bind_views(req, doc, cache):
                             raise ValueError("Use one stick mark for a spectrum card.")
                         from sciplot_core.plot_grammar.sticks import stick
 
-                        if marks[0] == "line" or marks[0] == {"type": "line"}:
+                        if isinstance(marks[0], dict) and marks[0].get("type") == "line":
+                            config = marks[0]
+                            only_keys(config, {"type", "style", "area_fill", "interpolation"})
+                            line_marks[item["id"], entry["binding_id"]] = config
+                            marks = ["line"]
+                        if marks[0] == "line":
                             if bindings[entry["binding_id"]].get("series_role") == "reference":
                                 raise ValueError("Use a stick for a reference spectrum.")
                             item["marks"] = "line"
@@ -635,7 +651,9 @@ def bind_views(req, doc, cache):
             if "zoom" in item:
                 only_keys(item, {"id", "zoom", "placement", "axis_layout", "container", "ticks"})
                 zoom = item["zoom"]
-                only_keys(zoom, {"view", "x", "y", "highlight"})
+                only_keys(zoom, {"view", "x", "y", "highlight", "callout"})
+                if zoom.get("callout", "none") not in ("none", "corners", "box"):
+                    raise ValueError("Use zoom.callout none, box or corners.")
                 if not parent or zoom["view"] != parent:
                     raise ValueError("Zoom must reuse the declared parent.")
                 if "coordinate" in views[parent] or "media" in views[parent]:
@@ -645,6 +663,9 @@ def bind_views(req, doc, cache):
                 view.pop("axis_break", None)
                 view.pop("decorations", None)
                 view["zoom_of"] = views[parent]["id"]
+                view.pop("callout", None)
+                if zoom.get("callout", "none") != "none":
+                    view["callout"] = zoom["callout"]
                 if zoom.get("highlight"):
                     views[parent].setdefault("highlights", []).append([zoom["x"], zoom["y"]])
                 for a in view["axes"]:
@@ -733,6 +754,18 @@ def bind_views(req, doc, cache):
             statistics.update(part.get("statistics", {}))
             local = part["spec"]["scales"]
             _qualify(view, local, name, sources, profiles, contract, declared[name], datasets)
+            for layer in view["layers"] if line_marks else ():
+                if config := line_marks.get((name, layer["binding_id"])):
+                    from sciplot_core.plot_grammar.line_display import configure
+
+                    line = next(m for m in layer["marks"] if m["type"] == "line")
+                    style = dict(config.get("style", {}))
+                    configure(line, {**style, **config}, contract)
+                    if "line_color" in style:
+                        line["color_overrides"] = {"line_color": style["line_color"]}
+                    line["style"].update(
+                        {k: v for k, v in style.items() if k not in ("interpolation", "area_fill")}
+                    )
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
             for axis in view["axes"]:
                 dim = axis["id"].split(":")[-1]
@@ -993,6 +1026,7 @@ def validate_graph(fig):
         if sid in profiles and "link" not in source:
             for mark in layer["marks"]:
                 style = _style(mark["type"], profiles[sid], spec["rendering_contract"])
+                style.update(mark.get("color_overrides", {}))
                 if any(mark["style"].get(k) != v for k, v in style.items()):
                     raise ValueError(f"Sample {sid} color differs from its figure contract.")
     if {binding_key(key) for key in sources} != fig["bindings"].keys():

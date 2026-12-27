@@ -36,6 +36,7 @@ def axis_pair(role, coord, columns, policy, categories, grid):
         for key, col in series.items()
         if key == role or key.startswith(role + "_")
         for v in col["values"]
+        if v is not None
     ]
     limits = None
     if role == "x" and categories:
@@ -197,6 +198,12 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         if kind == "point_line" and "marker_every" not in options:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
+        if options.keys() & {"area_fill", "interpolation"}:
+            from sciplot_core.plot_grammar.line_display import configure
+
+            if kind == "point":
+                raise ValueError("area_fill and interpolation require a line.")
+            configure(items[0], options, contract)
         if "marker_size_pt" in options and len(items) > 1:
             items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
@@ -422,8 +429,6 @@ def _drawing_request(req, name, rule, link):
         and req.get("marks", "point") != "point"
     ):
         raise ValueError("Use one plotted point for each sample in this comparison.")
-    if "field_palette" in req and rule.get("marks") != "grid":
-        raise ValueError("field_palette requires a scalar grid.")
     if "color_range" in req and rule.get("marks") != "grid":
         raise ValueError("Only scalar grids have a color range.")
     return req, _panel_width(req, rule)
@@ -734,6 +739,10 @@ def rule_component(req, doc, cache, contract, link=None):
         "height_mm": 55.0,
     }
     set_presentation(sole_view(spec), req)
+    if "field_palette" in req and not grid:
+        from sciplot_core.policy.visual_identity import field_palette
+
+        sole_view(spec)["field_palette"] = field_palette(req["field_palette"])
     if "reference_lines" in req:
         set_references(fig, req["reference_lines"])
     if link is not None:

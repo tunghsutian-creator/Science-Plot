@@ -78,9 +78,20 @@ def set_presentation(view, options):
         "right",
         "bottom",
         "left",
+        "tick_direction",
+        "grid_lines",
     }:
         raise ValueError("Use x, y or a side in axis_layout.")
+    axes = view["axes"]
+    if isinstance(axes, dict):
+        axes = list(axes.values())
+    defaults = {k: v for k, v in by_axis.items() if k in {"tick_direction", "grid_lines"}}
+    for axis in axes:
+        for key, value in defaults.items():
+            axis_option(axis, key, value)
     for key, overrides in by_axis.items():
+        if key in defaults:
+            continue
         if not isinstance(overrides, dict) or overrides.keys() - {
             "visible",
             "ticks_visible",
@@ -88,20 +99,35 @@ def set_presentation(view, options):
             "label_visible",
             "label_lines",
             "minor_ticks_visible",
+            "tick_direction",
+            "grid_lines",
         }:
             raise ValueError(
                 "Unknown axis_layout setting. Put x_scale/y_scale (linear or log), "
                 "x_label/y_label and limits={x:[min,max],y:[min,max]} directly on the view."
             )
         side = {"x": "bottom", "y": "left"}.get(key, key)
-        axis = next((a for a in view["axes"] if a["side"] == side), None)
+        axis = next((a for a in axes if a["side"] == side), None)
         if axis is None:
             raise ValueError(f"Missing {side} axis.")
         for name, value in overrides.items():
-            if name == "minor_ticks_visible":
+            if name in {"tick_direction", "grid_lines"}:
+                axis_option(axis, name, value)
+            elif name == "minor_ticks_visible":
                 axis["style"][name] = value
             else:
                 axis[name] = deepcopy(value)
+
+
+def axis_option(axis, key, value):
+    if key == "tick_direction":
+        if value not in ("in", "out"):
+            raise ValueError("tick_direction must be in or out.")
+        axis["style"][key] = value
+    else:
+        if type(value) is not bool:
+            raise ValueError("grid_lines must be boolean.")
+        axis[key] = value
 
 
 def data_layers(view):

@@ -126,7 +126,7 @@ class Ink(Clearance):
                                     (*a, *b, radius) for a, b in pairwise((*ring, ring[0]))
                                 )
                     continue
-                for part in mark_data_geometry(data, mark, display=curve):
+                for part in mark_data_geometry(data, mark, display=curve, axis_min=sy["domain"][0]):
                     if kind == "segment":
                         from sciplot_core.plot_grammar.vertices import arrows
 

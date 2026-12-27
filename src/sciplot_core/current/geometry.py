@@ -164,7 +164,9 @@ def marks(entry, src, columns, contract):
             result.append(stick(mark))
             continue
         if kind == "contour":
-            only_keys(mark, {"type", "levels", "color_range", "triangles", "z_label"})
+            only_keys(
+                mark, {"type", "levels", "color_range", "triangles", "z_label", "field_palette"}
+            )
             if "z" not in columns or any(v is None for v in columns["z"]["values"]):
                 raise ValueError("Bind the measured z field for each contour vertex.")
             result.extend(
@@ -209,9 +211,11 @@ def marks(entry, src, columns, contract):
         only_keys(
             mark,
             {"type", "style"}
-            | {"segment": {"arrow", "head_length_mm", "head_width_mm"}, "text": {"text"}}.get(
-                kind, set()
-            ),
+            | {
+                "line": {"interpolation", "area_fill"},
+                "segment": {"arrow", "head_length_mm", "head_width_mm"},
+                "text": {"text"},
+            }.get(kind, set()),
         )
         if kind not in {"line", "point", "polygon", "segment", "text"}:
             raise ValueError("Use a declared 2D primitive.")
@@ -219,6 +223,14 @@ def marks(entry, src, columns, contract):
             mark["labels"] = [src["dictionaries"]["text"][i] for i in columns["text"]["values"]]
             mark["text"] = mark["labels"][0]
         style = mark.setdefault("style", {})
+        if kind == "line":
+            from sciplot_core.plot_grammar.line_display import configure
+
+            options = {}
+            for key in ("interpolation", "area_fill"):
+                if key in mark or key in style:
+                    options[key] = mark.pop(key) if key in mark else style.pop(key)
+            configure(mark, options, contract)
         if kind == "polygon" and "fill_opacity" in style:
             validate_polygon_opacity(style["fill_opacity"], contract)
         result.append(mark)
@@ -253,6 +265,7 @@ def component(options, bindings, contract, cache):
             "x_direction",
             "y_direction",
             "coordinate",
+            "field_palette",
         },
     )
     data, sources, layers, coords = {}, [], [], {}
@@ -340,6 +353,12 @@ def component(options, bindings, contract, cache):
     )
     (view,) = spec["views"]
     if field:
+        if "field_palette" in options or "field_palette" in field:
+            from sciplot_core.policy.visual_identity import field_palette
+
+            field["field_palette"] = field_palette(
+                field.get("field_palette", options.get("field_palette"))
+            )
         view["contour"] = field
     set_presentation(view, options)
     coord = options.get("coordinate", {"kind": "cartesian"})

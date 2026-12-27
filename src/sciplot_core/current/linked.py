@@ -18,10 +18,20 @@ from .tables import snapshot, normal
 
 
 def profiles(config):
-    only_keys(config, {"samples", "tables", "units", "theme", "journal"})
+    only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette"})
     styles = config["samples"]
     if not isinstance(styles, dict) or not styles:
         raise ValueError("Declare paper sample IDs and styles.")
+    if "palette" in config:
+        from sciplot_core.rendering_contract.palettes import swatches
+
+        colors = swatches(config["palette"])
+        styles = {
+            key: dict({"color": colors[i % len(colors)], "marker": "circle"}, **style)
+            if isinstance(style, dict)
+            else style
+            for i, (key, style) in enumerate(styles.items())
+        }
     for key, style in styles.items():
         only_keys(
             style,

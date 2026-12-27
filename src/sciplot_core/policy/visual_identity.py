@@ -46,19 +46,77 @@ SCIPLOT_CIVIDIS = (
 def published_palette(name, expected=None):
     from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
-    colors, digest = {
-        "viridis": (VIRIDIS, "d31d745eb919adc54c7031e81d0dbeb1ee65d508b7c297c1828c3abde8468a5a"),
-        "sciplot_cividis": (
-            SCIPLOT_CIVIDIS,
-            "9afa60fc919c0590ad01907b3775b22c5e63e6b77a135f4daa45e9a6ca901f9c",
-        ),
-    }[name]
+    if name in FIELD_DIGESTS:
+        colors, digest = FIELD_PALETTES[name], FIELD_DIGESTS[name]
+    else:
+        colors, digest = {
+            "viridis": (
+                VIRIDIS,
+                "d31d745eb919adc54c7031e81d0dbeb1ee65d508b7c297c1828c3abde8468a5a",
+            ),
+            "sciplot_cividis": (
+                SCIPLOT_CIVIDIS,
+                "9afa60fc919c0590ad01907b3775b22c5e63e6b77a135f4daa45e9a6ca901f9c",
+            ),
+        }[name]
     if canonical_json_sha256(list(colors)) != (expected or digest):
         raise ValueError("Published palette differs from its pinned color stops.")
     return list(colors)
 
 
+FIELD_DIGESTS = {
+    "plasma": "c453f25d0982dfac284b5527b382cf5aafd210a6e080279c2b12f404f5ef05b7",
+    "inferno": "a8a38ebd171b02eee8bba85b50e61b5d7208c8f1eebae5f9c2cb6836b02d0c85",
+    "ylgnbu": "f8d9b93a66adeea2b303245100429aaaa330c75c7467a9b59fb85c665b84854c",
+    "coolwarm": "ebea600587ddb112e885ed61ff3fc9f7a4b7c5909ea541a4a397bc95ef72644b",
+    "grayscale": "0023ecc349875bf0c0254f1a7aff2dfca142bfc0fbc022610577093eabcd6ae2",
+    "blue_white_red": "61e98c19020ae53728cf62892ab2b057be71ab6954643984610476529e5a7d6a",
+}
 FIELD_PALETTES = {
+    "plasma": (
+        "#0D0887",
+        "#4C02A1",
+        "#7E03A8",
+        "#AA2395",
+        "#CC4778",
+        "#E66C5C",
+        "#F89540",
+        "#FDC527",
+        "#F0F921",
+    ),
+    "inferno": (
+        "#000004",
+        "#210C4A",
+        "#57106E",
+        "#8A226A",
+        "#BC3754",
+        "#E45A31",
+        "#F98E09",
+        "#F9CB35",
+        "#FCFFA4",
+    ),
+    "ylgnbu": (
+        "#FFFFD9",
+        "#EDF8B1",
+        "#C7E9B4",
+        "#7FCDBB",
+        "#41B6C4",
+        "#1D91C0",
+        "#225EA8",
+        "#253494",
+        "#081D58",
+    ),
+    "coolwarm": (
+        "#3B4CC0",
+        "#6282EA",
+        "#8DB0FE",
+        "#B9D0F9",
+        "#DDDDDD",
+        "#F5C4AC",
+        "#F4987A",
+        "#DD5F4B",
+        "#B40426",
+    ),
     "viridis": VIRIDIS,
     "sciplot_cividis": SCIPLOT_CIVIDIS,
     "grayscale": ("#171717", "#EEEEEE"),
@@ -74,7 +132,7 @@ def field_palette(value):
     from sciplot_core.foundation.json_hashing import canonical_json_sha256
 
     if isinstance(value, str) and value in FIELD_PALETTES:
-        value = {"id": value, "colors": list(FIELD_PALETTES[value])}
+        value = {"id": value, "colors": published_palette(value)}
     elif (
         not isinstance(value, dict)
         or not {"id", "colors"} <= value.keys()

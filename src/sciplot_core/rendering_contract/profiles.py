@@ -62,13 +62,18 @@ def freeze(name):
     if problem:
         raise ValueError(f"Invalid style {name} at {problem.json_path}: {problem.message}")
     data = load_contract(BUILTINS[profile.pop("extends")])
-    data["contract_id"] = CUSTOM_ID
     props = data["properties"]
     if "axis.frame_sides" in profile:
         profile["axis.frame_sides"] = props["axis.frame_sides"] | profile["axis.frame_sides"]
     if "axis.line_width_pt" in profile:
         for k in ("major", "minor"):
             profile[f"axis.{k}_tick_width_pt"] = profile["axis.line_width_pt"]
+    return freeze_properties(data, name, profile)
+
+
+def freeze_properties(data, name, profile):
+    data["contract_id"] = CUSTOM_ID
+    props = data["properties"]
     profile["palette.id"] = name
     colors = profile.get("palette.colors", props["palette.colors"])
     for family in ("bar", "box"):

@@ -211,6 +211,7 @@ def dataset(
     unit_row=None,
     categorical=False,
     grouped=False,
+    line_gaps=False,
     single_point=False,
     dictionaries=None,
 ):
@@ -260,7 +261,9 @@ def dataset(
             labels = list(codes)
         else:
             values = [
-                None if role == "z" and row[idx] in (None, "") else number(row[idx], i, idx)
+                None
+                if (role == "z" or line_gaps and role in ("x", "y")) and row[idx] in (None, "")
+                else number(row[idx], i, idx)
                 for i, row in enumerate(table.rows[start:end], start)
             ]
         data[role] = {

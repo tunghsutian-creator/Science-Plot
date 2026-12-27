@@ -135,7 +135,8 @@ class PaletteReview:
     def __init__(self, binding):
         self.binding = binding
         self.name = contract_value("palette.id", binding)
-        self.colors = {c.lower() for c in contract_value("palette.colors", binding)}
+        # The embedded paper palette is authoritative, including offline replay.
+        self.colors = frozenset(c.lower() for c in contract_value("palette.colors", binding))
         self.opacity = contract_value("fill.opacity", binding)
         self.tints = {}
 

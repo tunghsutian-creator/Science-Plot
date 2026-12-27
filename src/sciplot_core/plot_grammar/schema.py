@@ -109,6 +109,11 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             "id": IDENTIFIER,
             "type": {"const": kind},
             "style": style_schema(kind, resolved=resolved),
+            "color_overrides": {
+                "type": "object",
+                "propertyNames": {"pattern": "_color$"},
+                "additionalProperties": COLOR,
+            },
         }
         if resolved and kind in {"line", "polygon"}:
             fields["parts"] = {
@@ -118,6 +123,16 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     ["points"],
                 ),
             }
+        if kind == "line":
+            fields.update(
+                interpolation={"enum": ["linear", "step-post", "step-mid", "step-pre"]},
+                area_fill=closed(
+                    dict(
+                        baseline={"enum": [0, "axis_min"]},
+                        opacity={"type": "number", "minimum": 0, "maximum": 0.45},
+                    )
+                ),
+            )
         if kind == "stick":
             fields["base"] = NUMBER
         elif kind == "segment":
@@ -179,6 +194,9 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     if k
                     not in (
                         "parts",
+                        "color_overrides",
+                        "interpolation",
+                        "area_fill",
                         "labels",
                         "arrow",
                         "head_length_mm",
@@ -316,6 +334,7 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
         "visible": BOOL,
         "label_visible": BOOL,
         "ticks_visible": BOOL,
+        "grid_lines": BOOL,
         "tick_labels_visible": BOOL,
         "label_lines": {"type": "array", "minItems": 1, "items": TEXT},
         "ticks": {"type": "array", "items": NUMBER, "uniqueItems": True},
@@ -362,6 +381,7 @@ def axis_schema(*, resolved: bool = False) -> dict[str, Any]:
                 "coupled_x",
                 "ticks_mode",
                 "ticks_visible",
+                "grid_lines",
                 "tick_labels_visible",
                 "label_lines",
                 "text_layout",
@@ -714,6 +734,8 @@ def primitives():
             ),
             ["binding_id"],
         ),
+        callout={"enum": ["box", "corners"]},
+        field_palette=FIELD_PALETTE,
         highlights={
             "type": "array",
             "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": PAIR},

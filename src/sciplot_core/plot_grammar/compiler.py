@@ -344,6 +344,8 @@ def _project_views(spec, scales, scopes, resolver):
                     "contour",
                     "closed_lines",
                     "highlights",
+                    "callout",
+                    "field_palette",
                     "aspect",
                     "trajectory",
                 )

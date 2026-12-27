@@ -309,6 +309,10 @@ def native_publication_qa(
         v["id"]: Ink(ir, v, panels[v["id"]]["plot_mm"]) for v in ir["views"] if v["id"] in parents
     }
     measure_views(ir, result, observations, ink)
+    if any("callout" in v for v in ir["views"]):
+        from .view_lines import audit
+
+        audit(nodes, observations, result, ink)
     spectral_clearance(ir, result, observations, panels)
     from .point_labels import audit as audit_labels
 
@@ -402,7 +406,12 @@ def _native_mark_geometry(
             paired = {role: columns[layer["mappings"][role]]["values"] for role in ("x", "y")}
             display = ir.get("display_curves", {}).get(identity, {}).get("curve")
             if isinstance(settings["xData"], list):
-                mark = {k: v for k, v in mark.items() if k != "parts"}
+                mark = {
+                    k: v
+                    for k, v in mark.items()
+                    if k not in ("parts", "interpolation", "area_fill")
+                }
+                display = None
                 paired = {"x": settings["xData"], "y": settings["yData"]}
             parts = mark_data_geometry(paired, mark, display=display)
         elif node["type"] == "boxplot":
@@ -421,7 +430,7 @@ def _native_mark_geometry(
             points = tuple(zip(settings["xPos"], settings["yPos"], strict=True))
             parts = (
                 [Geometry("polygon", points, identity)]
-                if mark["type"] in {"errorbar", "segment"}
+                if mark["type"] in {"errorbar", "segment", "line"}
                 else polygon_appearance(points, mark)
             )
 

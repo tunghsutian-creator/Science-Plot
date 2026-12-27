@@ -31,6 +31,8 @@ def desugar_composite(req):
         "legend_columns",
         "container",
         "axis_layout",
+        "axes",
+        "field_palette",
         "x_scale",
         "y_scale",
         "x_label",
@@ -75,7 +77,7 @@ def desugar_composite(req):
             "polygon": {"group", "opacity", "low", "high"},
             "contour": {"z", "levels", "color_range", "triangles", "z_label"},
             "box": {"boxes"},
-            "line": {"closed"},
+            "line": {"closed", "area_fill", "interpolation", "style"},
             "scatter": {"text", "reference", "marker", "point_labels", "label_offsets", "style"},
             "band": {"low", "high"},
             "errorbar": {"low", "high"},
@@ -111,6 +113,8 @@ def desugar_composite(req):
                 raise ValueError("Specify low and high columns.")
             mapping.update(y_low=item["low"], y_high=item["high"])
         mark = dict(type={"scatter": "point", "fit": "line"}.get(kind, kind))
+        if kind == "line":
+            mark.update({k: item[k] for k in extra[kind] - {"closed"} if k in item})
         if kind == "scatter":
             mapping.update({k: item[k] for k in ("text", "reference") if k in item})
             raw.update(

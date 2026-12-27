@@ -131,8 +131,8 @@ TOOLS = [
             paper_config=dict(
                 OBJECT,
                 description=(
-                    "Paper-wide tables, samples, scale_groups and color_groups. Each explicit paper sample "
-                    "needs both marker and color. Omit samples when inheriting the palette. "
+                    "Paper-wide palette (ID or 2–16 #RRGGBB), tables, samples, scale_groups and color_groups. Each explicit paper sample "
+                    "needs marker and color unless a palette is given. Omit samples to inherit. "
                     "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
                 ),
             ),

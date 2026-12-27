@@ -107,6 +107,32 @@ def mark_geometry(
 ) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
+    if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
+        scale = next(s for s in ir["scales"] if s["id"] == layer["y_scale"])
+        if scale["transform"] == "log" and mark.get("area_fill", {}).get("baseline") == 0:
+            raise ValueError("Use area_fill baseline axis_min with a log axis.")
+        display = ir.get("display_curves", {}).get(mark["id"], {}).get("curve")
+        shapes = mark_data_geometry(
+            coordinates(ir, layer), mark, display=display, axis_min=scale["domain"][0]
+        )
+        result = []
+        for part in shapes:
+            xs, ys = map(list, zip(*part.points, strict=True))
+            if part.kind == "polygon":
+                result.append(
+                    {
+                        "positioning": "axes",
+                        "xPos": xs,
+                        "yPos": ys,
+                        "Fill/color": mark["style"]["line_color"],
+                        "Fill/transparency": round(100 * (1 - mark["area_fill"]["opacity"])),
+                        "Line/hide": True,
+                        "Fill/hide": False,
+                    }
+                )
+            else:
+                result.append(dict(xData=xs, yData=ys))
+        return result
     if layer["binding_id"] in view.get("closed_lines", ()):
         cols = ir["datasets"][layer["dataset_id"]]["columns"]
         xs, ys = (cols[layer["mappings"][k]]["values"] for k in "xy")
@@ -433,6 +459,9 @@ def mark_nodes(
     nodes = []
     for index, geometry in enumerate(mark_geometry(ir, view, layer, mark)):
         settings, node_type = {**base, **geometry}, native_type
+        if kind == "line" and "xPos" in geometry:
+            node_type = "polygon"
+            settings = {"xAxis": base["xAxis"], "yAxis": base["yAxis"], **geometry}
         if kind == "text" and "labels" in mark:
             settings.update(text_settings(mark["labels"][index], style))
         if kind in ("segment", "errorbar") and "Fill/color" in geometry:

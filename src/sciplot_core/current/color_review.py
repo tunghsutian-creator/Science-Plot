@@ -8,6 +8,8 @@ from .print_review import PaletteReview, advice
 
 
 def _source(mark, field, trace, src, profile, shared):
+    if field in mark.get("color_overrides", {}):
+        return "mark override"
     if trace["source"] != "object override":
         return trace.get("contract_property", trace["source"])
     if mark.get("auto_contrast") and field == "line_color":

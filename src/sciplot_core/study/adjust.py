@@ -134,6 +134,8 @@ def axis_change(ast, axis, key, value):
             axis.update(ticks=value, ticks_mode="fixed")
         else:
             raise ValueError("Use increasing ticks or auto.")
+    elif key in {"tick_direction", "grid_lines"}:
+        panel.axis_option(axis, key, value)
     elif key in {"visible", "label_visible", "ticks_visible", "tick_labels_visible"}:
         axis[key] = value
     else:
@@ -217,6 +219,18 @@ def assign(ast, target, obj, fields):
                 ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
                     field
                 ] = "panel"
+        elif target.startswith("view:") and first in {
+            "axes",
+            "axis_layout",
+            "tick_direction",
+            "grid_lines",
+        }:
+            options = value
+            for part in reversed(rest.split(".") if rest else []):
+                options = {part: options}
+            if first in ("tick_direction", "grid_lines"):
+                options = {first: value}
+            panel.set_presentation(obj, dict(axis_layout=options))
         elif target.startswith("view:") and first in {
             "placement",
             "container",
