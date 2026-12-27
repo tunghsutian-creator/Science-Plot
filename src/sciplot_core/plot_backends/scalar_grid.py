@@ -87,7 +87,7 @@ def continuous_nodes(ir, view, path):
         "hide": True,
         "Color/min": lo,
         "Color/max": hi,
-        "Color/scaling": "linear",
+        "Color/scaling": field.get("color_scale", "linear"),
         "MarkerFill/colorMap": "field_" + palette["sha256"],
         "MarkerFill/colorMapInvert": False,
     }

@@ -29,6 +29,9 @@ def normalize_panel(raw_req, paper_context, preferences=None) -> PanelDeclaratio
 
         req = distributions(req)
     req = normalize(req)
+    from .continuous import normalize_fields
+
+    normalize_fields(req)
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item

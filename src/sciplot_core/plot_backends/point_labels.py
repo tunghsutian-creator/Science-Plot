@@ -83,6 +83,9 @@ def captions(ir, view, panel, page):
     width, height = layout["width_mm"], layout["height_mm"]
     ink, lines = _obstacles(ir, view, frame, page)
     reserved = [p["cell_mm"] for p in layout["panels"] if p.get("parent_view") == view["id"]]
+    reserved.extend(
+        n["key_box_mm"] for n in page if n.get("key_view") == view["id"] and "key_box_mm" in n
+    )
     for node in page:
         if node.get("view_id") != view["id"] or not node.get("iso_label"):
             continue

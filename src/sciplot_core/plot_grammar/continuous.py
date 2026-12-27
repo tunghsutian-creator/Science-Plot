@@ -4,13 +4,30 @@ from math import floor, isfinite, log10, sqrt
 from sciplot_core.foundation.json_hashing import canonical_json_sha256
 from sciplot_core.rendering_contract.quantities import normalize_label
 
-COLOR_OPTIONS = {"color_range", "field_palette", "color_scale_id", "colorbar_visible"}
+COLOR_OPTIONS = {
+    "color_quantity",
+    "color_unit",
+    "color_scale",
+    "color_range",
+    "field_palette",
+    "color_scale_id",
+    "colorbar_visible",
+}
 SIZE_OPTIONS = {"size_domain", "size_ticks", "size_range_pt", "size_zero_based"}
 
 
 def columns(view, datasets, channel):
     for layer in view["layers"]:
-        if channel in layer["mappings"]:
+        if channel == "color" and "color_value" in layer:
+            scale = view["continuous"]
+            yield dict(
+                label=scale["color_quantity"],
+                unit=scale["color_unit"],
+                values=[layer["color_value"]],
+            )
+        elif channel == "color" and "parameter" in layer["mappings"]:
+            yield datasets[layer["dataset_id"]]["columns"][layer["mappings"]["parameter"]]
+        elif channel in layer["mappings"]:
             yield datasets[layer["dataset_id"]]["columns"][layer["mappings"][channel]]
 
 
@@ -109,10 +126,17 @@ def color(field, value):
     from .isolines import _sample_color
 
     lo, hi = field["color_range"]
+    if field.get("color_scale") == "log":
+        lo, hi, value = log10(lo), log10(hi), log10(value)
     return _sample_color(field["field_palette"]["colors"], max(0, min(1, (value - lo) / (hi - lo))))
 
 
-def extent(lo, hi):
+def extent(lo, hi, scale="linear"):
+    if scale == "log":
+        if lo <= 0:
+            raise ValueError("Logarithmic colors need positive values.")
+        if lo == hi:
+            return [lo / 2, hi * 2]
     delta = max(abs(lo) * 0.05, 1) if lo == hi else 0
     return [lo - delta, hi + delta]
 
@@ -120,7 +144,12 @@ def extent(lo, hi):
 def validate(view, datasets):
     for channel, name in (("color", "continuous"), ("size", "bubble")):
         if name not in view:
-            if any(channel in layer["mappings"] for layer in view["layers"]):
+            if any(
+                channel in layer["mappings"]
+                or channel == "color"
+                and ("parameter" in layer["mappings"] or "color_value" in layer)
+                for layer in view["layers"]
+            ):
                 raise ValueError(f"A {channel} mapping requires its physical scale.")
             continue
         field = view[name]
@@ -132,7 +161,10 @@ def validate(view, datasets):
             if canonical_json_sha256(palette["colors"]) != palette["sha256"]:
                 raise ValueError("Continuous palette digest mismatch.")
             increasing(field["color_range"], "color_range")
-            if field["automatic_color_range"] and field["color_range"] != extent(lo, hi):
+            transform = field.get("color_scale", "linear")
+            if transform == "log" and (lo <= 0 or field["color_range"][0] <= 0):
+                raise ValueError("Logarithmic colors require positive data and range.")
+            if field["automatic_color_range"] and field["color_range"] != extent(lo, hi, transform):
                 raise ValueError("Stale automatic color_range.")
         elif refreshed_size(field, title, lo, hi) != field:
             raise ValueError("Stale size mapping.")

@@ -358,7 +358,13 @@ def _check_primitives(ir, view, layer, mark, loaded, path):
 
         cursor = 0
         for j, a in enumerate(rows):
-            b = (data["x_end"][j], data["y_end"][j])
+            b = (
+                tuple(
+                    a[i] + data["d" + dim][j] * layer["vector_scale"] for i, dim in enumerate("xy")
+                )
+                if "dx" in data
+                else (data["x_end"][j], data["y_end"][j])
+            )
             if vertices(cursor) != [a] or vertices(cursor, "Pos2") != [b]:
                 raise ValueError("Native segment differs from original endpoints.")
             cursor += 1

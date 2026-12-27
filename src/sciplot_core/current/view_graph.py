@@ -647,6 +647,8 @@ def bind_views(req, doc, cache):
                 continue
             from . import vertical
 
+            vector_scale = item.pop("vector_scale", None)
+            vector_key = item.pop("vector_key", None)
             vertical_settings = vertical.options(item)
             dodge = item.pop("point_dodge", None)
             if "point_dodge" in item.get("projection", {}):
@@ -683,6 +685,7 @@ def bind_views(req, doc, cache):
                 view.pop("axis_break", None)
                 view.pop("decorations", None)
                 view["zoom_of"] = views[parent]["id"]
+                view.pop("vector_key", None)
                 if "continuous" in view:
                     view["continuous"]["colorbar_visible"] = False
                 if "bubble" in view:
@@ -766,6 +769,14 @@ def bind_views(req, doc, cache):
                 for layer in points:
                     layer["point_dodge"] = dodge
             view.update(deepcopy(extensions))
+            if (
+                vector_scale is not None
+                or vector_key is not None
+                or any(layer["mappings"].keys() & {"dx", "dy"} for layer in view["layers"])
+            ):
+                continuous.vectors(
+                    view, part["datasets"], 1 if vector_scale is None else vector_scale, vector_key
+                )
             if any("condition_name" in layer for layer in view["layers"]):
                 from .categories import cluster
 

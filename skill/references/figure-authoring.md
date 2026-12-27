@@ -24,15 +24,10 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 复杂图查 multi_view。用 bindings、views 和 panel_size 声明图，省略顶层 rule_id。主视图统一用 id=main（含仅有一张分类柱图时），让试样卡与编辑地址跨图稳定。每个绑定有独立 ID，给 source 或已核验的 table，二选一。实测曲线和散点在绑定上显式写 sample_id，单点也要从原表或用户说明核对样品名。图层 ID、text 和 label 不登记样品。只有原始试样身份明确时再给 specimen_id，不能把点数当成独立重复数。
 同一数据在不同视图复用 ID。普通规则视图写 rule_id 和 bindings 数组。自由图层在 bindings 中给 source，x 和 y 列只写在 layers 各项的 mappings 中。视图级可设 x_scale、y_scale（linear 或 log）、x_label、y_label 和 limits，axes 只管轴的呈现和方向。显式 ID 以字母开头，只用字母、数字、下划线、连字符，最多 31 个字符。
 ```json
-{"name":"Fig2a","panel_size":"120x55",
-  "bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
-  "views":[
-    {"id":"main","rule_id":"ordinary_xy","bindings":["signal"],"marks":"line"},
-    {"id":"detail","zoom":{"view":"main","x":[1,2],"y":[2,3]},
-     "placement":{"parent_view":"main","anchor":"auto","size_mm":[32,18],"margins_mm":[9,2,3,6]},
-     "axis_layout":{"x":{"label_visible":false},"y":{"label_visible":false}}}
-  ]
-}
+{"name":"Fig2a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
+  "views":[{"id":"main","rule_id":"ordinary_xy","bindings":["signal"],"marks":"line"},
+    {"id":"detail","zoom":{"view":"main","x":[1,2],"y":[2,3]},"placement":{"parent_view":"main","anchor":"auto","size_mm":[32,18],"margins_mm":[9,2,3,6]},
+     "axis_layout":{"x":{"label_visible":false},"y":{"label_visible":false}}}]}
 ```
 - 格子用 placement.row、column，均从零起算。grid 可设 row_weights、column_weights、gap_x_mm、gap_y_mm。stack.share 取 x 或 y，weights 控制净绘图区比例。axis_break 在一个视图内指明 axis、range 和可选 weights。
 - 内嵌相对父图净绘图区，非直角坐标相对整格。选 parent_view 加 box、box_mm 或 size_mm 之一。size_mm 可配 anchor（top-right、top-left、bottom-right、bottom-left 或 auto）和 padding_mm。margins_mm 依次为左、上、右、下。自动位置以原生测量结果为准，检查最终预览与净距。
@@ -45,16 +40,18 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
 - 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都给 condition。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
 - 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
+## 连续物理量
+- ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，支持 size_zero_based 和 size_ticks。
+- marks=line 用 parameter 列分线，或 cycle 配 color_by=cycle。宽表可用含参数数值的 y 列数组，或在 series 中逐项给 color_value，同时给视图 color_quantity、color_unit 及响应量 y_quantity、y_unit。单条轨迹改绑逐行 color。正值可设 color_scale=log。
+- marks=quiver 用 x、y、dx、dy，vector_scale 指每单位分量对应的坐标增量。直接给终点时换成 x1、y1。两种方式都可加实测 color 和 vector_key，例如 {"length":10,"label":"10 mm/s","location":"top-right"}。保持两坐标轴单位相同。
 ## 统计与原始观测
 分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。复测与外部 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
 识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置，标注 planned 的模板需对应版本支持。
 分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。以下视图保留均值与误差棒，隐藏散点。
 ```json
-{"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],
-    "summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
+{"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],"summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
     "replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},
-  "views":[{"id":"bars","rule_id":"categorical","bindings":["strength"],"projection":{"bar":true,"errorbar":true,"points":false}}]
-}
+  "views":[{"id":"bars","rule_id":"categorical","bindings":["strength"],"projection":{"bar":true,"errorbar":true,"points":false}}]}
 ```
 箱线投影 box 要提供与复测相符的 boxes。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
 

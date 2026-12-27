@@ -420,6 +420,9 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
                     "x",
                     "y",
                     "z",
+                    "parameter",
+                    "dx",
+                    "dy",
                     "color",
                     "size",
                     "x_low",
@@ -456,6 +459,8 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         specimen_id=TEXT,
         specimens=BOOL,
         half_density=BOOL,
+        color_value=NUMBER,
+        vector_scale=POSITIVE,
         point_dodge={"enum": ["none", "beeswarm", "beeswarm_right"]},
         swarm_start=NUMBER,
         condition_name=TEXT,
@@ -734,11 +739,23 @@ def primitives():
         waterfall=closed(
             dict(labels={"enum": ["right", "inline"]}, offset_fraction=POSITIVE, reverse=BOOL), []
         ),
+        vector_key=closed(
+            dict(
+                length=POSITIVE,
+                label=TEXT,
+                location={
+                    "enum": ["top-right", "top-left", "bottom-left", "bottom-right", "top-center"]
+                },
+            )
+        ),
         continuous=closed(
             dict(
                 title=TEXT,
                 color_range=PAIR,
                 field_palette=FIELD_PALETTE,
+                color_scale={"enum": ["linear", "log"]},
+                color_quantity=TEXT,
+                color_unit=TEXT,
                 color_scale_id=IDENTIFIER,
                 colorbar_visible=BOOL,
                 automatic_color_range=BOOL,

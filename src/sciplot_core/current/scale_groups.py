@@ -285,6 +285,8 @@ def _axis_solution(members, limits, extents):
 
 
 def _color_solution(members, definition, limits):
+    if len({m.item.get("color_scale", "linear") for m in members}) > 1:
+        raise ValueError("Use the same color_scale across a color group.")
     extent = [min(m.z[0] for m in members), max(m.z[1] for m in members)]
     bounds = extent if limits == "auto" else limits
     if not bounds[0] <= extent[0] <= extent[1] <= bounds[1] or bounds[0] == bounds[1]:

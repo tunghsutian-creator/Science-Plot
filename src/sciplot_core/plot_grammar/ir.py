@@ -360,6 +360,10 @@ def _projections(result, scales, compiled_display, compiled_scalar_grids):
     from .isolines import contour_parts
 
     contour_parts(result, check=True)
+    if any("continuous" in v for v in result["views"]):
+        from .vertices import color_parts
+
+        color_parts(result, check=True)
     from .coordinate_views import project_views
 
     project_views(result, result["datasets"], check=True)

@@ -171,3 +171,47 @@ def part_keys(data, mark):
                 for run in _runs((data["x"][i], data["y"][i]) for i in rows):
                     if len(run) > 1:
                         yield g, ring if "ring_id" in data else None
+
+
+def color_parts(ir, *, check=False):
+    """Seal only display paths. A trajectory samples each interval at its midpoint."""
+    from .continuous import color
+    from .mark_geometry import data_coordinates
+
+    for view in ir["views"]:
+        if "continuous" not in view:
+            continue
+        scale = view["continuous"]
+        for layer in view["layers"]:
+            if "color_value" not in layer and not layer["mappings"].keys() & {"color", "parameter"}:
+                continue
+            for mark in layer["marks"]:
+                if mark["type"] != "line":
+                    continue
+                data = data_coordinates(ir["datasets"], layer)
+                parts = []
+                for _, group in groups(data):
+                    for rows in group.values():
+                        path = [[data["x"][i], data["y"][i]] for i in rows]
+                        if len(path) < 2 or any(None in p for p in path):
+                            raise ValueError(
+                                "Each colored line requires two or more complete points."
+                            )
+                        if "color" in data:
+                            for i, (a, b) in enumerate(pairwise(path)):
+                                v, w = (data["color"][rows[j]] for j in (i, i + 1))
+                                parts.append(dict(points=[a, b], color=color(scale, v / 2 + w / 2)))
+                        else:
+                            value = (
+                                layer["color_value"]
+                                if "color_value" in layer
+                                else data["parameter"][rows[0]]
+                            )
+                            parts.append(dict(points=path, color=color(scale, value)))
+                if check:
+                    if mark.get("parts") != parts:
+                        raise ValueError(
+                            "Colored path differs from the measured parameter sequence."
+                        )
+                else:
+                    mark["parts"] = parts

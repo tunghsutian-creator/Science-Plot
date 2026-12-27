@@ -342,6 +342,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "stack_bars",
                     "waterfall",
                     "contour",
+                    "vector_key",
                     "continuous",
                     "bubble",
                     "closed_lines",
@@ -762,6 +763,10 @@ def _compile_projected(
     from .isolines import contour_parts
 
     contour_parts(ir)
+    if any("continuous" in v for v in views):
+        from .vertices import color_parts
+
+        color_parts(ir)
     from .peak_annotations import resolve_callouts
 
     resolve_callouts(ir)

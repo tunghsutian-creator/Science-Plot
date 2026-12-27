@@ -619,18 +619,32 @@ def vertex_settings(ir, view, layer, mark):
     for i, part in enumerate(mark_data_geometry(data, mark)):
         if kind == "segment":
             a, b = part.points
-            out.append(dict(xPos=[a[0]], yPos=[a[1]], xPos2=[b[0]], yPos2=[b[1]]))
+            shaft = dict(xPos=[a[0]], yPos=[a[1]], xPos2=[b[0]], yPos2=[b[1]])
+            rgb = mark["style"]["line_color"]
+            if "color" in data:
+                from sciplot_core.plot_grammar.continuous import color
+
+                rgb = shaft["Line/color"] = color(view["continuous"], data["color"][i])
+            out.append(shaft)
             for arrow in arrows(a, b, mark, axes, frames[view["id"]][2:]):
                 out.append(
                     {
                         **cols(arrow, "Pos"),
-                        "Fill/color": mark["style"]["line_color"],
+                        "Fill/color": rgb,
                         "positioning": "axes",
                     }
                 )
         elif kind == "line":
             points = cols(part.points, "Data")
-            if cycles and cycles[starts[i]] != cycles[0]:
+            if "parts" in mark and "color" in mark["parts"][i]:
+                points.update(
+                    {
+                        "PlotLine/color": mark["parts"][i]["color"],
+                        "PlotLine/joinStyle": "round",
+                        "PlotLine/capStyle": "round",
+                    }
+                )
+            elif cycles and cycles[starts[i]] != cycles[0]:
                 options = view.get("trajectory")
                 policy = options if isinstance(options, dict) else {}
                 opacity = mark["style"].get("line_opacity", 1) * policy.get(

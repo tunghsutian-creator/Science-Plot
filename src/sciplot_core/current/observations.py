@@ -293,6 +293,9 @@ def _data(fig, view, layer, src, distributions):
         )
         return
     labels = _headings(fig, view, layer, src, cols)
+    if "color_value" in layer:
+        labels["parameter"] = view["continuous"]["title"]
+        cols["parameter"] = dict(values=[layer["color_value"]] * len(cols["x"]["values"]))
     if view.get("orientation") == "horizontal_bars":
         labels["y"] = view["axes"][0]["label"]
     if view.get("orientation") == "vertical":

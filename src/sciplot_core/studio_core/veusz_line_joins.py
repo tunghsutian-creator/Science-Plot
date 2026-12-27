@@ -8,7 +8,7 @@ from typing import Any
 def ensure_veusz_line_joins() -> None:
     """Add a native setting without changing existing documents' bevel joins.
 
-    Only the QPen join changes; curve interpolation, coordinates, caps and
+    Only explicit QPen joins and caps change. Curve coordinates and
     widths remain upstream-owned. Saved round joins require this SciPlot
     runtime extension, installed before document construction and loading.
     """
@@ -33,10 +33,23 @@ def ensure_veusz_line_joins() -> None:
             )
         )
 
+        line.add(
+            setting.Choice(
+                "capStyle",
+                ["default", "round"],
+                "default",
+                descr="Stroke ends for adjacent measured segments",
+                usertext="Line cap",
+                formatting=True,
+            )
+        )
+
     def make_pen(line: Any, painter: Any) -> Any:
         pen = original_pen(line, painter)
         if line.joinStyle == "round":
             pen.setJoinStyle(qt.Qt.PenJoinStyle.RoundJoin)
+        if line.capStyle == "round":
+            pen.setCapStyle(qt.Qt.PenCapStyle.RoundCap)
         return pen
 
     initialize._sciplot_line_joins = True  # type: ignore[attr-defined]

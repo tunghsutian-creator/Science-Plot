@@ -10,6 +10,8 @@ from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    "color_value",
+    "parameter",
     "color",
     "size",
     "condition",
@@ -257,7 +259,7 @@ def extra_columns(headers, opts, grid):
     cols = {}
     if grid != ("z" in opts):
         raise ValueError("Select x/y/z only for a heatmap.")
-    for name in ("text", "reference", "color", "size"):
+    for name in ("text", "reference", "color", "size", "parameter"):
         if name in opts:
             if grid or name == "reference" and opts.get("series_role") != "literature":
                 raise ValueError(
@@ -350,6 +352,14 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 units[role] = ""
             elif role in ("x", "y"):
                 axis_rule = rule
+                if role == "y" and "color_value" in opts and name == "ordinary_xy":
+                    # A wide table can identify its columns solely by parameter.
+                    # Never use a temperature as the measured response title.
+                    if (
+                        opts["color_value"] == "header"
+                        or quantity(name, h) not in catalog()["axes"]
+                    ):
+                        h = header(request.get("y_label", opts.get("y_quantity", "Y")))[0]
                 if (
                     name == "ftir_spectrum"
                     and opts.get("series_role") == "reference"
@@ -454,6 +464,8 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             sample = f"{sample} · {headers[cols['y']]}"
         if role == "fit" and not table.selection and not sample.endswith(" (fit)"):
             sample += " (fit)"
+        if "color_value" in opts and "label" not in opts:
+            sample = str(headers[cols["y"]]) + " · " + str(opts["color_value"])
         if not sample.strip() or sample in used_labels:
             raise ValueError("Provide a distinct nonempty label for every series.")
         used_labels.add(sample)

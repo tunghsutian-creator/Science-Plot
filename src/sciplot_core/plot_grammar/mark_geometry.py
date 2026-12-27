@@ -147,6 +147,14 @@ def data_coordinates(
 
         return half_density(columns)
     data = {name: list(columns[column]["values"]) for name, column in layer["mappings"].items()}
+    if "parameter" in data:
+        data["group_id"] = data["parameter"]
+    if "dx" in data:
+        for dim in "xy":
+            data[dim + "_end"] = [
+                a + layer["vector_scale"] * d
+                for a, d in zip(data[dim], data["d" + dim], strict=True)
+            ]
     if (
         "point_dodge" not in layer
         and any(m["type"] == "point" for m in layer["marks"])

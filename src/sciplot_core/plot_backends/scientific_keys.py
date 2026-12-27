@@ -253,7 +253,60 @@ class _PanelKeys:
         for node in self.page[first:]:
             node["scale_guide"] = "size"
 
+    def _vector(self, key):
+        layer, mark = next(
+            (layer, mark)
+            for layer in self.layers
+            for mark in layer["marks"]
+            if mark["type"] == "segment"
+        )
+        scale = self.scales[layer["x_scale"]]
+        lo, hi = scale["domain"]
+        frame = self.panel["plot_mm"]
+        length = key["length"] * layer.get("vector_scale", 1) * frame[2] / (hi - lo)
+        head = mark.get("head_length_mm", 1.8)
+        half = mark.get("head_width_mm", 1.2) / 2
+        if length <= head:
+            raise ValueError("Choose a vector_key longer than the physical arrowhead.")
+        ink = Ink(self.ir, self.view, frame)
+        width = max(length, advance(key["label"], self.legend)) + 1
+        height = self.row + 2 * half + 1.6
+        avoid = [
+            p["cell_mm"] for p in self.layout["panels"] if p.get("parent_view") == self.view["id"]
+        ]
+        box = ink.place(width, height, key["location"], avoid=avoid)
+        edge, gap = ink.gaps(box)
+        if edge < ink.edge or gap < ink.gap:
+            raise ValueError(
+                "No clear space for the vector_key. Reduce its length or expand the frame."
+            )
+        x, y, w, _ = box
+        first = len(self.page)
+        cx = x + w / 2
+        self.text(key["label"], cx, y + self.row / 2, "center")
+        cy = y + self.row + half + 1
+        color = "#30343a"
+        self.stroke(cx - length / 2, cy, length, color, mark["style"]["line_width_pt"])
+        tip = cx + length / 2
+        self.page.append(
+            dict(
+                type="polygon",
+                path="/page1/" + native_name("vector", self.view["id"]),
+                settings=dict(
+                    positioning="relative",
+                    xPos=[a / self.width for a in (tip, tip - head, tip - head)],
+                    yPos=[1 - b / self.height for b in (cy, cy - half, cy + half)],
+                    **{"Line/hide": True, "Fill/hide": False, "Fill/color": color},
+                ),
+            )
+        )
+        self.page[first].update(key_box_mm=box, key_view=self.view["id"])
+        for node in self.page[first:]:
+            node.update(scale_guide="vector", view_id=self.view["id"], role="legend")
+
     def draw(self):
+        if "vector_key" in self.view:
+            self._vector(self.view["vector_key"])
         if "bubble" in self.view and self.view["bubble"].get("visible", True):
             self._bubbles(self.view["bubble"])
         px, py, w, _ = self.panel["plot_mm"]

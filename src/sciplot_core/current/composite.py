@@ -86,7 +86,8 @@ def desugar_composite(req):
             "contour": {"z", "levels", "color_range", "triangles", "z_label"},
             "box": {"boxes"},
             "span_bar": {"low", "high", "endpoint_labels"},
-            "line": {"closed", "area_fill", "interpolation", "style"},
+            "line": COLOR_OPTIONS
+            | {"parameter", "color", "closed", "area_fill", "interpolation", "style"},
             "scatter": COLOR_OPTIONS
             | SIZE_OPTIONS
             | {
@@ -140,7 +141,10 @@ def desugar_composite(req):
         if kind == "span_bar":
             mark.update(endpoint_labels=item.get("endpoint_labels", "none"))
         if kind == "line":
-            mark.update({k: item[k] for k in extra[kind] - {"closed"} if k in item})
+            mark.update(
+                {k: item[k] for k in extra[kind] - {"closed", "color", "parameter"} if k in item}
+            )
+            mapping.update({k: item[k] for k in ("color", "parameter") if k in item})
         if kind == "scatter":
             mapping.update(
                 {k: item[k] for k in ("text", "reference", "color", "size") if k in item}

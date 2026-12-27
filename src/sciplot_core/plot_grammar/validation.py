@@ -22,14 +22,20 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
 def mark_mappings_match(layer: dict[str, Any]) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if kinds & {"line", "segment", "point"}:
+        channels.discard("color")
+    if "line" in kinds and "parameter" in channels:
+        if "color" in layer["mappings"] or "color_value" in layer:
+            return False
+        channels.discard("parameter")
     if "point" in kinds:
-        channels -= {"color", "size"}
+        channels.discard("size")
     if layer["role"] == "media" or not kinds:
         return layer["role"] == "media" and not kinds and channels == {"x", "y"}
     if kinds == {"bar"} and layer["marks"][0].get("span"):
         return channels == {"x", "y", "x_end" if layer["marks"][0].get("horizontal") else "y_end"}
     if kinds == {"segment"}:
-        return channels - {"group_id"} == {"x", "y", "x_end", "y_end"}
+        return channels - {"group_id"} in ({"x", "y", "dx", "dy"}, {"x", "y", "x_end", "y_end"})
     if channels & {"cycle_id", "branch_id"}:
         return (
             "line" in kinds
@@ -586,7 +592,10 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
             "continuous" in view
             or "bubble" in view
             or any(
-                "size" in layer["mappings"] or "color" in layer["mappings"]
+                "parameter" in layer["mappings"]
+                or "color_value" in layer
+                or "size" in layer["mappings"]
+                or "color" in layer["mappings"]
                 for layer in view["layers"]
             )
         ):
@@ -595,7 +604,9 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
             validate(view, datasets)
             field = view.get("continuous", {})
             if scale_id := field.get("color_scale_id"):
-                signature = [field[k] for k in ("title", "color_range", "field_palette")]
+                signature = [
+                    field.get(k) for k in ("title", "color_range", "field_palette", "color_scale")
+                ]
                 if shared_colors.setdefault(scale_id, signature) != signature:
                     raise ValueError("Use a consistent color_scale_id and physical scale.")
         for layer in view["layers"]:
@@ -618,6 +629,9 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                     "z",
                     "color",
                     "size",
+                    "parameter",
+                    "dx",
+                    "dy",
                     "order",
                     "group_id",
                     "ring_id",

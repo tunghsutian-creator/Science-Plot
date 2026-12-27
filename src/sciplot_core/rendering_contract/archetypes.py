@@ -145,9 +145,7 @@ def recipe(name):
     template = ",\n".join(rows) + "\n}"
     result = dict(archetype=name, columns=columns, switches=switches, template=template)
     stage = {
-        "parametric_curves": "M5",
         "tradeoff_cross": "M6",
-        "quiver_field": "M5",
     }.get(name)
     if stage:
         result.update(requires=stage, status="planned")

@@ -245,6 +245,14 @@ def contour_parts(ir, *, check=False):
                     for ring, color in reversed(fills)
                 ]
             for mark in layer["marks"]:
+                if (
+                    "continuous" in view
+                    and mark["type"] == "line"
+                    and (
+                        layer["mappings"].keys() & {"parameter", "color"} or "color_value" in layer
+                    )
+                ):
+                    continue  # verified against the original sequence by vertices.color_parts
                 expected = parts.get(mark["type"])
                 if check and mark.get("parts") != expected:
                     raise ValueError("Contour projection differs from its source mesh.")
