@@ -8,7 +8,7 @@ function controls(files) {
   const button=(id,key,label)=>`<button type="button" id="${id}" title="${label}" aria-label="${label}">${icon(key)}</button>`
   return `<div class="viewer-bar glass row">
     ${button('exit-view','cross','关闭')}<h2 id="panel-title"></h2>
-    ${button('point','pin','定点批注 (P)')}
+    ${button('point','pin','轻点或拖框批注 (P)')}
     <button id="finalize" role="switch" aria-label="锁定定稿"></button>
     ${files?`<i class="divider"></i><a id="open-pdf" title="打开 PDF" aria-label="打开 PDF" target="_blank" rel="noopener">PDF</a>
     <a id="get-svg" title="下载 SVG" aria-label="下载 SVG">SVG</a>${linkMenu("")}`:''}

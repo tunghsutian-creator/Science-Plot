@@ -28,7 +28,9 @@ def queue(state, ctx, figures=None):
             if figures is not None and pins:
                 ast = figures[name]["declaration"]
                 layout = ast["layout"]
-                for pin in resolve_pins(catalog(ast), pins):
+                for pin in resolve_pins(catalog(ast), pins, layout):
+                    if pin.get("kind") == "box":
+                        continue
                     # Markers follow normalized panel coordinates after a resize.
                     pin["at_mm"] = [pin["x"] * layout["width_mm"], pin["y"] * layout["height_mm"]]
                     pin.setdefault("data_at", None)

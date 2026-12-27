@@ -8,10 +8,68 @@ export function pinLabel(target) {
   return [label||kind,...segments].join(' · ')
 }
 
+function inverse(d,axis,f){
+  const [a,b,scale]=d[axis+'Domain'].split(',')
+  if(d[axis+'Direction']==='descending')f=1-f
+  if(scale==='log')return Math.exp(Math.log(+a)*(1-f)+Math.log(+b)*f)
+  return (+a)*(1-f)+(+b)*f
+}
+
+function inDomain(d){
+  // Vertical curves already carry rotated, physical x/y domains in the SVG.
+  return d.xDomain&&d.yDomain&&!d.viewType
+}
+
+function region(start,end,width,height){
+  const [x0,x1]=[Math.min(start[0],end[0]),Math.max(start[0],end[0])]
+  const [y0,y1]=[Math.min(start[1],end[1]),Math.max(start[1],end[1])]
+  const x=(x0+x1)/2,y=(y0+y1)/2
+  const box_mm=[x0*width,y0*height,(x1-x0)*width,(y1-y0)*height].map(v=>+v.toFixed(2))
+  return {kind:'box',x,y,box:[x0,y0,x1,y1],box_mm,at_mm:[x*width,y*height],target:'panel',targets_in_box:[],text:''}
+}
+
+export function locateBox(svg,pin,width,height){
+  if(!svg)return pin
+  const [x0,y0,x1,y1]=pin.box
+  const frame=svg.getBoundingClientRect()
+  const targets=new Set()
+  for(const node of svg.querySelectorAll('[data-target]')){
+    const rect=node.getBoundingClientRect()
+    if((rect.width||rect.height)&&rect.right>=frame.left+x0*frame.width&&rect.left<=frame.left+x1*frame.width&&
+       rect.bottom>=frame.top+y0*frame.height&&rect.top<=frame.top+y1*frame.height)targets.add(node.dataset.target)
+    if(targets.size===16)break
+  }
+  pin.targets_in_box=[...targets]
+  pin.target=pin.targets_in_box.find(id=>/^(decoration|layer|axis|guide):/.test(id))||pin.targets_in_box[0]||'panel'
+  const hits=[]
+  for(const {dataset:d} of svg.querySelectorAll('g[data-view-id]')){
+    const [l,t,w,h]=d.plotMm.split(',').map(Number)
+    const left=Math.max(l,x0*width),right=Math.min(l+w,x1*width)
+    const top=Math.max(t,y0*height),bottom=Math.min(t+h,y1*height)
+    if(right<=left||bottom<=top)continue
+    const fraction=(right-left)*(bottom-top)/((x1-x0)*width*(y1-y0)*height)
+    if(fraction>=.5-1e-10)hits.push({d,fraction,area:w*h,a:(left-l)/w,b:(top-t)/h,c:(right-l)/w,e:(bottom-t)/h})
+  }
+  // Prefer a contained inset over the surrounding plot. Never infer a raw
+  // interval through a foreground break, waterfall, or raster.
+  hits.sort((a,b)=>a.area-b.area)
+  const hit=hits.find(item=>item.fraction>=1-1e-10)||hits[0]
+  if(!hit)return pin
+  const {d,fraction,a,b,c,e}=hit,view_id=d.viewId
+  pin.target=d.target
+  if(fraction>=1-1e-10)pin.view_relative_box={view_id,box:[a,b,c-a,e-b].map(n=>+n.toFixed(10))}
+  if(inDomain(d)){
+    const range=(axis,u,v)=>[u,v].map(f=>+inverse(d,axis,f).toPrecision(12)).sort((a,b)=>a-b)
+    const x=range('x',a,c),y=range('y',1-e,1-b)
+    if([...x,...y].every(Number.isFinite)&&x[0]<x[1]&&y[0]<y[1])pin.data_box={view_id,x,y}
+  }
+  return pin
+}
+
 export function locatePin(svg,element,x,y,width,height){
   const at_mm=[x*width,y*height]
   const target=element.closest('[data-target]')?.dataset.target||'panel'
-  const result={x,y,at_mm,target,text:''}
+  const result={kind:'point',x,y,at_mm,target,text:''}
   const row=element.closest('[data-kind][data-row]')?.dataset.row
   if(row!==undefined)result.label_row=Number(row)
   if(!svg)return result
@@ -24,15 +82,8 @@ export function locatePin(svg,element,x,y,width,height){
   const {g,rect:[l,t,w,h]}=hit
   const d=g.dataset
   if(target==='panel')result.target=d.target
-  // Display domains on offset or broken axes are not original measurements.
-  if(!d.xDomain||!d.yDomain||['waterfall','axis_break'].includes(d.viewType))return result
-  function inverse(axis,f){
-    const [a,b,scale]=d[axis+'Domain'].split(',')
-    if(d[axis+'Direction']==='descending')f=1-f
-    if(scale==='log')return Math.exp(Math.log(+a)*(1-f)+Math.log(+b)*f)
-    return (+a)*(1-f)+(+b)*f
-  }
-  const point={view_id:d.viewId,x:inverse('x',(at_mm[0]-l)/w),y:inverse('y',1-(at_mm[1]-t)/h)}
+  if(!inDomain(d))return result
+  const point={view_id:d.viewId,x:inverse(d,'x',(at_mm[0]-l)/w),y:inverse(d,'y',1-(at_mm[1]-t)/h)}
   if(Number.isFinite(point.x)&&Number.isFinite(point.y))result.data_at=point
   return result
 }
@@ -43,7 +94,14 @@ export function annotations(write) {
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
   const badge=$('#pin-target')
   let size, panel, pins=[], active, focused, hide, located
+  let selection, consumeClick=false
+  function cancelSelection(){
+    if(!selection)return
+    selection.marker?.remove()
+    selection=null
+  }
   function mode(on) {
+    cancelSelection()
     point.setAttribute('aria-pressed',on)
     frame.classList.toggle('pointing',on)
   }
@@ -103,15 +161,23 @@ export function annotations(write) {
     clearTimeout(hide)
     if(!focused)hide=setTimeout(close,220)
   }
+  function positionBox(b,pin){
+    const [x,y,right,bottom]=pin.box
+    b.pin=pin
+    b.classList.add('box-pin')
+    Object.assign(b.style,{left:x*100+'%',top:y*100+'%',width:(right-x)*100+'%',height:(bottom-y)*100+'%'})
+    b.dataset.measure=pin.box_mm.slice(2).map(n=>n.toFixed(2)).join(' × ')+' mm'
+  }
   function dot(pin,i) {
     const b=document.createElement('button')
     b.type='button'
     b.pin=pin
     b.className='marker'+(pin.id?'':' pending')
-    b.setAttribute('aria-label',t('定点批注')+' '+(i+1))
+    b.setAttribute('aria-label',(pin.box?t('区域批注'):t('定点批注'))+' '+(i+1))
     b.style.left=pin.x*100+'%'
     b.style.top=pin.y*100+'%'
     b.innerHTML=`<span>${i+1}</span>`
+    if(pin.box)positionBox(b,pin)
     if(pin.id) {
       b.onpointermove=e=>{
         clearTimeout(hide)
@@ -143,7 +209,7 @@ export function annotations(write) {
     }
     b.setAttribute('aria-current','true')
     remove.hidden=!pin.id
-    const label=pinLabel(pin.target)
+    const label=[pinLabel(pin.target),b.dataset.measure].filter(Boolean).join(' · ')
     badge.textContent=label||''
     badge.hidden=!label
     text.value=pin.text
@@ -185,8 +251,8 @@ export function annotations(write) {
   function submit() {
     const value=text.value.trim()
     if(!value)return text.focus()
-    const {id,x,y,target,at_mm,data_at,label_row}=active
-    save(id?{update_pin:{id,text:value}}:{add_pin:{x,y,target,at_mm,data_at,label_row,text:value}})
+    const {id}=active
+    save(id?{update_pin:{id,text:value}}:{add_pin:{...active,text:value}})
   }
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
@@ -209,6 +275,7 @@ export function annotations(write) {
     if(name===panel&&JSON.stringify(rows)===JSON.stringify(pins))return
     panel=name
     pins=rows
+    cancelSelection()
     layer.replaceChildren()
     pins.forEach(dot)
     if(active&&!active.id)dot(active,pins.length).classList.add('active')
@@ -226,6 +293,52 @@ export function annotations(write) {
     }
     place()
   }
+  function coordinates(e){
+    const r=photo.getBoundingClientRect()
+    const clamp=v=>Math.max(0,Math.min(1,v))
+    return [clamp((e.clientX-r.left)/r.width),clamp((e.clientY-r.top)/r.height)]
+  }
+  photo.addEventListener('pointerdown',e=>{
+    consumeClick=false
+    if(!frame.classList.contains('pointing')||e.button||!e.isPrimary||!photo.firstElementChild)return
+    selection={id:e.pointerId,element:e.target,start:coordinates(e),x:e.clientX,y:e.clientY}
+    photo.setPointerCapture(e.pointerId)
+  })
+  function dragPin(e){
+    const s=selection
+    if(!s||s.id!==e.pointerId)return
+    const end=coordinates(e)
+    if(Math.hypot(e.clientX-s.x,e.clientY-s.y)<5){
+      s.marker?.remove()
+      s.marker=null
+      if(e.type==='pointerup')return locatePin(photo.querySelector('svg'),s.element,...end,...size)
+      return
+    }
+    // A perfectly horizontal/vertical stroke still encloses one screen pixel.
+    const r=photo.getBoundingClientRect()
+    for(const [i,pixels] of [r.width,r.height].entries()){
+      if(end[i]===s.start[i])end[i]+=(end[i]>.5?-1:1)/pixels
+    }
+    const pin=region(s.start,end,...size)
+    if(e.type==='pointerup')return locateBox(photo.querySelector('svg'),pin,...size)
+    if(!s.marker)s.marker=dot(pin,pins.length)
+    else positionBox(s.marker,pin)
+  }
+  photo.addEventListener('pointermove',dragPin)
+  photo.addEventListener('pointerup',e=>{
+    const pin=dragPin(e)
+    if(!pin)return
+    consumeClick=true
+    cancelSelection()
+    open(pin,true)
+  })
+  for(const name of ['pointercancel','lostpointercapture']){
+    photo.addEventListener(name,e=>{if(selection?.id===e.pointerId)cancelSelection()})
+  }
+  // Do not re-open the proof card or dismiss the editor with the compatibility click.
+  photo.addEventListener('click',e=>{
+    if(consumeClick){consumeClick=false;e.stopImmediatePropagation()}
+  },true)
   function anchor(e) {
     if(!frame.classList.contains('pointing'))return close()
     const r=photo.getBoundingClientRect()

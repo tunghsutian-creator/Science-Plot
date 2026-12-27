@@ -6,7 +6,7 @@ import { pinLabel } from './pins.js'
 function pinEntry(name,pin,index) {
   const label=pinLabel(pin.target)
   return `<button class="pin-entry" data-comment="${html(name)}" data-pin="${html(pin.id)}">
-    <span class="pin-label">${icon('pin')}${t('定点批注')} ${index+1}${label?' · '+html(label):''}</span>
+    <span class="pin-label">${icon('pin')}${(pin.box?t('区域批注'):t('定点批注'))} ${index+1}${label?' · '+html(label):''}</span>
     <span class="pin-summary">${html(pin.text)}</span></button>`
 }
 
@@ -357,10 +357,15 @@ export function revisionQueue(open,notify) {
   copy.onclick=async()=>{
     const path=JSON.stringify(paper)
     const command='sciplot_study_brief(scope="revision_queue", paper='+path+')'
-    const prompt=document.documentElement.lang==='en'?
+    const boxes=rows.some(row=>row.pins.some(pin=>pin.kind==='box'))
+    const base=document.documentElement.lang==='en'?
       'Call '+command+'. Address open comments on unlocked panels only. Preserve other content. Submit grouped proposals with resolve_pins for the IDs handled and leave acceptance to me.':
       '调用 '+command+'。按待改意见返修，跳过锁定分图，保留其余内容。合并提交提案，resolve_pins 只列已处理的 ID，留给我采纳。'
     const target=paper
+    const geometry=document.documentElement.lang==='en'?
+        ' For box pins use data_box for zoom limits, view_relative_box.box for placement, and check box_mm and targets_in_box.':
+        ' 框选批注请用 data_box 确定放大范围，用 view_relative_box.box 放置插图，核对 box_mm 和 targets_in_box。'
+    const prompt=base+(boxes?geometry:'')
     try {
       await navigator.clipboard.writeText(prompt)
       if(target!==paper)return

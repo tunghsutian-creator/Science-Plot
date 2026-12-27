@@ -707,6 +707,11 @@ async function embedded(){
   await p.setViewportSize({width:1280,height:860})
   await open(A,'Alpha')
   await app.locator('.tile').click()
+  const box=await drawRegion(p,app)
+  assert.equal(study(A,'brief').context.panel_pins.Fig1a[0].kind,'box')
+  await box.click()
+  await app.locator('#remove-pin').click()
+  await box.waitFor({state:'detached'})
   await app.locator('#note').fill('private A')
   await open(B,'Beta')
   await app.locator('.tile').click()
@@ -1439,6 +1444,113 @@ async function panelLifecycle(){
   }
 }
 
+async function drawRegion(page,host){
+  const photo=host.locator('#photo svg')
+  await photo.waitFor()
+  await host.locator('#point').click()
+  const r=await photo.boundingBox()
+  const [l,t,w,h]=await photo.locator('g[data-view-id]').first().evaluate(el=>el.dataset.plotMm.split(',').map(Number))
+  const mouse=page.mouse
+  const move=(x,y)=>mouse.move(r.x+(l+x*w)*r.width/60,r.y+(t+y*h)*r.height/55,{steps:5})
+  await move(.76,.63)
+  await mouse.down()
+  await move(.24,.22)
+  const draft=host.locator('.marker.box-pin.pending')
+  assert.match(await draft.getAttribute('data-measure'),/ × .* mm$/)
+  assert.equal(await draft.innerText(),'1')
+  await mouse.up()
+  await host.locator('#pin-text').fill('Inspect range')
+  await host.locator('#pin-text').press('Enter')
+  await host.locator('#pin-form').waitFor({state:'hidden'})
+  const marker=host.locator('.marker.box-pin:not(.pending)')
+  await marker.waitFor()
+  return marker
+}
+
+async function boxReview(){
+  const root=path.join(tmp,'Region review'),p=await page()
+  setup(root,'Region review','Y')
+  await start(root)
+  try{
+    await p.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:url})
+    await p.goto(url)
+    await p.click('.tile')
+    const marker=await drawRegion(p,p)
+    const read=async()=> (await call('study_brief',{scope:'revision_queue'})).structuredContent.revision_queue[0].pins[0]
+    const pin=await read()
+    assert.equal(pin.kind,'box')
+    assert.equal(pin.target,'view:main')
+    assert(pin.targets_in_box.some(t=>t.startsWith('layer:main:')))
+    assert.deepEqual(Object.keys(pin.targets_config).sort(),[...pin.targets_in_box].sort())
+    const near=(a,b,epsilon=.005)=>assert(Math.abs(a-b)<epsilon,a+' vs '+b)
+    const [x,y,right,bottom]=pin.box
+    near(pin.x,(x+right)/2)
+    near(pin.y,(y+bottom)/2)
+    pin.box_mm.forEach((v,i)=>near(v,[x*60,y*55,(right-x)*60,(bottom-y)*55][i],.006))
+    pin.view_relative_box.box.forEach((v,i)=>near(v,[.24,.22,.52,.41][i],.012))
+    const chart=p.locator('#photo g[data-view-id]').first()
+    const attributes=await chart.evaluate(el=>({...el.dataset}))
+    for(const [key,limits] of [['x',[.24,.76]],['y',[.37,.78]]]){
+      const [a,b]=attributes[key+'Domain'].split(',').map(Number)
+      pin.data_box[key].forEach((n,i)=>near(n,a+limits[i]*(b-a),.012*(b-a)))
+    }
+    await p.fill('#zoom','160')
+    await p.dispatchEvent('#viewport','wheel',{deltaX:23,deltaY:-40})
+    const img=await p.locator('#photo').boundingBox(), rect=await marker.boundingBox()
+    near((rect.x-img.x)/img.width,x)
+    near(rect.width/img.width,right-x)
+    await p.click('#percent')
+    await marker.hover()
+    await p.locator('#pin-form').waitFor()
+    await marker.click()
+    await p.fill('#pin-text','Magnify this range')
+    await p.press('#pin-text','Enter')
+    await p.locator('#pin-form').waitFor({state:'hidden'})
+    assert.deepEqual(await read(),{...pin,text:'Magnify this range'})
+    await p.reload()
+    await p.click('#revision-queue')
+    await p.click('#copy-revisions')
+    await p.locator('#toast').waitFor()
+    const prompt=await p.evaluate(()=>navigator.clipboard.readText())
+    for(const field of ['revision_queue','resolve_pins','data_box','view_relative_box.box','box_mm','targets_in_box'])assert(prompt.includes(field))
+    assert(!prompt.includes('Magnify this range'))
+    await p.click('#revision-queue')
+    await p.locator('#queue-drawer .pin-entry').click()
+    await p.locator('.box-pin.active:focus').waitFor()
+    assert.equal(await p.inputValue('#pin-text'),'Magnify this range')
+    await p.click('#remove-pin')
+    await marker.waitFor({state:'detached'})
+    // Exercise the five-pixel boundary and inverse mapping in the live SVG.
+    const stroke=async(dx,dy)=>{
+      await p.click('#point')
+      const r=await p.locator('#photo').boundingBox()
+      const cx=Math.floor(r.x+r.width*.5),cy=Math.floor(r.y+r.height*.5)
+      await p.mouse.move(cx,cy)
+      await p.mouse.down()
+      await p.mouse.move(cx+dx,cy+dy)
+      await p.mouse.up()
+      await p.locator('#pin-form').waitFor()
+      const draft=await p.locator('.marker.pending').evaluate(el=>el.pin)
+      await p.click('#cancel-pin')
+      return draft
+    }
+    assert.equal((await stroke(2,4)).kind,'point')
+    assert.equal((await stroke(3,4)).kind,'box')
+    await chart.evaluate(el=>Object.assign(el.dataset,{orientation:'vertical',xDomain:'1,100,log',xDirection:'descending',yDomain:'-4,6,linear',yDirection:'descending'}))
+    const region=await stroke(60,80)
+    const [a,b,w,h]=region.view_relative_box.box
+    near(region.data_box.x[0],100**(1-a-w))
+    near(region.data_box.x[1],100**(1-a))
+    near(region.data_box.y[0],-4+10*b)
+    near(region.data_box.y[1],-4+10*(b+h))
+    for(const type of ['waterfall','axis_break']){
+      await chart.evaluate((el,t)=>el.dataset.viewType=t,type)
+      assert(!(await stroke(60,80)).data_box)
+    }
+    console.log('PASS: region gesture, domain inversion, zoom, edit, reopen, clipboard and removal')
+  }finally{await p.close();await stop()}
+}
+
 async function revisionQueue(){
   const root=path.join(tmp,'Review & feedback'),p=await page()
   setup(root,'Feedback','Y')
@@ -1616,6 +1728,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await boxReview()
   await rebuttalKit()
   await milestoneReview()
   await liveLinks()

@@ -124,3 +124,76 @@ def test_rejected_revision_rename_renewal_and_history(tmp_path, kind):
     op(root, "reject", proposal_id=declined["proposal_id"], reason="units?")
     accept(root, op(root, "propose", kind="rename", renames={"Fig1a": "Fig1x"}))
     assert queue(root)[0]["panel"] == "Fig1x" and queue(root)[0]["last_feedback"] == "units?"
+
+
+def box_pin():
+    return dict(
+        kind="box",
+        x=0.5,
+        y=0.4,
+        text="Zoom here",
+        target="view:main",
+        box=[0.3, 0.2, 0.7, 0.6],
+        box_mm=[18, 11, 24, 22],
+        targets_in_box=["view:main", "axis:main:x"],
+        data_box=dict(view_id="main", x=[0.2, 1.2], y=[1.0, 5.0]),
+        view_relative_box=dict(view_id="main", box=[0.1, 0.1, 0.5, 0.6]),
+    )
+
+
+def test_box_pin_lifecycle(tmp_path):
+    root = tmp_path
+    accept(root, seed(root))
+
+    def add(**changes):
+        return op(root, "context", selected_panel="Fig1b", add_pin=box_pin() | changes)
+
+    for changes in [
+        dict(kind="ellipse"),
+        dict(kind="point"),
+        dict(x=0.51),
+        dict(box=[0.7, 0.2, 0.3, 0.6]),
+        dict(box=[0.3, True, 0.7, 0.6]),
+        dict(box=[0.3, 0.4, 0.7, 0.4]),
+        dict(box=[-0.3, 0, 1.3, 0.8]),
+        dict(box_mm=[18, 11, 48, 22]),
+        dict(box_mm=None),
+        dict(targets_in_box=["view:main"] * 2),
+        dict(targets_in_box=["axis:gone:x"]),
+        dict(targets_in_box=[{}]),
+        dict(data_box=dict(view_id="main", x=[2, 1], y=[1, 2])),
+        dict(data_box=dict(view_id="other", x=[0, 1], y=[1, 2])),
+        dict(data_box=dict(view_id="main", x=[0, 1], y=[1, float("inf")])),
+        dict(view_relative_box=dict(view_id="main", box=[0.6, 0.2, 0.5, 0.2])),
+        dict(view_relative_box=dict(view_id="none", box=[0, 0, 1, 1])),
+    ]:
+        with pytest.raises(ValueError):
+            add(**changes)
+    assert not queue(root)
+    add()
+    add(text="Keep")
+    before = queue(root)
+    p, q = before[0]["pins"]
+    assert all(p[k] == v for k, v in box_pin().items())
+    assert set(p["targets_config"]) == set(p["targets_in_box"])
+    assert p["targets_config"]["axis:main:x"]["label"]
+    assert "layers" not in p["targets_config"]["view:main"]
+
+    def inspect():
+        return call(
+            root, None, "panel_inspect", panel="Fig1b", target="axis:main:x", detail="full"
+        )[0]["pins"]
+
+    assert inspect() == [p, q]
+    accept(root, op(root, "propose", **ADJUST, resolve_pins=[p["id"]]))
+    (kept,) = inspect()
+    assert kept["id"] == q["id"] and kept["box_mm"] == [36, 11, 48, 22]
+    assert queue(root)[0]["pins"] == [kept]
+    undo(root)
+    assert queue(root) == before
+    proposal = op(root, "propose", **ADJUST)
+    op(root, "context", selected_panel="Fig1b", update_pin=dict(id=p["id"], text="New"))
+    accept(root, proposal)
+    assert [r["text"] for r in inspect()] == ["New"]
+    undo(root)
+    assert inspect() == [dict(p, text="New"), q]

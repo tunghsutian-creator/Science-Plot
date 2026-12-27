@@ -72,7 +72,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     for name, fig in figures.items():
         objects = catalog(fig["declaration"])
         targets[name] = list(objects)
-        resolve_pins(objects, ctx["panel_pins"].get(name, []))
+        resolve_pins(objects, ctx["panel_pins"].get(name, []), fig["declaration"]["layout"])
     result = dict(
         targets=targets,
         journal=doc.get("paper", {}).get("journal", "house"),

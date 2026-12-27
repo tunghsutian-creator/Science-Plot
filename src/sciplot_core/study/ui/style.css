@@ -329,6 +329,15 @@ dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-it
 .marker.active {z-index:1}
 .marker.active span {background:#0066ce;box-shadow:0 0 0 2px white,0 0 0 5px #0071e33b,0 3px 9px #0003}
 .marker.active::before {background:#0066ce;box-shadow:0 0 0 1px white,0 0 0 4px #0071e32e}
+.marker.box-pin {translate:none;border:2px dashed #0066ce;border-radius:3px;min-width:0;
+  box-shadow:0 0 0 1px #fff9,inset 0 0 0 1px #fffa;background:#0682ee20}
+.marker.box-pin:is(:hover,.active,.pending) {background:#0682ee32;border-color:#004fac}
+.marker.box-pin::before {display:none}
+.marker.box-pin span {position:absolute;inset:-2px auto auto -2px;translate:-25% -25%;border-radius:12px}
+.marker.box-pin.pending::after {position:absolute;bottom:3px;left:50%;translate:-50% 0;
+  content:attr(data-measure);background:#063967ee;color:white;border-radius:5px;
+  white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;padding:3px 7px}
+#viewport.pointing .marker,.marker.pending {pointer-events:none}
 #pin-form {position:absolute;width:min(268px,100% - 16px);z-index:2}
 #pin-target {display:block;width:fit-content;max-width:100%;padding:3px 9px;margin:0 0 4px;
   border-radius:12px;background:var(--line);font-size:12px;font-weight:610;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

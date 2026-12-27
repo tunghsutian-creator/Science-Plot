@@ -5,6 +5,7 @@ from sciplot_core.current.addresses import catalog
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.service import STYLES
 from . import proposals
+from .regions import box_mm
 
 
 def select(obj, *keys):
@@ -85,9 +86,21 @@ def shallow_target_config(target, obj):
     return select(obj, "panel_size", "grid", "share_scales")
 
 
-def resolve_pins(objects, pins):
+def resolve_pins(objects, pins, layout):
     for pin in pins:
         target = pin.get("target", "panel")
+        if pin.get("kind") == "box":
+            pin["box_mm"] = box_mm(pin["box"], layout)
+            pin["at_mm"] = [pin["x"] * layout["width_mm"], pin["y"] * layout["height_mm"]]
+            pin["targets_config"] = {
+                t: shallow_target_config(t, objects.get(t)) for t in pin["targets_in_box"]
+            }
+            pin["resolved_target"] = dict(target=target)
+            if target not in pin["targets_config"]:
+                pin["resolved_target"]["config"] = shallow_target_config(
+                    target, objects.get(target)
+                )
+            continue
         pin["resolved_target"] = dict(
             target=target,
             config=shallow_target_config(target, objects.get(target)),
@@ -105,7 +118,7 @@ def inspect_panel(fig, gen, pins, request):
         return dict(
             generation=gen,
             targets=list(objects),
-            pins=resolve_pins(objects, pins),
+            pins=resolve_pins(objects, pins, fig["declaration"]["layout"]),
             **figure.summary(fig, full=True),
         )
     detail = request.get("detail", "compact")
@@ -183,7 +196,15 @@ def inspect_panel(fig, gen, pins, request):
         selected = set(targets)
         result.update(
             pins=resolve_pins(
-                objects, [p for p in pins if target is None or p.get("target", "panel") in selected]
+                objects,
+                [
+                    p
+                    for p in pins
+                    if target is None
+                    or p.get("target", "panel") in selected
+                    or selected.intersection(p.get("targets_in_box", []))
+                ],
+                layout,
             ),
             properties={
                 k: v

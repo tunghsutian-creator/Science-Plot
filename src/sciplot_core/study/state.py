@@ -6,6 +6,7 @@ from copy import deepcopy
 from math import isfinite
 from sciplot_core.current.addresses import catalog
 from pathlib import Path
+from .regions import validate_box
 from .transaction import install as install, recover
 from uuid import uuid4
 
@@ -17,7 +18,7 @@ GUIDE = """<!-- sciplot-study-3 -->
 
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
 查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
-从 context.panel_notes 读整图批注，context.panel_pins 按图列出定点批注。
+从 context.panel_notes 读整图批注，context.panel_pins 按图列出点选与框选批注。框选的 data_box 是数据区间，view_relative_box.box 可用于插图 placement.box。
 target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
 保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
@@ -68,13 +69,26 @@ def edit_pins(ctx, req, figures):
         if action == "add_pin" and isinstance(data, dict):
             ast = next(f["declaration"] for f in figures if f["name"] == name)
             target = data.get("target", "panel")
-            if not isinstance(target, str) or target not in catalog(ast):
+            objects = catalog(ast)
+            if not isinstance(target, str) or target not in objects:
                 raise ValueError("Unknown SVG pin target.")
-            fields.update(data.keys() & {"target", "at_mm", "data_at"})
+            fields.update(data.keys() & {"target", "at_mm", "kind"})
+            if data.get("kind", "point") == "box":
+                validate_box(data, objects, ast["layout"])
+                fields.update(
+                    data.keys()
+                    & {"box", "box_mm", "targets_in_box", "view_relative_box", "data_box"}
+                )
+                if "label_row" in data or "data_at" in data:
+                    raise ValueError("Use data_box for a region.")
+            elif data.get("kind", "point") == "point":
+                fields.update(data.keys() & {"data_at"})
+            else:
+                raise ValueError("Use point or box for pin kind.")
 
             if "label_row" in data:
                 row = data["label_row"]
-                labels = catalog(ast)[target].get("point_labels", {}).get("labels", [])
+                labels = objects[target].get("point_labels", {}).get("labels", [])
                 if type(row) is not int or not 0 <= row < len(labels):
                     raise ValueError("Unknown point label row.")
                 fields.add("label_row")
