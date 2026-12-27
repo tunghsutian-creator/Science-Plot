@@ -77,6 +77,9 @@ def groups(ir, names):
             target = node["decoration_target"]
             owner = "view:" + target.split(":")[1]
             name = "annotations"
+        elif name_key := node.get("scale_guide"):
+            name = name_key + "_key"
+            target = "guide:" + name_key + "-" + owner[5:]
         elif node.get("role") == "colorbar":
             name = "colorbar"
             target = "guide:colorbar-" + owner[5:]

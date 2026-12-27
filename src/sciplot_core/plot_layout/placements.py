@@ -21,6 +21,12 @@ def fit_content(view, frame, multi):
         # ordinary right margin when there is no secondary axis there.
         right = frame["cell_mm"][0] + frame["cell_mm"][2] - box[0] - box[2]
         box[2] -= max(0, COLORBAR_RIGHT_MARGIN_MM - right)
+    if view.get("continuous", {}).get("colorbar_visible", "continuous" in view):
+        box[2] -= COLORBAR_RIGHT_MARGIN_MM
+    if "bubble" in view and view["bubble"].get("visible", True):
+        from sciplot_core.plot_grammar.continuous import bubble_width
+
+        box[2] -= bubble_width(view["bubble"])
     if "contour" in view:
         box[2] -= 15
     if view.get("waterfall", {}).get("labels") == "right":

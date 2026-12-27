@@ -94,7 +94,9 @@ def _axes(fig, key):
 def _field(view):
     fields = list(color_fields(view))
     if len(fields) != 1:
-        raise ValueError(f"{view['id']} requires exactly one scalar grid or contour.")
+        raise ValueError(
+            f"{view['id']} requires exactly one scalar grid or contour or continuous scale."
+        )
     return fields[0]
 
 
@@ -131,6 +133,18 @@ def _member(fig, target):
             )
         return Member(fig, v, scale, sig, axes=_axes(fig, scale["id"]))
     item = _field(v)
+    if item is v.get("continuous"):
+        from sciplot_core.plot_grammar.continuous import columns, values
+
+        col = next(columns(v, fig["datasets"], "color"))
+        _, lo, hi = values(v, fig["datasets"], "color")
+        return Member(
+            fig,
+            v,
+            item,
+            dict(quantity=quantity("heatmap", header(col["label"])[0]), unit=col["unit"]),
+            z=(lo, hi),
+        )
     layer = next(
         layer
         for layer in v["layers"]

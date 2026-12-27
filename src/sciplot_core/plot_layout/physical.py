@@ -135,7 +135,9 @@ def projection(spec, properties, *, view, plot_size=None):
         for layer in layers:
             for mark in layer["marks"]:
                 style = mark["style"]
-                if mark["type"] == "point":
+                if mark["type"] == "point" and "size" in layer["mappings"]:
+                    ink = max(ink, view["bubble"]["size_range_pt"][1] / 2)
+                elif mark["type"] == "point":
                     ink = max(
                         ink,
                         style.get(
@@ -321,7 +323,7 @@ def curve_key_correction(size, spec, scale, geometry):
 def scale_budgets(spec, properties):
     """A shared domain must leave enough physical room in every participating frame."""
     sizes = {}
-    if len(spec["views"]) > 1:
+    if len(spec["views"]) > 1 or "bubble" in spec["views"][0] or "continuous" in spec["views"][0]:
         from sciplot_core.plot_grammar.house import resolved_layout_input
         from .solver import solve_layout
         from .placements import insert_children

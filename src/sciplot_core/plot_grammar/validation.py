@@ -22,6 +22,8 @@ def _check(condition: bool, code: str, message: str, path: str) -> None:
 def mark_mappings_match(layer: dict[str, Any]) -> bool:
     kinds = {mark["type"] for mark in layer["marks"]}
     channels = set(layer["mappings"])
+    if "point" in kinds:
+        channels -= {"color", "size"}
     if layer["role"] == "media" or not kinds:
         return layer["role"] == "media" and not kinds and channels == {"x", "y"}
     if kinds == {"bar"} and layer["marks"][0].get("span"):
@@ -578,7 +580,24 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
             "/datasets",
         )
     scales = {scale["id"]: scale for scale in spec["scales"]}
+    shared_colors = {}
     for view in spec["views"]:
+        if (
+            "continuous" in view
+            or "bubble" in view
+            or any(
+                "size" in layer["mappings"] or "color" in layer["mappings"]
+                for layer in view["layers"]
+            )
+        ):
+            from .continuous import validate
+
+            validate(view, datasets)
+            field = view.get("continuous", {})
+            if scale_id := field.get("color_scale_id"):
+                signature = [field[k] for k in ("title", "color_range", "field_palette")]
+                if shared_colors.setdefault(scale_id, signature) != signature:
+                    raise ValueError("Use a consistent color_scale_id and physical scale.")
         for layer in view["layers"]:
             _check(
                 layer["dataset_id"] in datasets,
@@ -595,7 +614,16 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                     "/views/layers/mappings",
                 )
                 column = dataset["columns"][column_id]
-                if channel in {"z", "order", "group_id", "ring_id", "branch_id", "cycle_id"}:
+                if channel in {
+                    "z",
+                    "color",
+                    "size",
+                    "order",
+                    "group_id",
+                    "ring_id",
+                    "branch_id",
+                    "cycle_id",
+                }:
                     continue  # The physical color scale uses the bound Z column's own unit.
                 dimension = "x" if channel in {"x", "x_end", "x_low", "x_high"} else "y"
                 scale = scales[layer[dimension + "_scale"]]

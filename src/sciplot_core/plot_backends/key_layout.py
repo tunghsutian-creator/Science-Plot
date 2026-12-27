@@ -90,6 +90,14 @@ class Ink(Clearance):
                     continue
                 if kind == "text" or not visible_mark(kind, style):
                     continue
+                if kind == "point" and "size" in data:
+                    from sciplot_core.plot_grammar.continuous import diameter
+
+                    for a, b, s in zip(data["x"], data["y"], data["size"], strict=True):
+                        if None not in (a, b):
+                            u, v = x + w * fraction(a, sx), y + h * (1 - fraction(b, sy))
+                            obstacles.append((u, v, u, v, diameter(view["bubble"], s) * PT_MM / 2))
+                    continue
                 if kind == "point" and style.get("marker_density") == "physical":
                     if selection is None:
                         selection = physical_marker_occurrence(ir, view)

@@ -16,7 +16,7 @@ TIFF_DPI = 300
 @contextmanager
 def colorbar_resolution(ir):
     """Sample Veusz's continuous scale at print resolution during QA and export."""
-    if not ir.get("scalar_grids"):
+    if not ir.get("scalar_grids") and not any("continuous" in v for v in ir.get("views", [])):
         yield
         return
 

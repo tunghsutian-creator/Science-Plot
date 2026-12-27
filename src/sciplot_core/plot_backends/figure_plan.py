@@ -66,15 +66,17 @@ def validate_figure_capabilities(ir: dict[str, Any]) -> None:
                         "unsupported_capability", "Managed Veusz mark capability is not supported."
                     )
 
-    def colors(value: Any) -> None:
+    def colors(value: Any, parent="") -> None:
         if isinstance(value, dict):
             for key, child in value.items():
+                if key == "color" and parent == "mappings":
+                    continue
                 if key.endswith("color") and isinstance(child, str) and len(child) not in {7, 13}:
                     raise DocumentError(
                         "unsupported_capability",
                         "Managed Veusz colors require opaque RGB; fill opacity is explicit.",
                     )
-                colors(child)
+                colors(child, key)
         elif isinstance(value, list):
             for child in value:
                 colors(child)
@@ -437,6 +439,10 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         from .scientific_keys import decorations
 
+        if "continuous" in view:
+            from .scalar_grid import continuous_nodes
+
+            graph_nodes.extend(continuous_nodes(ir, view, graph_path(view["id"])))
         decorations(ir, view, panel, page_foreground)
         # Veusz draws children in reverse order, so highest canonical z comes first.
         for layer in sorted(

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from .prepare import only_keys
+from sciplot_core.plot_grammar.continuous import COLOR_OPTIONS, SIZE_OPTIONS
 
 
 def desugar_composite(req):
@@ -26,20 +27,24 @@ def desugar_composite(req):
         "raw_y",
         "y_quantity",
     }
-    view_fields = {
-        "legend",
-        "legend_columns",
-        "container",
-        "axis_layout",
-        "axes",
-        "field_palette",
-        "x_scale",
-        "y_scale",
-        "x_label",
-        "y_label",
-        "waterfall",
-        "axis_break",
-    }
+    view_fields = (
+        COLOR_OPTIONS
+        | SIZE_OPTIONS
+        | {
+            "legend",
+            "legend_columns",
+            "container",
+            "axis_layout",
+            "axes",
+            "field_palette",
+            "x_scale",
+            "y_scale",
+            "x_label",
+            "y_label",
+            "waterfall",
+            "axis_break",
+        }
+    )
     only_keys(
         req,
         common
@@ -82,7 +87,18 @@ def desugar_composite(req):
             "box": {"boxes"},
             "span_bar": {"low", "high", "endpoint_labels"},
             "line": {"closed", "area_fill", "interpolation", "style"},
-            "scatter": {"text", "reference", "marker", "point_labels", "label_offsets", "style"},
+            "scatter": COLOR_OPTIONS
+            | SIZE_OPTIONS
+            | {
+                "color",
+                "size",
+                "text",
+                "reference",
+                "marker",
+                "point_labels",
+                "label_offsets",
+                "style",
+            },
             "band": {"low", "high"},
             "errorbar": {"low", "high"},
         }
@@ -126,7 +142,10 @@ def desugar_composite(req):
         if kind == "line":
             mark.update({k: item[k] for k in extra[kind] - {"closed"} if k in item})
         if kind == "scatter":
-            mapping.update({k: item[k] for k in ("text", "reference") if k in item})
+            mapping.update(
+                {k: item[k] for k in ("text", "reference", "color", "size") if k in item}
+            )
+            mark.update({k: item[k] for k in COLOR_OPTIONS | SIZE_OPTIONS if k in item})
             raw.update(
                 {k: item[k] for k in ("marker", "point_labels", "label_offsets") if k in item}
             )

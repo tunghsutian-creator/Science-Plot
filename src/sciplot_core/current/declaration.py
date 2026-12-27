@@ -280,6 +280,8 @@ def bind_declaration(fig, definition=None):
 
 
 def color_fields(view):
+    if "continuous" in view:
+        yield view["continuous"]
     if "contour" in view:
         yield view["contour"]
     for layer in view["layers"]:

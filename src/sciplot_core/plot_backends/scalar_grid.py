@@ -18,19 +18,10 @@ def grid_dataset_name(mark_id: str) -> str:
     return native_name("grid", mark_id)
 
 
-def scalar_nodes(
-    ir: dict[str, Any],
-    view: dict[str, Any],
-    mark: dict[str, Any],
-    path: str,
-    *,
-    x_axis: str,
-    y_axis: str,
-) -> list[dict[str, Any]]:
-    grid = ir["scalar_grids"][mark["id"]]
+def _colorbar(ir, view, mark, path, title, identity):
     panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
     left, _, width, height = panel["plot_mm"]
-    lo, hi = grid["color_range"]
+    lo, hi = mark["color_range"]
     bar_height = max(5.0, min(height, COLORBAR_HEIGHT_MM))
     style = view["axes"][0]["style"]
     colorbar = {
@@ -42,7 +33,7 @@ def scalar_nodes(
         "vertPosn": "manual",
         "width": f"{COLORBAR_WIDTH_MM:g}mm",
         "height": f"{bar_height:g}mm",
-        "label": native_label(grid["z_label"]),
+        "label": native_label(title),
         "autoMirror": False,
         **native_axis_style(style),
         "Border/width": f"{style['line_width_pt']:g}pt",
@@ -64,6 +55,65 @@ def scalar_nodes(
         otherPosition=1.0,
         reflect=False,
     )
+    # Colorbar precedes image in the native tree, which paints in reverse.
+    cell_left, cell_top, cell_width, cell_height = panel["cell_mm"]
+    plot_right = left + width
+    bar = {
+        "type": "colorbar",
+        "path": path + "_colorbar",
+        "settings": colorbar,
+        "semantic_id": identity + ":colorbar",
+        "role": "colorbar",
+        "view_id": view["id"],
+        "allowed_bounds_mm": [
+            plot_right,
+            cell_top,
+            cell_left + cell_width - plot_right,
+            cell_height,
+        ],
+    }
+    return bar
+
+
+def continuous_nodes(ir, view, path):
+    """An empty XY palette provider binds the native colorbar without a synthetic grid."""
+    field = view["continuous"]
+    if not field.get("colorbar_visible", True):
+        return []
+    path += "/" + native_name("ramp", view["id"])
+    lo, hi = field["color_range"]
+    palette = field["field_palette"]
+    settings = {
+        "hide": True,
+        "Color/min": lo,
+        "Color/max": hi,
+        "Color/scaling": "linear",
+        "MarkerFill/colorMap": "field_" + palette["sha256"],
+        "MarkerFill/colorMapInvert": False,
+    }
+    return [
+        dict(type="xy", path=path, settings=settings, view_id=view["id"]),
+        _colorbar(ir, view, field, path, field["title"], view["id"]),
+    ]
+
+
+def scalar_nodes(
+    ir: dict[str, Any],
+    view: dict[str, Any],
+    mark: dict[str, Any],
+    path: str,
+    *,
+    x_axis: str,
+    y_axis: str,
+) -> list[dict[str, Any]]:
+    grid = ir["scalar_grids"][mark["id"]]
+    lo, hi = grid["color_range"]
+    bar = _colorbar(ir, view, mark, path, grid["z_label"], mark["id"])
+    colorbar = bar["settings"]
+    panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+    left, _, width, height = panel["plot_mm"]
+    cell_left, cell_top, _, cell_height = panel["cell_mm"]
+    bar_height = max(5.0, min(height, COLORBAR_HEIGHT_MM))
     image = {
         "data": grid_dataset_name(mark["id"]),
         "min": lo,
@@ -76,23 +126,6 @@ def scalar_nodes(
         "transparency": 0,
         "xAxis": x_axis,
         "yAxis": y_axis,
-    }
-    # Colorbar precedes image in the native tree, which paints in reverse.
-    cell_left, cell_top, cell_width, cell_height = panel["cell_mm"]
-    plot_right = left + width
-    bar = {
-        "type": "colorbar",
-        "path": path + "_colorbar",
-        "settings": colorbar,
-        "semantic_id": mark["id"] + ":colorbar",
-        "role": "colorbar",
-        "view_id": view["id"],
-        "allowed_bounds_mm": [
-            plot_right,
-            cell_top,
-            cell_left + cell_width - plot_right,
-            cell_height,
-        ],
     }
     bars = [bar] if mark.get("colorbar_visible", True) else []
     images = [

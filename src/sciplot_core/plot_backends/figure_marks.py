@@ -107,6 +107,27 @@ def mark_geometry(
 ) -> list[dict[str, Any]]:
     """Explicit mark geometry retains original source ordering and missing breaks."""
     kind = mark["type"]
+    if kind == "point" and layer["mappings"].keys() & {"color", "size"}:
+        from sciplot_core.plot_grammar.continuous import color, diameter
+
+        data = coordinates(ir, layer)
+        points = []
+        for i, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
+            if None in (x, y):
+                continue
+            settings = dict(xData=[x], yData=[y])
+            if "color" in data:
+                rgb = color(view["continuous"], data["color"][i])
+                settings.update({"MarkerFill/color": rgb, "MarkerLine/color": rgb})
+            if "size" in data:
+                radius = diameter(view["bubble"], data["size"][i]) / 2
+                settings.update(
+                    markerSize=number_unit(radius, "pt"),
+                    marker="circle",
+                    **{"MarkerLine/hide": True},
+                )
+            points.append(settings)
+        return points
     if kind == "line" and ("interpolation" in mark or "area_fill" in mark):
         scale = next(s for s in ir["scales"] if s["id"] == layer["y_scale"])
         if scale["transform"] == "log" and mark.get("area_fill", {}).get("baseline") == 0:

@@ -57,6 +57,10 @@ def _points(ir, view, frame):
             fx, fy = fraction(a, sx), fraction(b, sy)
             if not 0 <= fx <= 1 or not 0 <= fy <= 1:
                 continue
+            if "size" in data:
+                from sciplot_core.plot_grammar.continuous import diameter
+
+                radius = diameter(view["bubble"], data["size"][i]) * PT_MM / 2
             yield dict(
                 at=(x + w * fx, y + h * (1 - fy)),
                 text=text,

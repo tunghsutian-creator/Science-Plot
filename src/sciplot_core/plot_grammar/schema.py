@@ -420,6 +420,8 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
                     "x",
                     "y",
                     "z",
+                    "color",
+                    "size",
                     "x_low",
                     "x_high",
                     "y_low",
@@ -731,6 +733,38 @@ def primitives():
         },
         waterfall=closed(
             dict(labels={"enum": ["right", "inline"]}, offset_fraction=POSITIVE, reverse=BOOL), []
+        ),
+        continuous=closed(
+            dict(
+                title=TEXT,
+                color_range=PAIR,
+                field_palette=FIELD_PALETTE,
+                color_scale_id=IDENTIFIER,
+                colorbar_visible=BOOL,
+                automatic_color_range=BOOL,
+                colorbar_location={"enum": ["right", "top-right", "bottom-right"]},
+            ),
+            ["title", "color_range", "field_palette", "automatic_color_range"],
+        ),
+        bubble=closed(
+            dict(
+                title=TEXT,
+                visible=BOOL,
+                size_range_pt=PAIR,
+                size_domain=PAIR,
+                size_ticks={"type": "array", "minItems": 1, "items": NUMBER},
+                size_zero_based=BOOL,
+                automatic_size_ticks=BOOL,
+                automatic_size_domain=BOOL,
+            ),
+            [
+                "title",
+                "size_range_pt",
+                "size_domain",
+                "size_ticks",
+                "automatic_size_ticks",
+                "automatic_size_domain",
+            ],
         ),
         contour=closed(
             dict(

@@ -236,6 +236,11 @@ def fit(fig, *, auto_columns=False):
     spec = fig["spec"]
     contract = spec["rendering_contract"]
     height = float(fig.get("height_mm", 55.0))
+    for view in spec["views"]:
+        if "continuous" in view or "bubble" in view:
+            from .continuous import refresh as refresh_scales
+
+            refresh_scales(view, fig["datasets"])
     fixed = fig.get("fixed_width_mm")
     spec["layout"]["height_mm"] = height
     for i, layer in enumerate(all_layers(spec)):

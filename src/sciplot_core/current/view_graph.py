@@ -535,6 +535,9 @@ def bind_views(req, doc, cache):
     profiles = _contract(req, doc, contract)
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
+    from . import continuous
+
+    encoded = {}
     queue = []
     spectral_marks = {}
     line_marks = {}
@@ -542,6 +545,8 @@ def bind_views(req, doc, cache):
     declared = {}
     for raw in req["views"]:
         item = dict(raw)
+        if "layers" in item:
+            encoded[item["id"]] = continuous.extract(item, bindings)
         declared[item["id"]] = {
             entry["binding_id"]: _id(entry.pop("id"))
             for entry in item.get("layers", [])
@@ -678,6 +683,10 @@ def bind_views(req, doc, cache):
                 view.pop("axis_break", None)
                 view.pop("decorations", None)
                 view["zoom_of"] = views[parent]["id"]
+                if "continuous" in view:
+                    view["continuous"]["colorbar_visible"] = False
+                if "bubble" in view:
+                    view["bubble"]["visible"] = False
                 view.pop("callout", None)
                 if zoom.get("callout", "none") != "none":
                     view["callout"] = zoom["callout"]
@@ -724,6 +733,8 @@ def bind_views(req, doc, cache):
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
                 view = sole_view(part["spec"])
+                if encoded.get(name) is not None:
+                    continuous.bind(view, part["datasets"], encoded[name])
                 if vertical_settings:
                     if "waterfall" in extensions:
                         raise ValueError("Vertical curves cannot use waterfall.")

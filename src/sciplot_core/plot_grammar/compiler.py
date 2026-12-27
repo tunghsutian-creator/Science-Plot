@@ -342,6 +342,8 @@ def _project_views(spec, scales, scopes, resolver):
                     "stack_bars",
                     "waterfall",
                     "contour",
+                    "continuous",
+                    "bubble",
                     "closed_lines",
                     "highlights",
                     "callout",

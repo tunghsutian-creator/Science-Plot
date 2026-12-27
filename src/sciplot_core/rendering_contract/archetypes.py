@@ -145,7 +145,6 @@ def recipe(name):
     template = ",\n".join(rows) + "\n}"
     result = dict(archetype=name, columns=columns, switches=switches, template=template)
     stage = {
-        "bubble_4d": "M4",
         "parametric_curves": "M5",
         "tradeoff_cross": "M6",
         "quiver_field": "M5",

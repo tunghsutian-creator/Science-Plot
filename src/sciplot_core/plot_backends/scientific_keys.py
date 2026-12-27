@@ -196,7 +196,66 @@ class _PanelKeys:
             )
         )
 
+    def _bubbles(self, key):
+        from sciplot_core.plot_grammar.continuous import diameter, bubble_width
+        from sciplot_core.plot_layout.decorations import PT_MM
+
+        px, py, w, h = self.panel["plot_mm"]
+        x = (
+            px
+            + w
+            + (
+                16
+                if self.view.get("continuous", {}).get(
+                    "colorbar_visible", "continuous" in self.view
+                )
+                else 2.5
+            )
+        )
+        width = bubble_width(key)
+        span = key["size_range_pt"][1] * PT_MM
+        labels = key["size_ticks"]
+        pitch = max(span + 1.3, self.row + 0.75)
+        title = wrap(key["title"], max(6, int(width / 1.5)), break_long_words=False)
+        height = len(title) * self.row + len(labels) * pitch + 1
+        if height > h:
+            raise ValueError("The calibrated size legend needs a taller panel or fewer ticks.")
+        top = py + (h - height) / 2
+        y = top + self.row / 2
+        first = len(self.page)
+        for line in title:
+            self.text(line, x, y)
+            y += self.row
+        y += 1 + (pitch - self.row) / 2
+        for v in labels:
+            d = diameter(key, v) * PT_MM
+            self.page.append(
+                dict(
+                    type="ellipse",
+                    view_id=self.view["id"],
+                    role="legend",
+                    path="/page1/" + native_name("bubble", str(len(self.page))),
+                    settings=dict(
+                        positioning="relative",
+                        xPos=[(x + span / 2) / self.width],
+                        yPos=[1 - y / self.height],
+                        width=[d / self.width],
+                        height=[d / self.height],
+                        **{"Fill/color": "#575e66", "Fill/hide": False, "Border/hide": True},
+                    ),
+                )
+            )
+            self.text(f"{v:g}", x + span + 1.3, y)
+            y += pitch
+        self.page[first].update(
+            key_box_mm=[x, top, width - 2, height], key_view=self.view["id"], outside=True
+        )
+        for node in self.page[first:]:
+            node["scale_guide"] = "size"
+
     def draw(self):
+        if "bubble" in self.view and self.view["bubble"].get("visible", True):
+            self._bubbles(self.view["bubble"])
         px, py, w, _ = self.panel["plot_mm"]
         if label := self.layers[0].get("corner_label"):
             self.text(

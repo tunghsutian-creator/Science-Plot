@@ -76,6 +76,8 @@ def bind(key, raw, mapping, cache, slots=None):
         {
             "x",
             "y",
+            "color",
+            "size",
             "x_end",
             "y_end",
             "group_id",

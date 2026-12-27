@@ -140,6 +140,21 @@ def _candidates(
                     stride=style.get("marker_thin_factor", 1) if manual else 1,
                 )
             )
+            if "size" in data:
+                from .continuous import diameter
+
+                for c in centers:
+                    r = diameter(view["bubble"], data["size"][c.index]) * 25.4 / 144
+                    occupied.append((c, r, mark["id"]))
+                    yield _Candidate(
+                        MeasuredMarker(view["id"], layer["id"], mark["id"], c.index),
+                        (c.x_mm, c.y_mm),
+                        r,
+                        False,
+                        True,
+                        True,
+                    )
+                continue
             required = {
                 i
                 for i, c in enumerate(centers)

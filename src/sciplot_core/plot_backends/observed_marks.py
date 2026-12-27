@@ -75,6 +75,19 @@ def watched_points(
             path = mark_path(vid, key, mark["id"])
             actual, glyphs = painted.get(path, []), groups[mark["id"]]
             equalarea, count = records.get(path, (False, 0))
+            if layer["mappings"].keys() & {"color", "size"}:
+                actual = []
+                count = 0
+                for index in range(
+                    len(
+                        ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]][
+                            "values"
+                        ]
+                    )
+                ):
+                    widget = path if index == 0 else f"{path}_{index}"
+                    actual.extend(painted.get(widget, ()))
+                    count += records.get(widget, (False, 0))[1] or 0
             # Preserve the original finite-run order, including manual stride.
             # Do not guess a nearest index when native paths were coalesced.
             matched = count == len(actual) == len(glyphs) and all(
@@ -89,7 +102,11 @@ def watched_points(
                     else physical_marker_radius_mm(mark, equalarea=False)
                 )
                 for g, (x, y) in zip(glyphs, actual, strict=True):
-                    measured[g.representative] = x, y, radius
+                    measured[g.representative] = (
+                        x,
+                        y,
+                        g.radius_mm if "size" in layer["mappings"] else radius,
+                    )
             if key not in watch:
                 continue
             data = coordinates(ir, layer)

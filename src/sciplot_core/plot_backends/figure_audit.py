@@ -136,6 +136,16 @@ def scientific_audit(ir: dict[str, Any], loaded: Any) -> dict[str, Any]:
             from .media import audit
 
             assets.append(audit(ir, view, loaded))
+        if "continuous" in view:
+            from .scalar_grid import continuous_nodes
+
+            for node in continuous_nodes(ir, view, graph_path(view["id"])):
+                widget = loaded.resolveWidgetPath(None, node["path"])
+                if widget.typename != node["type"] or any(
+                    not _same(loaded.resolveSettingPath(widget, k).get(), v)
+                    for k, v in node["settings"].items()
+                ):
+                    raise ValueError("The native colorbar no longer matches the physical field.")
         graph = loaded.resolveWidgetPath(None, graph_path(view["id"]))
         for scale_id in {
             layer[dimension + "_scale"] for layer in view["layers"] for dimension in ("x", "y")

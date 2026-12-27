@@ -10,6 +10,8 @@ from .contracts import measurement_unit, quantity, resolve_axis
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
 COLUMNS = {
+    "color",
+    "size",
     "condition",
     "cycle",
     "branch",
@@ -255,7 +257,7 @@ def extra_columns(headers, opts, grid):
     cols = {}
     if grid != ("z" in opts):
         raise ValueError("Select x/y/z only for a heatmap.")
-    for name in ("text", "reference"):
+    for name in ("text", "reference", "color", "size"):
         if name in opts:
             if grid or name == "reference" and opts.get("series_role") != "literature":
                 raise ValueError(

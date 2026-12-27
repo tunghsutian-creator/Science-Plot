@@ -15,6 +15,21 @@ def apply_plan(interface: Any, ir: dict[str, Any]) -> None:
         from sciplot_core.plot_backends.scalar_grid import bind_scalar_grids
 
         bind_scalar_grids(interface, ir)
+    palettes = {}
+    for view in ir["views"]:
+        if "continuous" in view:
+            palette = view["continuous"]["field_palette"]
+            palettes[palette["sha256"]] = palette["colors"]
+    if palettes:
+        from sciplot_core.scalar_visual import opaque_color_to_veusz_rgba
+
+        for digest, colors in palettes.items():
+            interface.AddCustom(
+                "colormap",
+                "field_" + digest,
+                [opaque_color_to_veusz_rgba(c) for c in colors],
+                mode="replace",
+            )
     nodes = drawing_plan(ir)
     for node in nodes:
         path = node["path"]
