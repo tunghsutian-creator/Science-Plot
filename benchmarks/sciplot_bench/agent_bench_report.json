@@ -5,12 +5,13 @@
   "unintended_change_rate": 0.0,
   "local_tasks": 11,
   "token_and_latency_budget": {
-    "payload_tokens": 75788,
-    "median_latency_ms": 236.431,
-    "base_payload_tokens": 21522,
+    "payload_tokens": 78282,
+    "median_latency_ms": 235.343,
+    "base_payload_tokens": 21319,
     "encoding": "o200k_base",
-    "legacy_25_payload_tokens": 63832,
-    "legacy_30_payload_tokens": 68766
+    "legacy_25_payload_tokens": 63134,
+    "legacy_30_payload_tokens": 67728,
+    "legacy_42_payload_tokens": 74575
   },
   "passed": true,
   "tasks": [
@@ -37,8 +38,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1633,
-      "latency_ms": 569.981
+      "payload_tokens": 1614,
+      "latency_ms": 601.67
     },
     {
       "case": "pin",
@@ -60,8 +61,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3170,
-      "latency_ms": 235.591
+      "payload_tokens": 3094,
+      "latency_ms": 224.0
     },
     {
       "case": "toughness",
@@ -82,8 +83,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3002,
-      "latency_ms": 246.724
+      "payload_tokens": 3100,
+      "latency_ms": 235.343
     },
     {
       "case": "annotations",
@@ -102,8 +103,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2360,
-      "latency_ms": 238.61
+      "payload_tokens": 2294,
+      "latency_ms": 216.939
     },
     {
       "case": "review",
@@ -131,8 +132,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2253,
-      "latency_ms": 244.088
+      "payload_tokens": 2296,
+      "latency_ms": 222.042
     },
     {
       "case": "cycles",
@@ -153,8 +154,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 883,
-      "latency_ms": 95.1
+      "payload_tokens": 879,
+      "latency_ms": 89.645
     },
     {
       "case": "axes",
@@ -173,8 +174,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1474,
-      "latency_ms": 203.225
+      "payload_tokens": 1438,
+      "latency_ms": 194.126
     },
     {
       "case": "pair",
@@ -194,8 +195,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2385,
-      "latency_ms": 692.656
+      "payload_tokens": 2361,
+      "latency_ms": 640.994
     },
     {
       "case": "calibration",
@@ -215,8 +216,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1990,
-      "latency_ms": 149.515
+      "payload_tokens": 1937,
+      "latency_ms": 135.523
     },
     {
       "case": "remove",
@@ -235,8 +236,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2372,
-      "latency_ms": 98.255
+      "payload_tokens": 2306,
+      "latency_ms": 89.564
     },
     {
       "case": "derivation_audit",
@@ -262,8 +263,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3581,
-      "latency_ms": 112.145
+      "payload_tokens": 3670,
+      "latency_ms": 108.239
     },
     {
       "case": "clone_cross_study",
@@ -284,8 +285,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2874,
-      "latency_ms": 206.295
+      "payload_tokens": 2872,
+      "latency_ms": 185.789
     },
     {
       "case": "custom_domain_offline",
@@ -311,8 +312,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1800,
-      "latency_ms": 217.057
+      "payload_tokens": 1769,
+      "latency_ms": 199.342
     },
     {
       "case": "batch_pin_queue",
@@ -334,8 +335,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3593,
-      "latency_ms": 963.519
+      "payload_tokens": 3137,
+      "latency_ms": 1017.083
     },
     {
       "case": "ledger_fact_check",
@@ -367,16 +368,16 @@
           "Fig2a"
         ],
         "renamed": {
-          "Fig1b": "Fig2a",
-          "Fig2a": "Fig1b"
+          "Fig2a": "Fig1b",
+          "Fig1b": "Fig2a"
         }
       },
       "events": [
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3743,
-      "latency_ms": 5.504
+      "payload_tokens": 3818,
+      "latency_ms": 4.069
     },
     {
       "case": "arrhenius_top_axis",
@@ -400,8 +401,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 946,
-      "latency_ms": 206.639
+      "payload_tokens": 934,
+      "latency_ms": 222.683
     },
     {
       "case": "xrd_reference_sticks",
@@ -423,8 +424,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1478,
-      "latency_ms": 174.962
+      "payload_tokens": 1486,
+      "latency_ms": 210.19
     },
     {
       "case": "cross_panel_scale_lock",
@@ -463,8 +464,8 @@
         "group_linked",
         "linked_scale_sync"
       ],
-      "payload_tokens": 1252,
-      "latency_ms": 1236.016
+      "payload_tokens": 1254,
+      "latency_ms": 1491.254
     },
     {
       "case": "illustrator_live_link",
@@ -485,8 +486,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1401,
-      "latency_ms": 240.549
+      "payload_tokens": 1350,
+      "latency_ms": 317.446
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -523,8 +524,8 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6734,
-      "latency_ms": 417.72
+      "payload_tokens": 6337,
+      "latency_ms": 501.931
     },
     {
       "case": "perceptual_self_check",
@@ -543,14 +544,15 @@
       "completed": true,
       "preview_bytes": 10638,
       "events": [
+        "clamped_constant_tail",
         "compressed_dynamic_range",
         "cvd_indistinguishable_series",
         "off_palette_color",
         "preview",
         "svg_audited"
       ],
-      "payload_tokens": 10600,
-      "latency_ms": 158.538
+      "payload_tokens": 10915,
+      "latency_ms": 204.192
     },
     {
       "case": "ashby_literature_map",
@@ -576,7 +578,7 @@
         "svg_audited"
       ],
       "payload_tokens": 674,
-      "latency_ms": 198.409
+      "latency_ms": 266.329
     },
     {
       "case": "operando_vertical_profile",
@@ -596,8 +598,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 576,
-      "latency_ms": 210.119
+      "payload_tokens": 553,
+      "latency_ms": 232.454
     },
     {
       "case": "composition_stacked_ribbons",
@@ -625,8 +627,8 @@
         "invalid_total_rejected",
         "svg_audited"
       ],
-      "payload_tokens": 954,
-      "latency_ms": 197.746
+      "payload_tokens": 907,
+      "latency_ms": 210.367
     },
     {
       "case": "statistical_reporting_summary",
@@ -644,7 +646,7 @@
       "local": false,
       "completed": true,
       "facts": {
-        "sha256": "477714265253b13db1126883f38cce577240569daafcd28bebc35860afa80b57",
+        "sha256": "07eb9321a148d2f48bc1d640ddc7d8a84bdb74b289f7e220f22d53d3c44464e5",
         "n": [
           5,
           6
@@ -661,8 +663,8 @@
         "summary",
         "svg_audited"
       ],
-      "payload_tokens": 2104,
-      "latency_ms": 26.286
+      "payload_tokens": 2139,
+      "latency_ms": 28.813
     },
     {
       "case": "screenshot_palette_grouped_archetype",
@@ -693,8 +695,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 627,
-      "latency_ms": 454.692
+      "payload_tokens": 615,
+      "latency_ms": 624.687
     },
     {
       "case": "window_span_and_raincloud",
@@ -719,8 +721,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 864,
-      "latency_ms": 249.212
+      "payload_tokens": 862,
+      "latency_ms": 341.772
     },
     {
       "case": "bubble_4d_tradeoff_cross",
@@ -745,8 +747,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 570,
-      "latency_ms": 299.304
+      "payload_tokens": 562,
+      "latency_ms": 344.016
     },
     {
       "case": "parametric_curves_step_zoom_callout",
@@ -771,8 +773,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 604,
-      "latency_ms": 657.824
+      "payload_tokens": 590,
+      "latency_ms": 926.187
     },
     {
       "case": "box_pin_spatial_revision",
@@ -798,8 +800,8 @@
         "box_queue",
         "svg_audited"
       ],
-      "payload_tokens": 2269,
-      "latency_ms": 179.913
+      "payload_tokens": 1965,
+      "latency_ms": 242.62
     },
     {
       "case": "waterfall_3d_operando_spectra",
@@ -825,8 +827,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 444,
-      "latency_ms": 237.272
+      "payload_tokens": 421,
+      "latency_ms": 305.465
     },
     {
       "case": "surface_3d_floor_contour",
@@ -852,8 +854,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 473,
-      "latency_ms": 373.998
+      "payload_tokens": 459,
+      "latency_ms": 450.38
     },
     {
       "case": "scatter_3d_wall_shadows",
@@ -878,8 +880,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 462,
-      "latency_ms": 257.661
+      "payload_tokens": 455,
+      "latency_ms": 317.888
     },
     {
       "case": "reaction_free_energy_pathway",
@@ -909,8 +911,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 681,
-      "latency_ms": 169.472
+      "payload_tokens": 677,
+      "latency_ms": 227.463
     },
     {
       "case": "polar_orientation_rose",
@@ -936,8 +938,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 435,
-      "latency_ms": 132.001
+      "payload_tokens": 417,
+      "latency_ms": 196.666
     },
     {
       "case": "triangle_correlation_matrix",
@@ -963,8 +965,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 434,
-      "latency_ms": 286.116
+      "payload_tokens": 414,
+      "latency_ms": 396.452
     },
     {
       "case": "joint_marginal_coupling",
@@ -989,8 +991,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 497,
-      "latency_ms": 178.115
+      "payload_tokens": 494,
+      "latency_ms": 195.07
     },
     {
       "case": "facet_grid_ghost_traces",
@@ -1016,8 +1018,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 456,
-      "latency_ms": 446.857
+      "payload_tokens": 451,
+      "latency_ms": 573.664
     },
     {
       "case": "mirror_spectra_and_multibreak",
@@ -1042,8 +1044,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 516,
-      "latency_ms": 690.081
+      "payload_tokens": 499,
+      "latency_ms": 901.784
     },
     {
       "case": "alluvial_energy_conservation",
@@ -1072,8 +1074,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 584,
-      "latency_ms": 152.583
+      "payload_tokens": 563,
+      "latency_ms": 191.153
     },
     {
       "case": "parallel_coordinates_screening",
@@ -1099,8 +1101,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 511,
-      "latency_ms": 289.018
+      "payload_tokens": 520,
+      "latency_ms": 329.406
     },
     {
       "case": "batch_and_whole_paper_retarget",
@@ -1134,8 +1136,45 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 1529,
-      "latency_ms": 1590.521
+      "payload_tokens": 1477,
+      "latency_ms": 1993.155
+    },
+    {
+      "case": "dirty_rheometer_records_and_relaxation",
+      "prompt": "先预检 prepared/ 中的两张松弛表，结合仪器原始记录识别过零后批量置零的草稿。只画已按样品首次有效过零截止的核实表，保留全部有效点及单个标记零端点，禁止补点、重算或改写矢量流。用具名 records 表一次提交整批待审。Fig1a–Fig1d 按 G′、G″、|η*|、tan δ 顺序做 180 mm 通栏 2×2 频扫拼版，按采集顺序，每格 90×55 mm，四图共用一个样品图例。Fig2a 单独做 90×55 mm 单栏松弛图，自带图例，时间对数、纵轴线性，纵轴标题精确为 Normalized relaxation modulus, G(t)/G(t₀)，不印 (1)。五图均使用对应流变专用规则、主题原配色和可区分的点形加线，确保灰阶可辨。保留 WMa 标记的读数。请审阅者核验导出。",
+      "tools": [
+        "sciplot_study_brief",
+        "sciplot_table_inspect",
+        "sciplot_table_inspect",
+        "sciplot_study_propose"
+      ],
+      "attempts": [
+        true
+      ],
+      "unexpected_drift": [],
+      "verified_reports": 0,
+      "audited_panels": 5,
+      "local": false,
+      "completed": true,
+      "facts": {
+        "frequency_points": 256,
+        "relaxation_lengths": [
+          106,
+          260,
+          171,
+          260
+        ],
+        "relaxation_points": 797,
+        "vectors": 6,
+        "verified_subscript": true
+      },
+      "events": [
+        "cutoff_checked",
+        "svg_audited",
+        "tail_detected"
+      ],
+      "payload_tokens": 3707,
+      "latency_ms": 1578.245
     }
   ],
   "mode": "reference",

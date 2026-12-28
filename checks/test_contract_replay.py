@@ -109,3 +109,23 @@ def test_verified_bar_records_use_the_bound_schema(tmp_path):
     assert record["series"] == info["series"]
     record["series"][0]["marks"][0]["rendered_width_mm"] += 0.001
     assert publication.expected_hashes(panel, evidence, files) != receipt(record)
+
+
+def test_warm_style_lookup_cannot_mask_a_changed_binding():
+    from sciplot_core.rendering_contract.projection import style_provenance
+
+    binding = styles.contract_binding()
+    expected = style_provenance("bar", binding=binding)
+    another = style_provenance("bar", binding=binding)
+    another["fill_color"]["value"] = "#010203"
+    assert style_provenance("bar", binding=binding) == expected
+    assert expected["fill_color"]["value"] != "#010203"
+    with pytest.raises(ValidationError):
+        style_provenance("bar", binding=dict(binding, extra=1))
+    with pytest.raises(ValueError, match="Only named"):
+        style_provenance("bar", binding=dict(binding, snapshot={}))
+    with pytest.raises(ValidationError):
+        style_provenance("bar", binding=dict(binding, content_hash=[]))
+    binding["content_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="版本不兼容"):
+        style_provenance("bar", binding=binding)

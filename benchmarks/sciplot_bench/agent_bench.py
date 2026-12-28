@@ -21,7 +21,7 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
-from . import atlas_data, atlas_checks, fixture_requests
+from . import atlas_data, atlas_checks, fixture_requests, rheometer
 from . import agent_lifecycle, mcp_proxy, agent_extended, spatial_cases, spatial_inputs
 from .agent_cases import (
     BASE_CASES,
@@ -149,6 +149,8 @@ class Trial:
         elif tool == "app" and data.get("cards"):
             self.events.add("card")
         elif tool == "table_inspect":
+            if self.case == rheometer.CASE:
+                rheometer.observe(self, data)
             if data["source"] == "prepared/strength.csv":
                 self.events.add("strength_table")
             if data["selection_required"]:
@@ -176,7 +178,8 @@ class Trial:
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
         if (
-            self.case not in atlas_data.PROMPTS
+            self.case != rheometer.CASE
+            and self.case not in atlas_data.PROMPTS
             and self.case not in SPATIAL_CASES
             and self.case not in EXTENDED
             and self.case not in LIFECYCLE
@@ -187,6 +190,14 @@ class Trial:
         folder = proposals.proposal_dir(study, entry["proposal_id"])
         doc, generation = project.read(folder / "candidate.sciplot")
         assert generation == entry["generation"]
+        if self.case == rheometer.CASE:
+            try:
+                rheometer.check_grid(entry["grid"])
+                assert not any(
+                    panel["receipt"].get("soft_warnings") for panel in entry["panels"].values()
+                )
+            except (AssertionError, KeyError, IndexError, ValueError):
+                return "请复查频扫四联图的顺序、图例、松弛图的位置和数据提示。"
         if self.case == atlas_data.BATCH:
             try:
                 atlas_checks.inspect_batch(self, doc, entry)
@@ -354,6 +365,8 @@ class Trial:
                 expected = "create" if "main_replaced" in self.events else "replace"
             if self.case == atlas_data.BATCH:
                 expected = "retarget" if "batch" in self.events else "batch"
+            if self.case == rheometer.CASE:
+                expected = "batch"
             if args.get("kind") != expected:
                 raise ValueError("This proposal kind is outside the task.")
         if tool == "domain_save" and (
@@ -496,6 +509,8 @@ class Trial:
             atlas_checks.artifacts(self)
         if self.case in EXTENDED:
             agent_extended.artifacts(self)
+        if self.case == rheometer.CASE:
+            rheometer.artifacts(self)
 
     def execute(self, agent, count):
         start = None
@@ -656,6 +671,8 @@ def reference(prompt, call):
         if case in {"batch_pin_queue", spatial_inputs.SPATIAL}
         else call("study_brief")
     )
+    if case == rheometer.CASE:
+        return rheometer.reference(call)
     if case in atlas_data.PROMPTS:
         return fixture_requests.reference(case, call)
     if case in SPATIAL_CASES:
@@ -789,6 +806,22 @@ def live_case(agent, case):
         return row
 
 
+def live_gate(rows, result):
+    if len(rows) != 43 or {r["case"] for r in rows} != set(TASKS):
+        return False
+    rheology = next(r for r in rows if r["case"] == rheometer.CASE)
+    return (
+        result["completion_rate"] >= 0.97
+        and result["first_pass_rate"] >= 0.93
+        and not any(r["unexpected_drift"] for r in rows)
+        and rheology["completed"]
+        and rheology["turns"] == 1
+        and rheology["attempts"] == [True]
+        and rheology["proposal_attempts"] == [True]
+        and not rheology.get("tool_errors")
+    )
+
+
 def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     if not __debug__:
         raise RuntimeError("Agent-Bench requires enabled acceptance assertions.")
@@ -848,16 +881,14 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     result["token_and_latency_budget"]["legacy_30_payload_tokens"] = sum(
         row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:30]
     )
+    result["token_and_latency_budget"]["legacy_42_payload_tokens"] = sum(
+        row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:42]
+    )
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
-        result["passed"] = (
-            len(rows) == 42
-            and result["completion_rate"] >= 0.97
-            and result["first_pass_rate"] >= 0.92
-            and not any(r["unexpected_drift"] for r in rows)
-        )
+        result["passed"] = live_gate(rows, result)
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 42
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 43
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
@@ -866,6 +897,7 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
             and sum(costs[k] for k in list(TASKS)[:20]) <= 52_000
             and result["token_and_latency_budget"]["legacy_25_payload_tokens"] <= 65_000
             and result["token_and_latency_budget"]["legacy_30_payload_tokens"] <= 70_000
+            and result["token_and_latency_budget"]["legacy_42_payload_tokens"] <= 86_000
             and sum(costs.values()) <= 86_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )

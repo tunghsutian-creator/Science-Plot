@@ -1,4 +1,4 @@
-# SciPlot 12.0.0 工程架构
+# SciPlot 12.1.0 工程架构
 
 ## 一条日常路径
 
@@ -45,6 +45,14 @@
 - `study/preferences.py` 处理 22 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
 - `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
+
+## 预检和交付状态
+
+`study/table_inspect.py` 与建图共用列选择和量纲约束。x、y、z 只做试绑，mapping 只作输出。原表顺序和每组内部的折返次数分别报告。按列索引保留分组剖面的位置，分组键和全非数字列以 null 占位。预检和实测曲线复用 `current/perceptual_review.py` 的连续常值提示。提示保留样品、数值、起点和点数，判断原因和处理数据的责任留在课题外部。
+
+正式交付先检查采纳状态，再查上游变更和统计复核。未采纳、输入漂移与待复核分别返回 `no_accepted_figures`、`upstream_drift`、`statistics_pending`。账本分别列出是否存在已采纳分图、待审数量。待审提案不会替代定稿。临时目录下的课题不写入最近访问记录。
+
+内置样式只复用通过校验的契约 ID 和内容摘要组合，出现其他字段或嵌入快照时仍走完整校验。样式来源投影只复制使用的值，公开读取仍返回独立副本。
 
 ## 外部计算与试样溯源
 

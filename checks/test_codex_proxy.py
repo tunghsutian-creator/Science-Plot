@@ -120,3 +120,21 @@ def test_pending_only_and_unauthorized_delta(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="Unreviewed"):
             t.guard_state()
     assert not Path(tmp_path / "trace.jsonl").exists()
+
+
+def test_relay_on_macos_is_independent_of_evaluator_dyld(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    from shutil import which
+
+    system = which("python3", path=os.defpath)
+    if sys.platform == "darwin" and system:
+        monkeypatch.setenv("PATH", str(tmp_path))
+        argv = codex_adapter.command("codex", tmp_path / "Study", tmp_path, "request")
+        assert f'mcp_servers.sciplot.command="{system}"' in argv
+        subprocess.run(
+            [system, "-B", "-I", "-c", "import socket, json, threading"],
+            check=True,
+            env={k: v for k, v in os.environ.items() if not k.startswith("DYLD_")},
+        )

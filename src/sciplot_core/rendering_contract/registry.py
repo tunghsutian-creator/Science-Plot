@@ -75,7 +75,25 @@ def writer_binding() -> dict[str, str]:
     return contract_binding()
 
 
+@lru_cache(maxsize=len(_DIGESTS))
+def _preset(contract_id, digest):
+    # Only a validated, immutable built-in identity can fill a cache slot.
+    return _validate_binding(dict(contract_id=contract_id, content_hash=digest))
+
+
 def _bound(binding):
+    if (
+        type(binding) is dict
+        and len(binding) == 2
+        and type(binding.get("contract_id")) is str
+        and type(binding.get("content_hash")) is str
+        and binding["contract_id"] in _DIGESTS
+    ):
+        return _preset(binding["contract_id"], binding["content_hash"])
+    return _validate_binding(binding)
+
+
+def _validate_binding(binding):
     from jsonschema import Draft202012Validator
 
     Draft202012Validator(binding_schema()).validate(binding)
@@ -97,6 +115,11 @@ def _bound(binding):
     return _snapshot(binding["contract_id"], binding["content_hash"])
 
 
+def _style_source(binding):
+    """Internal read-only source. Copy any selected value before returning it to clients."""
+    return _bound(binding) if binding is not None else _writer(HOUSE_ID)
+
+
 def require_binding(binding: dict[str, Any]) -> dict[str, Any]:
     return deepcopy(_bound(binding))
 
@@ -106,7 +129,7 @@ def _value(contract, key):
 
 
 def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:
-    return _value(_bound(binding) if binding is not None else _writer(HOUSE_ID), key)
+    return _value(_style_source(binding), key)
 
 
 render_value = contract_value

@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 12.0.0</h1>
+<h1 align="center">SciPlot 12.1.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
@@ -126,8 +126,10 @@
 
 ## 核对图上每个数字
 
-SciPlot 12.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 12.1.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
 
+- **按样品预检长表。** 给 `sciplot_table_inspect` 传 `x` 和 `y` 试绑列。重复的 Sample 自动分组，也可用 `group_by` 指定其他样品列。连续常值可能是真实平台，先回看原件。确需处理时，在[外部脚本](skill/references/preprocessing-recipes.md)里保留原始轨迹和判断依据。
+- **确认交稿版本。** 账本里的 `has_accepted_figures` 为假时，请先在工作台审阅提案。已有定稿也可能有更新的提案待审。导出只取已采纳分图，并分别提示上游变更与待复核统计。
 - **点选与框选。** 在工作台或 MCP App 中开启 Pin，轻点指认图元，拖动至少 5 个屏幕像素框选区域。需要插图时，先框住弱峰，再框出插图位置。每个框记录毫米尺寸和最多 16 个图元地址。可反算的笛卡尔绘图区还会返回数据范围，完整落在视图内的框会记录相对位置。框选只产生批注，图稿保持原样。
 - **集中返修。** 顶栏的「待改意见」按图组汇总 Pin、整图批注和驳回原因。点 Pin 在灯箱定位，点击「复制 AI 返修指令」把课题路径和 `sciplot_study_brief(scope="revision_queue")` 请求复制到剪贴板，再粘贴给 AI。只处理部分 Pin 时用 `resolve_pins` 列出 ID。采纳后归档改动分图上已审阅的意见，保留后来的批注。历史回退可恢复已归档的 Pin。
 - **衔接 Illustrator。** 分层 SVG 用连续文字保留科学标签的字体和上下标。拼版的分图在同一视口按组平移，越界笔触保留裁剪。
@@ -146,10 +148,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-12.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-12.1.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-12.0.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-12.1.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。

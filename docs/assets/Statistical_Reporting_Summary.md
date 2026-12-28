@@ -26,9 +26,9 @@ Counts marked ‘shown’ describe the display only. None means no exclusion was
 
 ## 2. Methods — Statistical Analysis · 统计方法
 
-As indicated in the figure legends, data are presented as mean ± s.d. or the median and interquartile range. For measurements with replicate data, sample sizes were 3–29 specimens per group. Figures were prepared with SciPlot 12.0.0. The measurements are available in the accompanying source data.
+As indicated in the figure legends, data are presented as mean ± s.d. or the median and interquartile range. For measurements with replicate data, sample sizes were 3–29 specimens per group. Figures were prepared with SciPlot 12.1.0. The measurements are available in the accompanying source data.
 
-各图按图注采用均值 ± 样本标准差、中位数和四分位距。有复测记录的组每组纳入 3–29 个试样。使用 SciPlot 12.0.0 制图，绘图测量值见 Source Data.xlsx。
+各图按图注采用均值 ± 样本标准差、中位数和四分位距。有复测记录的组每组纳入 3–29 个试样。使用 SciPlot 12.1.0 制图，绘图测量值见 Source Data.xlsx。
 
 ## 3. Figure Legend Statistical Clauses · 整图图注
 

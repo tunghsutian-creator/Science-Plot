@@ -33,7 +33,10 @@ def instructions(root, skill):
 def command(executable, root, folder, prompt):
     # The relay uses only the standard library. macOS DYLD configuration
     # belongs to the evaluator, not the host or the relay.
-    python = shutil.which("python3") or sys.executable
+    # A venv on PATH may be linked to a relocatable framework and fail
+    # before startup when the sandbox strips DYLD_FRAMEWORK_PATH.
+    system = shutil.which("python3", path=os.defpath) if sys.platform == "darwin" else None
+    python = system or shutil.which("python3") or sys.executable
     arguments = ["-I", "-B", str(Path(__file__).with_name("mcp_proxy.py").resolve()), str(root)]
     config = {
         "project_doc_max_bytes": 0,

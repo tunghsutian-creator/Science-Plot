@@ -1,6 +1,6 @@
 # Mac 构建与日用验收
 
-在唯一开发仓库根目录中运行。12.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
+在唯一开发仓库根目录中运行。12.1.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
 
 构建前核对 git status。准备隔离 HOME、可用的 Playwright 与本地隐私策略 .tmp_verify/policy.json。先将属于发行物的新源码和技能文件纳入 Git 索引。打包器从索引核对成员，从工作树读取字节，缺失文件、额外文件和链接均会拒绝。用独立解释器编译标准库和依赖，避免本机缓存改变包内容。
 
@@ -33,7 +33,7 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench1" 1
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench4" 4
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/agent_bench"
-.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-12.0.0-macos-arm64.zip
+.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-12.1.0-macos-arm64.zip
 ```
 
 - 浏览器回归使用已有的 Playwright 与 Chromium。需让 Node 能找到 Playwright。覆盖 1280 与 420 px、中英文、明暗主题、宿主模拟、400% PDF 视口、拼版和分图审定。进程测试在新解释器内分别验证服务和 MCP 处理并发请求后没有载入 PyQt6。基准每次应有 12 项任务和 9 份无位图的分层 SVG。
@@ -52,9 +52,9 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 
 ## Agent-Bench
 
-开发端准备 tiktoken 及 o200k_base 编码缓存。参考模式要求 42/42 一次通过，意外改动率为零，总计不超过 86,000 tokens，前三十题限 70,000，前二十五题限 65,000，前二十题限 52,000，前十五题限 40,000。原十题仍须不超过 22,000，Pin 与韧性各不超过 3,800。外部模式可指定独立 MCP 客户端或命令行模型适配器，每题最多三轮。自动测试用独立进程模拟漏改、驳回、纠正、超时和账本答复。载荷计数和自然语言任务说明见 [Agent-Bench](../benchmarks/sciplot_bench/README.md#agent-bench)。
+开发端准备 tiktoken 及 o200k_base 编码缓存。参考模式要求 43/43 一次通过，意外改动率为零，总计不超过 86,000 tokens，前三十题限 70,000，前二十五题限 65,000，前二十题限 52,000，前十五题限 40,000。原十题仍须不超过 22,000，Pin 与韧性各不超过 3,800。外部模式可指定独立 MCP 客户端或命令行模型适配器，每题最多三轮。自动测试用独立进程模拟漏改、驳回、纠正、超时和账本答复。载荷计数和自然语言任务说明见 [Agent-Bench](../benchmarks/sciplot_bench/README.md#agent-bench)。
 
-真机验证要求本地 `codex` 在 PATH 中。仅对合成课题运行。使用全新的空目录，各题最多三轮。请保留调优前后的各次完整报告，原始轨迹仅供本机复核。工具回执与宿主用量分别统计。完成至少 41/42、首轮至少 39/42、局部漂移 0，三项同时满足才通过。核对[真机报告](../benchmarks/sciplot_bench/live_codex_report.json)与[离线报告](../benchmarks/sciplot_bench/agent_bench_report.json)。
+真机验证要求本地 `codex` 在 PATH 中。仅对合成课题运行。使用全新的空目录，各题最多三轮。请保留调优前后的各次完整报告，原始轨迹仅供本机复核。工具回执与宿主用量分别统计。完成至少 42/43、首轮至少 40/43、局部漂移 0。第 43 题须在一个回合中一次合法提交，工具零报错。核对[真机报告](../benchmarks/sciplot_bench/live_codex_report.json)与[离线报告](../benchmarks/sciplot_bench/agent_bench_report.json)。
 
 ```sh
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/live_bench" --mode codex --jobs 4 --timeout 300
@@ -62,6 +62,8 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 ```
 
 独立复核 `test_codex_proxy.py` 的审阅权限与越界改动反例。第 16–20 题核对原生顶轴误差、条码与峰标、跨图联动、双矢量热链接和回复包隔离。按 `test_coupled_axes.py`、`test_reference_sticks.py`、`test_scale_groups.py`、`test_live_links.py`、`test_milestones.py`、`test_rebuttal.py` 检查异常路径。工作台回归还覆盖 1:1 印刷校准、链接路径复制和跨轮次回复导出。
+
+第 43 题核查两份松弛表、原件中的状态标记、频扫四联图共享图例、独立单栏数学轴标和每份工作簿的源行。另跑 test_session_replay.py 覆盖原 19 个请求，错误字段与缺失单位须明确拒绝。
 
 第 31–42 题覆盖三维垂幕、曲面底投影、墙面投影、反应路径、取向扇形、分半矩阵、联合分布、幽灵分面、镜像谱与多段断轴、守恒流量、八轴平行坐标以及复合提案换刊。错误能垒和中间节点流量差必须先得到匹配诊断且未生成提案。核对每张导出 SVG 的图层和矢量结构、PDF 图像资源、工作表行和解释性统计。第 42 题要求先审定整批操作，再重读工程核对换刊前后两张分图的冻结数据。
 工作台和应用前端都要复核真实指针在 10 px 内外的吸附、冻结读数、复制、双点量尺、纸面自由距离及退出清场。万点谱按代次分块，每次回执小于 120 KB。独立测量本机 HTTP 响应时间，避免把运行全量并发测试时的调度等待计作单独基准。

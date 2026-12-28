@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 42
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 43
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -78,6 +78,14 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert final["verified_reports"] == 2 and final["facts"]["data_drift"] == 0
     assert final["tools"].count("sciplot_study_propose") == 2
     assert rows["box_pin_spatial_revision"]["facts"]["box_pins_retired"] == 2
+    final = rows["dirty_rheometer_records_and_relaxation"]
+    assert (
+        final["audited_panels"] == 5
+        and final["attempts"] == [True]
+        and not final.get("tool_errors")
+    )
+    assert final["facts"]["relaxation_points"] == 797 and final["facts"]["verified_subscript"]
+    assert {"tail_detected", "cutoff_checked", "svg_audited"} <= set(final["events"])
     assert not any(tmp_path.iterdir())
 
 
@@ -193,3 +201,69 @@ def test_wrong_error_cannot_count_as_a_planned_negative_control():
             {"structuredContent": {"message": "Unsupported field"}},
         )
         assert not trial.events
+
+
+def test_live_gate_requires_complete_cohort_and_one_clean_records_submission():
+    rows = [
+        dict(
+            case=k,
+            unexpected_drift=[],
+            completed=True,
+            turns=1,
+            attempts=[True],
+            proposal_attempts=[True],
+        )
+        for k in agent_bench.TASKS
+    ]
+    result = dict(completion_rate=42 / 43, first_pass_rate=40 / 43)
+    gate = agent_bench.live_gate
+    assert gate(rows, result)
+    assert not gate(rows[:-1], result)
+    assert not gate(rows, dict(result, first_pass_rate=39 / 43)) and not gate(
+        rows, dict(result, completion_rate=41 / 43)
+    )
+    for change in (
+        dict(turns=2),
+        dict(completed=False),
+        dict(proposal_attempts=[False, True]),
+        dict(tool_errors=["invalid"]),
+        dict(unexpected_drift=["x"]),
+    ):
+        assert not gate([*rows[:-1], dict(rows[-1], **change)], result)
+
+
+def test_synthetic_records_retain_source_crossings_and_status(tmp_path):
+    import csv
+    from benchmarks.sciplot_bench import rheometer as lab
+
+    for path in ("raw", "prepared"):
+        (tmp_path / path).mkdir()
+    manifest = lab.seed(tmp_path)
+
+    def read(path):
+        with (tmp_path / path).open() as f:
+            return list(csv.reader(f))
+
+    raw = read("raw/runs.csv")
+    clean = read("prepared/run-2.csv")[1:]
+    draft = read("prepared/run-1.csv")[1:]
+    freq = read("prepared/frequency.csv")[1:]
+    assert len(freq) == 64 and len(clean) == 797 and len(draft) == 1040
+    assert sum(row[-1] == "WMa" for row in freq) == 16
+    for key, n in zip(lab.SAMPLES, lab.LENGTHS, strict=True):
+        first = raw.index(["Specimen", key]) + 2
+        assert raw[first : first + 16] == [r for r in freq if r[0] == key]
+        start = raw.index(["Relaxation", key]) + 2
+        source = raw[start : start + 260]
+        rows = [r for r in clean if r[0] == key]
+        assert rows == [r for r in draft if r[0] == key][:n]
+        assert len(rows) == n
+        assert [row[1] for row in rows] == [r[0] for r in source[:n]]
+        assert all(float(r[1]) > 0 for r in source[: n - 1])
+        if n < 260:
+            assert float(source[n - 1][1]) < 0 and all(float(r[1]) < 0 for r in source[n:])
+            assert [r for r in rows if r[3]] == [rows[-1]]
+            assert rows[-1][3] == "zero" and float(rows[-1][2]) == 0
+        else:
+            assert float(source[-1][1]) > 0 and not any(r[3] for r in rows)
+    assert lab.inputs(tmp_path) == manifest

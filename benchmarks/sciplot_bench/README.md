@@ -19,7 +19,7 @@ Earlier measurements on the development Apple silicon Mac used three interleaved
 
 ## Agent-Bench
 
-All 42 Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five cover evidence and cross-study workflows. Tasks 16–20 cover physical axes through rebuttal export. Tasks 21–25 cover visual review, composite plots and statistical reporting.
+All 43 Chinese requests run against synthetic studies with a fresh HOME per task. A reviewer checks the on-disk proposal, native publication and scientific receipts before acceptance. The first ten requests cover sheet selection, local edits, linked statistics and trajectories. Five cover evidence and cross-study workflows. Tasks 16–20 cover physical axes through rebuttal export. Tasks 21–25 cover visual review, composite plots and statistical reporting.
 
 - `derivation_audit` starts with six tensile CSVs. A synthetic external script computes peak stress and records a grip slip. Registration, table inspection and the accepted bar's specimen card must agree on five included specimens, hashes and sample SD.
 - `clone_cross_study` uses an accepted dual-view recipe from Historical with new foam curves, fresh toughness statistics and the Nature single-column width.
@@ -67,6 +67,7 @@ Agent-Bench v4 adds twelve studies. The blind host receives only the user reques
 | 40 | Reject a nonconserving intermediate flow before reviewing five balanced ribbons |
 | 41 | Fifteen profiles, eight independently labelled rulers and two selected formulations |
 | 42 | A single reviewed edit, creation and placement transaction, then a whole-paper journal change. Verify headroom, track widths and the frozen data of both panels |
+| 43 | Inspect two relaxation tables and trace readings to source rows. Use named long tables for a four-panel frequency plate and a separate single-column decay plot. Verify the shared key, markers, units, subscript, zero endpoints and 797 supplied readings |
 
 The incorrect barrier, unbalanced draft and older 92% composition control count as successful checks only on the specified scientific rejection. Each must leave the study empty. A failed submission for any other reason prevents a first pass.
 
@@ -77,7 +78,7 @@ mkdir -p .tmp_verify
 PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference > .tmp_verify/reference.json
 ```
 
-The default is reference. The run must complete all 42 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20, 65,000 for the first 25, 70,000 for the first 30 and 86,000 for all 42, including the encoded preview. Only o200k_base counts enforce these limits.
+The default is reference. The run must complete all 43 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20, 65,000 for the first 25, 70,000 for the first 30 and 86,000 for both the original 42 and the full 43, including the encoded preview. Only o200k_base counts enforce these limits.
 
 ### Live Codex run
 
@@ -87,7 +88,7 @@ Use an authenticated local Codex CLI on PATH. Set CODEX_HOME to the authenticati
 
 The read-only host gets the original request, generated study instructions, the selected build's entry and authoring guides, and synthetic inputs. The user configuration, shell, web search, apps, plugins and subagents are disabled. The only MCP connection is a stdio relay to a private Unix socket. The evaluator controls the actual SciPlot MCP process, checks each pending proposal and verifies generation and locks. Tasks that depend on the accepted state have intermediate reviews within the same host turn. A rejected proposal receives study feedback. Up to three independent host turns share one temporary study.
 
-Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The public exchanges list retains the turn, tool, status, exact request and response counts and SHA-256 values. The scored run also includes sanitized arguments and responses. Host metadata stays private. Preview PNGs appear as byte counts and hashes. The trace digest binds these records to the private raw exchange log. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires at least 41 completions, 39 first passes and zero unauthorized changes. Publish a sanitized report without private paths or host output.
+Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The public exchanges list retains the turn, tool, status, exact request and response counts and SHA-256 values. The scored run also includes sanitized arguments and responses. Host metadata stays private. Preview PNGs appear as byte counts and hashes. The trace digest binds these records to the private raw exchange log. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires at least 42 completions, 40 first passes and zero unauthorized changes. Task 43 must finish in one turn with exactly one successful submission and no tool errors. Publish a sanitized report without private paths or host output.
 
 ### External run
 

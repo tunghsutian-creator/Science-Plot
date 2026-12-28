@@ -1,8 +1,9 @@
 """Project pinned house values into backend-neutral grammar style names."""
 
+from copy import deepcopy
 from typing import Any
 
-from .registry import contract_value, load_contract, require_binding
+from .registry import _style_source, contract_value
 
 STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "line": {
@@ -85,7 +86,8 @@ def style_provenance(
     kind = {"segment": "rule", "stick": "rule"}.get(kind, kind)
     if series_index < 0:
         raise ValueError("Series style ordinal cannot be negative.")
-    contract = require_binding(binding) if binding is not None else load_contract()
+    # Read the immutable contract once and copy only the properties in this style.
+    contract = _style_source(binding)
     properties = contract["properties"]
     keys = {
         **(_FONT if kind in {"axis", "legend", "text", "annotation"} else {}),
@@ -97,7 +99,7 @@ def style_provenance(
         keys.update(line_width_pt="errorbar.line_width_pt", cap_fraction="box.cap_fraction")
     result = {
         key: {
-            "value": properties[path],
+            "value": deepcopy(properties[path]),
             "contract_property": path,
             "contract_id": contract["contract_id"],
             "content_hash": contract["content_hash"],
@@ -114,7 +116,7 @@ def style_provenance(
         if translate:
             value = translate[value]
         result[field] = {
-            "value": value,
+            "value": deepcopy(value),
             "contract_property": path,
             "contract_id": contract["contract_id"],
             "content_hash": contract["content_hash"],

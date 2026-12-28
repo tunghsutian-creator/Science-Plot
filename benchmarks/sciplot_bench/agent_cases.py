@@ -17,6 +17,7 @@ from . import (
     spatial_cases,
     atlas_data,
     atlas_checks,
+    rheometer,
 )
 
 PANEL = "Fig1a"
@@ -60,7 +61,9 @@ TASKS.update(EXTENDED)
 SPATIAL_CASES = spatial_inputs.PROMPTS
 TASKS.update(SPATIAL_CASES)
 TASKS.update(atlas_data.PROMPTS)
+TASKS[rheometer.CASE] = rheometer.PROMPT
 NONLOCAL = {
+    rheometer.CASE,
     *(atlas_data.PROMPTS.keys() - {atlas_data.BATCH}),
     *(SPATIAL_CASES.keys() - {spatial_inputs.SPATIAL}),
     *EXTENDED,
@@ -200,6 +203,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case == rheometer.CASE:
+        return rheometer.seed(root)
     if case in atlas_data.PROMPTS:
         return atlas_data.seed(root, worker, case)
     if case in SPATIAL_CASES:
@@ -251,6 +256,8 @@ def seed(root, worker, case):
 def verify(case, root, before, events, panels=None):
     if panels is None:
         panels = Study(root).document()[0]["figures"]
+    if case == rheometer.CASE:
+        return rheometer.check(root, before, events, panels)
     if case in atlas_data.PROMPTS:
         return atlas_checks.check(case, before, events, panels)
     if case in SPATIAL_CASES:
