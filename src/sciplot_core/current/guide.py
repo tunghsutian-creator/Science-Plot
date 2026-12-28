@@ -10,10 +10,10 @@ def _quantity(name, rule, role, text):
     if text is None:
         return rule[role]
     allowed = rule.get(role + "_options", [rule[role]])
-    title, _ = header(text)
+    title, unit = header(text)
     # Authoring permits a generic column identifier to take a rule default.
     # A supplied heading here must itself identify the measured quantity.
-    key = quantity(name, title)
+    key = quantity(name, title, unit)
     return key if key in allowed else None
 
 

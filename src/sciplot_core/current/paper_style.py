@@ -55,6 +55,13 @@ def shared_condition(links):
     return len({link.get("condition") for link in links}) == 1
 
 
+def condition_encoding(link):
+    """Only these point comparisons draw from the internal condition palette."""
+    return bool(link.get("connect")) or (
+        "bounds" in link and "component" in link and link.get("form") == "point"
+    )
+
+
 class _PaperStyle:
     def __init__(self, fig, styles, links, restyle):
         self.fig = fig
@@ -88,10 +95,7 @@ class _PaperStyle:
             marker = appearance.get("radar_marker", marker)
         owner = (sid, condition)
         mode = binding.get("legend_mode")
-        if self.publication and (
-            binding.get("connect")
-            or ("bounds" in binding and "component" in binding and binding["form"] == "point")
-        ):
+        if self.publication and condition_encoding(binding):
             owner = binding.get("component", condition)
             index = self.channels.setdefault(owner, len(self.channels))
             palette = catalog()["condition_colors"]

@@ -7,7 +7,7 @@ from sciplot_core.rendering_contract.quantities import catalog, header, unit_suf
 from . import external_stats, feedback, project, publication, width_repair, measurement
 from sciplot_core.plot_layout.placements import candidates
 from .brief import brief
-from .contracts import _check_axis, quantity, rule_for
+from .contracts import _check_axis, needs_quantity, quantity, rule_for
 from .figure import token
 from .print_review import dpi_warnings
 from .prepare import (
@@ -195,7 +195,7 @@ class Review:
                 field = role + "_quantity"
                 try:
                     if (
-                        len(rule.get(role + "_options", [])) > 1
+                        needs_quantity(rule, role)
                         and quantity(name, title) not in catalog()["axes"]
                         and quantity(name, title.partition("/")[0]) not in catalog()["axes"]
                         and bound_options(item, name, opts, role, title).get(field) is None

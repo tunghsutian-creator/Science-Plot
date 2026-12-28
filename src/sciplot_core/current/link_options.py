@@ -78,7 +78,9 @@ def _channels(req, name, rule, categorical, is_grid):
         if rule[key] == "custom":
             continue
         choices = rule.get(key + "_options", [rule[key]])
-        if len(choices) > 1 and key not in req or q not in choices:
+        if q not in choices or (
+            len(choices) > 1 and key not in req and key not in rule.get("default_on_generic", ())
+        ):
             raise ValueError(f"{name}: specify {key} from {choices}.")
     if categorical and (
         req.get("marks", rule["marks"])

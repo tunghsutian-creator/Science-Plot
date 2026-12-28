@@ -164,7 +164,7 @@ def test_impact_uses_supplied_statistics(tmp_path):
     ("rule", "bad"),
     [
         ("rheology_tts", "x,y\n0,1\n1,3"),
-        ("rheology_stress_relaxation", "Time (s),Stress (Pa)\n1,2\n2,3"),
+        ("rheology_stress_relaxation", "Time (s),Normalized stress (Pa)\n1,2\n2,3"),
         ("dma_temperature_sweep", "temperature,G′\n2,3\n4,5"),
         ("tensile_curve", "X,Y (s)\n0,1\n2,3"),
         ("dsc_curve", "X,Y\n1,NaN\n4,8"),

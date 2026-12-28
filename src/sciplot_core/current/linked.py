@@ -224,7 +224,8 @@ def pair(table, rule, sample, link, cache):
         found = [
             i
             for i, h in enumerate(table.headers)
-            if table.rows[2][i] == sample and quantity(rule, header(h)[0]) == q
+            if table.rows[2][i] == sample
+            and quantity(rule, header(h)[0], header(h)[1] or table.rows[1][i]) == q
         ]
         if len(found) != 1:
             raise ValueError(

@@ -149,7 +149,11 @@ class PaletteReview:
         return self.tints[key]
 
     def _derived(self, kind, field, color, source, link):
-        if source in {"bar.error_color", "condition_colors", "series_role"}:
+        if source == "condition_colors":
+            from sciplot_core.rendering_contract.quantities import catalog
+
+            return any(color == c.lower() for c in catalog()["condition_colors"])
+        if source in {"bar.error_color", "series_role"}:
             return True
         if kind == "point":
             if field == "marker_fill_color" and color == "#ffffff":
@@ -200,7 +204,8 @@ class PaletteReview:
                 source=origin,
                 channels=fields,
                 palette_id=self.name,
-                message=f"{color} from {origin} is outside {self.name}. Check the intended sample colour.",
+                message=f"{color} from {origin} is outside {self.name}. "
+                "Inherit the theme or declare the intended swatches in paper_config.palette.",
             )
         if kind == "polygon" and style["fill_opacity"] != self.opacity:
             opacity = style["fill_opacity"]

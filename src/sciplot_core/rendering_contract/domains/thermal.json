@@ -1,10 +1,10 @@
 {
   "domain_id": "thermal",
   "rules": {
-    "dsc_curve": {"x":"temperature","y":"heat_flow","sample_blocks":true},
-    "dsc_offset_curve": {"x":"temperature","y":"offset_heat_flow","aliases":{"heat_flow":"offset_heat_flow"}},
-    "tga_curve": {"x":"temperature","y":"mass"},
-    "dtg_curve": {"x":"temperature","y":"derivative_mass"},
+    "dsc_curve": {"x":"temperature","y":"heat_flow","sample_blocks":true,"x_options":["temperature","time"],"default_on_generic":["x"]},
+    "dsc_offset_curve": {"x":"temperature","y":"offset_heat_flow","aliases":{"heat_flow":"offset_heat_flow"},"x_options":["temperature","time"],"default_on_generic":["x"]},
+    "tga_curve": {"x":"temperature","y":"mass","x_options":["temperature","time"],"default_on_generic":["x"]},
+    "dtg_curve": {"x":"temperature","y":"derivative_mass","x_options":["temperature","time"],"y_options":["derivative_mass","mass_loss_rate"],"default_on_generic":["x","y"]},
     "crystal_mass_fraction": {"x":"category","y":"crystal_mass_fraction","marks":"bar","zero_y":true}
   }
 }

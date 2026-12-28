@@ -5,9 +5,10 @@ from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
 from . import accessibility_review
 from .print_review import PaletteReview, advice
+from .paper_style import condition_encoding
 
 
-def _source(mark, field, trace, src, profile, shared):
+def _source(mark, field, trace, src, profile, shared, publication):
     if field in mark.get("color_overrides", {}):
         return "mark override"
     if trace["source"] != "object override":
@@ -46,7 +47,7 @@ def _source(mark, field, trace, src, profile, shared):
         return "paper.samples.appearance.radar_color"
     if link.get("legend_mode") == "overview":
         return "paper.group_styles" if link.get("group_styles") else "paper.samples.group"
-    if link.get("connect") or (kind == "point" and "bounds" in link and "component" in link):
+    if publication and condition_encoding(link) and field in {"line_color", "marker_color"}:
         return "condition_colors"
     if link.get("condition") is not None and field != "border_color":
         return "paper.samples.conditions"
@@ -104,6 +105,7 @@ def review(fig, doc):
                             src,
                             styles.get(sample, {}),
                             shared,
+                            spec.get("publication_spacing"),
                         ),
                     )
                     for field, value in style.items()

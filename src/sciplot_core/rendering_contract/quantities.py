@@ -77,7 +77,8 @@ def register_quantities(data, definitions):
 
 def allowed_units(key):
     data = catalog()
-    return data["dimensions"][data["definitions"][key]["dimension"]]["units"]
+    definition = data["definitions"][key]
+    return definition.get("units", data["dimensions"][definition["dimension"]]["units"])
 
 
 def header(value):

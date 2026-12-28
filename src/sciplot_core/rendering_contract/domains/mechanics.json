@@ -1,9 +1,9 @@
 {
   "domain_id": "mechanics",
   "rules": {
-    "tensile_curve": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"}},
-    "compression_curve": {"x":"strain","y":"compressive","aliases":{"stress":"compressive"}},
-    "flexural_curve": {"x":"strain","y":"flexural","aliases":{"stress":"flexural"}},
+    "tensile_curve": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"},"x_options":["strain","displacement"],"y_options":["tensile","force"],"default_on_generic":["x","y"]},
+    "compression_curve": {"x":"strain","y":"compressive","aliases":{"stress":"compressive"},"x_options":["strain","displacement"],"y_options":["compressive","force"],"default_on_generic":["x","y"]},
+    "flexural_curve": {"x":"strain","y":"flexural","aliases":{"stress":"flexural"},"x_options":["strain","displacement"],"y_options":["flexural","force"],"default_on_generic":["x","y"]},
     "specific_tensile_toughness": {"x":"category","y":"specific_tensile_toughness","review_from":"tensile","marks":"bar","zero_y":true},
     "flexural_modulus": {"x":"category","y":"flexural_modulus","review_from":"flexural","marks":"box"},
     "impact_metric": {"x":"category","y":"impact_strength","marks":"box"},
@@ -12,6 +12,6 @@
     "flexural_strength": {"x":"category","y":"flexural_strength","review_from":"flexural","marks":"bar","zero_y":true},
     "compressive_strength": {"x":"category","y":"compressive_strength","review_from":"compressive","marks":"bar","zero_y":true},
     "youngs_modulus": {"x":"category","y":"youngs_modulus","review_from":"tensile","marks":"bar","zero_y":true},
-    "cyclic_loading": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"},"trajectory":true,"keywords":"cyclic loading unloading hysteresis 循环加卸载"}
+    "cyclic_loading": {"x":"strain","y":"tensile","aliases":{"stress":"tensile"},"trajectory":true,"keywords":"cyclic loading unloading hysteresis 循环加卸载","x_options":["strain","displacement"],"y_options":["tensile","force"],"default_on_generic":["x","y"]}
   }
 }

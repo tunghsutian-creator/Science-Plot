@@ -4,7 +4,7 @@ from sciplot_core.plot_grammar.views import unique_bindings
 from sciplot_core.rendering_contract.quantities import catalog, header, normalize_label
 from .panel import data_layers
 
-from .contracts import quantity
+from .contracts import needs_quantity, quantity
 from .prepare import bound_options
 
 
@@ -17,9 +17,9 @@ def _warnings(name, request, opts, layer, columns, unit_row):
         title, unit = header(column["label"])
         bound = bound_options(request, name, opts, role, title)
         if (
-            len(rule.get(role + "_options", [])) > 1
+            needs_quantity(rule, role)
             and bound.get(role + "_quantity") is None
-            and quantity(name, title) != q
+            and quantity(name, title, unit) != q
         ):
             yield dict(
                 code="quantity_assumed",

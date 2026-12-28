@@ -49,7 +49,7 @@ def _channel(table, rule, link, role):
     custom = policy.get(role) == "custom" or (role == "z" and rule == "heatmap")
     if key not in catalog()["axes"] and not custom:
         raise ValueError(f"Select a controlled quantity, received {key!r}.")
-    indices = [i for i, name in enumerate(table.headers) if quantity(rule, header(name)[0]) == key]
+    indices = [i for i, name in enumerate(table.headers) if quantity(rule, *header(name)) == key]
     if key == "offset_heat_flow" and len(indices) > 1:
         indices = [
             i for i in indices if quantity("dsc_curve", header(table.headers[i])[0]) != "heat_flow"

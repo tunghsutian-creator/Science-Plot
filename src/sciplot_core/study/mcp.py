@@ -395,7 +395,7 @@ def rules(args):
             return dict(
                 domains={k: len(v) for k, v in groups.items()},
                 archetypes=list(archetypes.NAMES),
-                hint="Filter by domain, query or rule_id. Use multi_view for composition.",
+                hint="Use multi_view to compose. condition_colors is for auto conditions only.",
             )
         rows = []
         owners = {rule: name for name, ids in groups.items() for rule in ids}
@@ -427,7 +427,7 @@ def rules(args):
                     dimensions={k: data["definitions"][k]["dimension"] for k in keys},
                 )
             )
-        return dict(rules=rows)
+        return dict(rules=rows, condition_colors_usage=data["condition_colors_usage"])
 
 
 def focus(study, scope):

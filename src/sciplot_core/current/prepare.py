@@ -125,9 +125,7 @@ def _column(names, key, role, rule_id, rule):
                 raise
     else:
         candidates = {rule[role], role}
-    matches = [
-        i for i, name in enumerate(names) if quantity(rule_id, header(name)[0]) in candidates
-    ]
+    matches = [i for i, name in enumerate(names) if quantity(rule_id, *header(name)) in candidates]
     if len(matches) == 1:
         return matches[0]
     if (
@@ -142,7 +140,7 @@ def _column(names, key, role, rule_id, rule):
     if key is None and not matches and role + "_options" in rule:
         # An unambiguous recognized non-default heading, e.g. G″ alone.
         allowed = rule[role + "_options"]
-        other = [i for i, n in enumerate(names) if quantity(rule_id, header(n)[0]) in allowed]
+        other = [i for i, n in enumerate(names) if quantity(rule_id, *header(n)) in allowed]
         if len(other) == 1:
             return other[0]
     raise ValueError(f"Select the {role} column explicitly from {names}.")

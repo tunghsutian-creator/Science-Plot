@@ -96,7 +96,34 @@ def validator():
     )
 
 
-def normalize(raw):
+# These IDs were valid laboratory names in a v4 project before 12.1.
+# Only saved definitions can reserve them. Never reinterpret an old local
+# quantity as a new physical channel in a built-in rule.
+_NEW_QUANTITIES = {
+    "force",
+    "displacement",
+    "creep_compliance",
+    "normalized_modulus",
+    "relaxation_modulus",
+    "normalized_intensity",
+    "reflectance",
+    "capacity_retention",
+    "photon_energy",
+    "absolute_intensity",
+    "mass_loss_rate",
+}
+_NEW_ALIASES = {
+    "load",
+    "normalized_relaxation_modulus",
+    "relative_modulus",
+    "normalised_modulus",
+    "normalised_intensity",
+    "absolute_scattering_intensity",
+    "normalised_stress",
+}
+
+
+def normalize(raw, *, existing=False):
     data = deepcopy(raw)
     error = next(validator().iter_errors(data), None)
     if error:
@@ -108,7 +135,9 @@ def normalize(raw):
         raise ValueError("Use a new domain ID and at least one rule.")
     quantities = data.setdefault("quantities", {})
     for key, q in quantities.items():
-        if key in base["axes"] or key in base["quantities"] or key == "custom":
+        if (key in base["axes"] or key in base["quantities"] or key == "custom") and not (
+            existing and key in _NEW_QUANTITIES | _NEW_ALIASES
+        ):
             raise ValueError(f"Reserved quantity {key}.")
         if q["unit"] not in base["dimensions"][q["dimension"]]["units"]:
             raise ValueError(f"Use a canonical unit of dimension {q['dimension']}.")
@@ -119,7 +148,7 @@ def normalize(raw):
     for name, rule in data["rules"].items():
         if (
             name in base["rules"]
-            or name in base["rule_aliases"]
+            or (name in base["rule_aliases"] and not (existing and name == "compressive_curve"))
             or name in {"multi_view", "geometry", "media", "media_view"}
         ):
             raise ValueError(f"Reserved rule {name}.")
@@ -147,7 +176,7 @@ def discover():
     for path in sorted(directory().glob("*.json")):
         if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
             raise ValueError(f"Invalid domain file {path.name}.")
-        data = normalize(decode_json(path.read_bytes()))
+        data = normalize(decode_json(path.read_bytes()), existing=True)
         if data["domain_id"] != path.stem:
             raise ValueError(f"The domain ID must match {path.name}.")
         yield data
@@ -175,7 +204,23 @@ def save(raw):
 def catalog_with(packs):
     data = deepcopy(builtin_catalog())
     data["custom"] = {}
+    local_ids = {key for pack in packs for key in pack["quantities"]}
+    reserved = local_ids & _NEW_QUANTITIES
+    if reserved:
+        for rule in data["rules"].values():
+            for field in ("x_options", "y_options"):
+                if field in rule:
+                    rule[field] = [q for q in rule[field] if q not in reserved]
+        for key in reserved:
+            del data["axes"][key]
+    data["quantities"] = {
+        alias: key
+        for alias, key in data["quantities"].items()
+        if key not in reserved and alias not in local_ids
+    }
     for package in packs:
+        if "compressive_curve" in package["rules"]:
+            data["rule_aliases"].pop("compressive_curve", None)
         name = package["domain_id"]
         if (
             name in data["domains"]
@@ -197,7 +242,7 @@ def checked(pool):
     if not isinstance(pool, dict):
         raise ValueError("Invalid domain pool.")
     for key, pack in pool.items():
-        if canonical_json_sha256(pack) != key or normalize(pack) != pack:
+        if canonical_json_sha256(pack) != key or normalize(pack, existing=True) != pack:
             raise ValueError("Embedded domain digest or schema mismatch.")
     return list(pool.values())
 

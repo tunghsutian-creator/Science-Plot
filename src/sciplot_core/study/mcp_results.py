@@ -174,7 +174,12 @@ def warning_summary(by_panel):
                 dict.fromkeys(row["channels"], row["color"])
             )
         hints.extend(
-            dict(code="off_palette_color", palette_id=key, marks=colors)
+            dict(
+                code="off_palette_color",
+                palette_id=key,
+                marks=colors,
+                message="Inherit the theme or set paper_config.palette to the intended swatches.",
+            )
             for key, colors in groups.items()
         )
         out[panel] = hints

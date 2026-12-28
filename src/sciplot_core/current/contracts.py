@@ -74,7 +74,7 @@ def _display_title(key, title):
     )
 
 
-def quantity(name, selector):
+def quantity(name, selector, unit=None):
     """Use context for exact display names, including f vs ω, T vs t and |G*|."""
     config = catalog()
     rule = config["rules"]["ordinary_xy" if name == "geometry" else name]
@@ -93,7 +93,7 @@ def quantity(name, selector):
     if key in config["axes"]:
         return key
     if "," in title:
-        parts = {quantity(name, part) for part in title.split(",")}
+        parts = {quantity(name, part, unit) for part in title.split(",")}
         if len(parts) == 1 and parts <= config["axes"].keys():
             return parts.pop()
     # The same title can denote a different channel in a different rule.
@@ -104,7 +104,23 @@ def quantity(name, selector):
         for q in rule.get(role + "_options", [rule[role]])
         if _display_title(q, title)
     }
+    if len(hits) > 1 and unit is not None:
+        # Some symbols (I(q), DTG) denote quantities in different dimensions.
+        # Only a compatible unit can disambiguate them. Never convert a value.
+        hits = {q for q in hits if canonical_unit(unit) in allowed_units(q)} or hits
+    if len(hits) > 1:
+        hits = {q for q in hits if config["axes"][q][0] == title} or hits
+    if len(hits) > 1:
+        # Retain the rule's original key where equivalent symbols coincide (|G*|).
+        hits.intersection_update({rule["x"], rule["y"]})
     return hits.pop() if len(hits) == 1 else key
+
+
+def needs_quantity(rule, role):
+    """Keep an existing rule's default for generic columns (replicates, fits, etc.)."""
+    return len(rule.get(role + "_options", ())) > 1 and role not in rule.get(
+        "default_on_generic", ()
+    )
 
 
 def measurement_unit(name, column, declared, observed, default=None):
@@ -171,8 +187,9 @@ def validate_saved_units(fig):
 def resolve_axis(name, rule, role, column, declared, observed, options):
     allowed = rule.get(role + "_options", [rule[role]])
     explicit = options.get(role + "_quantity")
-    observed_key = quantity(name, column)
-    chosen = quantity(name, explicit if explicit is not None else column)
+    evidence = next((u for u in observed if u is not None), declared)
+    observed_key = quantity(name, column, evidence)
+    chosen = quantity(name, explicit, evidence) if explicit is not None else observed_key
     if (
         allowed == ["custom"]
         and explicit
@@ -193,6 +210,13 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     ):
         raise ValueError(f"Measured header {column!r} conflicts with {name} {role}.")
     if (
+        not custom
+        and "," in column
+        and observed_key not in catalog()["axes"]
+        and any(quantity(name, part) in catalog()["axes"] for part in column.split(","))
+    ):
+        raise ValueError(f"Measured header {column!r} has conflicting quantities.")
+    if (
         explicit is not None
         and observed_key in catalog()["axes"]
         and observed_key != chosen
@@ -211,6 +235,11 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         label, default, defaults = column, "", []
     else:
         label, default, *defaults = catalog()["axes"][chosen]
+        label = rule.get("axis_labels", {}).get(chosen, label)
+        # Do not relabel E as G or change the stated reference instant.
+        symbol = column.rsplit(",", 1)[-1].strip()
+        if "(" in symbol and _display_title(chosen, symbol):
+            label = symbol
     default = rule.get("unit_defaults", {}).get(chosen, default)
     unit = measurement_unit(name, column, declared, observed, None if custom else default)
     accepted = [] if custom else allowed_units(chosen)

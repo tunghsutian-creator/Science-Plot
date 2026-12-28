@@ -40,7 +40,34 @@ def call(name, **kw):
 
 
 def test_keep_all_previous_rules(study_home):
-    original = {k: v for k, v in catalog()["rules"].items() if k not in CASES}
+    # Remove only additive choices. Keep the v12.0 hashes for old options and defaults.
+    legacy = deepcopy(catalog()["rules"])
+    for rule in legacy.values():
+        for role in rule.pop("default_on_generic", ()):
+            assert rule[role] in rule.pop(role + "_options")
+    legacy["van_gurp_palmen"].pop("axis_labels")
+    for name in ("battery_cycling", "ftir_spectrum"):
+        legacy[name]["y_options"] = legacy[name]["y_options"][:2]
+    for name in (
+        "rheology_stress_relaxation",
+        "rheology_creep",
+        "steady_shear_viscosity",
+        "van_gurp_palmen",
+        "uvvis_spectrum",
+        "ftir_spectrum",
+        "raman_spectrum",
+        "xrd_pattern",
+        "xps_spectrum",
+        "nmr_spectrum",
+        "saxs_profile",
+        "gpc_sec_chromatogram",
+    ):
+        assert legacy[name].pop("variable_scale") == ["x", "y"]
+    legacy["rheology_stress_relaxation"]["variable_scale"] = ["x"]
+    assert (
+        project.digest(legacy) == "df46a863bc9586cec107aa715b8e20e126eb34d1ad7d28c799a9dd96cb8fe2d7"
+    )
+    original = {k: v for k, v in legacy.items() if k not in CASES}
     assert len(original) == 48
     assert (
         project.digest(original)

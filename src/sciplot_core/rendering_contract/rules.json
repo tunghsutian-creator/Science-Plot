@@ -1,11 +1,13 @@
 {
   "rule_aliases": {
+    "compressive_curve": "compression_curve",
     "stress_relaxation": "rheology_stress_relaxation",
     "tts": "rheology_tts",
     "rheology_tts_master_curve": "rheology_tts",
     "bound_heatmap": "heatmap",
     "rheology_vgp": "van_gurp_palmen"
   },
+  "condition_colors_usage": "Internal multi-condition encoding only. For sample colors inherit the theme or set paper_config.palette.",
   "condition_colors": ["#222222","#3167bf","#c94a54","#158c80","#815aaf","#a4722e"],
   "bar_style": {
     "error_color": "#222222",

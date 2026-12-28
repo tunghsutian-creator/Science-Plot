@@ -1,14 +1,14 @@
 {
   "domain_id": "spectroscopy_scattering",
   "rules": {
-    "ftir_spectrum": {"stack":true,"x":"wavenumber","y":"transmittance","y_options":["transmittance","absorbance"],"hide_y_ticks":true},
-    "uvvis_spectrum": {"x":"wavelength","y":"absorbance"},
-    "xrd_pattern": {"x":"diffraction_angle","y":"intensity","hide_y_ticks":true},
-    "saxs_profile": {"x":"q","y":"intensity","y_scale":"log","min_width":75},
-    "gpc_sec_chromatogram": {"x":"molar_mass","y":"distribution"},
+    "ftir_spectrum": {"stack":true,"x":"wavenumber","y":"transmittance","y_options":["transmittance","absorbance","normalized_intensity"],"hide_y_ticks":true,"variable_scale":["x","y"]},
+    "uvvis_spectrum": {"x":"wavelength","y":"absorbance","x_options":["wavelength","photon_energy"],"y_options":["absorbance","transmittance","reflectance","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["x","y"]},
+    "xrd_pattern": {"x":"diffraction_angle","y":"intensity","hide_y_ticks":true,"y_options":["intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["y"]},
+    "saxs_profile": {"x":"q","y":"intensity","y_scale":"log","min_width":75,"y_options":["intensity","absolute_intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["y"]},
+    "gpc_sec_chromatogram": {"x":"molar_mass","y":"distribution","x_options":["molar_mass","time"],"y_options":["distribution","intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["x","y"]},
     "swelling_curve": {"x":"time","y":"swelling_ratio","unit_defaults":{"time":"h"},"marks":"point_line"},
-    "raman_spectrum": {"x":"raman_shift","y":"intensity","keywords":"Raman 拉曼"},
-    "xps_spectrum": {"x":"binding_energy","y":"intensity","hide_y_ticks":true,"keywords":"XPS fit fit_component baseline 光电子"},
-    "nmr_spectrum": {"x":"chemical_shift","y":"intensity","keywords":"NMR 核磁"}
+    "raman_spectrum": {"x":"raman_shift","y":"intensity","keywords":"Raman 拉曼","y_options":["intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["y"]},
+    "xps_spectrum": {"x":"binding_energy","y":"intensity","hide_y_ticks":true,"keywords":"XPS fit fit_component baseline 光电子","y_options":["intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["y"]},
+    "nmr_spectrum": {"x":"chemical_shift","y":"intensity","keywords":"NMR 核磁","y_options":["intensity","normalized_intensity"],"variable_scale":["x","y"],"default_on_generic":["y"]}
   }
 }
