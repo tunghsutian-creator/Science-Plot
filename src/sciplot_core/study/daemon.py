@@ -202,22 +202,26 @@ def ensure_running(root, proposal_id=None, panel=None, *, port=PORT):
 
 
 def wake(study, data, *, explicit=False):
+    # Enrich the caller's receipt only. Never change the sealed private proposal.
+    key = data.get("proposal_id")
+    if explicit and data.get("reviews"):
+        key = data["reviews"][0]["proposal_id"]
+    if key and not study.file.exists() and not (study.meta / "history/index.json").exists():
+        data["first_review_guide"] = True
     if os.environ.get("SCIPLOT_NO_DAEMON") == "1" or not recent.tracked(study.root):
         return
     try:
         current = recent.papers()
         if not current or current[0]["path"] != str(study.root):
             recent.papers(study, read(study.state)["title"])
-        key = data.get("proposal_id")
-        if explicit and data.get("reviews"):
-            key = data["reviews"][0]["proposal_id"]
         result = ensure_running(
             study.root, proposal_id=key, panel=next(iter(data.get("panels", ())), None)
         )
+        data.update(workbench_url=result["workbench_url"], workbench_opened=False)
         if (explicit or result["started"] or result["first"]) and os.environ.get(
             "SCIPLOT_NO_BROWSER"
         ) != "1":
-            webbrowser.open(result["workbench_url"])
+            data["workbench_opened"] = bool(webbrowser.open(result["workbench_url"]))
     except (
         OSError,
         HTTPException,

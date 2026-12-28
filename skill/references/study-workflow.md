@@ -7,6 +7,7 @@
 - 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。看到预览或待审状态后请勿重复提案，由审阅者先处置当前项。
 - 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
 
+- 首次提案回执有 first_review_guide 时，必须附 workbench_url，用 3–4 行中文带用户上手。仅 workbench_opened 为真才说工作台已自动打开，否则请点链接或用 sciplot serve <目录>。先并排或卷帘对比，点「采纳」才写入 figures/。点 Pin 或拖框 Box-Pin 后「复制 AI 返修指令」粘回对话。灯箱悬停读冻结值，Shift 拖尺量间距。介绍顶栏 1:1 印刷、色卡与拼版投稿导出，未启用的操作不要承诺可用。
 ## 看清返修目标
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
 优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 仅给出本节点属性，children 列出子地址。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。

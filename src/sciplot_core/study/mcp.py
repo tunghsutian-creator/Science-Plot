@@ -13,6 +13,7 @@ from .mcp_results import (
     answer,
     bounded,
     review_answer,
+    workbench_answer,
     revision_answer,
     panel_answer,
     table_answer,
@@ -573,7 +574,7 @@ def invoke(study, worker, op, args, server):
         from .daemon import wake
 
         wake(study, data, explicit=True)
-        return answer(data, data["title"])
+        return workbench_answer(data)
     if op == "brief":
         data = focus(study, args.get("scope", "focus"))
         if "revision_queue" in data:

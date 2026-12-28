@@ -57,6 +57,20 @@ def view_page(result, cursor):
     return answer(page, "")
 
 
+def workbench_fields(data):
+    keys = ("workbench_url", "workbench_opened", "workbench_error", "first_review_guide")
+    return {k: data[k] for k in keys if k in data}
+
+
+def workbench_answer(data):
+    fields = workbench_fields(data)
+    return (
+        summarized(data, dict(title=data["title"], **fields))
+        if fields
+        else answer(data, data["title"])
+    )
+
+
 def bounded(result, op, cursor, *, paper):
     if op in ("view", "pdf_view", "derivation"):
         return view_page(result, cursor)
@@ -68,7 +82,8 @@ def bounded(result, op, cursor, *, paper):
     data = result["structuredContent"]
     if op == "workbench":
         # The embedded App will fetch its state via the paper-bound view tool.
-        return answer(dict(app=data["app"]), "")
+        fields = workbench_fields(data)
+        return summarized(dict(app=data["app"], **fields), fields)
     if op in (
         "register",
         "rebuild",
@@ -91,6 +106,7 @@ def bounded(result, op, cursor, *, paper):
         if op == "register":
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
         if op == "propose":
+            summary.update(workbench_fields(data))
             summary.update({k: data[k] for k in ("preview", "preview_error") if k in data})
 
         # Keep the requested proof when abbreviating a long receipt. Count it on the wire.
@@ -285,6 +301,25 @@ def review_answer(data):
             "preflight",
         }
     }
+    if "proposal_id" in data:
+        # Keep custom titles and all issues. The structured receipt carries every field.
+        if body.get("title") in {
+            "create",
+            "adjust",
+            "replace",
+            "revise",
+            "batch",
+            "retarget",
+            "compose",
+            "grid",
+            "rename",
+            "remove",
+            "preference",
+        }:
+            body.pop("title")
+        if body.get("layout_ok") is True:
+            body.pop("layout_ok")
+        body.update(workbench_fields(data))
     if not body.get("revision_queue_summary", {}).get("panel_count"):
         body.pop("revision_queue_summary", None)
     if "preview" in data:

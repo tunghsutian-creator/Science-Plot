@@ -895,3 +895,38 @@ dialog.publication-dialog[open] {display:block;width:min(540px,94vw);height:auto
 .publication-dialog summary {cursor:pointer}
 .publication-dialog small {display:block;margin:4px 0 0 18px;color:var(--muted)}
 .publication-dialog code {font:12px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+
+/* The first-use card stays in flow so the reviewer can continue working. */
+#guide-toggle b { display:grid; place-items:center; border:1.6px solid currentColor;
+  border-radius:50%; width:18px; height:18px; font:650 13px/1 system-ui }
+#guide-toggle span { display:none }
+@media(min-width:980px) {
+  #guide-toggle { width:auto; padding-inline:10px }
+  #guide-toggle span { display:inline }
+}
+#quick-guide { max-width:1180px; margin:16px auto 0; padding:16px 20px 20px;
+  background:var(--card); color:var(--ink); border:1px solid var(--line);
+  border-radius:var(--panel); box-shadow:var(--shade) }
+#quick-guide[popover] { position:fixed; margin:0;
+  inset:calc(var(--header) + 20px) max(var(--gap), (100vw - 1180px)/2) auto auto;
+  width:min(620px, 100vw - 2 * var(--gap)); max-height:calc(100dvh - var(--header) - 40px);
+  box-shadow:var(--sheen); overflow:auto; overscroll-behavior:contain }
+#guide-title { font-size:18px }
+#guide-done { font-weight:550; padding-inline:14px }
+#quick-guide ol { margin:16px 0 0; padding:0; list-style:none; display:grid;
+  grid-template-columns:repeat(2,1fr); gap:18px 24px }
+#quick-guide li { padding:0; border:0 }
+#quick-guide h3 { display:flex; align-items:center; gap:8px; font-size:14px }
+#quick-guide h3 svg { color:var(--accent); width:18px; height:18px }
+#quick-guide p { color:var(--quiet); font-size:13px; line-height:1.55; overflow-wrap:anywhere }
+@media(min-width:980px) {
+  #quick-guide:not([popover]) ol { grid-template-columns:repeat(4,1fr) }
+}
+@media(max-width:580px) {
+  #quick-guide { padding:12px 14px 16px; margin-top:12px }
+  #quick-guide ol { grid-template-columns:1fr; gap:12px; margin-top:12px }
+  #quick-guide li + li { border-top:1px solid var(--line); padding-top:12px }
+  #quick-guide p { margin:4px 0 0 26px }
+  #guide-title { font-size:16px }
+  #guide-done { padding-inline:10px; font-size:12px; min-height:38px }
+}

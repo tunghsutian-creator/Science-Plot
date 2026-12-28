@@ -38,6 +38,56 @@ function icon(key) {
 }
 export { $, html, url, sizes, icon }
 
+// The introduction occupies its own row. Later visits use a non-modal popover.
+export function quickGuide(){
+  const toggle=$('#guide-toggle'), guide=$('#quick-guide')
+  const key='sciplot-quick-guide-v1'
+  let intro=true
+  try {
+    intro=localStorage.getItem(key)!=='seen'
+    if(intro)localStorage.setItem(key,'seen')
+  } catch { /* Some embedded hosts disable storage. Keep the guide usable. */ }
+  function renderGuide(){
+    const items=[
+      ['compare',t('审定提案'),t('并排或卷帘对比，点「采纳」将 PDF、分层 SVG 和 300 dpi PNG 写入 figures/。')],
+      ['pin',t('圈出修改处'),t('点 Pin 标记，拖框 Box-Pin 圈选区域。将「复制 AI 返修指令」的内容粘回对话。')],
+      ['search',t('直接核数'),t('灯箱悬停读冻结值和试样卡，按住 Shift 拖尺量间距与差值。无需 AI Token。')],
+      ['sheet',t('拼版与投稿'),t('按 1:1 印刷尺寸检查色卡与拼版，在工作台导出 Source Data.xlsx 和 Statistical_Reporting_Summary.md。')]
+    ]
+    guide.innerHTML='<div class="row between"><h2 id="guide-title">'+t('30 秒上手')+'</h2>'+
+      '<button id="guide-done">'+(intro?t('知道了，不再自动弹出'):t('收起导览'))+'</button></div>'+
+      '<ol>'+items.map(([image,title,body])=>'<li><h3>'+icon(image)+title+'</h3><p>'+body+'</p></li>').join('')+'</ol>'
+    $('#guide-done').onclick=close
+  }
+  // Reclaim the workspace as soon as the reviewer starts navigating or filtering.
+  function navigateAway(event){
+    if(event.target.closest('header nav button,#tools,#gallery-tools button,#more,#papers'))manual()
+  }
+  function manual(){
+    document.removeEventListener('click',navigateAway,true)
+    intro=false
+    guide.popover='auto'
+    toggle.onclick=null
+    toggle.popoverTargetElement=guide
+    toggle.removeAttribute('aria-expanded')
+    renderGuide()
+  }
+  function close(event){
+    event.preventDefault()
+    if(intro)manual()
+    else guide.hidePopover()
+    toggle.focus({preventScroll:true})
+  }
+  document.addEventListener('localechange',renderGuide)
+  if(intro){
+    renderGuide()
+    toggle.setAttribute('aria-expanded','true')
+    toggle.onclick=close
+    document.addEventListener('click',navigateAway,true)
+  } else manual()
+  guide.hidden=false
+}
+
 // Informational only. Advice never changes approval or export controls.
 function printMessage(w) {
   const sizes=w.suggested_sizes_mm?.map(pair=>pair.join('×')).join(' / ')

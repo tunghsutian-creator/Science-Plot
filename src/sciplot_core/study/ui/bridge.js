@@ -1,6 +1,7 @@
 import { t, languagePicker, bindLabels, applyLanguage, failure, reviewTitle } from './i18n.js'
 // Embedded workbench. The parent is the only transport, including for images.
 bindLabels($('header'))
+quickGuide()
 const updateQueue=revisionQueue(openDetail,message=>{
   const notice=$('#notice')
   $('#stage').before(notice)

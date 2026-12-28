@@ -5,9 +5,10 @@ import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
 import { review, setComparison } from './comparison.js'
 import { lightbox } from './viewer.js'
-import { $, url, icon, installGlass } from './common.js'
+import { $, url, icon, installGlass, quickGuide } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
+quickGuide()
 bindLabels($('#recent'))
 const updateQueue=revisionQueue(openPanel,notify)
 const mountComposer=composer()

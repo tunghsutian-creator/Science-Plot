@@ -583,6 +583,7 @@ async function filteredGallery(){
   const p=await page()
   await p.goto(url)
   await p.click('#tools')
+  assert(!await p.isVisible('#quick-guide'))
   const notes=p.locator('[data-flag=note]')
   for(const width of [420,699,700,760,1099,1100,1280]){
     await p.setViewportSize({width,height:860})
@@ -693,6 +694,20 @@ async function embedded(){
   }
   await p.setViewportSize({width:420,height:860})
   await open(filteredPaper,'Filtered')
+  const guide=app.locator('#quick-guide')
+  await guide.waitFor()
+  assert.equal(await guide.locator('li').count(),4)
+  await app.locator('#guide-done').click()
+  await app.locator('#guide-toggle').click()
+  await guide.waitFor()
+  await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
+    jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'en',theme:'dark'}
+  },'*'))
+  await guide.getByText('Accept the proposal').waitFor()
+  await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
+    jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'zh-CN',theme:'light'}
+  },'*'))
+  await app.locator('#guide-done').click()
   await app.locator('[data-flag=note]').click()
   await app.locator('#group-picker').click()
   await app.locator('[data-jump="0"]').click()
@@ -1823,6 +1838,45 @@ async function derivationReview(){
   }finally{await p.close();await stop()}
 }
 
+async function quickGuide(){
+  await start(A)
+  const p=await page()
+  try{
+    await p.goto(url)
+    const guide=p.locator('#quick-guide')
+    await guide.waitFor()
+    assert.equal(await guide.locator('li').count(),4)
+    assert.equal(await guide.evaluate(g=>g.getBoundingClientRect().bottom<=document.querySelector('main').getBoundingClientRect().top),true)
+    await p.click('#guide-done')
+    await p.reload()
+    await p.waitForSelector('.tile')
+    assert(!await guide.isVisible())
+    for(const lang of ['zh','en'])for(const width of [1280,420])for(const theme of ['light','dark']){
+      await p.setViewportSize({width,height:860})
+      await p.emulateMedia({colorScheme:theme})
+      await p.evaluate(lang=>{
+        const el=document.querySelector('#language')
+        el.value=lang
+        el.dispatchEvent(new Event('change',{bubbles:true}))
+      },lang)
+      await p.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme)
+      const label=lang==='zh'?'快速上手':'Quick Guide'
+      await p.getByRole('button',{name:label,exact:true}).click()
+      await guide.waitFor()
+      assert.match(await guide.textContent(),lang==='zh'?/采纳/:/Accept/)
+      for(const word of ['Box-Pin','Shift','1:1','300 dpi','Source Data.xlsx','Statistical_Reporting_Summary.md'])assert((await guide.textContent()).includes(word))
+      assert(await guide.evaluate(g=>{
+        const r=g.getBoundingClientRect()
+        return r.right<=innerWidth && r.left>=0 && r.bottom<=innerHeight && g.scrollHeight<=g.clientHeight+1 && g.scrollWidth<=g.clientWidth+1
+      }))
+      if(process.env.GUIDE_ART)await p.screenshot({path:path.join(process.env.GUIDE_ART,`guide-${lang}-${width}-${theme}.png`),animations:'disabled'})
+      await p.keyboard.press('Escape')
+      await guide.waitFor({state:'hidden'})
+    }
+    console.log('PASS: first-use dismissal, manual quick guide and keyboard in both languages, themes and widths')
+  }finally{await p.close();await stop()}
+}
+
 async function daemonFocus(){
   const home=fs.mkdtempSync(path.join(tmp,'daemon-'))
   const cfg=path.join(home,'.sciplot')
@@ -1871,6 +1925,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await quickGuide()
   await daemonFocus()
   await boxReview()
   await segmentReview()
