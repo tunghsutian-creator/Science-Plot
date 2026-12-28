@@ -81,9 +81,18 @@ def allowed_units(key):
 
 
 def header(value):
-    match = re.fullmatch(r"(.+?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])", value)
+    """Split only a unit suffix. Attached unknown arguments belong to the title."""
+    match = re.fullmatch(r"(.+)(?:\(([^()]*)\)|\[([^\[\]]*)\])", value)
     if match:
-        return match[1].strip(), match[2] or match[3]
+        prefix, token, bracket = match.groups()
+        if bracket is not None:
+            return prefix.strip(), bracket
+        last = prefix[-1]
+        if canonical_unit(token) in catalog()["units"] or not (
+            last.isalnum() or last in "_'′″‘’“”"
+        ):
+            return prefix.strip(), token
+        return value, None
     # Test the whole suffix so ω/rad/s keeps rad/s intact. An explicit
     # separator can follow a ratio title (A/B / kPa). Bare units and ratios
     # such as rad/s, σ/σ₀ and dW/dlog M must not turn into measurements.
@@ -119,12 +128,12 @@ def normalize_label(label, *, unit=None):
     title, given = header(label)
     if unit is not None:
         unit = canonical_unit(unit)
-        if given and canonical_unit(given) == unit:
+        if given is not None and canonical_unit(given) == unit:
             label = title
         return label + unit_suffix(unit)
     # Preserve the author's deliberate slash typography on editable axes.
-    if given and label.endswith((")", "]")):
+    if given is not None and label.endswith((")", "]")):
         known = canonical_unit(given)
-        if known and known in catalog()["units"]:
+        if known in catalog()["units"]:
             return title + unit_suffix(known)
     return label

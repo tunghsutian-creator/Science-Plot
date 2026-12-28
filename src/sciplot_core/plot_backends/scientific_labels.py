@@ -6,6 +6,7 @@ Arial need not contain U+207B. No external TeX or native expression is evaluated
 
 import re
 
+from sciplot_core.rendering_contract.quantities import header
 from .native_primitives import _text, number_unit
 
 
@@ -108,7 +109,7 @@ def _plain_label(value):
     # A function argument is part of the quantity. Only a trailing
     # parenthesized unit switches off variable typography.
     suffix = re.search(r"\([^()]+\)\s*$", value)
-    if suffix and not re.fullmatch(r"\([α-ω]\)", suffix[0].strip()):
+    if suffix and header(value.rstrip())[1] is not None:
         quantity, unit = value[: suffix.start()], value[suffix.start() :]
     else:
         quantity, unit = value, ""

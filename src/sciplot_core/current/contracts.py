@@ -92,6 +92,10 @@ def quantity(name, selector):
         key = aliases.get(key, canonical)
     if key in config["axes"]:
         return key
+    if "," in title:
+        parts = {quantity(name, part) for part in title.split(",")}
+        if len(parts) == 1 and parts <= config["axes"].keys():
+            return parts.pop()
     # The same title can denote a different channel in a different rule.
     # Keep arbitrary identifiers and custom quantities outside this lookup.
     hits = {
@@ -106,6 +110,24 @@ def quantity(name, selector):
 def measurement_unit(name, column, declared, observed, default=None):
     """Do not attach a unit to an unresolved slash heading by inheritance."""
     facts = [canonical_unit(v) for v in [*observed, declared] if v is not None]
+    if default is not None:
+        # Even an explicit binding must not silently turn e.g. Stress(psi)
+        # into the rule's MPa default. A function can declare its unit separately.
+        if (
+            observed[0] is None
+            and column.endswith(")")
+            and quantity(name, column) not in catalog()["axes"]
+            and quantity(name, column.partition("(")[0]) in catalog()["axes"]
+        ):
+            raise ValueError(
+                f"Ambiguous unit in {column!r}. For a function, append [unit] to its heading."
+            )
+        for unit in facts:
+            if unit not in catalog()["units"]:
+                raise ValueError(
+                    f"Unrecognized unit {unit!r} in {column!r}. "
+                    "Check the heading and declare a supported unit explicitly."
+                )
     if len(set(facts)) > 1:
         raise ValueError(
             f"Conflicting units for {column}: {facts}. Supply consistently processed data."
@@ -114,6 +136,13 @@ def measurement_unit(name, column, declared, observed, default=None):
         "/" in column
         and (default is not None or facts)
         and quantity(name, column) not in catalog()["axes"]
+        # A quotient of functions is not an unresolved unit like Stress/psi.
+        and not (
+            default is None
+            and re.fullmatch(
+                r"[\w′'″]+\([^()/]+\)/[\w′'″]+\([^()/]+\)", column.rsplit(",", 1)[-1].strip()
+            )
+        )
         and (observed[0] is None or quantity(name, column.partition("/")[0]) in catalog()["axes"])
     ):
         raise ValueError(
@@ -254,8 +283,8 @@ def _check_axis(name, scale, axis):
             "Convert the prepared values and intervals before creating a plot in another unit."
         )
     keys = scale.get("quantity_members", [scale["quantity"]])
-    if len(keys) == 1 and keys[0] not in catalog()["axes"]:
-        return  # User-defined quantities have no controlled scientific vocabulary.
+    if len(keys) == 1 and (keys[0] not in catalog()["axes"] or _matches(name, keys[0], title)):
+        return  # A single quantity can have both a name and its symbol.
     parts = [part.strip() for part in title.split(",")]
     if len(parts) != len(keys) or not all(
         _matches(name, key, text) for key, text in zip(keys, parts, strict=True)

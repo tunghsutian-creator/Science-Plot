@@ -173,9 +173,11 @@ def assemble(
                     continue
                 raise ValueError(
                     " ".join(
-                        issue.get("message")
-                        or f"Specify {issue.get('field', 'columns')} explicitly."
-                        for issue in validator.issues
+                        dict.fromkeys(
+                            issue.get("message")
+                            or f"Specify {issue.get('field', 'columns')} explicitly."
+                            for issue in validator.issues
+                        )
                     )
                 )
             figure = build(item, doc, cache, link=link, before_fit=author)

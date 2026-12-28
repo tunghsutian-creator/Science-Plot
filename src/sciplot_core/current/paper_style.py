@@ -6,7 +6,7 @@ from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
 from sciplot_core.rendering_contract.registry import contract_value
 from sciplot_core.rendering_contract.projection import tint, specimen_style
-from .contracts import quantity
+from .contracts import _check_axis, axis_title, quantity
 from .series import style_parts
 
 
@@ -288,11 +288,11 @@ def _validate_axes(fig, view, publication):
             "offset_heat_flow",
         }:
             actual = re.sub(r"\s+Endo [↑↓←→]$", "", actual)
-        runs = catalog()["label_runs"].get(key)
-        if runs and suffix:
-            runs = [*runs, {"text": suffix, "italic": False}]
-        if actual != label or axis.get("label_runs") != runs:
-            raise ValueError(f"{fig['name']}: expected canonical label and typography {label}.")
+        if actual != label:
+            _check_axis(fig["rule_id"], scale, axis)
+        _, runs = axis_title(scale, actual)
+        if axis.get("label_runs") != runs:
+            raise ValueError(f"{fig['name']}: typography differs from the bound title {actual}.")
 
 
 def style_panel(fig, styles, link=None, *, restyle=False):

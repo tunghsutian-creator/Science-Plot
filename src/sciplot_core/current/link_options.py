@@ -238,11 +238,19 @@ def _flags(req, rule, base, categorical, is_grid):
 
 def binding_options(req, name, rule):
     custom = "custom" in (rule["x"], rule["y"])
-    drawing = DRAWING_FIELDS | (CUSTOM_FIELDS if custom else set())
+    drawing = DRAWING_FIELDS | (
+        CUSTOM_FIELDS if custom else {"x_unit", "y_unit", "x_label", "y_label"}
+    )
     only_keys(req, GROUP_FIELDS | LINK_FIELDS | drawing)
     categorical = rule["x"] == "category"
     is_grid = rule.get("marks") == "grid"
     base = _channels(req, name, rule, categorical, is_grid)
+    if not custom:
+        units = {k: req[k] for k in ("x_unit", "y_unit") if k in req}
+        if any(not isinstance(v, str) for v in units.values()):
+            raise ValueError("Supply text units.")
+        if units:
+            base["units"] = units
     _key_options(req, name, rule, categorical, is_grid)
     _limits_and_segments(req, name, rule, categorical, is_grid)
     base.update({k: req[k] for k in KEY_FIELDS if k in req})
