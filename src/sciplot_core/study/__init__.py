@@ -187,9 +187,12 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
 
 def ensure_current(study, state, doc):
     scanned = {}
-    if not doc["figures"] or lineage.detect_drift(
-        study, state, doc, lineage.graph(state, doc), scanned=scanned
-    ):
+    if not doc["figures"]:
+        raise ValueError(
+            "No accepted panels. Pending proposals do not count. Review a proposal in the "
+            "workbench and accept it before requesting a manuscript report or delivery."
+        )
+    if lineage.detect_drift(study, state, doc, lineage.graph(state, doc), scanned=scanned):
         raise ValueError(
             "Add panels and resolve upstream drift and statistics reviews before delivering."
         )
@@ -199,6 +202,46 @@ def ensure_current(study, state, doc):
 def handle(path, request, *, renderer=None):
     if not isinstance(request, dict):
         raise ValueError("Expected a study request object.")
+    op = request.get("op", "brief")
+    if not isinstance(op, str):
+        raise ValueError("Supply a study operation name.")
+    alias = op.removeprefix("sciplot_")
+    if alias in {
+        "rules_catalog",
+        "study_brief",
+        "study_list",
+        "study_impact",
+        "study_milestone",
+        "panel_inspect",
+        "panel_recipe",
+        "proposal_preview",
+        "panel_crop",
+        "open_workbench",
+        "statistical_summary",
+        "table_inspect",
+        "manuscript_ledger",
+        "study_propose",
+        "app",
+    }:
+        from .mcp import json_request
+
+        fields = {k: v for k, v in request.items() if k != "op"}
+        if alias == "statistical_summary":
+            for old, new in (("base_generation", "expected"), ("base_grid_hash", "grid_hash")):
+                if old in fields:
+                    if new in fields:
+                        raise ValueError(f"Use either {old} or {new}.")
+                    fields[new] = fields.pop(old)
+        return json_request(path, renderer, alias, fields)
+    if op == "propose" and ("return_preview" in request or isinstance(request.get("paper"), str)):
+        from .mcp import json_request
+
+        fields = {k: v for k, v in request.items() if k != "op"}
+        if isinstance(fields.get("paper"), dict):
+            if "paper_config" in fields:
+                raise ValueError("Supply paper or paper_config once.")
+            fields["paper_config"] = fields.pop("paper")
+        return json_request(path, renderer, "study_propose", fields)
     return operate(Study(path), request, renderer)
 
 

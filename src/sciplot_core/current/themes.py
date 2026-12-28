@@ -56,15 +56,20 @@ def profiles(styles, contract):
         if label(contract) in {*SWATCHES, *LEGACY, "paper_palette"}:
             return styles
     colors = contract_value("palette.colors", contract)
+
+    def authored(style):
+        return (
+            style.get("role") != "reference"
+            and style.get("palette_source") != contract["content_hash"]
+        )
+
     # Assign one swatch per distinct formulation colour. Preserve reference and condition encodings.
-    keys = dict.fromkeys(
-        styles[s]["color"] for s in sorted(styles) if styles[s].get("role") != "reference"
-    )
+    keys = dict.fromkeys(styles[s]["color"] for s in sorted(styles) if authored(styles[s]))
     mapping = {key: colors[i % len(colors)] for i, key in enumerate(keys)}
     result = {}
     for sid, style in styles.items():
         old = style["color"]
-        if old not in mapping or style.get("role") == "reference":
+        if old not in mapping or not authored(style):
             result[sid] = style
             continue
         result[sid] = dict(

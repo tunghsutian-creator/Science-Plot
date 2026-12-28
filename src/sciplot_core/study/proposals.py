@@ -168,6 +168,10 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediat
             },
         )
     )
+    if "paper_config" in body:
+        if "paper" in body:
+            raise ValueError("Supply paper or paper_config once.")
+        body["paper"] = body.pop("paper_config")
     if grouping is not None and kind in {"create", "replace", "revise"}:
         grouping.update(scale_groups.extract(body))
         if kind == "revise" and isinstance(body.get("steps"), list):
@@ -228,10 +232,11 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediat
             if isinstance(table, str):
                 config["tables"][key] = {"source": table}
         if "paper" in doc and config.get("samples"):
-            styles = doc["paper"]["samples"]
+            styles = dict(doc["paper"]["samples"])
             for key, style in config["samples"].items():
-                if styles.setdefault(key, style) != style:
+                if key in styles and any(styles[key].get(k) != v for k, v in style.items()):
                     raise ValueError("Use revise to change a shared sample profile.")
+                styles.setdefault(key, style)
             config["samples"] = styles
         if body.get("script"):
             body["script"] = str(study.path(body["script"], "scripts"))

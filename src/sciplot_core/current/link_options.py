@@ -52,8 +52,82 @@ LINK_FIELDS = {
     "statistic",
     "row_mask",
 }
-# Linked panels use the ordinary drawing options. The source table owns all channel labels.
-DRAWING_FIELDS = FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}
+# View limits pass through to the same scale validator as direct bindings.
+DRAWING_FIELDS = (FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}) | {
+    "limits",
+    "legend_location",
+    "legend_frame_visible",
+}
+
+
+def normalize_legend(view):
+    """Lower a public legend object to existing view drawing options."""
+    legend = view.get("legend")
+    if isinstance(legend, dict):
+        only_keys(legend, {"location", "frame_visible", "columns", "visible"})
+        view["legend"] = legend.get("visible", True)
+        for k in ("columns", "location", "frame_visible"):
+            if k in legend:
+                if "legend_" + k in view:
+                    raise ValueError(f"Supply legend.{k} or legend_{k} only once.")
+                view["legend_" + k] = legend[k]
+    if "legend" in view and type(view["legend"]) is not bool:
+        raise ValueError(
+            "Use a boolean legend or an object with visible, location, columns and frame_visible."
+        )
+    if "legend_location" in view or "legend_frame_visible" in view:
+        from sciplot_core.plot_grammar.schema import guide_schema
+
+        options = guide_schema()["properties"]["location"]["enum"]
+        if view.get("legend_location", "inside-best") not in options:
+            raise ValueError(f"Choose legend_location from {options}.")
+        if type(view.get("legend_frame_visible", True)) is not bool:
+            raise ValueError("Use a boolean legend_frame_visible.")
+        view.setdefault("legend", True)
+    if "legend_columns" in view:
+        n = view["legend_columns"]
+        if type(n) is not int or not 1 <= n <= 32:
+            raise ValueError("Use an integer legend_columns from 1 to 32.")
+
+
+def measured_key(name, role, selector, table, binding, choices=None):
+    """Bind a measured heading once. Never persist a positional selector across refreshes."""
+    from sciplot_core.rendering_contract.quantities import header
+    from .contracts import quantity
+    from .tables import index_for, normal
+
+    if choices and selector in choices:
+        return selector
+    if not (type(selector) is int or isinstance(selector, str) and selector.strip()):
+        raise ValueError(f"Select {role} by quantity ID, measured heading or zero-based column.")
+    names = table.headers
+    paired = binding.get("layout") != "records"
+    try:
+        i = index_for(names, selector)
+    except ValueError:
+        if not isinstance(selector, str):
+            raise
+        title, unit = header(selector)
+        if paired and selector in names:
+            i = names.index(selector)  # shared heading, resolved once per sample in pair()
+        elif unit is None and choices and quantity(name, title) in choices:
+            return quantity(name, title)
+        else:
+            raise
+    title, unit = header(names[i])
+    if paired and len(table.rows) > 1:
+        unit = unit or table.rows[1][i]
+    if choices == ["category"] and normal(title) == "sample":
+        return "category"
+    if normal(title) in {"sample", "condition", "component", "statistic"} or title.startswith(
+        "Mask:"
+    ):
+        raise ValueError(f"Select a measured {role} column, received {names[i]!r}.")
+    key = quantity(name, title, unit)
+    if choices and key not in choices:
+        raise ValueError(f"{name}: {names[i]!r} cannot supply {role}. Select from {choices}.")
+    binding.setdefault("headings", {})[role] = names[i]
+    return key
 
 
 def _channels(req, name, rule, categorical, is_grid):
@@ -74,13 +148,11 @@ def _channels(req, name, rule, categorical, is_grid):
         raise ValueError("Only heatmaps support a z channel.")
     x = req.get("x", rule["x"])
     y = req.get("y", rule["y"])
-    for key, q in (("x", x), ("y", y)):
+    for key in ("x", "y"):
         if rule[key] == "custom":
             continue
         choices = rule.get(key + "_options", [rule[key]])
-        if q not in choices or (
-            len(choices) > 1 and key not in req and key not in rule.get("default_on_generic", ())
-        ):
+        if len(choices) > 1 and key not in req and key not in rule.get("default_on_generic", ()):
             raise ValueError(f"{name}: specify {key} from {choices}.")
     if categorical and (
         req.get("marks", rule["marks"])
@@ -152,6 +224,15 @@ def _limits_and_segments(req, name, rule, categorical, is_grid):
         categorical or req.get("marks", rule.get("marks", "line")) not in ("line", "point_line")
     ):
         raise ValueError("Only measured curves have model segments.")
+    if "limits" in req:
+        only_keys(req["limits"], {"x", "y"})
+        for dim in req["limits"]:
+            if (
+                dim + "_padding" in req
+                or dim == "y"
+                and ("y_limits" in req or "phase_range_deg" in req)
+            ):
+                raise ValueError(f"Use one {dim}-axis range policy.")
     if "y_limits" in req:
         if "y_padding" in req or "phase_range_deg" in req:
             raise ValueError("Use one y-axis range policy.")
@@ -268,7 +349,5 @@ def binding_options(req, name, rule):
     if "statistic" in req:
         base["statistic"] = req["statistic"]
     if is_grid and not custom:
-        if req.get("z", rule["z"]) != rule["z"]:
-            raise ValueError("Select the heatmap quantity declared by the rule.")
-        base["z"] = rule["z"]
+        base["z"] = req.get("z", rule["z"])
     return base, drawing

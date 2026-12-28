@@ -501,7 +501,14 @@ class Trial:
         start = None
         elapsed = 0
         try:
-            self.before = seed(self.root, self.worker, self.case)
+            # Model a user's persistent papers only while populating this
+            # trial's private HOME. The measured client runs unpatched.
+            folder = self.root.resolve().parent
+            if folder == Path.home().resolve() and mcp.recent.temporary(folder):
+                with patch.object(mcp.recent, "temporary", lambda p: not p.is_relative_to(folder)):
+                    self.before = seed(self.root, self.worker, self.case)
+            else:
+                self.before = seed(self.root, self.worker, self.case)
             start = perf_counter()
             self.count = count
             if isinstance(agent, (External, Codex)):

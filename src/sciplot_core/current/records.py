@@ -43,13 +43,25 @@ def _index(table):
     return rows
 
 
+def index(table, cache):
+    """Share the exact validated row groups with sample discovery and selection."""
+    key = ("records", table.sha256, table.sheet)
+    if key not in cache:
+        cache[key] = _index(table)
+    return key
+
+
 def _channel(table, rule, link, role):
     key = link[role]
     policy = catalog()["rules"][rule]
     custom = policy.get(role) == "custom" or (role == "z" and rule == "heatmap")
     if key not in catalog()["axes"] and not custom:
         raise ValueError(f"Select a controlled quantity, received {key!r}.")
-    indices = [i for i, name in enumerate(table.headers) if quantity(rule, *header(name)) == key]
+    indices = [
+        i
+        for i, name in enumerate(table.headers)
+        if name == link.get("headings", {}).get(role, name) and quantity(rule, *header(name)) == key
+    ]
     if key == "offset_heat_flow" and len(indices) > 1:
         indices = [
             i for i in indices if quantity("dsc_curve", header(table.headers[i])[0]) != "heat_flow"
@@ -60,7 +72,8 @@ def _channel(table, rule, link, role):
     unit = header(table.headers[i])[1]
     if unit is None and role + "_unit" not in link.get("units", {}):
         raise ValueError(
-            f"{table.name}: give {key} a unit in its header. Use (1) for dimensionless data."
+            f"{table.name}: give {key} a unit in its header. "
+            f'Use (1) or {role}_unit="1" for dimensionless data.'
         )
     return i
 
@@ -173,9 +186,7 @@ def _masked_rows(table, key, mask, rows, cache):
 
 def select(table, rule, sid, link, cache):
     """Return an internal Table view. Its provenance always refers to the input bytes."""
-    key = ("records", table.sha256, table.sheet)
-    if key not in cache:
-        cache[key] = _index(table)
+    key = index(table, cache)
     ident = ("selected", link["table"])
     if ident not in cache:
         cache[ident] = (key, set(), table)

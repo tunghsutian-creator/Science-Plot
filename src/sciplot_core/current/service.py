@@ -119,24 +119,31 @@ def assemble(
                 "units": doc["paper"]["units"],
                 **config,
             }
-        styles = profiles(config)
         tables = config.get("tables", {})
         if not isinstance(tables, dict) or ("tables" in config and not tables):
             raise ValueError("Supply named source tables.")
-        if "paper" in doc and (
-            styles != doc["paper"]["samples"] or config.get("units", {}) != doc["paper"]["units"]
-        ):
-            raise ValueError("Use the existing paper sample profiles.")
-        doc.setdefault("paper", {"samples": styles, "units": config.get("units", {})})
+        policy = doc.setdefault("paper", {"samples": {}, "units": config.get("units", {})})
         if "theme" in config:
-            if doc["figures"] and canonical(config["theme"]) != doc["paper"].get(
-                "theme", "default"
-            ):
+            if doc["figures"] and canonical(config["theme"]) != policy.get("theme", "default"):
                 raise ValueError("Switch the whole paper with revise.")
-            doc["paper"]["theme"] = canonical(config["theme"])
+            policy["theme"] = canonical(config["theme"])
+        if "palette" in config:
+            policy["palette"] = config["palette"]
+        contract = None
         if tables:
+            from .themes import active
+
             cache["paper_tables"] = tables
             tables = register(doc, tables, cache, verified=verified)
+            contract = active(doc, cache)
+        prior = policy["samples"]
+        styles = profiles(config, tables, cache, existing=prior, contract=contract)
+        if (
+            any(styles.get(k) != v for k, v in prior.items())
+            or config.get("units", {}) != policy["units"]
+        ):
+            raise ValueError("Use the existing paper sample profiles.")
+        policy["samples"] = styles
 
     if "palette" in request.get("paper", {}):
         doc["paper"]["palette"] = request["paper"]["palette"]

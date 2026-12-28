@@ -20,6 +20,7 @@ plugins="$runtime/packages/PyQt6/Qt6/plugins"
 [[ -x "$runtime/bin/python" && -f "$runtime/lib/Python" && -d "$root/third_party/veusz/veusz/document" && -f "$plugins/platforms/libqoffscreen.dylib" ]] || missing "$@"
 # No site hooks, inherited plugin paths, venv, Homebrew or checkout at runtime.
 exec /usr/bin/env -i HOME="$HOME" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}" \
+    SCIPLOT_NO_RECENT="${SCIPLOT_NO_RECENT:-}" \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 \
     QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$plugins" \
     PYTHONDONTWRITEBYTECODE=1 PYTHONHOME="$runtime" PYTHONPATH="$root/src:$runtime/packages" \

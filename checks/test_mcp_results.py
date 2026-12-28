@@ -47,7 +47,7 @@ def test_focus_and_exact_contract(tmp_path):
 
 
 @pytest.mark.usefixtures("study_home")
-def test_pages_and_write_receipt(tmp_path, monkeypatch):
+def test_pages_and_write_receipt(tmp_path, monkeypatch, persistent_papers):
     from sciplot_core.study import mcp_results
 
     monkeypatch.setattr(mcp_results, "BUDGET", 4096)
@@ -88,7 +88,7 @@ def test_pages_and_write_receipt(tmp_path, monkeypatch):
 
 
 @pytest.mark.usefixtures("study_home")
-def test_empty_app_selection_does_not_write_to_recent_paper(tmp_path):
+def test_empty_app_selection_does_not_write_to_recent_paper(tmp_path, persistent_papers):
     study = Study(tmp_path)
     study.init("Current")
     result = mcp.call(

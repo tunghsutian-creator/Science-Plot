@@ -111,6 +111,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
     from .composite import desugar_composite
     from .linked import expand, profiles, register
+    from .link_options import normalize_legend
     from .tables import Table
 
     from .coupled_axes import DUAL_Y
@@ -202,16 +203,18 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         if not req.get("views"):
             raise ValueError("Supply one or more views.")
         return req
+    normalize_legend(req)
     if "table" in req or "groups" in req:
         cache = {}
         tables = paper_context["tables"]
-        styles = paper_context["samples"]
         if not all(
             isinstance(item, dict) and isinstance(item.get("source"), Table)
             for item in tables.values()
         ):
-            styles = profiles(deepcopy(paper_context))
             tables = register(dict(paper={}, figures=[]), tables, cache)
+        else:
+            tables = {name: dict(item) for name, item in tables.items()}
+        styles = profiles(paper_context, tables, cache)
         req, links = expand(req, tables, styles, cache)
         # Keep the checked table identity, never embed file handles or absolute paths.
         for item, link in zip(req["series"], links, strict=True):
@@ -275,6 +278,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     expand_tracks(req)
     row = 0
     for view in req["views"]:
+        normalize_legend(view)
         rule = (
             rule_for(view["rule_id"])[1]
             if view.get("rule_id") and view["rule_id"] not in ("geometry", "media")

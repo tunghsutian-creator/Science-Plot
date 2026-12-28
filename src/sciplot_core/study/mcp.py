@@ -134,7 +134,8 @@ TOOLS = [
                 OBJECT,
                 description=(
                     "Paper-wide palette (ID or 2–16 #RRGGBB), tables, samples, scale_groups and color_groups. Each explicit paper sample "
-                    "needs marker and color unless a palette is given. Omit samples to inherit. "
+                    "may override the style inferred from table samples or the records Sample column. "
+                    "Without tables, give marker and color or a palette. "
                     "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
                 ),
             ),
@@ -400,9 +401,10 @@ def rules(args):
         rows = []
         owners = {rule: name for name, ids in groups.items() for rule in ids}
         owners["multi_view"] = "general"
+        requested = data["rule_aliases"].get(args.get("rule_id"), args.get("rule_id"))
         for name, contract in {**data["rules"], "multi_view": data["multi_view"]}.items():
             domain = owners[name]
-            if args.get("domain", domain) != domain or args.get("rule_id", name) != name:
+            if args.get("domain", domain) != domain or requested not in (None, name):
                 continue
             category = contract.get("marks", "line")
             summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
@@ -662,16 +664,17 @@ def schema_example(name):
     )
 
 
-def call(path, worker, params, server=None):
-    from sciplot_core.cli.entrypoint import _failure
-
-    name = params.get("name")
+def validated(name, args):
     spec = next((t for t in TOOLS if t["name"] == name), None)
     if not spec:
         raise ValueError("Unknown tool.")
-    args = params.get("arguments", {})
     error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
     if error:
+        if name == "sciplot_table_inspect" and isinstance(args, dict) and "mapping" in args:
+            raise ValueError(
+                "sciplot_table_inspect.mapping is a result field. Supply source and optionally "
+                "rule_id. Choose measured columns on the figure or its bindings."
+            )
         if name == "sciplot_study_propose" and isinstance(args, dict):
             try:
                 proposals.proposal_fields(args.get("kind"), args.get("request", args))
@@ -685,25 +688,65 @@ def call(path, worker, params, server=None):
         if error.validator == "required":
             field = next(k for k in error.validator_value if k not in error.instance)
         raise ValueError(f"{name}.{field}: {error.message} {schema_example(name)}")
-    args = args.copy()
+    return args.copy()
+
+
+def dispatch(path, worker, name, args, server=None):
+    """Share selection, pagination and rendering without flattening Study exceptions."""
     cursor = args.pop("cursor", None)
     op = "table_inspect" if name == "sciplot_table_inspect" else name.split("_")[-1]
+    action = args["action"] if op == "app" else op
+    if "view_cursor" in args:
+        if action not in ("view", "pdf_view", "derivation"):
+            raise ValueError("Only a view can be resumed.")
+        cursor = args.pop("view_cursor")
+    if op == "milestone" and args["action"] == "create" and cursor is not None:
+        raise ValueError("Only milestone list and inspect support a cursor.")
+    study = bind_study(path, op, args, server)
+    result = invoke(study, worker, op, args, server)
+    if op == "milestone" and args["action"] == "create":
+        action = "create_milestone"
+    return bounded(result, action, cursor, paper=str(study.root) if study else None)
+
+
+def json_request(path, renderer, op, fields):
+    from sciplot_core.current.publication import worker
+
+    name = "sciplot_" + op
+    args = validated(name, fields)
+    if op == "app" and args["action"] not in {
+        "view",
+        "image",
+        "vector",
+        "pdf_view",
+        "panel_points",
+        "derivation",
+    }:
+        raise ValueError("Use the interactive workbench for App changes.")
+    if op in ("app", "panel_crop"):
+        with worker(renderer) as engine:
+            result = dispatch(path, engine, name, args)
+    else:
+        result = dispatch(path, renderer, name, args)
+    data = result.get("structuredContent", {})
+    for block in result["content"]:
+        if block["type"] == "image":
+            data = dict(data, image=block)
+    return data
+
+
+def call(path, worker, params, server=None):
+    from sciplot_core.cli.entrypoint import _failure
+
+    name = params.get("name")
+    args = validated(name, params.get("arguments", {}))
     try:
-        action = args["action"] if op == "app" else op
-        if "view_cursor" in args:
-            if action not in ("view", "pdf_view", "derivation"):
-                raise ValueError("Only a view can be resumed.")
-            cursor = args.pop("view_cursor")
-        if op == "milestone" and args["action"] == "create" and cursor is not None:
-            raise ValueError("Only milestone list and inspect support a cursor.")
-        study = bind_study(path, op, args, server)
-        result = invoke(study, worker, op, args, server)
-        if op == "milestone" and args["action"] == "create":
-            action = "create_milestone"
-        return bounded(result, action, cursor, paper=str(study.root) if study else None)
+        return dispatch(path, worker, name, args, server)
     except Exception as exc:
         result = _failure(exc)
-        return dict(answer(result, result["message"] if op == "app" else None), isError=True)
+        return dict(
+            answer(result, result["message"] if name == "sciplot_app" else None), isError=True
+        )
 
 
 def reply(path, worker, msg, server=None):
@@ -773,7 +816,11 @@ def serve(path=None):
                     and msg.get("params", {}).get("name")
                     in ("sciplot_study_switch", "sciplot_study_init")
                 ):
-                    path = None
+                    # A temporary paper has no global MRU entry. Keep the
+                    # selection local to this stdio session instead.
+                    data = response["result"]["structuredContent"]
+                    selected = data.get("path") or str(Path(data["project_file"]).parent)
+                    path = None if recent.tracked(selected) else selected
             except ValueError:
                 response = dict(
                     jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error")

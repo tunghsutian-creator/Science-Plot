@@ -42,7 +42,7 @@ def request(server, route, data=None, origin=True):
     )
 
 
-def test_recent_order_limit_and_pruning(tmp_path):
+def test_recent_order_limit_and_pruning(tmp_path, persistent_papers):
     with pytest.raises(ValueError):
         recent.latest()
     for i in range(11):
@@ -55,7 +55,7 @@ def test_recent_order_limit_and_pruning(tmp_path):
     assert len(recent.papers()) == 9
 
 
-def test_switch_stream_epoch_and_port(tmp_path):
+def test_switch_stream_epoch_and_port(persistent_papers, tmp_path):
     a = Study(tmp_path / "a")
     b = Study(tmp_path / "b")
     a.init()
@@ -115,7 +115,7 @@ def test_reveal_requires_local_origin_and_real_directories(tmp_path, monkeypatch
         assert len(opened) == 2
 
 
-def test_mcp_streamable(tmp_path):
+def test_mcp_streamable(persistent_papers, tmp_path):
     w = Study(tmp_path / "sample")
     w.init()
     with running(w.root) as server:
@@ -282,7 +282,7 @@ def test_rebuild_from_workbench(tmp_path):
         assert call()["status"] == "blocked"
 
 
-def test_first_paper_without_recent_or_reinit(tmp_path):
+def test_first_paper_without_recent_or_reinit(persistent_papers, tmp_path):
     from sciplot_core.study.mcp import call
 
     def init(path):
@@ -432,7 +432,7 @@ def test_previous_instance_is_stale(tmp_path):
 
 
 @pytest.mark.parametrize("explicit", [False, True])
-def test_stdio_switch_while_staging(tmp_path, monkeypatch, explicit):
+def test_stdio_switch_while_staging(persistent_papers, tmp_path, monkeypatch, explicit):
     from sciplot_core.study import mcp, previews
     from sciplot_core.plot_backends.managed import Renderer
 

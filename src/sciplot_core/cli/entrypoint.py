@@ -44,7 +44,9 @@ def commands(*, machine=False):
     for entry in (study, workbench):
         entry.add_argument("--port", type=int, default=argparse.SUPPRESS)
         entry.add_argument("--no-open", action="store_true", default=argparse.SUPPRESS)
-    sub("rules")
+    rules = sub("rules")
+    for option in ("domain", "query", "rule-id", "archetype", "category"):
+        rules.add_argument("--" + option)
     sub("doctor")
     return parser
 
@@ -72,6 +74,10 @@ def run(action, opts):
         request = decode_json(source) if source.lstrip().startswith("{") else request_data(source)
         return handle(opts["path"], request)
     if action == "rules":
+        if opts:
+            from sciplot_core.study.mcp import json_request
+
+            return json_request(None, None, "rules_catalog", opts)
         from sciplot_core.rendering_contract.domains import using
 
         from sciplot_core.policy.visual_identity import FIELD_PALETTES

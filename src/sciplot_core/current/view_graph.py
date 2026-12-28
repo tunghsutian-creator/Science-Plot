@@ -128,15 +128,24 @@ def configure_labels(layer, src, cols, options):
 
 
 def _window(scales, windows):
+    from math import isfinite
+
+    if not isinstance(windows, dict):
+        raise ValueError("Supply limits as an object keyed by x or y.")
     for dim, limits in windows.items():
         if (
             dim not in ("x", "y")
             or not isinstance(limits, list)
             or len(limits) != 2
+            or any(type(v) not in (int, float) or not isfinite(v) for v in limits)
             or not limits[0] < limits[1]
         ):
             raise ValueError("Specify increasing x or y limits.")
-        scale = next(s for s in scales if s["dimension"] == dim)
+        scale = next((s for s in scales if s["dimension"] == dim), None)
+        if scale is None:
+            raise ValueError(f"No {dim} scale to set limits on.")
+        if scale.get("transform") == "log" and limits[0] <= 0:
+            raise ValueError(f"Specify positive {dim} limits on a logarithmic axis.")
         scale["domain_rule"] = {
             k: dict(mode="fixed", value=v)
             for k, v in zip(("minimum", "maximum"), limits, strict=True)
@@ -666,6 +675,8 @@ def bind_views(req, doc, cache):
                 continue
             from . import vertical
 
+            legend_location = item.pop("legend_location", None)
+            legend_frame = item.pop("legend_frame_visible", None)
             vector_scale = item.pop("vector_scale", None)
             vector_key = item.pop("vector_key", None)
             vertical_settings = vertical.options(item)
@@ -893,6 +904,10 @@ def bind_views(req, doc, cache):
                 if "layers" not in item and part["spec"]["guides"]:
                     guide = deepcopy(part["spec"]["guides"][0])
                     guide["view_id"] = view["id"]
+                if legend_location is not None:
+                    guide["location"] = legend_location
+                if legend_frame is not None:
+                    guide["style"]["frame_visible"] = legend_frame
                 if name != "main" or not all(k.startswith("source:") for k in part["datasets"]):
                     guide["id"] += "-" + name
                 guides.append(guide)

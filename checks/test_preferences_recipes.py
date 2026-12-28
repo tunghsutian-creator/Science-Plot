@@ -222,7 +222,7 @@ def test_clone_global_preferences_do_not_erase_joint_evidence(tmp_path):
     book.close()
 
 
-def test_recipe_across_studies(tmp_path):
+def test_recipe_across_studies(tmp_path, persistent_papers):
     source = tmp_path / "Approved"
     current = tmp_path / "Current"
     for folder in (source, current):

@@ -12,19 +12,93 @@ from sciplot_core.rendering_contract.quantities import (
 )
 from .contracts import quantity, rule_for
 from .prepare import only_keys
-from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options
+from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options, measured_key, normalize_legend
 from .paper_style import series_label, style_panel
 from .tables import snapshot, normal
 
 
-def profiles(config):
-    only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette"})
-    styles = config["samples"]
-    if not isinstance(styles, dict) or not styles:
-        raise ValueError("Declare paper sample IDs and styles.")
-    if "palette" in config:
-        from sciplot_core.rendering_contract.palettes import swatches
+def _sample_order(tables, cache):
+    from .records import index
 
+    order = {}
+    for settings in tables.values():
+        if (
+            "samples" not in settings
+            and settings["layout"] == "records"
+            and any(normal(header(h)[0]) == "sample" for h in settings["source"].headers)
+        ):
+            groups = cache[index(settings["source"], cache)]
+            # Keep the inferred list local to this snapshot. Do not turn an
+            # observed order into a new explicit constraint on saved tables.
+            settings["samples"] = list(dict.fromkeys(sid for sid, _ in groups))
+        if "samples" in settings:
+            ids = settings["samples"]
+            if (
+                not isinstance(ids, list)
+                or not ids
+                or any(not isinstance(sid, str) or not sid.strip() for sid in ids)
+                or len(set(ids)) != len(ids)
+            ):
+                raise ValueError("Supply ordered, distinct samples for each table.")
+            conditions = settings.get("conditions", [])
+            if not isinstance(conditions, list) or any(
+                c is not None and (not isinstance(c, str) or not c.strip()) for c in conditions
+            ):
+                raise ValueError("Declare ordered condition names.")
+            for sid in ids:
+                order.setdefault(sid, {}).update(
+                    dict.fromkeys(c for c in conditions if c is not None)
+                )
+    return order
+
+
+def profiles(config, tables=None, cache=None, *, existing=None, contract=None):
+    from . import themes
+    from sciplot_core.rendering_contract.palettes import swatches
+
+    only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette"})
+    styles = config.get("samples", {})
+    if not isinstance(styles, dict):
+        raise ValueError("Declare paper sample IDs and styles.")
+    order = _sample_order(tables, cache if cache is not None else {}) if tables else {}
+    if order:
+        prior = existing or {}
+        contract = contract or themes.binding(config.get("theme", "default"))
+        colors = (
+            swatches(config["palette"])
+            if "palette" in config
+            else themes.contract_value("palette.colors", contract)
+        )
+        markers = themes.contract_value("marker.sequence", contract)
+        inherit = any(
+            key not in prior and not {"marker", "color"} <= styles.get(key, {}).keys()
+            for key in order
+            if isinstance(styles.get(key, {}), dict)
+        )
+        merged = {}
+        for i, key in enumerate(dict.fromkeys([*prior, *order, *styles])):
+            style = styles.get(key, {})
+            if not isinstance(style, dict):
+                raise ValueError(f"Declare a style object for {key}.")
+            defaults = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+            if key not in prior and order.get(key):
+                # Only explicitly declared conditions can become profiles.
+                # Never promote an unknown condition encountered in a data row.
+                defaults["conditions"] = {
+                    c: colors[(i + j * len(order)) % len(colors)] for j, c in enumerate(order[key])
+                }
+            if (
+                key not in prior
+                and inherit
+                and "palette" not in config
+                and contract["contract_id"] != themes.HOUSE_ID
+            ):
+                # Non-house themes normally remap authored colors in sorted
+                # order. Preserve the measured order on the originating theme.
+                defaults["palette_source"] = contract["content_hash"]
+            merged[key] = {**defaults, **prior.get(key, {}), **style}
+        styles = merged
+    elif "palette" in config:
         colors = swatches(config["palette"])
         styles = {
             key: dict({"color": colors[i % len(colors)], "marker": "circle"}, **style)
@@ -32,6 +106,8 @@ def profiles(config):
             else style
             for i, (key, style) in enumerate(styles.items())
         }
+    if not styles and not tables:
+        raise ValueError("Declare table samples, a records Sample column or paper sample profiles.")
     for key, style in styles.items():
         only_keys(
             style,
@@ -40,6 +116,7 @@ def profiles(config):
                 "marker",
                 "label",
                 "conditions",
+                "palette_source",
                 "role",
                 "group",
                 "material",
@@ -54,7 +131,8 @@ def profiles(config):
                 "Omit samples to inherit styles when using direct bindings."
             )
         if (
-            not key.strip()
+            not isinstance(key, str)
+            or not key.strip()
             or key != key.strip()
             or "||" in key
             or style["marker"] not in POINT_MARKERS
@@ -225,6 +303,7 @@ def pair(table, rule, sample, link, cache):
             i
             for i, h in enumerate(table.headers)
             if table.rows[2][i] == sample
+            and h == link.get("headings", {}).get(role, h)
             and quantity(rule, header(h)[0], header(h)[1] or table.rows[1][i]) == q
         ]
         if len(found) != 1:
@@ -328,9 +407,9 @@ def _custom_channels(name, req, table, binding, sample):
     records = binding.get("layout") == "records"
     roles = ["x", "z"] if grid else ["y"] if name == "categorical" else ["x", "y"]
     if grid:
-        binding["y"] = "category"
-        if req.get("y", "category") not in ("category", "Sample", "sample"):
-            raise ValueError("Linked map rows must identify Sample.")
+        binding["y"] = measured_key(
+            name, "y", req.get("y", "category"), table, binding, ["category"]
+        )
     candidates = [
         header(h)[0]
         for i, h in enumerate(table.headers)
@@ -342,9 +421,9 @@ def _custom_channels(name, req, table, binding, sample):
         title = req.get(role)
         if title is None and len(candidates) == len(roles):
             title = candidates[i]
-        if not isinstance(title, str) or not title.strip():
+        if title is None:
             raise ValueError(f"Identify the custom {role} column by its measured heading.")
-        binding[role] = quantity(name, header(title)[0])
+        binding[role] = measured_key(name, role, title, table, binding)
         field = role + "_unit"
         label = req.get(role + "_label", "")
         if not isinstance(label, str):
@@ -406,6 +485,13 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
             binding["layout"] = "records"
         if "sheet" in config:
             binding["sheet"] = config["sheet"]
+        if "axes" not in binding:
+            for channel in "xyz":
+                if channel in binding and rule[channel] != "custom":
+                    choices = rule.get(channel + "_options", [rule[channel]])
+                    binding[channel] = measured_key(
+                        name, channel, binding[channel], config["source"], binding, choices
+                    )
         if custom and "axes" not in binding:
             _custom_channels(
                 name,
@@ -474,6 +560,8 @@ def _check_conditions(req, series, links):
 
 def expand(req, tables, styles, cache):
     name, rule = rule_for(req["rule_id"])
+    req = dict(req)
+    normalize_legend(req)
     base, drawing = binding_options(req, name, rule)
     series, links = _bound_series(req, tables, styles, cache, base, name, rule)
     categorical = rule["x"] == "category"
