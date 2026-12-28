@@ -54,6 +54,7 @@ def tool(name, description, properties=None, required=()):
 
 STRING = dict(type="string")
 OBJECT = dict(type="object")
+COLUMN = dict(type=["string", "integer"], minimum=0, minLength=1)
 ROWS = dict(type="array", items=OBJECT)
 TOOLS = [
     tool(
@@ -223,11 +224,16 @@ TOOLS = [
         tool(
             "table_inspect",
             "Read a relative prepared/ table without changing the study. Choose a workbook sheet, "
-            "check units and turns, and optionally test a rule. Rows and columns are zero-based.",
+            "check units and turns. Test x/y[/z] by header or zero-based column with rule_id. "
+            "Use group_by for series (defaults to repeated Sample). Rows are zero-based.",
             dict(
                 source=STRING,
                 sheet=STRING,
                 rule_id=STRING,
+                x=COLUMN,
+                y=COLUMN,
+                z=COLUMN,
+                group_by=COLUMN,
                 unit_row=dict(type=["integer", "null"], minimum=1),
                 sample_row=dict(type=["integer", "null"], minimum=1),
             ),
@@ -673,7 +679,7 @@ def validated(name, args):
         if name == "sciplot_table_inspect" and isinstance(args, dict) and "mapping" in args:
             raise ValueError(
                 "sciplot_table_inspect.mapping is a result field. Supply source and optionally "
-                "rule_id. Choose measured columns on the figure or its bindings."
+                "rule_id and x/y (plus z for grids) by header or zero-based column."
             )
         if name == "sciplot_study_propose" and isinstance(args, dict):
             try:

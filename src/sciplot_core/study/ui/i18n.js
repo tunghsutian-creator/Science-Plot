@@ -69,6 +69,10 @@ const english={
   "重命名分图": "Rename panels",
   "尺寸已变，已移回待排托盘。": "was resized and returned to the tray.",
 
+  "数据与排版提示": "Data and print advice",
+  "个连续读数相同，数值为": "consecutive readings equal",
+  "请核对原始记录，确认是真实平台还是过零后批量置零": "Check the raw trace for a real plateau or negative readings set to zero after a crossing.",
+  "请核对真实平台、仪器分辨率或处理限值": "Check for a real plateau, instrument resolution or a processing limit.",
   "排版提示": "Print advice",
   "主体信号受挤压，建议放大纵轴区间或使用断轴": "Most observations are compressed. Consider an inset or a Y-axis break to focus on",
   "建议在外部脚本中同步换算数值和区间": "Consider converting values and intervals together in an external script.",

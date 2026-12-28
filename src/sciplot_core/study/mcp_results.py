@@ -210,15 +210,32 @@ def panel_answer(data):
 def table_answer(data):
     body = {
         k: data[k]
-        for k in ("sheets", "sheet", "selection_required", "row_count", "diagnostics", "mapping")
+        for k in (
+            "sheets",
+            "sheet",
+            "selection_required",
+            "row_count",
+            "diagnostics",
+            "mapping",
+            "warnings",
+            "grouped_by",
+            "row_counts",
+        )
         if data.get(k)
     }
     if "columns" in data:
         body["columns"] = [
             {
                 k: c[k]
-                for k in ("raw_header", "canonical_unit", "turns", "blank_count", "invalid_count")
-                if c[k] or k in ("raw_header", "turns")
+                for k in (
+                    "raw_header",
+                    "canonical_unit",
+                    "turns",
+                    "blank_count",
+                    "invalid_count",
+                    "per_group_max_turns",
+                )
+                if c.get(k) or k in ("raw_header", "turns") or k == "per_group_max_turns" and k in c
             }
             for c in data["columns"]
         ]

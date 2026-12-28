@@ -46,6 +46,8 @@ function printMessage(w) {
       return `${w.width_mm} × ${w.height_mm} mm · ${t('超出常用论文画幅，建议优先考虑')} ${sizes} mm`
     case 'small_type_ratio':
       return `${w.font_size_pt} pt · ${t('字号占画布高度')} ${(100*w.type_height_ratio).toFixed(2)}% · ${t('请核对印刷比例')}`
+    case 'clamped_constant_tail':
+      return `${w.sample_id || w.layer_id} · x=${w.x_start} · ${w.count} ${t('个连续读数相同，数值为')} ${w.value} · ${w.value===0 ? t('请核对原始记录，确认是真实平台还是过零后批量置零') : t('请核对真实平台、仪器分辨率或处理限值')}`
     case 'compressed_dynamic_range':
       return `${w.axis_id} · ${t('主体信号受挤压，建议放大纵轴区间或使用断轴')} [${w.focus_y.map(n=>Number(n.toPrecision(6))).join(', ')}]`
     case 'verbose_tick_precision':
@@ -64,12 +66,13 @@ function printMessage(w) {
 }
 
 export function printAdvice(panels) {
+  const checkData=panels.some(([,warnings])=>warnings?.some(w=>w.code==='clamped_constant_tail'))
   const lines=new Set()
   for(const [name,warnings] of panels)
     for(const w of warnings || [])
       lines.add(`<li><b>${html(name)}</b> · ${html(printMessage(w))}</li>`)
   if(!lines.size)return ''
-  return `<details class="print-advice"><summary>${t('排版提示')} · ${lines.size} <small>${t('仅供参考')}</small></summary>
+  return `<details class="print-advice" ${checkData?'open':''}><summary>${checkData?t('数据与排版提示'):t('排版提示')} · ${lines.size} <small>${t('仅供参考')}</small></summary>
     <ul>${[...lines].join('')}</ul></details>`
 }
 

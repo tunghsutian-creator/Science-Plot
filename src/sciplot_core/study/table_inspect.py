@@ -4,10 +4,11 @@ from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.current import contracts, prepare, tables
+from sciplot_core.current.perceptual_review import constant_runs
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
 
 
-def _profile(table, index, start, sample_row, unit_row):
+def _profile(table, index, rows, sample_row, unit_row, *, grouped=False):
     cell = table.rows[0][index]
     raw = "" if cell is None else str(cell)
     title, inline = header(raw.strip())
@@ -17,7 +18,8 @@ def _profile(table, index, start, sample_row, unit_row):
     lo = hi = previous = None
     direction = 0
     strict = True
-    for i in range(start, len(table.rows)):
+    first = last = None
+    for i in rows:
         value = table.rows[i][index]
         if value is None or not str(value).strip():
             blanks += 1
@@ -31,6 +33,9 @@ def _profile(table, index, start, sample_row, unit_row):
             continue
         lo = value if lo is None else min(lo, value)
         hi = value if hi is None else max(hi, value)
+        if not numbers:
+            first = value
+        last = value
         numbers += 1
         if previous is not None:
             step = (value > previous) - (value < previous)
@@ -44,6 +49,16 @@ def _profile(table, index, start, sample_row, unit_row):
     order = "non_monotonic"
     if numbers > 1 and complete and strict and not turns:
         order = "strictly_increasing" if direction > 0 else "strictly_decreasing"
+    if grouped:
+        return dict(
+            index=index,
+            numeric_count=numbers,
+            first=first,
+            last=last,
+            range=[lo, hi] if numbers else None,
+            monotonicity=order,
+            turns=turns,
+        )
     return dict(
         index=index,
         raw_header=raw,
@@ -61,38 +76,55 @@ def _profile(table, index, start, sample_row, unit_row):
     )
 
 
-def _select(name, rule, names, issues):
+_SELECT_HINT = (
+    "Pass x/y to table_inspect to test a pair, or bind x/y directly in study_propose "
+    "(use quantity ID or header name for paper.tables records)."
+)
+
+
+def _select(name, rule, names, issues, selectors, group):
     if name == "composite_plot":
         issues.append(
             dict(code="layer_bindings_required", message="Select a measurement rule per layer.")
         )
         return {}
     roles = ("x", "y", "z") if rule.get("marks") == "grid" else ("x", "y")
-    keys = [contracts.quantity(name, header(n)[0]) for n in names]
-    chosen, missing = {}, []
+    if "z" in selectors and "z" not in roles:
+        raise ValueError("Use z only for a grid rule.")
+    keys = [contracts.quantity(name, *header(n)) for n in names]
+    chosen = {r: tables.index_for(names, selectors[r]) for r in roles if r in selectors}
+    if len(set(chosen.values())) != len(chosen) or group in chosen.values():
+        raise ValueError("Choose distinct measurement and grouping columns.")
+    missing = []
     for role in roles:
+        if role in chosen:
+            continue
         allowed = set(rule.get(role + "_options", [rule.get(role)])) | {role}
-        candidates = [i for i, k in enumerate(keys) if k in allowed]
+        candidates = [
+            i
+            for i, k in enumerate(keys)
+            if k in allowed and i != group and i not in chosen.values()
+        ]
         if len(candidates) > 1:
             issues.append(
                 dict(
                     code="ambiguous_column",
                     axis=role,
                     candidates=candidates,
-                    message=f"Select one {role} column explicitly.",
+                    message=_SELECT_HINT,
                 )
             )
         elif candidates:
             chosen[role] = candidates[0]
         else:
             missing.append(role)
-    remaining = [i for i in range(len(names)) if i not in chosen.values()]
+    remaining = [i for i in range(len(names)) if i != group and i not in chosen.values()]
     if len(remaining) == len(missing) and len({keys[i] for i in remaining}) != len(remaining):
         issues.append(
             dict(
                 code="ambiguous_column",
                 candidates=remaining,
-                message="Repeated headings require explicit column indices.",
+                message="Repeated headings require explicit column indices. " + _SELECT_HINT,
             )
         )
     if (
@@ -149,10 +181,62 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
             issue("log_nonpositive", f"Column {idx} contains a nonpositive value on a log axis.")
         elif (
             len(rule.get(role + "_options", [])) > 1
-            and contracts.quantity(name, title) not in catalog()["axes"]
+            and contracts.quantity(name, title, col["canonical_unit"]) not in catalog()["axes"]
         ):
             issue("quantity_ambiguous", f"Declare {role}_quantity from {rule[role + '_options']}.")
     return axes
+
+
+def _groups(result, table, group, explicit, rows, sr, ur, x):
+    if group is None:
+        return {None: rows}
+    groups = {}
+    for i in rows:
+        cell = table.rows[i][group]
+        key = "" if cell is None else str(cell).strip()
+        if not key:
+            result["diagnostics"].append(
+                dict(code="missing_group", index=group, row=i, message=f"Missing group at row {i}.")
+            )
+            return {}
+        groups.setdefault(key, []).append(i)
+    if not groups or not explicit and len(groups) == len(rows):
+        return groups
+    result.update(
+        grouped_by=table.headers[group],
+        row_counts={k: len(v) for k, v in groups.items()},
+        groups={
+            key: dict(
+                row_count=len(indices),
+                columns=[
+                    _profile(table, c, indices, sr, ur, grouped=True)
+                    for c in range(len(table.headers))
+                ],
+            )
+            for key, indices in groups.items()
+        },
+    )
+    for c in result["columns"]:
+        c["per_group_max_turns"] = max(
+            g["columns"][c["index"]]["turns"] for g in result["groups"].values()
+        )
+    if x is not None:
+        result["per_group_max_turns"] = result["columns"][x]["per_group_max_turns"]
+    return groups
+
+
+def _warnings(table, groups, x, y):
+    def read(i, j):
+        try:
+            return tables.number(table.rows[i][j], i, j)
+        except ValueError:
+            return None
+
+    for sample, rows in groups.items():
+        if len(rows) < 20:
+            continue
+        for warning in constant_runs([read(i, x) for i in rows], [read(i, y) for i in rows]):
+            yield dict(warning, sample_id=sample, index=y, column=table.headers[y])
 
 
 def inspect_table(study, request):
@@ -171,7 +255,10 @@ def inspect_table(study, request):
 
 
 def _inspect(study, request):
-    prepare.only_keys(request, {"op", "source", "sheet", "rule_id", "unit_row", "sample_row"})
+    prepare.only_keys(
+        request,
+        {"op", "source", "sheet", "rule_id", "unit_row", "sample_row", "x", "y", "z", "group_by"},
+    )
     source = request.get("source")
     if not isinstance(source, str) or Path(source).is_absolute():
         raise ValueError("Supply a relative prepared/ source.")
@@ -207,6 +294,12 @@ def _inspect(study, request):
             cells[i].extend([None] * max(0, expected - len(cells[i])))
     table = tables.Table(path, result["sha256"], sheet, cells)
     selected = {}
+    selectors = {k: request[k] for k in ("x", "y", "z") if k in request}
+    group = None
+    headers = table.headers
+    if "group_by" in request or "Sample" in headers:
+        group = tables.index_for(headers, request.get("group_by", "Sample"))
+    rule = None
     if str(request.get("rule_id")).endswith("_3d"):
         from sciplot_core.current.spatial import RULES
 
@@ -225,16 +318,19 @@ def _inspect(study, request):
         "rose_sector",
     ):
         result["rule_id"] = request["rule_id"]
-    elif "rule_id" in request:
-        name, rule = contracts.rule_for(request["rule_id"])
+    elif "rule_id" in request or selectors:
+        name, rule = contracts.rule_for(request.get("rule_id", "ordinary_xy"))
         result["rule_id"] = name
-        selected = _select(name, rule, table.headers, result["diagnostics"])
+        selected = _select(name, rule, headers, result["diagnostics"], selectors, group)
+    if selectors and rule is None:
+        raise ValueError("Test x/y with a measurement rule or x/y/z with a grid rule.")
     indices = selected or dict(enumerate(range(len(table.headers))))
     options = request if len(cells) > 1 else {"unit_row": None}
     start, sr, ur = prepare._metadata(table, indices, options)
     if len(cells) <= start:
         result["diagnostics"].append(dict(code="no_measurements", message="No measurement rows."))
-    columns = [_profile(table, i, start, sr, ur) for i in range(len(table.headers))]
+    rows = range(start, len(cells))
+    columns = [_profile(table, i, rows, sr, ur) for i in range(len(headers))]
     result.update(
         sheet=table.sheet,
         total_rows=len(table.rows),
@@ -244,8 +340,20 @@ def _inspect(study, request):
         sample_row=sr,
         columns=columns,
     )
+    series = [c["index"] for c in columns if c["index"] != group and c["numeric_count"]]
+    pair = selected
+    if "rule_id" not in result and len(series) == 2:
+        pair = dict(x=series[0], y=series[1])
+    groups = _groups(result, table, group, "group_by" in request, rows, sr, ur, pair.get("x"))
     if selected:
         result["axes"] = _validate(table, name, rule, selected, columns, ur, result["diagnostics"])
         if not result["diagnostics"]:
             result["mapping"] = selected
+    if (
+        pair.keys() == {"x", "y"}
+        and (rule is None or rule.get("marks", "line") in {"line", "point", "point_line"})
+        and not any(a.get("quantity") == "category" for a in result.get("axes", {}).values())
+    ):
+        if warnings := list(_warnings(table, groups, **pair)):
+            result["warnings"] = warnings
     return result

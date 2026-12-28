@@ -9,6 +9,79 @@ from sciplot_core.rendering_contract.quantities import catalog
 from .observations import is_observation
 
 
+def constant_runs(xs, ys):
+    """Report exact runs after a varying prefix. The cause requires the source trace."""
+    n = len(ys)
+    if n < 20 or all(y in (None, 0, 1) for y in ys):
+        return
+    threshold = max(8, (15 * n + 99) // 100)
+    start = 0
+    varied = False
+    first = None
+    while start < n:
+        value = ys[start]
+        if value is None or xs[start] is None:
+            start += 1
+            first, varied = None, False
+            continue
+        end = start + 1
+        while end < n and xs[end] is not None and ys[end] == value:
+            end += 1
+        length = end - start
+        if varied and length >= threshold:
+            check = (
+                "Check the raw trace for a real plateau or negative readings set to zero after a crossing."
+                if value == 0
+                else "Check the raw trace for a real plateau, instrument resolution or a processing limit."
+            )
+            yield dict(
+                code="clamped_constant_tail",
+                value=value,
+                count=length,
+                x_start=xs[start],
+                message=f"{length} consecutive values equal {value} starting at x={xs[start]}. {check}",
+            )
+        if first is None:
+            first = value
+        varied |= value != first
+        start = end
+
+
+def _plateaus(fig, view, scales, sources):
+    if view.get("zoom_of"):
+        return
+    roles = ("y", "x") if view.get("orientation") == "vertical" else ("x", "y")
+    for layer in view["layers"]:
+        marks = layer["marks"]
+        if (
+            not layer.get("visible", True)
+            or layer.get("role") == "guide"
+            or not any(m["type"] in {"line", "point"} for m in marks)
+            or any(
+                m["type"] == "stick" or m.get("interpolation", "linear") != "linear" for m in marks
+            )
+            or any(
+                role + "_scale" not in layer
+                or scales[layer[role + "_scale"]]["quantity"] == "category"
+                for role in roles
+            )
+        ):
+            continue
+        key = layer["dataset_id"]
+        src = sources[key]
+        if key == view.get("contour", {}).get("binding_id") or not is_observation(fig, src):
+            continue
+        cols = fig["datasets"][key]["columns"]
+        xs, ys = (cols[layer["mappings"][role]]["values"] for role in roles)
+        for finding in constant_runs(xs, src.get("raw_y", ys)):
+            yield dict(
+                finding,
+                view_id=view["id"],
+                layer_id=layer["id"],
+                sample_id=src.get("sample_id") or src.get("sample") or layer["id"],
+            )
+
+
 def _responses(fig, view, scale, scales, sources):
     """Collect only measured XY observations inside this viewport, once per layer."""
     index, response = ("y", "x") if view.get("orientation") == "vertical" else ("x", "y")
@@ -182,6 +255,7 @@ def review(fig):
     for view in spec["views"]:
         if view.keys() & {"coordinate", "media", "reference_track"}:
             continue
+        yield from _plateaus(fig, view, scales, sources)
         for axis in view["axes"]:
             scale = scales[axis["scale_id"]]
             if scale["transform"] != "linear" or scale["quantity"] == "category":
