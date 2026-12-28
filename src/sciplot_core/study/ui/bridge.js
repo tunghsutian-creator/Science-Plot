@@ -97,6 +97,25 @@ async function load(data) {
   groupIndex=Math.max(0,study.grid.findIndex(g=>g.panels.some(p=>p.name===selected)))
   show(reviewID?'review':'sheets')
 }
+async function choosePalette(button,choice){
+  const target=paper, request=transition, generation=study.generation
+  if(deciding.has(target))return
+  deciding.add(target)
+  button.disabled=true
+  try {
+    await writing
+    if(request!==transition)return
+    const draft=await tool(choice.history_id?'rollback':'palette',{...choice,base_generation:generation},target)
+    if(request!==transition)return
+    const next=await tool('view',{},target)
+    if(request!==transition)return
+    study=next
+    reviewID=draft.proposal_id
+    reviewGrid=study.grid_hash
+    show('review')
+  }catch(err){if(request===transition)alertError(err)}
+  finally{deciding.delete(target);button.disabled=false}
+}
 function show(next) {
   if(!study)return
   mode=next
@@ -105,6 +124,7 @@ function show(next) {
   presentApp.beforeRedraw()
   $('#notice').textContent=''
   $('h1').textContent=study.title
+  paletteDrawer(study,choosePalette)
   updateQueue(study)
   $('#review-count').textContent=study.reviews.length||''
   $('#review').hidden=!study.reviews.length
@@ -346,6 +366,7 @@ function writeApp(data,done){
     $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
+    paletteDrawer(study,choosePalette)
     updateQueue(study)
     if(mode==='sheets' && (done||data.lock||data.unlock)){
       refreshCards=$('#viewer').open

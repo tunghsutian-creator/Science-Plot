@@ -625,7 +625,11 @@ def preflight(doc):
         if not any("link" in s for s in fig["sources"]):
             independent.append(fig["plot_id"])
             continue
-        style_panel(fig, policy["samples"])
+        samples = policy["samples"]
+        hold = policy.get("frozen_palette_inks", {}).get(fig["plot_id"])
+        if hold and hold["binding"] == fig["spec"]["rendering_contract"]["content_hash"]:
+            samples = {k: v | hold["inks"].get(k, {}) for k, v in samples.items()}
+        style_panel(fig, samples)
         check_units(fig, units)
         checked.append(fig["plot_id"])
     return {

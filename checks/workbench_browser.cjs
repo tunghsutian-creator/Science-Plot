@@ -658,6 +658,49 @@ async function filteredGallery(){
   await p.close()
   await stop()
 }
+const palettePaper=path.join(tmp,'Palette')
+async function palettePreview(host,id,button){
+  await host.locator('#palette-toggle').click()
+  const drawer=host.locator('#palette-drawer')
+  await drawer.waitFor()
+  assert.equal(await drawer.locator('section').count(),2)
+  assert.equal(await drawer.locator('[data-palette]').count(),15)
+  for(const count of await drawer.locator('[data-palette]').evaluateAll(rows=>rows.map(r=>r.querySelectorAll('i').length)))
+    assert(count>=6&&count<=8)
+  assert.equal(await drawer.locator('[data-palette=control_plus_cobalt] i').nth(1).evaluate(i=>i.style.backgroundColor),'rgb(18, 53, 91)')
+  assert(await drawer.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=innerWidth))
+  if(process.env.ART)await drawer.screenshot({path:path.join(process.env.ART,'palette-'+id+'.png'),animations:'disabled'})
+  await drawer.locator('[data-palette='+id+']').click()
+  await host.locator(button).waitFor()
+  await host.locator('[data-mode=both]').first().click()
+  await host.locator('.compare.both').first().waitFor()
+  await host.locator('[data-mode=curtain]').first().click()
+  await host.locator('.compare.wipe').first().waitFor()
+  await host.locator(button).click()
+  await host.locator(button).waitFor({state:'hidden'})
+  await host.locator('#palette-toggle').click()
+  await drawer.locator('[data-palette='+id+'][aria-pressed=true]').waitFor()
+  await drawer.locator('[data-palette-undo]').click()
+  await host.locator(button).click()
+  await host.locator(button).waitFor({state:'hidden'})
+}
+async function localPalette(){
+  setup(palettePaper,'Palette','Y')
+  const p=await page(),pdf=path.join(palettePaper,'figures/Fig1a.pdf')
+  const original=fs.readFileSync(pdf)
+  await start(palettePaper)
+  await p.goto(url)
+  await p.click('#guide-done')
+  await p.click('#more')
+  await p.click('#options [popovertarget=palette-drawer]')
+  await p.locator('#palette-drawer').waitFor()
+  await p.keyboard.press('Escape')
+  await palettePreview(p,'control_plus_crimson','[data-action=accept]')
+  assert(original.equals(fs.readFileSync(pdf)))
+  await p.close()
+  await stop()
+  console.log('PASS: paper palette preview, both comparisons and exact PDF undo')
+}
 async function embedded(){
   const p=await page()
   let hold
@@ -708,6 +751,16 @@ async function embedded(){
     jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'zh-CN',theme:'light'}
   },'*'))
   await app.locator('#guide-done').click()
+  await open(palettePaper,'Palette')
+  await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
+    jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'en',theme:'dark'}
+  },'*'))
+  await app.locator('#palette-toggle[aria-label="Paper palette"]').waitFor()
+  await palettePreview(app,'control_plus_cobalt','button[value=accept]')
+  await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
+    jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'zh-CN',theme:'light'}
+  },'*'))
+  await open(filteredPaper,'Filtered')
   await app.locator('[data-flag=note]').click()
   await app.locator('#group-picker').click()
   await app.locator('[data-jump="0"]').click()
@@ -1780,6 +1833,13 @@ async function preferenceReview(){
       await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
       assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,action==='undo'?setting.set:{})
     }
+    await p.click('#palette-toggle')
+    await p.click('[data-palette-default]')
+    await p.waitForSelector('.preference-review')
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,setting.set)
+    await p.click('[data-action=accept]')
+    await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,{...setting.set,palette:'control_first_bright'})
     assert.deepEqual(fs.readFileSync(root+'/Paper.sciplot'),saved)
     const recipe=await call('panel_recipe',{panel:'Fig1a'})
     assert.equal(recipe.structuredContent.views.length,1)
@@ -1937,6 +1997,7 @@ async function check(){
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await quickGuide()
+  await localPalette()
   await daemonFocus()
   await boxReview()
   await segmentReview()

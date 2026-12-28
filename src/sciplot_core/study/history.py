@@ -17,6 +17,7 @@ def summary(study):
     return [
         dict(
             id=project.digest(row),
+            **({"palette": True} if row.get("palette") else {}),
             **{k: row[k] for k in ("title", "created_at", "panels")},
         )
         for row in records(study)
@@ -40,6 +41,8 @@ def snapshot(study, state, proposal, base):
         grid=grid,
         paths={k: t["path"] for k, t in state["tables"].items()},
     )
+    if proposal["kind"] == "palette":
+        entry["palette"] = True
     removed = {n for n, info in proposal["panels"].items() if "removed" in info["change_kinds"]}
     archived = (
         set(proposal["panels"])

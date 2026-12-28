@@ -1,4 +1,5 @@
 import { t, bindLabels, failure, withRestore } from './i18n.js'
+import { paletteDrawer } from './palette.js'
 import { calibrate } from './print.js'
 import { menu, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
@@ -208,6 +209,15 @@ function render(focus = document.activeElement.dataset) {
   if(tab==='reviews'&&!reviews.length || tab==='history'&&!state.history.length)tab='figures'
   $('[data-tab=reviews]').hidden = !reviews.length
   if(!$('#options').matches(':popover-open'))$('#options').innerHTML=menu(state)
+  paletteDrawer(state,(button,choice)=>{
+    const {generation,grid_hash,study_epoch}=state
+    perform(button,async()=>{
+      if(study_epoch!==state.study_epoch)return
+      const route=choice.level?'preferences':choice.history_id?'history/'+choice.history_id+'/rollback':'palette'
+      const draft=await api(route,{...choice,base_generation:generation,base_grid_hash:grid_hash})
+      return ()=>choose(draft.proposal_id)
+    })
+  })
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
   updateQueue(state)

@@ -33,9 +33,11 @@ dialog #notice {position:absolute;bottom:125px;z-index:3;justify-self:center;bac
 <nav class="segment row">
 <button id="sheets"><span data-label>分图</span></button><button id="compose"><span data-label>拼版</span></button><button id="review" hidden><span data-label>待审</span> <span id="review-count"></span></button>
 </nav><div class="row actions">
-<button id="guide-toggle" aria-label="快速上手" title="快速上手" aria-controls="quick-guide"><b aria-hidden="true">?</b><span data-label>快速上手</span></button>
+<button id="palette-toggle" aria-label="论文色卡" title="论文色卡" popovertarget="palette-drawer" disabled><b></b><span data-label>论文色卡</span></button>
+      <button id="guide-toggle" aria-label="快速上手" title="快速上手" aria-controls="quick-guide"><b aria-hidden="true">?</b><span data-label>快速上手</span></button>
       <button id="tools" hidden aria-controls="search" aria-expanded="false"></button>
 <div id="app-language" class="select"></div></div></header>
+<aside class="glass" popover id="palette-drawer" aria-labelledby="palette-title"></aside>
 <aside id="quick-guide" hidden aria-labelledby="guide-title"></aside>
 <div id="notice" role="alert"></div>
 <div id="gallery-tools" class="toolbar row" hidden></div>

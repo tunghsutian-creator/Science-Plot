@@ -25,8 +25,11 @@ def active(doc, cache):
     if "palette" in paper:
         from sciplot_core.rendering_contract.palettes import bind_palette
 
-        if doc["figures"]:
-            return doc["figures"][0]["spec"]["rendering_contract"]
+        expected = paper["palette"] if isinstance(paper["palette"], str) else "paper_palette"
+        for fig in doc["figures"]:
+            frozen = fig["spec"]["rendering_contract"]
+            if contract_value("palette.id", frozen) == expected:
+                return frozen
         if "paper_palette" not in cache:
             cache["paper_palette"] = bind_palette(binding(name), paper["palette"])
         return cache["paper_palette"]
@@ -120,3 +123,119 @@ def revise(edit, name):
     if not changed:
         raise ValueError("This theme is already active.")
     return dict(theme=name, changes=changed)
+
+
+def current_palette(doc):
+    """Read the frozen ink, including a custom theme whose local file is gone."""
+    from sciplot_core.rendering_contract import palettes
+
+    paper = doc.get("paper", {})
+    if "palette" in paper:
+        return paper["palette"]
+    if not doc["figures"]:
+        return None
+    contract = doc["figures"][0]["spec"]["rendering_contract"]
+    name = contract_value("palette.id", contract)
+    colors = contract_value("palette.colors", contract)
+    if name in palettes.SWATCHES or name in palettes.LEGACY:
+        if palettes.swatches(name) == colors:
+            return name
+    return colors
+
+
+def _remap(style, old, new):
+    # Match by the archived slot. JSON object keys are sorted on disk and
+    # must not determine which formulation was the control.
+    def color(value):
+        return new[old.index(value.upper()) % len(new)] if value.upper() in old else value
+
+    if style.get("role") != "reference":
+        style["color"] = color(style["color"])
+        if "conditions" in style:
+            style["conditions"] = {k: color(v) for k, v in style["conditions"].items()}
+
+
+def _recolor_panel(fig, policy, name):
+    from sciplot_core.plot_grammar.views import bound_layers
+    from sciplot_core.rendering_contract.palettes import bind_palette
+    from . import figure, view_graph
+    from .paper_style import style_panel
+
+    spec = fig["spec"]
+    before = spec["rendering_contract"]
+    after = bind_palette(before, name)
+    if before == after:
+        return
+    prior = figure.token(fig)
+    size = panel_size(fig)
+    old = [c.upper() for c in contract_value("palette.colors", before)]
+    new = contract_value("palette.colors", after)
+    spec["rendering_contract"] = after
+    samples = fig["sample_contract"]
+    for sid, style in samples.items():
+        if style.get("origin") == "paper.samples" and sid in policy["samples"]:
+            style["color"] = policy["samples"][sid]["color"].lower()
+        elif style.get("origin") == "palette.colors":
+            _remap(style, old, new)
+            style["color"] = style["color"].lower()
+    for layer, src in bound_layers(fig):
+        sid = src.get("sample_id")
+        if sid not in samples or "link" in src or "condition_name" in layer:
+            continue
+        for mark in layer["marks"]:
+            style = view_graph._style(mark["type"], samples[sid], after)
+            style.update(mark.get("color_overrides", {}))
+            mark["style"].update(style)
+    if any("link" in src for src in fig["sources"]):
+        style_panel(fig, policy["samples"], restyle=True)
+    figure.fit(fig)
+    if panel_size(fig) != size or figure.change_kinds(prior, figure.token(fig)) != ["presentation"]:
+        raise ValueError(f"{fig['name']}: changing ink must preserve size and measurements.")
+    fig["revision"] += 1
+
+
+def switch_palette(doc, name, locked):
+    from copy import deepcopy
+    from sciplot_core.rendering_contract.palettes import swatches
+    from .changes import finalize
+
+    if not any(f["name"] not in locked for f in doc["figures"]):
+        raise ValueError("A palette preview needs an unlocked panel.")
+    policy = doc.setdefault("paper", dict(samples={}, units={}))
+    current = current_palette(doc)
+    old = (
+        [c.upper() for c in swatches(current)]
+        if isinstance(current, str)
+        else [c.upper() for c in current]
+    )
+    new = swatches(name)
+    samples = policy["samples"]
+    prior = deepcopy(samples)
+    for style in samples.values():
+        _remap(style, old, new)
+    # Keep the original profile ink for validation of locked linked panels.
+    # Store only differences and tie them to an immutable binding, never to
+    # a mutable panel name. A later switch after unlocking drops the hold.
+    held = policy.pop("frozen_palette_inks", {})
+    policy["palette"] = name
+    for fig in doc["figures"]:
+        if fig["name"] not in locked:
+            _recolor_panel(fig, policy, name)
+            continue
+        frozen = held.get(fig["plot_id"], {}).get("inks", {})
+        inks = {}
+        for src in fig["sources"]:
+            sid = src.get("sample_id")
+            if "link" not in src or sid not in prior:
+                continue
+            style = prior[sid] | frozen.get(sid, {})
+            diff = {
+                k: style[k] for k in ("color", "conditions") if style.get(k) != samples[sid].get(k)
+            }
+            if diff:
+                inks[sid] = diff
+        if inks:
+            policy.setdefault("frozen_palette_inks", {})[fig["plot_id"]] = dict(
+                binding=fig["spec"]["rendering_contract"]["content_hash"], inks=inks
+            )
+    finalize(doc)

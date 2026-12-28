@@ -53,6 +53,7 @@ STATIC = {
             "viewer",
             "switcher",
             "menu",
+            "palette",
             "composer",
         )
     },
@@ -517,16 +518,21 @@ class Handler(BaseHTTPRequestHandler):
             case ["api", "rebuild"]:
                 req = dict(op="rebuild")
             case ["api", "preferences"]:
-                if data.get("action") not in ("reset", "undo"):
-                    raise ValueError("Use reset or undo.")
+                preference = dict(level=data["level"], action=data["action"])
+                if data["action"] == "set" and data["level"] == "personal":
+                    preference["set"] = {"palette": proposals.palette_request(data)["palette"]}
+                elif data["action"] not in ("reset", "undo"):
+                    raise ValueError("Use reset, undo or set a personal palette.")
                 req = dict(
                     op="propose",
                     kind="preference",
                     title="绘图偏好",
                     agent="SciPlot",
                     base_generation=data["base_generation"],
-                    preference=dict(level=data["level"], action=data["action"]),
+                    preference=preference,
                 )
+            case ["api", "palette"]:
+                req = proposals.palette_request(data)
             case ["api", "theme"]:
                 req = dict(
                     op="propose",

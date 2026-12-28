@@ -349,6 +349,8 @@ TOOLS.extend(
                         "accept",
                         "reject",
                         "plate",
+                        "palette",
+                        "rollback",
                     ]
                 ),
                 panel=STRING,
@@ -360,6 +362,8 @@ TOOLS.extend(
                     maxItems=6,
                 ),
                 points_offset=dict(type="integer", minimum=0),
+                palette=STRING,
+                history_id=STRING,
                 vector_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 view_cursor=dict(type="string", pattern=r"^[0-9a-f]{64}:[0-9]+$"),
                 selected_panel=STRING,

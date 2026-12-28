@@ -93,6 +93,8 @@ def bounded(result, op, cursor, *, paper):
         "accept",
         "reject",
         "plate",
+        "palette",
+        "rollback",
         "context",
     ):
         # Never request a second mutation to fetch the rest of a receipt.
@@ -299,6 +301,7 @@ def review_answer(data):
             "drift",
             "samples",
             "grid",
+            "palettes",
             "preflight",
         }
     }
@@ -329,7 +332,11 @@ def review_answer(data):
     # clients still receive the exact selection (including explicit nulls).
     if context := {k: v for k, v in data.get("context", {}).items() if v}:
         body["context"] = context
-    if "grid" in data:
+    # Only an explicit publication profile needs a reminder in compact
+    # text. Full structured data includes the house default and drawer.
+    if body.get("journal") == "house" and "figure_count" in data:
+        body.pop("journal")
+    if data.get("grid") and data.get("figure_count"):
         body["panels"] = [p["name"] for g in data["grid"] for p in g["panels"]]
     if data.get("drift"):
         body["drift"] = [

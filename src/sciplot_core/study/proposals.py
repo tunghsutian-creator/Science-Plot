@@ -566,6 +566,23 @@ def annotations(ctx, name):
     return project.digest([ctx["panel_notes"].get(name), ctx.get("panel_pins", {}).get(name)])
 
 
+def palette_request(data):
+    from sciplot_core.rendering_contract.palettes import swatches
+
+    name = data.get("palette")
+    if not isinstance(name, str) or not data.get("base_generation"):
+        raise ValueError("Choose a built-in palette for the current generation.")
+    swatches(name)
+    return dict(
+        op="propose",
+        kind="palette",
+        palette=name,
+        base_generation=data["base_generation"],
+        title="论文色卡 · " + name,
+        agent="SciPlot",
+    )
+
+
 def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     state, ctx, base, gen = study.snapshot()
     body = req.get("request", req)
@@ -602,6 +619,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     cascade = rebuild[3] if rebuild else {}
     if req["kind"] == "batch":
         steps = batch(study, doc, gen, body, grid, paths, state)
+    elif req["kind"] == "palette":
+        from sciplot_core.current.themes import switch_palette
+
+        switch_palette(doc, palette_request(req)["palette"], state["locked_panels"])
+        validate_grid(grid, doc)
     elif req["kind"] == "rollback":
         doc, row = history.restore(study, req["history_id"], base)
         grid, paths = row["grid"], row["paths"]
@@ -742,7 +764,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
                 key: {n: v for n, v in values.items() if n in previews.panels(doc)}
                 for key, values in row["annotations"].items()
             }
-    if req["kind"] in {"create", "replace", "revise", "batch", "retarget"} and not rebuild:
+    if (
+        req["kind"] in {"create", "replace", "revise", "batch", "retarget", "palette"}
+        and not rebuild
+    ):
         _, _, inputs = dependency_files(
             dict(state, tables=tables), doc, sorted(affected.keys() & previews.panels(doc).keys())
         )

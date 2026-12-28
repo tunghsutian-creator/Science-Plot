@@ -1,4 +1,13 @@
 const english={
+  "论文色卡":"Paper palette",
+  "将当前色卡设为个人默认":"Save this palette as my default",
+  "关闭色卡":"Close palette",
+  "多组分类对比":"Categorical comparisons",
+  "对照组 + 梯度序列":"Control + ordered series",
+  "自定义色卡":"Custom palette",
+  "点选后预览全稿，锁定分图和单独指定的高亮色保持不变。":"Preview the whole paper. Locked panels and explicit highlights stay unchanged.",
+  "请先选择有未锁定分图的课题。":"Open a paper with an unlocked panel first.",
+  "预览撤销上次换色":"Preview undoing the last palette change",
   "快速上手":"Quick Guide",
   "30 秒上手":"30-second guide",
   "知道了，不再自动弹出":"Got it, don’t show again",
@@ -367,4 +376,4 @@ export function failure(data){
   }[code] || 'Unable to complete this action. Try again.'
   return Error([panel,action,message].filter(Boolean).join(' · '),{cause:data})
 }
-export const reviewTitle=row=>row.kind==='preference'&&['preference','绘图偏好'].includes(row.title)?t('绘图偏好'):row.rebuild?t('更新标准表'):row.title
+export const reviewTitle=row=>row.kind==='palette'?t('论文色卡')+' · '+row.title.split(' · ').at(-1):row.kind==='preference'&&['preference','绘图偏好'].includes(row.title)?t('绘图偏好'):row.rebuild?t('更新标准表'):row.title

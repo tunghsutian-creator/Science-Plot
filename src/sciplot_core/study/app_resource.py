@@ -51,6 +51,7 @@ def resource():
             "vector",
             "probe",
             "viewer",
+            "palette",
             "bridge",
         )
     )
@@ -115,6 +116,9 @@ def view(study):
         )
     return dict(
         title=state["title"],
+        palette=state["palette"],
+        palettes=state["palettes"],
+        palette_undo=state["palette_undo"],
         soft_warnings=state["soft_warnings"],
         project_file=state["project_file"],
         context=state["context"],
@@ -209,6 +213,25 @@ def action(study, worker, args):
         return dict(src=image(raw, 720))
     if op == "plate":
         return composer.save(study, args)
+    if op == "palette":
+        return proposals.propose(study, proposals.palette_request(args), worker)
+    if op == "rollback":
+        from . import history
+
+        with study.locked():
+            rows = history.summary(study)
+        if (
+            not expected
+            or not rows
+            or not rows[0].get("palette")
+            or rows[0]["id"] != args.get("history_id")
+        ):
+            raise ValueError("Choose the last accepted palette change.")
+        return operate(
+            study,
+            dict(op="rollback", history_id=args["history_id"], base_generation=expected),
+            renderer=worker,
+        )
     if op == "context":
         return study.focus(dict(args, op=op))
     return operate(study, dict(args, op=op), renderer=worker)

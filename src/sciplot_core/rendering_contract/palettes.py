@@ -103,4 +103,11 @@ def bind_palette(binding, value):
         profile["marker.sequence"] = (
             "circle square diamond triangle cross plus triangledown star hexagon".split()
         )
-    return freeze_properties(require_binding(binding), name, profile)
+    data = require_binding(binding)
+    # Remove only the redundant channels supplied by a previous series
+    # palette. A switch back to an original palette restores its own cues.
+    if data["properties"]["palette.id"] in PATTERNS and name not in PATTERNS:
+        base = load_contract()["properties"]
+        for key in ("line.style_sequence", "marker.sequence"):
+            profile[key] = base[key]
+    return freeze_properties(data, name, profile)

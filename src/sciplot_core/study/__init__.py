@@ -134,6 +134,8 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         from .rebuild import signature
 
         from . import preferences, sections, source_data
+        from sciplot_core.current.themes import current_palette
+        from sciplot_core.rendering_contract import palettes
 
         numbering = source_data.reply_numbers(state["grid"])
         for group, code in sections.numbered(grid, rebuttal=True):
@@ -153,6 +155,9 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             else journal_profile(result["journal"])["single_mm"],
             rebuild_key=key,
             history=recent,
+            palettes=palettes.catalog(),
+            palette=current_palette(doc),
+            palette_undo=recent[0]["id"] if recent and recent[0].get("palette") else None,
             theme=doc.get("paper", {}).get("theme", "default"),
             styles=available(doc.get("paper", {}).get("theme", "default")),
             initial_plate=composer.initial(doc),
