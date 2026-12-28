@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 43
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 48
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -86,6 +86,16 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     )
     assert final["facts"]["relaxation_points"] == 797 and final["facts"]["verified_subscript"]
     assert {"tail_detected", "cutoff_checked", "svg_audited"} <= set(final["events"])
+    assert rows["raw_utf16_multiblock_rheometer"]["facts"]["headers"] == [26, 34, 42, 50]
+    assert rows["six_curve_ordered_palette_compact_legend"]["facts"]["series"] == 6
+    assert rows["group_meeting_png_and_onboarding"]["facts"]["dpi"] == 300
+    meeting = rows["consolidate_three_group_meetings_to_paper"]
+    assert meeting["facts"]["verified_cards"] == 3 and meeting["facts"]["data_drift"] == 0
+    assert meeting["audited_panels"] == 5 and "inventory_verified" in meeting["events"]
+    assert rows["workbench_palette_switch_roundtrip"]["facts"]["inherited_changed"] == 3
+    assert result["token_and_latency_budget"]["legacy_43_payload_tokens"] == sum(
+        r["payload_tokens"] for r in result["tasks"][:43]
+    )
     assert not any(tmp_path.iterdir())
 
 
@@ -215,12 +225,12 @@ def test_live_gate_requires_complete_cohort_and_one_clean_records_submission():
         )
         for k in agent_bench.TASKS
     ]
-    result = dict(completion_rate=42 / 43, first_pass_rate=40 / 43)
+    result = dict(completion_rate=47 / 48, first_pass_rate=45 / 48)
     gate = agent_bench.live_gate
     assert gate(rows, result)
     assert not gate(rows[:-1], result)
-    assert not gate(rows, dict(result, first_pass_rate=39 / 43)) and not gate(
-        rows, dict(result, completion_rate=41 / 43)
+    assert not gate(rows, dict(result, first_pass_rate=44 / 48)) and not gate(
+        rows, dict(result, completion_rate=46 / 48)
     )
     for change in (
         dict(turns=2),
@@ -229,7 +239,13 @@ def test_live_gate_requires_complete_cohort_and_one_clean_records_submission():
         dict(tool_errors=["invalid"]),
         dict(unexpected_drift=["x"]),
     ):
-        assert not gate([*rows[:-1], dict(rows[-1], **change)], result)
+        altered = [
+            dict(r, **change) if r["case"] == agent_bench.rheometer.CASE else r for r in rows
+        ]
+        assert not gate(altered, result)
+    assert not gate(
+        [*rows[:-2], dict(rows[-2], unexpected_drift=["measurement"]), rows[-1]], result
+    )
 
 
 def test_synthetic_records_retain_source_crossings_and_status(tmp_path):
@@ -267,3 +283,15 @@ def test_synthetic_records_retain_source_crossings_and_status(tmp_path):
         else:
             assert float(source[-1][1]) > 0 and not any(r[3] for r in rows)
     assert lab.inputs(tmp_path) == manifest
+
+
+def test_v5_requires_whole_cohort():
+    assert len(agent_bench.TASKS) == 48
+    assert list(agent_bench.TASKS)[42] == agent_bench.rheometer.CASE
+    assert list(agent_bench.TASKS)[-5:] == [
+        "raw_utf16_multiblock_rheometer",
+        "six_curve_ordered_palette_compact_legend",
+        "group_meeting_png_and_onboarding",
+        "consolidate_three_group_meetings_to_paper",
+        "workbench_palette_switch_roundtrip",
+    ]

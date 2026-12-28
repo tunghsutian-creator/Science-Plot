@@ -16,6 +16,7 @@ from threading import Timer
 
 ALLOWED = {
     "study_brief",
+    "study_discover",
     "table_inspect",
     "raw_inspect",
     "panel_inspect",
@@ -35,14 +36,28 @@ ALLOWED = {
 CARD_FIELDS = {"action", "paper", "panel", "target", "view_cursor"}
 
 
-def advertised(reply):
+PALETTE_FIELDS = {"action", "paper", "palette", "base_generation"}
+
+
+def advertised(reply, *, palette=False, discover=False):
     result = deepcopy(reply)
     specs = result["result"]["tools"]
     specs[:] = [t for t in specs if t["name"] in {"sciplot_" + k for k in ALLOWED}]
+    if not discover:
+        specs[:] = [spec for spec in specs if spec["name"] != "sciplot_study_discover"]
     for spec in specs:
         spec.pop("_meta", None)
         props = spec["inputSchema"]["properties"]
-        if spec["name"] == "sciplot_app":
+        if spec["name"] == "sciplot_app" and palette:
+            spec["inputSchema"]["properties"] = {
+                k: v for k, v in props.items() if k in PALETTE_FIELDS
+            }
+            props["action"]["enum"] = ["palette"]
+            spec["inputSchema"]["required"] = ["action", "palette", "base_generation"]
+            spec["description"] = (
+                "Propose a built-in paper palette for review with the current generation. Does not accept."
+            )
+        elif spec["name"] == "sciplot_app":
             spec["inputSchema"]["properties"] = {k: v for k, v in props.items() if k in CARD_FIELDS}
             props["action"]["enum"] = ["derivation"]
             spec["inputSchema"]["required"] = ["action", "panel", "target"]
@@ -53,13 +68,24 @@ def advertised(reply):
     return result
 
 
-def guard(name, args, root):
+def guard(name, args, root, *, palette=False, discovery_root=None):
     if name not in {"sciplot_" + k for k in ALLOWED} or not isinstance(args, dict):
         raise ValueError("Use the scoped SciPlot tools.")
     if args.get("paper", str(root)) != str(root):
         raise ValueError("Use the current synthetic study only.")
+    if name == "sciplot_study_discover" and (
+        discovery_root is None
+        or args.get("roots") != [str(discovery_root)]
+        or args.get("include_recent") is not False
+    ):
+        raise ValueError(
+            "Only the supplied synthetic directory, with include_recent=false, may be inventoried."
+        )
     if name == "sciplot_app":
-        if args.get("action") != "derivation" or args.keys() - CARD_FIELDS:
+        if palette:
+            if args.get("action") != "palette" or args.keys() - PALETTE_FIELDS:
+                raise ValueError("Only a palette proposal is permitted.")
+        elif args.get("action") != "derivation" or args.keys() - CARD_FIELDS:
             raise ValueError("Reviewer only. The agent may only read derivation cards.")
         args["paper"] = str(root)
     if name == "sciplot_study_milestone" and args.get("action") not in ("list", "inspect"):

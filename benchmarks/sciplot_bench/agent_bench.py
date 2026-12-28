@@ -21,7 +21,7 @@ from sciplot_core.rendering_contract import journals
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.study import Study, handle, mcp, proposals, invariance
 
-from . import atlas_data, atlas_checks, fixture_requests, rheometer
+from . import atlas_data, atlas_checks, fixture_requests, rheometer, meeting_inputs, meeting_checks
 from . import agent_lifecycle, mcp_proxy, agent_extended, spatial_cases, spatial_inputs
 from .agent_cases import (
     BASE_CASES,
@@ -131,6 +131,8 @@ class Trial:
         )
 
     def observe(self, tool, data):
+        if self.case in meeting_inputs.PROMPTS:
+            meeting_checks.observe(self, tool, data)
         if tool == "manuscript_ledger" and data["baseline_sample"] == "Control":
             self.events.add("ledger_read")
             if (
@@ -178,7 +180,8 @@ class Trial:
     def inspect_candidate(self, study, entry):
         """A valid layout alone cannot establish that the requested edit was made."""
         if (
-            self.case != rheometer.CASE
+            self.case not in meeting_inputs.PROMPTS
+            and self.case != rheometer.CASE
             and self.case not in atlas_data.PROMPTS
             and self.case not in SPATIAL_CASES
             and self.case not in EXTENDED
@@ -190,6 +193,8 @@ class Trial:
         folder = proposals.proposal_dir(study, entry["proposal_id"])
         doc, generation = project.read(folder / "candidate.sciplot")
         assert generation == entry["generation"]
+        if self.case in meeting_inputs.PROMPTS:
+            return meeting_checks.inspect(self, doc, entry)
         if self.case == rheometer.CASE:
             try:
                 rheometer.check_grid(entry["grid"])
@@ -330,12 +335,24 @@ class Trial:
             self.events.add("offline")
 
     def scope(self, tool, args):
+        allowed = set()
+        if self.case == "clone_cross_study":
+            allowed.add("Historical")
+        if (
+            self.case == meeting_inputs.IMPORT
+            and tool == "study_propose"
+            and "inventory_verified" in self.events
+        ):
+            allowed.update(
+                str(self.root.parent / "Meetings" / name) for name in meeting_inputs.MEETINGS
+            )
+
         def check_source(item):
             if isinstance(item, dict):
                 if "source_paper" in item and (
-                    self.case != "clone_cross_study" or item["source_paper"] != "Historical"
+                    not isinstance(item["source_paper"], str) or item["source_paper"] not in allowed
                 ):
-                    raise ValueError("Only the synthetic Historical recipe may be read.")
+                    raise ValueError("Only authorized synthetic sources may be read.")
                 for value in item.values():
                     check_source(value)
             elif isinstance(item, list):
@@ -343,6 +360,8 @@ class Trial:
                     check_source(value)
 
         check_source(args)
+        if tool == "app" and args.get("action") == "palette" and self.pending:
+            raise ValueError("Wait for the current review.")
         if tool == "study_rebuild" and (
             self.case != "review" or handle(self.root, dict(op="brief"))["drift"]
         ):
@@ -367,7 +386,21 @@ class Trial:
                 expected = "retarget" if "batch" in self.events else "batch"
             if self.case == rheometer.CASE:
                 expected = "batch"
-            if args.get("kind") != expected:
+            if self.case == meeting_inputs.IMPORT:
+                steps = args.get("steps")
+                if "inventory_verified" not in self.events or not (
+                    args.get("kind") == "import"
+                    or (
+                        args.get("kind") == "batch"
+                        and isinstance(steps, list)
+                        and steps
+                        and isinstance(steps[0], dict)
+                        and steps[0].get("kind") == "import"
+                    )
+                ):
+                    raise ValueError("Inventory first, then use one import or an import-led batch.")
+                expected = args["kind"]
+            if self.case == meeting_inputs.PALETTE or args.get("kind") != expected:
                 raise ValueError("This proposal kind is outside the task.")
         if tool == "domain_save" and (
             self.case != "custom_domain_offline" or "offline" in self.events
@@ -380,7 +413,15 @@ class Trial:
         method = message["method"]
         if method in {"initialize", "ping", "notifications/initialized", "tools/list"}:
             reply = send(message)
-            return mcp_proxy.advertised(reply) if method == "tools/list" else reply
+            return (
+                mcp_proxy.advertised(
+                    reply,
+                    palette=self.case == meeting_inputs.PALETTE,
+                    discover=self.case == meeting_inputs.IMPORT,
+                )
+                if method == "tools/list"
+                else reply
+            )
         if method != "tools/call" or "id" not in message:
             raise ValueError("Use a scoped MCP tools/call request.")
         params = message["params"]
@@ -388,11 +429,21 @@ class Trial:
         message = deepcopy(message)
         tool = params["name"].removeprefix("sciplot_")
         args = message["params"].setdefault("arguments", {})
-        if tool == "study_propose":
+        palette = tool == "app" and args.get("action") == "palette"
+        submission = tool == "study_propose" or palette
+        if submission:
             self.row["attempts"].append(False)
         self.row["tools"].append(params["name"])
         try:
-            mcp_proxy.guard(params["name"], args, self.root)
+            mcp_proxy.guard(
+                params["name"],
+                args,
+                self.root,
+                palette=self.case == meeting_inputs.PALETTE,
+                discovery_root=(self.root.parent / "Meetings")
+                if self.case == meeting_inputs.IMPORT
+                else None,
+            )
             self.scope(tool, args)
             if self.live and self.rejected:
                 raise ValueError("Review rejected. End this turn and wait for feedback.")
@@ -416,7 +467,7 @@ class Trial:
                     message=result.get("structuredContent", result).get("message", "Tool failed."),
                 )
             )
-            if tool == "study_propose" and not self.rejected:
+            if submission and not self.rejected:
                 self.feedback = self.row["tool_errors"][-1]["message"]
             return reply
         data = result["structuredContent"]
@@ -436,12 +487,13 @@ class Trial:
                     self.events.add("both_resolved")
         if self.case in EXTENDED:
             agent_extended.observe(self, tool, result)
-        if tool == "study_propose":
+        if submission:
+            kind = "palette" if palette else args["kind"]
             self.feedback = None
             if self.live:
-                self.review_submission(args["kind"], data)
+                self.review_submission(kind, data)
             else:
-                self.review(args["kind"], data)
+                self.review(kind, data)
         return reply
 
     def guard_state(self, pending=None):
@@ -501,6 +553,8 @@ class Trial:
         assert not self.row["local"] or self.row["verified_reports"]
         assert self.row["attempts"] and self.row["attempts"][-1]
         verify(self.case, self.root, self.before, self.events)
+        if self.case in meeting_inputs.PROMPTS:
+            meeting_checks.artifacts(self)
         if self.case in LIFECYCLE:
             agent_lifecycle.artifacts(self)
         if self.case in SPATIAL_CASES:
@@ -671,6 +725,8 @@ def reference(prompt, call):
         if case in {"batch_pin_queue", spatial_inputs.SPATIAL}
         else call("study_brief")
     )
+    if case in meeting_inputs.PROMPTS:
+        return meeting_checks.reference(case, brief, call)
     if case == rheometer.CASE:
         return rheometer.reference(call)
     if case in atlas_data.PROMPTS:
@@ -807,7 +863,7 @@ def live_case(agent, case):
 
 
 def live_gate(rows, result):
-    if len(rows) != 43 or {r["case"] for r in rows} != set(TASKS):
+    if len(rows) != 48 or {r["case"] for r in rows} != set(TASKS):
         return False
     rheology = next(r for r in rows if r["case"] == rheometer.CASE)
     return (
@@ -884,11 +940,15 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     result["token_and_latency_budget"]["legacy_42_payload_tokens"] = sum(
         row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:42]
     )
+    result["token_and_latency_budget"]["legacy_43_payload_tokens"] = sum(
+        row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:43]
+    )
+    result["benchmark_version"] = 5
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = live_gate(rows, result)
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 43
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 48
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (
@@ -898,7 +958,7 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
             and result["token_and_latency_budget"]["legacy_25_payload_tokens"] <= 65_000
             and result["token_and_latency_budget"]["legacy_30_payload_tokens"] <= 70_000
             and result["token_and_latency_budget"]["legacy_42_payload_tokens"] <= 86_000
-            and sum(costs.values()) <= 86_000
+            and result["token_and_latency_budget"]["legacy_43_payload_tokens"] <= 86_000
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result

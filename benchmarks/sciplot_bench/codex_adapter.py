@@ -26,7 +26,17 @@ def instructions(root, skill):
     for category in ("raw", "prepared", "scripts"):
         for p in sorted((root / category).glob("*")):
             if p.is_file() and p.suffix in {".csv", ".json", ".py"}:
-                docs.append(str(p.relative_to(root)) + "\n" + p.read_text())
+                try:
+                    text = p.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    text = ""
+                docs.append(
+                    str(p.relative_to(root))
+                    + "\n"
+                    + (text if text and "\0" not in text else "[binary attachment]")
+                )
+    if (root.parent / "Meetings").is_dir():
+        docs.append("本次另附的组会目录为 " + str(root.parent / "Meetings"))
     return "\n\n".join([PROTOCOL, *docs])
 
 

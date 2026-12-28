@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 12.1.0</h1>
+<h1 align="center">SciPlot 13.0.0</h1>
 
 <p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF, traceable Source Data and a statistical reporting summary.</p>
 
@@ -130,13 +130,21 @@ Layered SVG keeps scientific labels in editable text runs. Plate panels are tran
 - **Print and placement.** Calibrate the on-screen ruler once, then inspect the 1:1 print view. In Illustrator, place `figures/<panel>.svg` or its PDF as a link. Acceptance refreshes both files. Save manual edits separately before restoring a managed output.
 - **Peer review.** Seal the accepted submission with `sciplot_study_milestone` and a unique ID. Query `sciplot_manuscript_ledger` with `since_milestone="R0"` and a control sample to compare numbering and values. Place response panels in a `rebuttal` group. The workbench exports them, their workbook and optional side-by-side comparisons to `exports/rebuttal/`. They stay out of the submission workbook.
 
+## Bring meeting figures into one paper
+
+Inspect instrument originals with `sciplot_raw_inspect` to locate table headers, units and data ranges before preparing plot tables. On first review, follow the workbench link or run `sciplot serve <directory>`. Compare the proposal against the current paper, then accept to update PDF, layered SVG and white 300 dpi PNG copies in `figures/`.
+
+Use `sciplot_study_discover` with absolute `roots` and `include_recent=false` to inventory only the meeting folders you select. In the target study, submit one [import proposal](skill/references/study-workflow.md) with a panel rename map and a sample ID map per source. Confirm ambiguous identities with the author. Choose an ordered paper palette, set `harmonize_style` and `retarget_widths`, and review the resulting journal widths. A batch can add grid and compose steps in the same review.
+
+The accepted observations stay frozen. Inspect any `frozen_only` entries for missing original tables. Check specimen cards, the manuscript ledger and the exported workbook before submission. The color drawer previews a new paper palette and preserves explicit layer highlights.
+
 ## Check what each number means
 
-SciPlot 12.1.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
+SciPlot 13.0.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of VisualTheme v4. Check your target journal’s current instructions before submission.
 
 - **Check long tables by sample.** Pass `x` and `y` to `sciplot_table_inspect` to try a column pair. Repeated Sample IDs are grouped automatically. Use `group_by` for a different identifier. A constant run can be a genuine plateau. Compare it with the raw trace before making any change in an [external script](skill/references/preprocessing-recipes.md).
 - **Confirm acceptance before delivery.** If `has_accepted_figures` is false, review the pending proposal in the workbench. An accepted study can still have newer proposals waiting. Export uses the accepted figures and reports upstream changes and outstanding statistical reviews separately.
-- **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. The [22 supported preferences](skill/references/study-workflow.md) cover curves, markers, statistics, axes, legends, insets and publication defaults. Personal, paper, domain and rule settings apply in that order. Explicit panel settings win and saved panels retain their resolved values offline. A preference proposal takes effect after acceptance in the local workbench.
+- **Reuse a reviewed panel.** Read `sciplot_panel_recipe` and supply new bindings with `clone_from`. The [23 supported preferences](skill/references/study-workflow.md) cover curves, markers, statistics, axes, legends, insets and publication defaults. Personal, paper, domain and rule settings apply in that order. Explicit panel settings win and saved panels retain their resolved values offline. A preference proposal takes effect after acceptance in the local workbench.
 - **Trace a result.** Keep raw files and the external script that produced the summary. Register them with `sciplot_study_register`. A matching `prepared/<stem>.derivation.json` lets SciPlot verify hashes, specimen IDs, means and SD or SEM against the plotted values. Click a bar in the lightbox to see the underlying evidence. A stale chain blocks submission. The checks do not establish the scientific validity of the method.
 - **Review a revision.** A Pin identifies the SVG target and position. Inspect the `adjust` invariance report and highlighted areas before accepting a change. Use the read-only `sciplot_manuscript_ledger` with a control sample or a previous generation to check renamed figures, sample labels, units, intervals and updated values. Your AI client can compare those facts with the manuscript. Finish complex layouts in Illustrator.
 
@@ -151,10 +159,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## Quick start
 
-**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-12.1.0-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
+**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-13.0.0-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-12.1.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-13.0.0-macos-arm64.zip"
 ```
 
 **2 · Connect your AI client.** Replace `codex` with `claude-code`, `cursor`, `claude` (Claude Desktop) or `antigravity` as needed.
@@ -179,7 +187,7 @@ Review the proposal in an MCP Apps client or open the latest study with `$HOME/.
 
 - The Mac archive bundles Python, Qt and Veusz. For a local build, see [Mac build and checks](checks/README.md). The archive is not notarized by Apple. Pass an independently verified SHA-256 as the installer’s second argument.
 - Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Check for `ready` with `sciplot doctor --json`. Preview client changes with `sciplot connect --print`.
-- **Project compatibility.** SciPlot 12 opens v4 projects from 8.0.0, 8.1.0, 9.0.0, 10.0.0 and 11.0.0 directly. Keep the original files and software for earlier formats and recreate those studies from source tables. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
+- **Project compatibility.** SciPlot 13 opens v4 projects from 8.0.0, 8.1.0, 9.0.0, 10.0.0, 11.0.0, 12.0.0 and 12.1.0 directly. Keep the original files and software for earlier formats and recreate those studies from source tables. The installer preserves earlier versions and local preprocessing scripts and stops on a different build of the same version.
 - Download Source Data independently from the workbench menu.
 - Choose **Export and more → Language** for English, Chinese or the system language. New studies export to `exports/submission/`. Existing studies retain their configured destinations.
 

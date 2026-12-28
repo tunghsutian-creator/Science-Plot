@@ -188,7 +188,7 @@ def test_auto_cli_mcp_browser_and_upgrade(tmp_path, isolated, monkeypatch):
     handle(a, dict(op="open_workbench"))
     assert len(opened) == 3 and cli("--status")["pid"] == saved["pid"]
     with monkeypatch.context() as upgrade:
-        upgrade.setattr(isolated, "__version__", "13.0.0")
+        upgrade.setattr(isolated, "__version__", f"{int(__version__.split('.')[0]) + 1}.0.0")
         replacement = isolated.ensure_running(a)
         assert replacement["pid"] != saved["pid"] and replacement["started"]
     assert cli("--status")["pid"] == replacement["pid"]

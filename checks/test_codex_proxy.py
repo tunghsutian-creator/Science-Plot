@@ -140,3 +140,38 @@ def test_relay_on_macos_is_independent_of_evaluator_dyld(tmp_path, monkeypatch):
             check=True,
             env={k: v for k, v in os.environ.items() if not k.startswith("DYLD_")},
         )
+
+
+def test_discovery_and_palette_do_not_grant_general_study_access(tmp_path):
+    root = tmp_path / "Study"
+    import_trial = bench.Trial(root, None, "consolidate_three_group_meetings_to_paper")
+    other = bench.Trial(root, None, "axes")
+    picker = bench.Trial(root, None, "workbench_palette_switch_roundtrip")
+    for trial, call in [
+        (import_trial, rpc("study_discover", roots=[str(tmp_path / "Meetings")])),
+        (
+            import_trial,
+            rpc("study_discover", roots=[str(tmp_path / "Elsewhere")], include_recent=False),
+        ),
+        (
+            import_trial,
+            rpc(
+                "study_propose",
+                kind="import",
+                imports=[{"source_paper": str(tmp_path / "Meetings" / "..")}],
+            ),
+        ),
+        (other, rpc("study_discover", roots=[str(tmp_path / "Meetings")], include_recent=False)),
+        (other, rpc("app", action="palette", base_generation="x", palette="npg")),
+        (picker, rpc("app", action="palette", lock="Fig1a", palette="npg")),
+        (picker, rpc("app", action="accept", proposal_id="x")),
+    ]:
+        assert "error" in trial.dispatch(call, lambda m: pytest.fail("out of scope"))
+
+
+def test_host_omits_nontext_originals(tmp_path):
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "AGENTS.md").write_text("Isolated study")
+    (tmp_path / "raw/scan.csv").write_bytes("NO_INLINE_DATA".encode("utf-16"))
+    text = codex_adapter.instructions(tmp_path, Path("skill").resolve())
+    assert "raw/scan.csv" in text and "NO_INLINE_DATA" not in text and "\x00" not in text

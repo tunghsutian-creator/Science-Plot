@@ -1,4 +1,4 @@
-# SciPlot 12.1.0 工程架构
+# SciPlot 13.0.0 工程架构
 
 ## 一条日常路径
 
@@ -26,7 +26,7 @@
 
 ### 工程版本与确定性回放
 
-`current/project.py` 延续 8.0.0、8.1.0、9.0.0、10.0.0 和 11.0.0 的 v4 容器头和第 4 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
+`current/project.py` 延续 8.0.0、8.1.0、9.0.0、10.0.0、11.0.0、12.0.0 和 12.1.0 的 v4 容器头和第 4 版 FigureSpec，检查大小、内容和摘要。遇到旧封装时停止读取，保留原文件，提示以当前版本重建。工程中的绘图契约必须通过当前校验。活动样式契约有各自的版本号。拟合分峰由 `series_role="fit_component"` 明确指定。
 
 `current/panel.py` 处理固定尺寸和自动选宽。拼版的跨行规则见下文。
 
@@ -42,7 +42,7 @@
 - 在 Pin 模式下，指针移动不足 5 个屏幕像素记为点，达到 5 像素则框选。前端按整图归一化坐标保存框和中心，记录与框相交的至多 16 个不同目标。完整包含时附带父视图相对位置。可反算的笛卡尔净绘图区至少覆盖框面积的一半时，按线性或对数标度及轴向反算交集，升序输出数据界限。断轴仅在整框位于同一连续段时提供此项，瀑布图省略。拖动只添加批注。
 - `study/regions.py` 校验空间字段。`study/inspection.py` 按最新画布尺寸返回毫米框和框内目标的浅层配置。队列和分图详情共用此投影。调整时 `add_view` 可直接引用冻结父视图做局部放大，沿用原绑定。
 - adjust、replace、revise 提案按 ID 冻结每条意见摘要。resolve_pins 可限制归档的 Pin，省略时包含所有发生变更的分图上已审阅的 Pin，空列表保留全部。采纳在同一事务内归档摘要仍匹配的意见和备注。独立提案续期保留原范围，自动重建和偏好提案不清空 Pin。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
-- `study/preferences.py` 处理 22 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
+- `study/preferences.py` 处理 23 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
 - `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 
@@ -221,7 +221,7 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 ## 代理评测与故障回执
 
-`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。30 道离线 reference 任务校验接口、落盘结果与载荷预算。负对照须由真实校验器拒收错误表且不落提案，其他失败调用单独记录。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、外部工具和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
+`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。48 道离线 reference 任务校验接口、落盘结果与载荷预算。负对照须由真实校验器拒收错误表且不落提案，其他失败调用单独记录。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、外部工具和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
 
 评测器核对待审身份、工程代次、锁、原生回执和题意。依赖前次采纳的步骤在同一轮中分别审阅。驳回意见随下一轮传回。工具参数与完整结果按 o200k_base 计数，独立保存宿主用量。原始 JSONL 和宿主日志含临时路径，只在隔离目录复核。公开的[真机记录](../benchmarks/sciplot_bench/live_codex_report.json)保留逐题结果与轨迹摘要。
 
@@ -259,3 +259,12 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 - 中间节点按十进制记录值检查 `abs(in - out) <= max(1e-6, 1e-4 * in)`。只有明确声明 `allow_unbalanced_nodes=true` 才允许缺口。两侧端口保持实测流量，柱高由较大一侧确定。node_labels 默认为 value，percent 以该阶段总量为分母，计入跨阶段直通流。所有阶段共用同一毫米比例，列内用加权重心排序，交叉较少。流带边界为水平出入的三次贝塞尔曲线，fill_opacity 默认 0.38，上限 0.42。
 - `rule_id="parallel_coordinates"` 绑定宽表，每行一个样品，sample_id 默认为首列。可用 source、已登记的 table 或 `records={"table":"design","sample_id":"Sample"}`。按顺序给出 4 至 12 个 axes，例如 `{"column":2,"name":"Time","unit":"s","limits":[1,100],"scale":"log","direction":"descending"}`。名称和单位缺省时读表头，默认自动范围、线性递增，显式范围需包含全部观测。各轴的线、刻度、两行标题和剖面使用同一物理映射。
 - 平行坐标默认逐样品离散着色。指定 color_by 和 field_palette 时按实测目标列及独立色条连续着色。highlight_samples 指定高亮样品，其他剖面退为浅灰细线。记录表在工程中保留原列索引、行号和分类词典，工作簿按原顺序完整导出，指标轴和派生颜色不重复记账。两种图的原生文字均接受 720 dpi 字框检查，SVG 使用独立视图标识，不提供虚构的笛卡尔反算。按需向 `sciplot_rules_catalog` 传入 archetype 可读取上述图及前三个战役其他画法的短模板。
+
+## 从组会课题到论文
+
+- `study/daemon.py` 用本机目录租约、实例凭据和回环地址管理单例。遇低版本实例由新客户端接替，重复请求仅切换焦点。首提引导分开记录可用地址与实际打开结果。`SCIPLOT_NO_DAEMON=1` 和 `SCIPLOT_NO_BROWSER=1` 分别禁用后台唤醒和自动开页。
+- `study/raw_inspect.py` 在 raw/ 只读检查编码、区块、行号与单位。数据整理和计算留给外部脚本。采纳时工作进程将已核验的 PDF 栅格化到 300 dpi 白底 RGB，随 PDF、SVG 同一事务发布。同步时只补缺，保护外部修改。
+- `study/consolidate.py` 分层打开目录并拒绝软链接。发现最多查 16 个根、向下三层，可排除 recent。迁移只读已采纳的 Study 与 Paper.sciplot，从选中分图追溯原件、处理脚本与试样旁证。数据表缺失时保留冻结观测并记录 frozen_only，摘要冲突会阻止采纳。
+- `study/import_panels.py` 校验同图身份唯一性，改写样品绑定、来源、试样与统计旁证并重验。按目标样式生成色形契约，栏宽沿用 retarget。采纳前复核源代次、磁盘输入和候选附件，再把批次目录、登记和图稿一次发布。import 可独立提审，或在 batch 首步使用，后接 grid 与 compose。
+- 色卡变更由 `current/themes.py` 计算继承色并保留显式覆盖。图例行距由原生字形墨迹决定，自动分栏实测 720 dpi 净距。历史 v4 样式文件与项目头保持不变。
+- Agent-Bench v5 在原 43 题后增加多段仪器文件、六曲线紧凑图例、首次组会、三课题合拢和整稿换色。评测代理只按任务开放隔离目录的盘点和色卡提案，受测客户端没有采纳权。验收另核对源字节、试样卡、账本、图稿与导出物。
