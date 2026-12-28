@@ -1040,7 +1040,7 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         f = figures[name]
         evidence = info["receipt"]
         if (
-            evidence["ir_hash"] != figure.compile_plot(f)["ir_hash"]
+            not previews.matches_ir(f, evidence["ir_hash"])
             or evidence["publication_qa"] != "passed"
             or evidence["scientific_audit"] != "passed"
         ):
@@ -1062,6 +1062,7 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         else:
             raise project.Conflict("请重新预览包含 SVG 的提案。")
         state.setdefault("renders", {})[name] = evidence
+    lifecycle.stage_prints(study, state, base, doc, files, renderer)
     previous = None
     if "submission_hash" in obj:
         from .exports import cascade
@@ -1172,6 +1173,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                     state.setdefault("renders", {})[name] = info["receipt"]
                 else:
                     state.get("renders", {}).pop(name, None)
+            lifecycle.publish_prints(study, state, doc, files)
             remaining = previews.panels(doc)
             for name in () if "rebuild" in obj else obj["panels"]:
                 if name in obj.get("renames", {}):
@@ -1202,7 +1204,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                     ctx["selected_group"] = group["id"]
                     files[study.context] = ctx
             files[study.state] = state
-            files.update(dict.fromkeys(gc.orphans(study, state, doc)))
+            files.update(gc.cleanup(study, state, doc))
         elif reason:
             ctx["last_feedback"] = reason
             existing = {n for group in state["grid"] for n in group["panels"]}

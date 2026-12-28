@@ -20,27 +20,39 @@ _receipt_lock = RLock()
 SEAL_PREFIX = b"\n<!--sciplot:"
 
 
+_verified = set()
+
+
+def remember_ir(key):
+    with _receipt_lock:
+        if len(_verified) >= 512:
+            _verified.clear()
+        _verified.add(key)
+
+
+def matches_ir(fig, ir_hash):
+    """Reuse only a local compilation of this exact frozen figure, never a disk claim."""
+    key = project.digest(fig), ir_hash
+    with _receipt_lock:
+        if key in _verified:
+            return True
+    if figure.compile_plot(fig)["ir_hash"] != ir_hash:
+        return False
+    remember_ir(key)
+    return True
+
+
 def check_receipt(fig, receipt):
     """Verify the current binding against the accepted snapshot and PDF."""
     validate_saved_units(fig)
-    identity = project.digest(fig)
-    key = identity, receipt["ir_hash"]
     if "binding" in receipt:
-        valid = receipt["binding"] == project.digest([*key, receipt["pdf_sha256"]])
-    elif key in _verified:
-        return
+        valid = receipt["binding"] == project.digest(
+            [project.digest(fig), receipt["ir_hash"], receipt["pdf_sha256"]]
+        )
     else:
-        valid = figure.compile_plot(fig)["ir_hash"] == key[1]
-        if valid:
-            with _receipt_lock:
-                if len(_verified) >= 512:
-                    _verified.clear()
-                _verified.add(key)
+        valid = matches_ir(fig, receipt["ir_hash"])
     if not valid:
         raise project.Conflict(f"{fig['name']} 的渲染记录与工程不一致，请同步分图。")
-
-
-_verified = set()
 
 
 def sha(data):
@@ -60,6 +72,26 @@ def pdf_path(study, doc, fig):
 
 def svg_path(study, doc, fig) -> Path:
     return study.path("figures/" + _panel_slug(fig, doc) + ".svg", "figures", exists=False)
+
+
+def png_path(study, doc, fig) -> Path:
+    return study.path("figures/" + _panel_slug(fig, doc) + ".png", "figures", exists=False)
+
+
+def print_png(worker, pdf, fig):
+    """Render the approved PDF at print resolution. The viewer cache stays at 10 px/mm."""
+    width, height = map(float, panel_size(fig).split("x"))
+    return worker.pdf_png_300(pdf, width, height)
+
+
+def print_digest(path, records, *, restore=False):
+    if not path.exists():
+        return None
+    digest = sha(path.read_bytes())
+    record = records.get(path.name)
+    if not record or (not restore and digest != record["sha256"]):
+        raise project.Conflict(f"PNG already exists or changed: {path.name}. Save your copy first.")
+    return digest
 
 
 def link_bytes(path, receipt):
@@ -106,6 +138,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
             check_receipt(fig, entry)
             if hit := cached(study, renderer, doc, fig, entry):
                 return hit
+    identity = project.digest(fig)
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, media, print_review
 
@@ -141,7 +174,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
     evidence = dict(
         soft_warnings=advice,
         ir_hash=ir["ir_hash"],
-        binding=project.digest([project.digest(fig), ir["ir_hash"], digest]),
+        binding=project.digest([identity, ir["ir_hash"], digest]),
         pdf_sha256=digest,
         png_sha256=sha(image),
         scientific_audit="passed",
@@ -152,15 +185,16 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
         evidence["tiff_300_sha256"] = receipt["tiff_300_sha256"]
     if vector:
         evidence["svg_sha256"] = receipt["svg_sha256"]
+    remember_ir((identity, ir["ir_hash"]))
     return raw, image, evidence
 
 
 def sync(study, renderer, *, restore=False, expected=None):
     from . import gc
 
-    result = ensure(study, renderer, restore=restore, expected=expected)
+    result = ensure(study, renderer, restore=restore, expected=expected, meeting=True)
     with study.locked():
-        files = dict.fromkeys(gc.orphans(study, read(study.state), study.document()[0]))
+        files = gc.cleanup(study, read(study.state), study.document()[0])
         if files:
             install(study.meta, files)
     return result
@@ -171,7 +205,7 @@ def batch(renderer, names, task):
         return RendererPool(renderer.workers).map(names, task, parent=renderer)
 
 
-def ensure(study, renderer, name=None, *, restore=False, expected=None):
+def ensure(study, renderer, name=None, *, restore=False, expected=None, meeting=False):
     """Repair missing output without publishing pixels from an obsolete generation."""
     state, _, doc, gen = study.snapshot()
     if expected is not None and expected != gen:
@@ -181,6 +215,7 @@ def ensure(study, renderer, name=None, *, restore=False, expected=None):
 
     watched = {}
     receipts = state.get("renders", {})
+    prints = state.get("meeting_png", {})
 
     def one(worker, key):
         fig = figures[key]
@@ -210,15 +245,36 @@ def ensure(study, renderer, name=None, *, restore=False, expected=None):
             raw, image, evidence = render(study, doc, fig, worker, vector=target)
             return raw, image, evidence, target.read_bytes()
 
-    outputs = batch(renderer, names, one)
+    def synchronize(worker, key):
+        raw, image, evidence, svg = one(worker, key)
+        output = None
+        if meeting:
+            fig = figures[key]
+            link = png_path(study, doc, fig)
+            digest = watched[link] = print_digest(link, prints, restore=restore)
+            record = prints.get(link.name, {})
+            if (
+                not digest
+                or digest != record.get("sha256")
+                or record.get("pdf_sha256") != evidence["pdf_sha256"]
+            ):
+                output = print_png(worker, raw, fig)
+        return raw, image, evidence, svg, output
+
+    outputs = batch(renderer, names, synchronize)
     result, updates, files = {}, {}, {}
-    for key, (raw, image, evidence, svg) in zip(names, outputs, strict=True):
+    new_prints = {}
+    for key, (raw, image, evidence, svg, output) in zip(names, outputs, strict=True):
         fig = figures[key]
         if sha(svg) != evidence["svg_sha256"]:
             raise project.Conflict("Unverified SVG.")
         audit_svg(svg)
         if evidence != receipts.get(key):
             updates[key] = evidence
+        if output:
+            link = png_path(study, doc, fig)
+            files[link] = output
+            new_prints[link.name] = dict(sha256=sha(output), pdf_sha256=evidence["pdf_sha256"])
         pair = {pdf_path(study, doc, fig): raw, svg_path(study, doc, fig): svg}
         for path, data in pair.items():
             if watched[path] != sha(data):
@@ -234,12 +290,20 @@ def ensure(study, renderer, name=None, *, restore=False, expected=None):
     if updates or files:
         with study.locked(), study.publish():
             latest = read(study.state)
-            if study.document()[1] != gen or latest.get("renders", {}) != receipts:
+            if (
+                study.document()[1] != gen
+                or latest.get("renders", {}) != receipts
+                or meeting
+                and latest.get("meeting_png", {}) != prints
+            ):
                 raise project.Conflict("Project changed. Request the current preview.")
             for link, digest in watched.items():
                 study.path(link, "figures", exists=False)
                 if (sha(link.read_bytes()) if link.exists() else None) != digest:
                     raise project.Conflict(f"{link.name} changed during sync.")
+            if new_prints:
+                latest.setdefault("meeting_png", {}).update(new_prints)
+                files[study.state] = latest
             if updates:
                 latest.setdefault("renders", {}).update(updates)
                 files[study.state] = latest

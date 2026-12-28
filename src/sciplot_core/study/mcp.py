@@ -38,6 +38,7 @@ def tool(name, description, properties=None, required=()):
         "study_milestone",
         "panel_recipe",
         "table_inspect",
+        "raw_inspect",
         "study_impact",
     }:
         properties = dict(
@@ -224,6 +225,16 @@ TOOLS = [
             request=OBJECT,
         ),
         ["kind"],
+    ),
+    dict(
+        tool(
+            "raw_inspect",
+            "Read only. Map raw or unregistered study-relative TXT/CSV/TSV or XLS/XLSX files to encoding, "
+            "delimiter and data blocks. Both row bases are explicit. No processing or registration.",
+            dict(source=STRING, sheet=STRING),
+            ["source"],
+        ),
+        annotations=dict(readOnlyHint=True),
     ),
     dict(
         tool(
@@ -497,7 +508,7 @@ def bind_study(path, op, args, server):
     if op == "recipe" and "source_paper" in args:
         return None
     if (
-        op in ("table_inspect", "recipe", "ledger", "summary", "preview")
+        op in ("table_inspect", "raw_inspect", "recipe", "ledger", "summary", "preview")
         or op == "milestone"
         and args["action"] != "create"
     ) and (selector or not (server or path)):
@@ -517,6 +528,10 @@ def preview_blocks(study, worker, proposal_id, panels=None):
 
 
 def invoke(study, worker, op, args, server):
+    if op == "raw_inspect":
+        from . import raw_inspect
+
+        return answer(raw_inspect.inspect(study, **args))
     if op == "summary":
         from .statistical_report import summary
 
@@ -666,6 +681,7 @@ def schema_example(name):
         "panel_recipe": dict(panel="Fig1a"),
         "proposal_preview": dict(proposal_id="0" * 32, panels=["Fig1a"]),
         "panel_crop": dict(panel="Fig1a", box=[0, 0, 0.5, 0.5]),
+        "raw_inspect": dict(source="raw/export.csv"),
         "table_inspect": dict(source="prepared/data.csv"),
         "manuscript_ledger": dict(baseline_sample="Control"),
         "rules_catalog": dict(rule_id="ordinary_xy"),
@@ -713,7 +729,11 @@ def validated(name, args):
 def dispatch(path, worker, name, args, server=None):
     """Share selection, pagination and rendering without flattening Study exceptions."""
     cursor = args.pop("cursor", None)
-    op = "table_inspect" if name == "sciplot_table_inspect" else name.split("_")[-1]
+    op = (
+        name.removeprefix("sciplot_")
+        if name in ("sciplot_table_inspect", "sciplot_raw_inspect")
+        else name.split("_")[-1]
+    )
     action = args["action"] if op == "app" else op
     if "view_cursor" in args:
         if action not in ("view", "pdf_view", "derivation"):

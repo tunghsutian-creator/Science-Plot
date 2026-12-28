@@ -1430,9 +1430,20 @@ async function panelLifecycle(){
       const q=(await call('study_propose',{paper:root,...request})).structuredContent
       assert(q.layout_ok)
       await accept(q,request.kind)
+      const stem=request.kind==='rename'?'Fig2b':'Fig1a'
+      const published=request.kind==='remove'?[]:['pdf','png','svg'].map(ext=>stem+'.'+ext)
+      assert.deepEqual(fs.readdirSync(root+'/figures').sort(),published)
+      if(published.length){
+        const png=fs.readFileSync(path.join(root,'figures',stem+'.png'))
+        const density=png.indexOf('pHYs')
+        assert(density>0)
+        assert.equal(png.readUInt32BE(density+4),11811)
+        assert.equal(png.readUInt32BE(density+8),11811)
+        assert.equal(png[density+12],1)
+      }
       const history_id=study(root,'history').history[0].id
       await accept(study(root,'rollback',{history_id}),'rollback')
-      assert.deepEqual(fs.readdirSync(root+'/figures').filter(n=>n.endsWith('.pdf')),['Fig1a.pdf'])
+      assert.deepEqual(fs.readdirSync(root+'/figures').sort(),['Fig1a.pdf','Fig1a.png','Fig1a.svg'])
     }
     const submit=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
     submit({kind:'create',figures:['60x55','120x112.5'].map((panel_size,i)=>({

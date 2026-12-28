@@ -17,6 +17,7 @@ from threading import Timer
 ALLOWED = {
     "study_brief",
     "table_inspect",
+    "raw_inspect",
     "panel_inspect",
     "proposal_preview",
     "study_propose",

@@ -253,6 +253,7 @@ def handle(path, request, *, renderer=None):
         "open_workbench",
         "statistical_summary",
         "table_inspect",
+        "raw_inspect",
         "manuscript_ledger",
         "study_propose",
         "app",

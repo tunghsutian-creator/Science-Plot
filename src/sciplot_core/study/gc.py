@@ -1,7 +1,25 @@
 """Collect only unreferenced study outputs while holding the publication lease."""
 
-from . import history
+from . import history, previews
 from .state import install, read
+
+
+def cleanup(study, state, doc):
+    """Retire registered names without deleting externally edited or unowned copies."""
+    files = dict.fromkeys(orphans(study, state, doc))
+    records = state.get("meeting_png", {})
+    if records:
+        live = {previews.png_path(study, doc, f).name for f in doc["figures"]}
+        folded = {name.casefold() for name in live}
+        for name in records.keys() - live:
+            record = records.pop(name)
+            files[study.state] = state
+            if name.casefold() in folded or not name.endswith(".png") or "/" in name:
+                continue
+            path = study.path("figures/" + name, "figures", exists=False)
+            if path.is_file() and previews.sha(path.read_bytes()) == record["sha256"]:
+                files[path] = None
+    return files
 
 
 def orphans(study, state, doc):
@@ -27,13 +45,13 @@ def collect(study):
     with study.locked():
         state = read(study.state)
         doc, _ = study.document()
-        files = dict.fromkeys(orphans(study, state, doc))
+        files = cleanup(study, state, doc)
         done = [
             study.proposals / r["proposal_id"]
             for r in listing(study)
             if r["status"] in {"accepted", "rejected"}
         ]
-        count = sum(p.stat().st_size for p in files) + sum(
+        count = sum(p.stat().st_size for p in files if files[p] is None) + sum(
             p.stat().st_size
             for d in done
             for p in d.rglob("*")

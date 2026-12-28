@@ -333,6 +333,7 @@ def test_mcp_stdio_tools(paper):
         "sciplot_panel_inspect",
         "sciplot_panel_recipe",
         "sciplot_proposal_preview",
+        "sciplot_raw_inspect",
         "sciplot_rules_catalog",
         "sciplot_statistical_summary",
         "sciplot_study_brief",

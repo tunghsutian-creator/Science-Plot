@@ -1,7 +1,7 @@
 """Identity-preserving panel transactions on a private study snapshot."""
 
 from copy import deepcopy
-from sciplot_core.current import changes, project, scale_groups
+from sciplot_core.current import changes, project, publication, scale_groups
 from . import composer, lineage, previews
 
 
@@ -107,6 +107,52 @@ def context(ctx, moves):
     for key in ("panel_notes", "panel_pins", "panel_feedback"):
         ctx[key] = {moves.get(k, k): v for k, v in ctx.get(key, {}).items()}
     ctx["selected_panel"] = moves.get(ctx["selected_panel"], ctx["selected_panel"])
+
+
+def stage_prints(study, state, base, doc, files, renderer):
+    """Prepare copies outside the write lease, including slug changes of untouched panels."""
+    old = {f["plot_id"]: f for f in base["figures"]}
+    records = state.get("meeting_png", {})
+    jobs = []
+    for fig in doc["figures"]:
+        prev = old.get(fig["plot_id"])
+        dest = previews.png_path(study, doc, fig)
+        source = previews.png_path(study, base, prev) if prev else None
+        pdf = files.get(previews.pdf_path(study, doc, fig))
+        if pdf is None:
+            if not prev or source == dest:
+                continue
+            pdf = previews.link_bytes(
+                previews.pdf_path(study, base, prev), state["renders"][fig["name"]]
+            )
+            if pdf is None:
+                raise project.Conflict("Sync the missing panel PDF before changing its filename.")
+        if source and source.exists() and (record := records.get(source.name)):
+            if record["pdf_sha256"] == previews.sha(pdf):
+                raw = source.read_bytes()
+                if previews.sha(raw) == record["sha256"]:
+                    files[dest] = raw
+                    continue
+        jobs.append((dest, pdf, fig))
+
+    if jobs:
+        # These are inexpensive PDF conversions. Reuse the warm worker under its lease.
+        with publication.worker(renderer) as worker:
+            for dest, pdf, fig in jobs:
+                files[dest] = previews.print_png(worker, pdf, fig)
+
+
+def publish_prints(study, state, doc, files):
+    """Verify ownership before overwriting anything. Missing PNGs are allowed."""
+    records = state.setdefault("meeting_png", {})
+    for fig in doc["figures"]:
+        path = previews.png_path(study, doc, fig)
+        if path in files:
+            previews.print_digest(path, records)
+            records[path.name] = dict(
+                sha256=previews.sha(files[path]),
+                pdf_sha256=state["renders"][fig["name"]]["pdf_sha256"],
+            )
 
 
 def reuse(study, base, previous, fig, state, worker, dest):

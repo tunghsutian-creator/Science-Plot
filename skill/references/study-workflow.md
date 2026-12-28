@@ -7,7 +7,7 @@
 - 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。看到预览或待审状态后请勿重复提案，由审阅者先处置当前项。
 - 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
 
-- 首次提案回执有 first_review_guide 时，必须附 workbench_url，用 3–4 行中文带用户上手。仅 workbench_opened 为真才说工作台已自动打开，否则请点链接或用 sciplot serve <目录>。先并排或卷帘对比，点「采纳」才写入 figures/。点 Pin 或拖框 Box-Pin 后「复制 AI 返修指令」粘回对话。灯箱悬停读冻结值，Shift 拖尺量间距。介绍顶栏 1:1 印刷、色卡与拼版投稿导出，未启用的操作不要承诺可用。
+- 首次提案回执有 first_review_guide 时，必须附 workbench_url，用 3–4 行中文带用户上手。仅 workbench_opened 为真才说工作台已自动打开，否则请点链接或用 sciplot serve <目录>。先并排或卷帘对比，点「采纳」后，figures/ 同步写入 PDF、分层 SVG 与 300 dpi 白底 PNG。PNG 可直接用于组会，移走后用 sync 补齐。点 Pin 或拖框 Box-Pin 后「复制 AI 返修指令」粘回对话。灯箱悬停读冻结值，Shift 拖尺量间距。介绍顶栏 1:1 印刷、色卡与拼版投稿导出，未启用的操作不要承诺可用。
 ## 看清返修目标
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
 优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 仅给出本节点属性，children 列出子地址。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
@@ -15,7 +15,7 @@
 检查 `locked_panels`、置顶决策、`last_feedback` 与上一轮未处理意见。遇到 `panel_locked` 保留用户的锁。
 
 ## 准备和追溯数据
-先用 `sciplot_table_inspect`，只传课题内 prepared/ 相对路径。CLI 等价请求如下。
+仪器原件先用 `sciplot_raw_inspect` 或 `{"op":"raw_inspect","source":"raw/export.csv"}` 只读检查课题相对路径，核对编码、分隔符、工作表、区块起止（含末行）、表头、单位行、状态列与原文。1based 为原始行号，0based 为零基索引。它不清洗或转换数值。制备完成再用 `sciplot_table_inspect`，只传课题内 prepared/ 相对路径。CLI 等价请求如下。
 ```json
 {"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
 ```
@@ -104,7 +104,7 @@
 ## 增量重建与审定
 - 标准表变更后调用 `sciplot_study_rebuild` 或发送 `{"op":"rebuild"}`。current 表示本轮无需重画。pending 会生成提案。locked_conflict 或 blocked 时先处理相应的锁或文件。
 - statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有 review_with 且结果表单独复核时，先刷新上游。采纳后查 brief 的 statistics_pending，再对已核验的关联表单独提交 `refresh=[{"table":"表名","review":true}]`。采纳后查 brief 无漂移并用 study_rebuild 确认 current。
-- 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
+- 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。用 `sciplot serve --status` 查看后台服务，用户要求时用 `sciplot serve --stop` 关闭。设置 SCIPLOT_NO_BROWSER=1 禁止自动打开浏览器，SCIPLOT_NO_DAEMON=1 禁用自动守护。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
 - 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
 
 ## 外部计算证据
