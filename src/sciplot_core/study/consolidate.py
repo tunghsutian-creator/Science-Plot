@@ -222,6 +222,9 @@ class Stage:
     registration: dict = field(default_factory=lambda: dict(raw_files={}, scripts={}))
     dedup: dict = field(default_factory=dict)
 
+    watches: list = field(default_factory=list)
+    profiles: dict = field(default_factory=dict)
+
     def put(self, path, raw):
         if self.files.setdefault(path, raw) != raw:
             raise ValueError("Two incompatible snapshots for " + path)
@@ -281,6 +284,16 @@ def _migrate(stage, fd, root, entry):
         source_title=state["title"],
     )
     stage.batches.append(batch)
+    watch = dict(root=str(root), files={})
+    stage.watches.append(watch)
+
+    def read_source(path):
+        data = _read(fd, path, optional=True)
+        watch["files"][path] = sha256(data).hexdigest() if data is not None else None
+        return data
+
+    for path in (".sciplot/study.json", "Paper.sciplot"):
+        read_source(path)
     links = lineage.graph(state, doc)
     selected = [links["panels"][name] for name in names]
     uses = {key for row in selected for key in row["tables"]}
@@ -294,7 +307,7 @@ def _migrate(stage, fd, root, entry):
         src = _relative(source["path"], area)
         digest = source["sha256"]
         dest = f"{area}/imports/{slug}/" + src.split("/", 1)[1]
-        blob = _read(fd, src, optional=True)
+        blob = read_source(src)
         if blob is None and digest in resources and area == "prepared":
             blob = b64decode(resources[digest], validate=True)
         if blob is None:
@@ -321,10 +334,7 @@ def _migrate(stage, fd, root, entry):
             stage.tables[new] = paper["tables"][key]
         if key in doc.get("prepared_checks", {}):
             stage.checks[new] = doc["prepared_checks"][key]
-        if (
-            key not in manifests
-            and _read(fd, derivation.sidecar(table["path"]), optional=True) is not None
-        ):
+        if key not in manifests and read_source(derivation.sidecar(table["path"])) is not None:
             raise ValueError("Unbound source evidence. Review the source paper first.")
     for group in paper.get("workbooks", []):
         subset = [keys[k] for k in group if k in uses]
@@ -337,7 +347,7 @@ def _migrate(stage, fd, root, entry):
         row = state["scripts"][key]
         new = dict(
             row,
-            path=copy(row, "scripts", dedup=True),
+            path=copy(row, "scripts"),
             inputs=[prefix + i for i in row["inputs"]],
             outputs=[paths[p] for p in row["outputs"] if p in paths],
         )
@@ -347,6 +357,7 @@ def _migrate(stage, fd, root, entry):
         stage.embedded[checksum] = doc["scripts"][checksum]
     for fig in figures:
         old_name = fig["name"]
+        stage.profiles[names[old_name]] = paper.get("samples", {})
         for source in fig["sources"]:
             key = lineage.table_key(source)
             source["relative_path"] = stage.paths[keys[key]]
@@ -363,7 +374,7 @@ def _migrate(stage, fd, root, entry):
             old = item["receipt"]
             path = stage.paths[keys[key]]
             manifest = derivation.sidecar(path)
-            actual = _read(fd, derivation.sidecar(links["tables"][key]["path"]), optional=True)
+            actual = read_source(derivation.sidecar(links["tables"][key]["path"]))
             if actual is not None and actual != item["text"].encode():
                 raise project.Conflict("Derivation manifest changed.")
             data["script_id"] = prefix + data["script_id"]
@@ -444,3 +455,61 @@ def stage_import(study, entries):
             fcntl.flock(fd, fcntl.LOCK_SH)
             _migrate(stage, fd, root, deepcopy(entry))
     return stage
+
+
+def seal(stage, record, folder, study, state):
+    """Seal private copies, including the exact post-mapping manifests."""
+    hashes = {}
+    for path, raw in stage.files.items():
+        target = folder / "imports" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+        hashes[path] = sha256(raw).hexdigest()
+    detached = {p: d for b in stage.batches for p, d in b["frozen_only"].items()}
+    for path in set(hashes) | set(detached):
+        dest = study.path(path, Path(path).parts[0], exists=False)
+        if dest.exists():
+            raise project.Conflict("Import destination occupied: " + path)
+        record["inputs"][path] = None
+    for group, rows in stage.registration.items():
+        if state[group].keys() & rows.keys():
+            raise project.Conflict("An imported registration already exists.")
+    record["import_files"] = dict(
+        hashes=hashes, registration=stage.registration, sources=stage.watches
+    )
+    record["import_summary"] = dict(
+        batches=stage.batches, verified_panels=len(stage.figures), unexpected_drift=[]
+    )
+
+
+def verify(review):
+    for source in review["sources"]:
+        with _directory(_root(source["root"])) as fd:
+            for path, digest in source["files"].items():
+                raw = _read(fd, path, optional=True)
+                if (sha256(raw).hexdigest() if raw is not None else None) != digest:
+                    raise project.Conflict("Imported source changed during review. Propose again.")
+
+
+def publish(study, folder, obj, files, state):
+    """Create only missing subtrees. Existing study inputs are never transaction targets."""
+    from .transaction import InputTree
+
+    review = obj["import_files"]
+    for path, digest in review["hashes"].items():
+        area = Path(path).parts[0]
+        if area not in {"prepared", "raw", "scripts"} or not path.startswith(area + "/imports/"):
+            raise ValueError("Unexpected import directory.")
+        dest = study.path(_relative(path, area), area, exists=False)
+        raw = study.path(folder / "imports" / path, ".sciplot").read_bytes()
+        if sha256(raw).hexdigest() != digest or dest.exists():
+            raise project.Conflict("Imported attachment changed or destination occupied.")
+        first = study.root / area / "imports"
+        if first.exists():
+            first /= Path(path).parts[2]
+        if first.exists() or first.is_symlink():
+            raise project.Conflict("Import batch destination occupied.")
+        files.setdefault(first, InputTree())[dest.relative_to(first)] = raw
+    for group, items in review["registration"].items():
+        state[group].update(items)
+    state.setdefault("import_batches", []).extend(obj["import_summary"]["batches"])

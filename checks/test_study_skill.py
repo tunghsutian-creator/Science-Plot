@@ -55,6 +55,7 @@ def test_study_only_routes():
         "adjust",
         "revise",
         "batch",
+        "import",
         "retarget",
     } and all(f'"kind":"{k}"' in workflow for k in kinds)
     assert "112.5" in root.read_text()

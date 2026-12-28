@@ -273,6 +273,15 @@ def alternatives(state, doc, tables, inputs):
     return result
 
 
+def frozen_only(study, state, path, digest):
+    """Absence is expected only for explicitly declared missing imported tables."""
+    if not digest or not any(
+        batch["frozen_only"].get(path) == digest for batch in state.get("import_batches", ())
+    ):
+        return False
+    return not study.path(path, "prepared", exists=False).exists()
+
+
 def detect_drift(study, state, doc, links, *, scanned=None):
     drift = ambiguous(study, state, doc)
     if scanned is None:
@@ -287,6 +296,12 @@ def detect_drift(study, state, doc, links, *, scanned=None):
                 scanned[info["path"]] = disk_hash(study, info["path"])
             actual = scanned[info["path"]]
             if actual != info["sha256"]:
+                if (
+                    field == "table"
+                    and actual is None
+                    and frozen_only(study, state, info["path"], info["sha256"])
+                ):
+                    continue
                 if field == "table" and equivalent(state, doc, name, info, actual):
                     continue
                 drift.append(

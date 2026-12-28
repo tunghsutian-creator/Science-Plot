@@ -94,6 +94,8 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             for p in pending
         ],
     )
+    if state.get("import_batches"):
+        result["import_batches"] = state["import_batches"]
     if focus:
         result["revision_queue_summary"] = revisions.summary(revisions.queue(state, ctx))
         result["context"] = {

@@ -6,7 +6,7 @@
 - MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
 - 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。看到预览或待审状态后请勿重复提案，由审阅者先处置当前项。
 - 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
-
+- 合拢前用 `sciplot_study_discover`（CLI op=discover）盘点已采纳分图。roots 给 1–16 个绝对目录，限定范围时传 include_recent=false。按 study_path、generation、panels 和 samples 核对来源及异名，无法确认样品对应时先问作者。
 - 首次提案回执有 first_review_guide 时，必须附 workbench_url，用 3–4 行中文带用户上手。仅 workbench_opened 为真才说工作台已自动打开，否则请点链接或用 sciplot serve <目录>。先并排或卷帘对比，点「采纳」后，figures/ 同步写入 PDF、分层 SVG 与 300 dpi 白底 PNG。PNG 可直接用于组会，移走后用 sync 补齐。点 Pin 或拖框 Box-Pin 后「复制 AI 返修指令」粘回对话。灯箱悬停读冻结值，Shift 拖尺量间距。介绍顶栏 1:1 印刷、色卡与拼版投稿导出，未启用的操作不要承诺可用。
 ## 看清返修目标
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。
@@ -80,7 +80,7 @@
 
 可给 tracks.columns_mm 和 tracks.rows_mm。宽度精确匹配连续列宽之和。跨 k 行的高度加 (k−1) × 2.5 mm，三行共 170 mm。110 mm 双排仍按原高顶对齐。
 分图自动定跨度，外部素材用 placeholder 和 col_span、row_span、note。空位省略，cells 传空数组清除该组拼版。整页按阅读顺序编号，包括中间空位。末尾全空行会裁除。
-
+**import 合拢组会图**。在目标课题一次提交 `{"op":"propose","kind":"import","imports":[{"source_paper":"/path/to/meeting","panels":{"A":"Fig1a"},"sample_map":{"S0":"Control"}}],"journal":"nature","paper_config":{"palette":"control_plus_cobalt","samples":{"Control":{"label":"Reference"}}},"harmonize_style":true,"retarget_widths":true}`。每个来源写一项，可带 generation。映射均从旧到新，同图样品不能合并。核对 import_summary、frozen_only 及试样卡。需一并拼版时 batch 首步用 import，其后限 grid 或 compose。
 ## 复合提案和换刊
 要求先后独立审阅的步骤按顺序分次提交，每次采纳后先刷新 brief，再提交下一步。只有需要合并审阅、同时回退的操作才用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
 ```json

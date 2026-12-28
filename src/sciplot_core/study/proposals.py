@@ -98,6 +98,7 @@ def proposal_fields(kind, body, existing=None):
     """Give the same correction for a malformed proposal in both transports."""
     fields = {
         "batch": "steps",
+        "import": "imports",
         "preference": "preference",
         "create": "figures",
         "replace": "figures",
@@ -118,7 +119,7 @@ def proposal_fields(kind, body, existing=None):
     if not key:
         if kind != "revise":
             raise ValueError(
-                "Choose create, adjust, revise, replace, remove, rename, grid, compose, preference, batch or retarget."
+                "Choose create, import, adjust, revise, replace, remove, rename, grid, compose, preference, batch or retarget."
             )
         return
     mapping = key in {"edits", "renames", "preference"}
@@ -193,6 +194,12 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediat
             return None
     existing = previews.panels(doc)
     proposal_fields(kind, body, existing)
+    if kind == "import":
+        from . import import_panels
+
+        return import_panels.prepare(
+            study, doc, grid, paths, state, body, req.get("grid_target", grid[0]["id"])
+        )
     if kind == "retarget":
         if set(body) - {"panels", "target_journal"}:
             raise ValueError("Use target_journal and optional panels for retarget.")
@@ -508,6 +515,10 @@ def check_base(study, state, obj, *, preview=False):
         set(obj["panels"]).union(obj["review_panels"], obj.get("upstream_panels", [])),
         state["grid"] if adjust else obj["grid"],
     )
+    if "import_files" in obj:
+        from . import consolidate
+
+        consolidate.verify(obj["import_files"])
     files = obj["inputs"]
     if adjust:
         # A preview may show the accepted snapshot during a refresh. Never
@@ -518,7 +529,13 @@ def check_base(study, state, obj, *, preview=False):
             raise project.Conflict("Panel dependencies changed.")
         if preview:
             return
-        files = {**files, **expected}
+        files = {
+            **files,
+            **{
+                path: None if lineage.frozen_only(study, state, path, digest) else digest
+                for path, digest in expected.items()
+            },
+        }
     for path, digest in files.items():
         actual = lineage.disk_hash(study, path)
         if actual != digest and actual != obj.get("equivalent_inputs", {}).get(path, digest):
@@ -617,8 +634,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         proposal_fields("adjust", req.get("request", req))
         check_locks(state, req.get("request", req)["edits"], grid)
     cascade = rebuild[3] if rebuild else {}
+    imported = None
     if req["kind"] == "batch":
-        steps = batch(study, doc, gen, body, grid, paths, state)
+        steps, imported = batch(study, doc, gen, body, grid, paths, state)
+    elif req["kind"] == "import":
+        imported = draw(study, doc, gen, req, grid, paths, state)
+        validate_grid(grid, doc)
     elif req["kind"] == "palette":
         from sciplot_core.current.themes import switch_palette
 
@@ -655,7 +676,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
 
     affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     tables = lineage.tables(doc, paths)
-    evidence = derivation.freeze(study, state, base, doc, tables, affected, req["kind"])
+    evidence = (
+        {}
+        if imported
+        else derivation.freeze(study, state, base, doc, tables, affected, req["kind"])
+    )
     affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     moves = lifecycle.moves_by_id(base, doc)
     reuse = bool(moves and lifecycle.renames(base, doc))
@@ -699,6 +724,15 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
             dict(code="statistics_pending", message=f"{name} 的统计表需要复核") for name in reviews
         ],
     )
+    if imported:
+        for batch_info in imported.batches:
+            for name in batch_info["frozen_only"]:
+                record["warnings"].append(
+                    dict(
+                        code="frozen_only",
+                        message=f"{name}: source file unavailable. Using accepted observations.",
+                    )
+                )
     if req["kind"] in revisions.KINDS and not rebuild:
         if renew:
             if "resolution" in renew:
@@ -767,6 +801,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     if (
         req["kind"] in {"create", "replace", "revise", "batch", "retarget", "palette"}
         and not rebuild
+        and not imported
     ):
         _, _, inputs = dependency_files(
             dict(state, tables=tables), doc, sorted(affected.keys() & previews.panels(doc).keys())
@@ -791,7 +826,12 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         if alternatives:
             record["equivalent_inputs"] = alternatives
     record["inputs"].update(evidence)
+    if state.get("import_batches") and not imported:
+        for path, digest in record["inputs"].items():
+            if lineage.frozen_only(study, state, path, digest):
+                record["inputs"][path] = None
     if grid != state["grid"] and req["kind"] in (
+        "import",
         "grid",
         "batch",
         "retarget",
@@ -812,6 +852,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
 
         folder = Path(tmp) / "review"
         folder.mkdir()
+        if imported:
+            from . import consolidate
+
+            consolidate.seal(imported, record, folder, study, state)
         if affected:
             for child in ("figures", "before", "after"):
                 (folder / child).mkdir()
@@ -1179,7 +1223,7 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
                     raise project.Conflict("Submission changed during recovery.")
                 state.update({k: v for k, v in snapshot.items() if k.startswith("submission_")})
             prepare_panel_files(study, state, base, doc, obj["panels"], files)
-            if not obj["base_generation"] and obj["kind"] == "batch":
+            if not obj["base_generation"] and obj["kind"] in ("batch", "import"):
                 files.update(
                     history.snapshot(study, state, obj, dict(base, project_id=doc["project_id"]))
                 )
@@ -1217,6 +1261,10 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
             revisions.restore(ctx, obj.get("restore_annotations", {}))
             if resolved or obj.get("restore_annotations"):
                 files[study.context] = ctx
+            if "import_files" in obj:
+                from . import consolidate
+
+                consolidate.publish(study, folder, obj, files, state)
             state.update(grid=obj["grid"], tables=obj["tables"])
             if ctx["selected_group"] not in {g["id"] for g in state["grid"]}:
                 ctx["selected_group"] = state["grid"][0]["id"]
@@ -1306,7 +1354,18 @@ def batch(study, doc, gen, body, grid, paths, state):
     if not 2 <= len(steps) <= 12:
         raise ValueError("Supply 2–12 proposal steps.")
     summary = []
-    allowed = {"create", "adjust", "revise", "replace", "remove", "rename", "grid", "compose"}
+    imported = None
+    allowed = {
+        "create",
+        "adjust",
+        "revise",
+        "replace",
+        "remove",
+        "rename",
+        "grid",
+        "compose",
+        "import",
+    }
     for i, step in enumerate(deepcopy(steps), 1):
         if (
             not isinstance(step, dict)
@@ -1328,6 +1387,8 @@ def batch(study, doc, gen, body, grid, paths, state):
         kind = step["kind"]
         before = deepcopy(doc)
         try:
+            if (kind == "import" and i != 1) or (imported and kind not in ("grid", "compose")):
+                raise ValueError("Use one initial import followed by grid or compose.")
             if kind == "adjust" and "figures" in step:
                 raise ValueError("kind=adjust rejects figures.")
             if kind == "adjust" and step.keys() & {"ops", "patch", "panel"}:
@@ -1344,7 +1405,11 @@ def batch(study, doc, gen, body, grid, paths, state):
             working = dict(state, tables=lineage.tables(doc, paths))
             groups = {}
             scale_groups.release(doc)
-            draw(study, doc, gen, step, grid, paths, working, groups, intermediate=i < len(steps))
+            result = draw(
+                study, doc, gen, step, grid, paths, working, groups, intermediate=i < len(steps)
+            )
+            if kind == "import":
+                imported = result
             cascade = scale_groups.synchronize(before, doc, groups)
             check_scale_locks(state, cascade)
             changed = compare(before, doc, restoring=True)
@@ -1361,4 +1426,4 @@ def batch(study, doc, gen, body, grid, paths, state):
             exc.step = i
             raise
     validate_grid(grid, doc)
-    return summary
+    return summary, imported

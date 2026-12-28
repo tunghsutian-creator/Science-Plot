@@ -119,6 +119,7 @@ TOOLS = [
                 type="string",
                 enum=[
                     "batch",
+                    "import",
                     "retarget",
                     "create",
                     "adjust",
@@ -146,6 +147,24 @@ TOOLS = [
             ),
             theme=STRING,
             journal=STRING,
+            imports=dict(
+                type="array",
+                minItems=1,
+                items=dict(
+                    type="object",
+                    properties=dict(
+                        source_paper=STRING,
+                        generation=STRING,
+                        panels=dict(type="object", minProperties=1, additionalProperties=STRING),
+                        sample_map=dict(type="object", additionalProperties=STRING),
+                    ),
+                    required=["source_paper", "panels"],
+                    additionalProperties=False,
+                ),
+                description="Import accepted panels from discovered absolute source_paper directories. Map source panel names to new names and sample_map from old IDs to shared paper IDs. Optionally pin each generation.",
+            ),
+            harmonize_style=dict(type="boolean", default=True),
+            retarget_widths=dict(type="boolean", default=False),
             target_journal=dict(
                 type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]
             ),
@@ -220,7 +239,7 @@ TOOLS = [
             ),
             steps=dict(
                 ROWS,
-                description="For batch give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
+                description="For batch, use import first followed by grid or compose, or give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
             ),
             profiles=ROWS,
             request=OBJECT,
@@ -647,6 +666,7 @@ def invoke(study, worker, op, args, server):
                 "review_panels",
                 "preference",
                 "retarget",
+                "import_summary",
                 "steps",
                 "invariance_report",
                 "renames",

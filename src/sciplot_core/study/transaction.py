@@ -52,6 +52,22 @@ def stamp(path):
     return identity(path)
 
 
+class InputTree(dict):
+    """New import subtree published as one rename. Never replace user inputs."""
+
+    def stage(self, path):
+        path.mkdir()
+        for name, data in self.items():
+            target = path / name
+            if not target.is_relative_to(path) or ".." in name.parts:
+                raise ValueError("Invalid import member.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write(target, data, True)
+        for parent in sorted((f for f in path.rglob("*") if f.is_dir()), reverse=True):
+            sync(parent)
+        sync(path)
+
+
 def rollback(folder):
     undo = folder / "undo.json"
     if not undo.exists():
@@ -65,7 +81,13 @@ def rollback(folder):
             not target.is_relative_to(root)
             or target.resolve() != target
             or target == root
-            or target.relative_to(root).parts[0] in {"raw", "prepared", "scripts", ".git"}
+            or target.relative_to(root).parts[0] == ".git"
+            or (
+                target.relative_to(root).parts[0] in {"raw", "prepared", "scripts"}
+                and (
+                    existed or not published or target.relative_to(root).parts[1:2] != ("imports",)
+                )
+            )
         ):
             raise ValueError("Invalid study transaction target.")
         backup = folder / f"old-{index}"
@@ -130,7 +152,8 @@ def install(root, replacements, *, retire=(), private=False, generation=None):
     records = []
     swaps = []
     try:
-        for target, data in [*replacements.items(), *((p, None) for p in retire)]:
+        for target, content in [*replacements.items(), *((p, None) for p in retire)]:
+            data = content
             index = len(records)
             if target.resolve() != target or target.is_symlink():
                 raise ValueError("Linked transaction target.")
@@ -138,6 +161,16 @@ def install(root, replacements, *, retire=(), private=False, generation=None):
             exists = target.exists()
             record = [str(relative), exists]
             records.append(record)
+            if isinstance(data, InputTree):
+                if (
+                    exists
+                    or relative.parts[0] not in {"raw", "prepared", "scripts"}
+                    or relative.parts[1:2] != ("imports",)
+                ):
+                    raise project.Conflict("Import destination occupied.")
+                tree = folder / f"tree-{index}"
+                data.stage(tree)
+                data = tree
             directory = target in retire or isinstance(data, Path)
             backup = folder / f"old-{index}"
             if exists:

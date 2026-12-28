@@ -366,7 +366,7 @@ def freeze(study, state, base, doc, tables, affected, kind):
                     if kind == "rename":
                         files.update(inputs(item["receipt"], decode_json(item["text"])))
                 continue
-            if kind in ("adjust", "retarget") and old:
+            if kind in ("adjust", "retarget", "palette") and old:
                 evidence[key] = old
                 files.update(inputs(old["receipt"], decode_json(old["text"])))
                 continue
@@ -475,6 +475,8 @@ def drift(study, state, doc, links, scanned):
             for name, expected in files.items():
                 if name not in scanned:
                     scanned[name] = lineage.disk_hash(study, name)
+                if scanned[name] is None and lineage.frozen_only(study, state, name, expected):
+                    continue
                 if scanned[name] != expected:
                     issues.append(
                         dict(
