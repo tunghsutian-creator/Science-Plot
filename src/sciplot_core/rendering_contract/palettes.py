@@ -2,10 +2,18 @@
 
 import re
 
+from sciplot_core.style_values import luminance
+
 from .profiles import freeze_properties
 from .registry import load_contract, require_binding
 
 SWATCHES = {
+    "refined_bright_8": "#1F242B #2B5C8F #C83E4D #1E8E7E #D9822B #6B4C9A #2E86AB #A23B72",
+    "control_plus_cobalt": "#1E2229 #12355B #1F5AA6 #2682B4 #2CA58D #6CC28A #A8D870",
+    "control_plus_crimson": "#1E2229 #E09F3E #D96B27 #C83E4D #9E2A5B #641E5A #3B1245",
+    "macromolecules_ordered": "#1E2229 #393676 #20699A #138777 #BD8420 #C45827 #8C2F2A",
+    # Viridis indices 0, 42, 81, 116, 151, 194 and 230. Avoid the pale yellow tip.
+    "viridis_discrete_7": "#440154 #443983 #32648E #25858E #21A685 #63CB5F #BDDF26",
     "nature_npg": "#E64B35 #4DBBD5 #00A087 #3C5488 #F39B7F #8491B4 #91D1C2 #DC0000 #7E6148 #B09C85",
     "science_aaas": "#3B4992 #EE0000 #008B45 #631879 #008280 #BB0021 #5F559B #A20056 #808180 #1B1919",
     "acs_vivid": "#0069A6 #D83B2D #008F72 #EC991E #7952A1 #50A7D9 #B04479 #333333",
@@ -19,6 +27,57 @@ LEGACY = {
     "tol_bright": "sciplot-enclosed-v4",
     "okabe_ito": "sciplot-minimal-v4",
 }
+
+
+CATEGORICAL = {
+    "refined_bright_8": ("高辨识八色", "Refined Bright 8"),
+    "control_first_bright": ("炭黑对照亮色", "Control First Bright"),
+    "nature_npg": ("自然 · NPG", "Nature NPG"),
+    "science_aaas": ("科学 · AAAS", "Science AAAS"),
+    "acs_vivid": ("美国化学会鲜明色", "ACS Vivid"),
+    "wiley_clean": ("威立简洁色", "Wiley Clean"),
+    "lancet_clinical": ("柳叶刀临床色", "Lancet Clinical"),
+    "okabe_ito": ("冈部与伊藤", "Okabe–Ito"),
+    "tol_bright": ("托尔亮色", "Tol Bright"),
+    "paired_10": ("配对十色", "Paired 10"),
+    "warm_cool_6": ("冷暖六色", "Warm–Cool 6"),
+}
+ORDERED = {
+    "control_plus_cobalt": ("炭黑对照 · 钴蓝", "Control + Cobalt"),
+    "control_plus_crimson": ("炭黑对照 · 胭脂", "Control + Crimson"),
+    "macromolecules_ordered": ("高分子冷暖序列", "Macromolecules Ordered"),
+    "viridis_discrete_7": ("紫青黄七阶", "Viridis Discrete 7"),
+}
+
+# The second channel distinguishes swatches close in simulated color vision
+# or neutral print, including the first repeat when drawing up to ten traces.
+PATTERNS = {
+    "refined_bright_8": "solid solid dashed solid dashed dash-dot dash-dot dotted dashed dash-dot-dot",
+    "control_plus_cobalt": "solid dashed solid solid dashed solid dashed dash-dot dotted dashed",
+    "control_plus_crimson": "solid solid dashed solid solid solid dashed dash-dot dash-dot dotted",
+    "macromolecules_ordered": "solid solid solid dashed solid dash-dot dashed dashed dash-dot dotted",
+    "viridis_discrete_7": "solid solid solid solid solid solid solid dashed dashed dashed",
+}
+
+
+def catalog():
+    rows = []
+    for kind, names in (("categorical", CATEGORICAL), ("ordered_series", ORDERED)):
+        for name, (zh, en) in names.items():
+            colors = swatches(name)
+            rows.append(
+                dict(
+                    id=name,
+                    kind=kind,
+                    zh=zh,
+                    en=en,
+                    colors=colors,
+                    white_contrast=[
+                        round(1.05 / (0.05 + luminance(bytes.fromhex(c[1:]))), 2) for c in colors
+                    ],
+                )
+            )
+    return rows
 
 
 def swatches(value):
@@ -38,4 +97,10 @@ def swatches(value):
 
 def bind_palette(binding, value):
     name = value if isinstance(value, str) else "paper_palette"
-    return freeze_properties(require_binding(binding), name, {"palette.colors": swatches(value)})
+    profile = {"palette.colors": swatches(value)}
+    if name in PATTERNS:
+        profile["line.style_sequence"] = PATTERNS[name].split()
+        profile["marker.sequence"] = (
+            "circle square diamond triangle cross plus triangledown star hexagon".split()
+        )
+    return freeze_properties(require_binding(binding), name, profile)

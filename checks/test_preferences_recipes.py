@@ -462,6 +462,7 @@ def test_default_scope_never_repaints_unrelated_views(tmp_path):
 
 
 ALL_DEFAULTS = {
+    "palette": "control_plus_crimson",
     "journal": "house",
     "theme": "composition",
     "marks": "point_line",
@@ -494,7 +495,7 @@ def test_all_preference_contracts():
         "errorbar.color",
         "marker.thin_factor",
     }
-    assert len(ALL_DEFAULTS) == 22
+    assert len(ALL_DEFAULTS) == 23
     prefs.validate(ALL_DEFAULTS)
     prefs.validate({"bar.fill_opacity": 0, "marker.thin_factor": "auto"})
     for k, limit in prefs.BOUNDS.items():

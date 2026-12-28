@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from sciplot_core.current import project, figure, view_graph
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.foundation.strict_json import decode_json
-from sciplot_core.rendering_contract import domains, journals
+from sciplot_core.rendering_contract import domains, journals, palettes
 from sciplot_core.rendering_contract.quantities import catalog
 from sciplot_core.rendering_contract.profiles import BUILTINS
 
@@ -37,11 +37,12 @@ SWITCHES = {
 CHOICES = {
     "journal": journals.PROFILES,
     "theme": BUILTINS,
+    "palette": palettes.CATEGORICAL.keys() | palettes.ORDERED.keys(),
     "marks": {"line", "point_line", "point"},
     "legend.location": {"inside-best", "top-left", "top-right", "bottom-left", "bottom-right"},
     "inset.background": {"transparent", "white"},
 }
-PAPER = {"journal", "theme"}
+PAPER = {"journal", "theme", "palette"}
 # Create marks and projections before styling them, regardless of JSON key order.
 ORDER = ("marks", "projection.points", "offset_fraction", "frame_closed", "inset.frame_closed")
 MARK_STYLE = {
@@ -64,7 +65,7 @@ def validate(settings, *, scoped=False):
         raise ValueError("Supply named preferences.")
     for key, value in settings.items():
         if key in PAPER and scoped:
-            raise ValueError("Journal and theme are paper defaults.")
+            raise ValueError("Journal, theme and palette are paper defaults.")
         if key in BOUNDS:
             valid = (
                 type(value) in (float, int)
@@ -498,7 +499,7 @@ def proposal(doc, request):
     if selected and (
         request.get("action", "set") != "set" or request.get("set", {}).keys() & PAPER
     ):
-        raise ValueError("Use revise for a whole-paper journal or theme change.")
+        raise ValueError("Use a whole-paper proposal to change journal, theme or palette.")
     for name in selected:
         fig = panels[name]
         old = deepcopy(fig)

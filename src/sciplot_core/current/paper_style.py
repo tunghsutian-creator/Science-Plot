@@ -2,6 +2,8 @@
 
 import re
 from sciplot_core.plot_grammar.views import ownership, bound_layers
+from sciplot_core.plot_grammar.house import series_layers, StyleResolver
+from sciplot_core.style_values import normalize_line_style
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
 from sciplot_core.rendering_contract.registry import contract_value
@@ -71,6 +73,31 @@ class _PaperStyle:
         self.restyle = restyle
         self.write = links is not None or restyle
         self.used = {}
+        self.patterns = {}
+        if self.contract and len(contract_value("line.style_sequence", self.contract)) > 1:
+            # On the first repeat, only a visible, different native stroke can
+            # disambiguate two same-colour curves without point symbols.
+            spec = fig["spec"]
+            resolver = StyleResolver(spec)
+            for view in spec["views"]:
+                for index, layer in series_layers(view["layers"]):
+                    for mark in layer["marks"]:
+                        if mark["type"] != "line" or not mark.get("visible", True):
+                            continue
+                        style = resolver.resolve(
+                            mark["id"],
+                            "line",
+                            [
+                                spec["theme"]["project"],
+                                spec["theme"]["figure"],
+                                view["style"],
+                                layer["style"],
+                            ],
+                            mark["style"],
+                            index=index,
+                        )
+                        if style["line_opacity"]:
+                            self.patterns[layer["id"]] = normalize_line_style(style["line_style"])
         self.channels = {}
         self.shared = shared_condition(links or [src.get("link", {}) for src in fig["sources"]])
 
@@ -175,6 +202,7 @@ class _PaperStyle:
         identity = (
             color.lower(),
             marker if any(m["type"] == "point" for m in layer["marks"]) else None,
+            self.patterns.get(layer["id"]),
         )
         if (
             role not in ("masked", "flagged", "baseline")
