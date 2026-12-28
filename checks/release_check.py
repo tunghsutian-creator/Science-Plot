@@ -26,6 +26,7 @@ APP = (
 CLI = APP / "skill/scripts/sciplot"
 CHECK = ROOT / ".tmp_verify/release"
 ENV = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR") if k in os.environ}
+ENV.update(SCIPLOT_NO_DAEMON="1", SCIPLOT_NO_BROWSER="1")
 
 
 def sha(path):

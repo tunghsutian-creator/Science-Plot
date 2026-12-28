@@ -33,6 +33,8 @@ def run_turn(trial, command, prompt, timeout):
         if k in os.environ
     }
     env.update(
+        SCIPLOT_NO_DAEMON="1",
+        SCIPLOT_NO_BROWSER="1",
         SCIPLOT_PAPER=str(root),
         SCIPLOT_PROMPT=prompt,
         TMPDIR=str(root.parent),

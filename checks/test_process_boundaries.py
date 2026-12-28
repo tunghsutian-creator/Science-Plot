@@ -37,6 +37,12 @@ def exercise(mode, path):
 
     assert "PyQt6" not in sys.modules
     if mode == "serve":
+        from sciplot_core.study.server import Sidecar
+        from sciplot_core.study import daemon
+
+        with Sidecar(path, token="test-only") as isolated:
+            assert isolated.focus_review(str(path), panel="Fig1a")["ok"]
+            assert isolated.server_address[0] == daemon.HOST
         with running(path) as server:
 
             def fetch(job):

@@ -1,6 +1,10 @@
 """Keep the local user's recent papers independent from workbench fixtures."""
 
+import os
 import pytest
+
+os.environ["SCIPLOT_NO_DAEMON"] = "1"
+os.environ["SCIPLOT_NO_BROWSER"] = "1"
 
 
 @pytest.fixture

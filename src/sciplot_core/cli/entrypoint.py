@@ -41,6 +41,9 @@ def commands(*, machine=False):
     mode.add_argument("--serve", action="store_true")
     workbench = cmds.add_parser("serve", aliases=["workbench"], allow_abbrev=False)
     workbench.add_argument("path", nargs="?")
+    operation = workbench.add_mutually_exclusive_group()
+    for mode in ("daemon", "status", "stop"):
+        operation.add_argument("--" + mode, dest="mode", action="store_const", const=mode)
     for entry in (study, workbench):
         entry.add_argument("--port", type=int, default=argparse.SUPPRESS)
         entry.add_argument("--no-open", action="store_true", default=argparse.SUPPRESS)
@@ -61,6 +64,10 @@ def request_data(source):
 
 
 def run(action, opts):
+    if action in ("serve", "workbench"):
+        from sciplot_core.study.daemon import manage
+
+        return manage(**opts)
     if action == "connect":
         from sciplot_core.study.connect import connect
 
@@ -141,10 +148,15 @@ def main(argv=None):
         args.remove("--json")
     try:
         opts = vars(commands(machine=machine).parse_args(args))
-        if opts.pop("serve", False) or opts["action"] in {"serve", "workbench"}:
+        if (
+            opts.pop("serve", False)
+            or opts["action"] in {"serve", "workbench"}
+            and not opts.get("mode")
+        ):
             from sciplot_core.study.server import serve
 
             opts.pop("action")
+            opts.pop("mode", None)
             return serve(**opts)
         if opts["action"] == "mcp":
             from sciplot_core.study.mcp import serve

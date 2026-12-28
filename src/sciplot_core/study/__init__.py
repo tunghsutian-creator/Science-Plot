@@ -276,7 +276,13 @@ def handle(path, request, *, renderer=None):
                 raise ValueError("Supply paper or paper_config once.")
             fields["paper_config"] = fields.pop("paper")
         return json_request(path, renderer, "study_propose", fields)
-    return operate(Study(path), request, renderer)
+    study = Study(path)
+    data = operate(study, request, renderer)
+    if op == "propose":
+        from .daemon import wake
+
+        wake(study, data)
+    return data
 
 
 def operate(study, request, renderer=None, *, interactive=False):

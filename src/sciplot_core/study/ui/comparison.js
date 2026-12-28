@@ -105,7 +105,7 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
   const checks=[]
   if(faults.some(code=>/collision|overlap/.test(code)))checks.push(t('请核对图文间距'))
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
-  return `<section>${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
+  return `<section data-review-panel="${html(name)}">${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
     ${printAdvice([[name,info.soft_warnings]])}

@@ -131,8 +131,22 @@ async function refresh() {
     navigation++
   }
   if(!state)$('#more').disabled=false
+  const focus = state?.study_epoch !== next.study_epoch && next.focus
+  if(focus?.proposal_id && next.reviews.some(p=>p.proposal_id===focus.proposal_id)){
+    tab='reviews'
+    reviewId=focus.proposal_id
+  }
   state = next
   render()
+  if(focus){
+    const params=new URLSearchParams({paper:next.project_file.slice(0,-'/Paper.sciplot'.length)})
+    if(focus.proposal_id)params.set('proposal',focus.proposal_id)
+    history.replaceState(null,'','/?'+params)
+    if(focus.panel){
+      const target=focus.proposal_id?'data-review-panel':'data-panel'
+      main.querySelector('['+target+'="'+CSS.escape(focus.panel)+'"]')?.scrollIntoView({block:'nearest'})
+    }
+  }
 }
 function selectTab(next) {
   navigation++

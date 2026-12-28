@@ -3,16 +3,19 @@
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import errno
+import hmac
 import os
 import select
 import subprocess
 import sys
 from pathlib import Path
 import threading
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 import webbrowser
 
+from sciplot_core import __version__
 from sciplot_core.cli.entrypoint import _failure
 from sciplot_core.current import project
 from sciplot_core.foundation.strict_json import decode_json, encode_json_line
@@ -167,7 +170,12 @@ def checked_study(path):
 class Sidecar(ThreadingHTTPServer):
     daemon_threads = False
 
-    def __init__(self, path, port=0):
+    idle_seconds = 12 * 60 * 60
+
+    def __init__(self, path, port=0, *, token=None):
+        self.token = token
+        self.seen = set()
+        self.last_request = time.monotonic()
         self.transition = threading.RLock()
         self.study_epoch = uuid4().hex
         self.study, self.title = checked_study(path)
@@ -178,13 +186,55 @@ class Sidecar(ThreadingHTTPServer):
         self.url = "http://" + self.host
 
     def server_bind(self):
-        try:
-            super().server_bind()
-        except OSError as exc:
-            if exc.errno != errno.EADDRINUSE:
-                raise
-            self.server_address = ("127.0.0.1", 0)
-            super().server_bind()
+        while True:
+            try:
+                return super().server_bind()
+            except OSError as exc:
+                host, port = self.server_address
+                if exc.errno != errno.EADDRINUSE or not 0 < port < 65535:
+                    raise
+                self.server_address = (host, port + 1)
+
+    def stop(self):
+        if not self.stopped.is_set():
+            self.stopped.set()
+            threading.Thread(target=self.shutdown, daemon=True).start()
+
+    def service_actions(self):
+        if self.token and time.monotonic() - self.last_request >= self.idle_seconds:
+            self.stop()
+
+    def authorized(self, path):
+        # Daemon HTTP clients cannot enroll an arbitrary directory.
+        if (
+            self.token
+            and str(self.study.root) != path
+            and not any(row["path"] == path for row in recent.papers())
+        ):
+            raise ValueError("Select this study with the local CLI or MCP first.")
+        if not isinstance(path, str) or str(Path(path).resolve()) != path:
+            raise ValueError("Expected a canonical study path.")
+
+    def focus_review(self, paper, proposal_id=None, panel=None):
+        self.authorized(paper)
+        target, title = checked_study(paper)
+        with target.locked(readonly=True):
+            if proposal_id is not None:
+                proposal = proposals.load(target, proposal_id)
+                if proposal["status"] != "pending":
+                    raise ValueError("Expected a pending proposal.")
+                panels = proposal["panels"]
+            else:
+                panels = previews.panels(target.document()[0])
+            if panel is not None and (not isinstance(panel, str) or panel not in panels):
+                raise ValueError("Unknown focus panel.")
+            with self.transition:
+                first = bool(proposal_id and not target.file.exists() and paper not in self.seen)
+                if proposal_id:
+                    self.seen.add(paper)
+                self.activate(target, title)
+                target.view.focus = dict(proposal_id=proposal_id, panel=panel)
+                return dict(ok=True, first=first)
 
     def active(self):
         with self.transition:
@@ -209,6 +259,8 @@ class Sidecar(ThreadingHTTPServer):
     def switch(self, path, expected=None):
         if not isinstance(path, str) or not Path(path).expanduser().is_absolute():
             raise ValueError("请选择本机论文目录的绝对路径。")
+        if self.token:
+            self.authorized(path)
         target, title = checked_study(path)
         with self.transition:
             if expected is not None and expected != self.study_epoch:
@@ -238,6 +290,8 @@ class Sidecar(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 15
+
     def log_message(self, *args):
         pass
 
@@ -245,6 +299,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if (
+            self.path == "/api/health"
+            and self.server.token
+            and (challenge := self.headers.get("X-SciPlot-Challenge"))
+        ):
+            self.send_header(
+                "X-SciPlot-Proof",
+                hmac.digest(self.server.token.encode(), challenge.encode(), "sha256").hex(),
+            )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if kind == "image/svg+xml":
@@ -286,6 +350,19 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.write(b": alive\n\n")
 
     def get(self, route, parts):
+        if route == "/api/health":
+            return self.send(
+                200,
+                encode_json_line(
+                    dict(
+                        ok=True,
+                        pid=os.getpid(),
+                        version=__version__,
+                        active_paper=str(self.server.active()[0].root),
+                        url=self.server.url,
+                    )
+                ),
+            )
         if route in STATIC:
             file, kind = STATIC[route]
             return self.send(200, (UI / file).read_bytes(), kind + "; charset=utf-8")
@@ -330,9 +407,17 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/delivery/proof.pdf":
             return self.send(200, preflight.proof(w), "application/pdf")
         if route == "/api/state":
+            # This view and its focus belong to the same activation as the epoch.
+            focus = getattr(w.view, "focus", None)
             return self.send(
                 200,
-                encode_json_line(dict(brief(w, sidebar=True, cache=w.view), study_epoch=epoch)),
+                encode_json_line(
+                    dict(
+                        brief(w, sidebar=True, cache=w.view),
+                        study_epoch=epoch,
+                        **({"focus": focus} if focus else {}),
+                    )
+                ),
             )
         match parts:
             case ["api", "history", key, "preview", item] if item.endswith(".png"):
@@ -374,6 +459,12 @@ class Handler(BaseHTTPRequestHandler):
         data = decode_json(self.rfile.read(size)) if size else {}
         if not isinstance(data, dict):
             raise ValueError("Expected a JSON object.")
+        if parts == ["api", "focus"]:
+            return self.send(200, encode_json_line(self.server.focus_review(**data)))
+        if parts == ["api", "stop"]:
+            self.send(200, encode_json_line(dict(ok=True)))
+            self.server.stop()
+            return
         epoch = data.pop("study_epoch", None)
         if not isinstance(epoch, str):
             raise project.Conflict("论文已切换，请刷新后重试。")
@@ -517,6 +608,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         route = urlsplit(self.path).path
         parts = [unquote(s) for s in route[1:].split("/")]
+        if parts in (["api", "focus"], ["api", "stop"]):
+            auth = self.headers.get_all("Authorization", [])
+            if (
+                not self.server.token
+                or self.command != "POST"
+                or len(auth) != 1
+                or not hmac.compare_digest(
+                    auth[0].encode(), ("Bearer " + self.server.token).encode()
+                )
+            ):
+                return self.send_error(403)
+        if self.server.token and route == "/mcp":
+            return self.send_error(403)
+        if route != "/api/health":
+            self.server.last_request = time.monotonic()
         if parts in (
             ["api", "switch"],
             ["api", "link"],
@@ -546,7 +652,7 @@ def serve(path=None, port=47120, no_open=False):
     with Sidecar(path if path is not None else recent.latest(), port) as server:
         recent.papers(server.study, server.title)
         print(server.url, flush=True)
-        if not no_open:
+        if not no_open and os.environ.get("SCIPLOT_NO_BROWSER") != "1":
             webbrowser.open(server.url)
         try:
             server.run()

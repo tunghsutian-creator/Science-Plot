@@ -128,7 +128,7 @@ class Codex:
         env = {
             k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR", "USER") if k in os.environ
         }
-        env["CODEX_HOME"] = str(self.home)
+        env.update(CODEX_HOME=str(self.home), SCIPLOT_NO_DAEMON="1", SCIPLOT_NO_BROWSER="1")
         reason = ""
         for turn in range(1, self.max_turns + 1):
             folder = directory / str(turn)

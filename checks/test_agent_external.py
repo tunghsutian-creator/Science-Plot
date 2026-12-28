@@ -14,6 +14,7 @@ CLIENT = r"""
 import json,os,sys
 from pathlib import Path
 
+assert os.environ["SCIPLOT_NO_DAEMON"]==os.environ["SCIPLOT_NO_BROWSER"]=="1"
 assert Path.cwd()==Path(os.environ["SCIPLOT_PAPER"]) and Path.cwd().parent==Path.home()
 assert not {"PYTHONPATH","EXPECTED","SCORER","SCIPLOT_TEST_COMMAND"} & os.environ.keys()
 assert not any(k in os.environ["SCIPLOT_PROMPT"] for k in ("agent_cases","batch_pin_queue","expected"))

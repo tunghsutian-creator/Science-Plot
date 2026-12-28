@@ -570,6 +570,9 @@ def invoke(study, worker, op, args, server):
     if op == "workbench":
         data = app_resource.view(study)
         data["app"] = dict(paper=str(study.root))
+        from .daemon import wake
+
+        wake(study, data, explicit=True)
         return answer(data, data["title"])
     if op == "brief":
         data = focus(study, args.get("scope", "focus"))
@@ -616,7 +619,10 @@ def invoke(study, worker, op, args, server):
         data["panels"] = panels
         if ["linked_scale_sync"] in changes.values():
             data["change_kinds"] = changes
+        from .daemon import wake
+
         data["app"] = app
+        wake(study, data)
         if "invariance_report" in data:
             data["invariance_report"] = {
                 n: compact(proof) for n, proof in data["invariance_report"].items()

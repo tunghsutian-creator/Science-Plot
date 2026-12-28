@@ -9,7 +9,7 @@ const {setTimeout:delay}=require('node:timers/promises')
 const cli=process.env.SCIPLOT_TEST_COMMAND||path.resolve('skill/scripts/sciplot')
 fs.mkdirSync('.tmp_verify',{recursive:true})
 const tmp=fs.mkdtempSync(path.resolve('.tmp_verify/browser-'))
-const env={...process.env,HOME:tmp,TMPDIR:tmp}
+const env={...process.env,HOME:tmp,TMPDIR:tmp,SCIPLOT_NO_DAEMON:'1',SCIPLOT_NO_BROWSER:'1'}
 const A=path.join(tmp,'A'), B=path.join(tmp,'B')
 const errors=[]
 const sample='X,Y,Z\n1,1,3\n2,2,9\n3,3,5\n'
@@ -1823,11 +1823,55 @@ async function derivationReview(){
   }finally{await p.close();await stop()}
 }
 
+async function daemonFocus(){
+  const home=fs.mkdtempSync(path.join(tmp,'daemon-'))
+  const cfg=path.join(home,'.sciplot')
+  const control=(...args)=>JSON.parse(execFileSync(cli,['serve',...args,'--json'],{
+    env:{...env,HOME:home,TMPDIR:home,SCIPLOT_NO_DAEMON:'0',SCIPLOT_NO_RECENT:'0'},timeout:20000
+  }))
+  const create=(paper,size)=>study(paper,'propose',{kind:'adjust',panel:'Fig1a',patch:{'panel.size':size}})
+  const a=create(A,'90x55'), b=create(B,'90x55'), another=create(B,'120x55')
+  fs.mkdirSync(cfg,{mode:0o700})
+  fs.writeFileSync(path.join(cfg,'recent.json'),JSON.stringify([A,B].map(path=>({path,title:path}))))
+  const p=await page()
+  try{
+    const {url}=control(A,'--daemon','--port','0','--no-open')
+    const {token}=JSON.parse(fs.readFileSync(path.join(cfg,'workbench.json')))
+    async function focus(paper,{proposal_id}){
+      const reply=await fetch(url+'/api/focus',{method:'POST',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+        body:JSON.stringify({paper,proposal_id,panel:'Fig1a'})})
+      assert.equal(reply.status,200)
+      await p.waitForFunction(key=>new URL(location.href).searchParams.get('proposal')===key,proposal_id)
+      assert.equal(new URL(p.url()).searchParams.get('paper'),paper)
+      assert.equal(await p.getAttribute('[data-tab=reviews]','aria-pressed'),'true')
+      assert(await p.locator('[data-review-panel=Fig1a]').isVisible())
+      assert(!p.url().includes(token))
+    }
+    await p.goto(url)
+    await p.waitForSelector('.tile')
+    await focus(A,a)
+    await focus(B,b)
+    assert.equal(await p.inputValue('#choose'),b.proposal_id)
+    await focus(B,another)
+    assert.equal(await p.inputValue('#choose'),another.proposal_id)
+    await p.reload()
+    await p.waitForSelector('#choose')
+    assert.equal(await p.inputValue('#choose'),another.proposal_id)
+    console.log('PASS: authenticated daemon switches studies and reviews in the same Chromium tab')
+  }finally{
+    await p.close()
+    assert.equal(control('--stop').running,false)
+    for(const [root,q] of [[A,a],[B,b],[B,another]])study(root,'reject',{proposal_id:q.proposal_id})
+  }
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await daemonFocus()
   await boxReview()
   await segmentReview()
   await rebuttalKit()
