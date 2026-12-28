@@ -245,7 +245,10 @@ def handle(path, request, *, renderer=None):
     if not isinstance(op, str):
         raise ValueError("Supply a study operation name.")
     alias = op.removeprefix("sciplot_")
+    if alias == "discover":
+        alias = "study_discover"
     if alias in {
+        "study_discover",
         "rules_catalog",
         "study_brief",
         "study_list",

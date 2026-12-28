@@ -26,12 +26,13 @@ from . import app_resource, Study, brief, operate, recent, previews, proposals
 
 
 def tool(name, description, properties=None, required=()):
-    if name not in ("rules_catalog", "study_list", "domain_save"):
+    if name not in ("rules_catalog", "study_list", "study_discover", "domain_save"):
         properties = dict(properties or {}, paper=STRING)
     if name in {
         "study_brief",
         "rules_catalog",
         "study_list",
+        "study_discover",
         "panel_inspect",
         "manuscript_ledger",
         "statistical_summary",
@@ -313,6 +314,19 @@ TOOLS = [
         ["paper"],
     ),
     tool("study_list", "Recent papers."),
+    dict(
+        tool(
+            "study_discover",
+            "Inventory accepted panels and sample IDs in local study directories (up to three levels). Use absolute roots and include_recent=false for a scoped search.",
+            dict(
+                roots=dict(
+                    type="array", items=dict(type="string", minLength=1), minItems=1, maxItems=16
+                ),
+                include_recent=dict(type="boolean", default=True),
+            ),
+        ),
+        annotations=dict(readOnlyHint=True),
+    ),
     tool("study_switch", "Select paper by absolute path or recent name.", {}, ["paper"]),
     tool(
         "panel_crop",
@@ -500,7 +514,7 @@ def crop(study, worker, args):
 
 
 def bind_study(path, op, args, server):
-    if op in ("catalog", "list", "save"):
+    if op in ("catalog", "list", "save", "discover"):
         return None
     selector = args.pop("paper", None)
     if selector is not None and not selector.strip():
@@ -532,6 +546,10 @@ def preview_blocks(study, worker, proposal_id, panels=None):
 
 
 def invoke(study, worker, op, args, server):
+    if op == "discover":
+        from .consolidate import discover
+
+        return answer(discover(**args))
     if op == "raw_inspect":
         from . import raw_inspect
 

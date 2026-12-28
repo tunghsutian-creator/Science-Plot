@@ -151,6 +151,7 @@ def bounded(result, op, cursor, *, paper):
         "inspect",
         "table_inspect",
         "raw_inspect",
+        "discover",
         "impact",
         "brief",
     ):
