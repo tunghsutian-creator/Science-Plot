@@ -154,6 +154,17 @@ def assign(ast, target, obj, fields):
         ):
             obj[key] = value
             continue
+        if (
+            target.startswith("guide:")
+            and obj.get("type") == "legend"
+            and obj.get("scope") == "view"
+            and key == "columns"
+        ):
+            # This is legend packing only. Measured columns remain frozen.
+            from sciplot_core.rendering_contract.native_key_budget import set_columns
+
+            set_columns(obj, value)
+            continue
         if (target.startswith("layer:") and first in {"y", "x_column", "z", "sheet"}) or first in {
             "source",
             "table",
@@ -267,7 +278,7 @@ def assign(ast, target, obj, fields):
                 obj.pop(first, None)
             else:
                 obj[first] = value
-        elif target.startswith("guide:") and key in {"visible", "location", "columns", "order"}:
+        elif target.startswith("guide:") and key in {"visible", "location", "order"}:
             if key == "location" and obj.get("type") == "legend" and "view_id" in obj:
                 view_id = obj["view_id"].removeprefix("view:")
                 ast.setdefault("preference_origin", {}).setdefault(view_id, {})[

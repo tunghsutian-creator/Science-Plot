@@ -216,6 +216,7 @@ def fit_figure_width(
         auto_columns
         and len(guides) == 1
         and guides[0]["visible"]
+        and guides[0].get("native_layout") != "auto"
         and guides[0]["location"] == "inside-best"
     ):
         packing = list(range(1, min(4, sum(len(v["layers"]) for v in spec["views"])) + 1))

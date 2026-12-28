@@ -625,6 +625,7 @@ def guide_schema(*, resolved: bool = False) -> dict[str, Any]:
         "style": style_schema("legend", resolved=resolved),
     }
     required = [key for key in fields if key != "view_id"]
+    fields["native_layout"] = {"enum": ["compact", "auto"]}
     fields["anchor_view"] = IDENTIFIER
     fields["cell"] = closed({dim: {"type": "integer", "minimum": 0} for dim in ("row", "column")})
     fields["members"] = {

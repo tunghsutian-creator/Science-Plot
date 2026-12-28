@@ -910,6 +910,11 @@ def bind_views(req, doc, cache):
                     guide["style"]["frame_visible"] = legend_frame
                 if name != "main" or not all(k.startswith("source:") for k in part["datasets"]):
                     guide["id"] += "-" + name
+                from sciplot_core.rendering_contract.native_key_budget import configure_key
+
+                configure_key(
+                    guide, view["layers"], item.get("legend_columns"), len(req["views"]) == 1
+                )
                 guides.append(guide)
             views[name] = view
             parts[name] = part

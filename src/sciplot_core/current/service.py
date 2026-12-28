@@ -348,7 +348,12 @@ def edit_target(fig, change):
             return
     for guide in spec["guides"]:
         if guide["id"] == target and prop in {"visible", "location", "columns"}:
-            guide[prop] = value
+            if prop == "columns" and guide["scope"] == "view":
+                from sciplot_core.rendering_contract.native_key_budget import set_columns
+
+                set_columns(guide, value)
+            else:
+                guide[prop] = value
             return
     if prop in STYLES:
         kind, key = STYLES[prop]

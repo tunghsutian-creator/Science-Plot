@@ -102,6 +102,7 @@ def resolve_guides(
     panels = {panel["view_id"]: panel for panel in layout["panels"]}
     result = deepcopy(guides)
     for guide in result:
+        columns = int(guide["columns"])
         width, height, key_inset = guide_metrics(guide)
         # The native key's real inset is relevant for placement estimates.
         # Retain the established resolved layout for a fixed/final guide.
@@ -134,6 +135,19 @@ def resolve_guides(
                     "/guides",
                     "guide_scope",
                 )
+            if (
+                guide.get("native_layout") == "auto"
+                and columns == 1
+                and len(panels) == 1
+                and guide.get("text_layout") == "legend-metric-flow"
+                and 5 <= len(guide["entries"]) <= 10
+                and height + 2 > plot_height
+            ):
+                # A tall one-column estimate must not discard the frame
+                # before the worker can measure both keys. Only budget the
+                # alternative here. The authored request remains unchanged.
+                columns = 2
+                width, height, _ = guide_metrics(dict(guide, columns=columns))
             needed_width, needed_height = width + 2.0, height + 2.0
             if guide["visible"] and (needed_width > plot_width or needed_height > plot_height):
                 fail(
@@ -162,7 +176,6 @@ def resolve_guides(
             )
             rectangle = [x, y, width, height]
         guide["rect_mm"] = list(rectangle)
-        columns = int(guide["columns"])
         row_height = float(guide["style"]["font_size_pt"]) * PT_MM * 1.8
         cell_width = (width - 4.0) / columns
         for index, entry in enumerate(guide["entries"]):

@@ -246,6 +246,8 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         "horzPosn": "left" if guide["location"].endswith("left") else "right",
         "vertPosn": "top" if guide["location"].startswith("top") else "bottom",
     }
+    if "native_layout" in guide:
+        settings["compactRows"] = True
     if "position_fraction" in guide:
         horizontal, vertical = guide["position_fraction"]
         manual = True
@@ -286,7 +288,9 @@ def _symbol_provider(
         "hide": False,
         "xData": [],
         "yData": [],
-        "key": _text(entry["label"]),
+        "key": r"\\".join(_text(line) for line in entry["label"].split("\n"))
+        if "native_layout" in guide
+        else _text(entry["label"]),
         "xAxis": scale_name(layer["x_scale"]),
         "yAxis": scale_name(layer["y_scale"]),
         "PlotLine/hide": True,
@@ -322,6 +326,17 @@ def _symbol_provider(
     }
 
 
+def _measure_key(document, key, frame, dpi):
+    helper = import_module("veusz.document").PaintHelper(
+        document,
+        document.pageSize(0, dpi=(dpi, dpi), integer=False),
+        dpi=(dpi, dpi),
+    )
+    key.draw(frame, helper)
+    (box,) = helper.getControlGraph(key)
+    return box
+
+
 def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> None:
     """Fit the measured key including the pen ends in the actual native frame."""
     from .key_layout import Ink, native_cells
@@ -335,15 +350,9 @@ def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> No
         if location is None or node["type"] != "key":
             continue
         key = document.resolveWidgetPath(None, node["path"])
-        helper = import_module("veusz.document").PaintHelper(
-            document,
-            document.pageSize(0, dpi=(dpi, dpi), integer=False),
-            dpi=(dpi, dpi),
-        )
         x, y, width, height = node["allowed_bounds_mm"]
         frame = tuple(mm * dpi / 25.4 for mm in (x, y, x + width, y + height))
-        key.draw(frame, helper)
-        (box,) = helper.getControlGraph(key)
+        box = _measure_key(document, key, frame, dpi)
         view = next(v for v in ir["views"] if v["id"] == node["view_id"])
         guide = next(g for g in guides if g["id"] == node["semantic_id"])
         # The native key's control rectangle omits projecting pen end caps.
@@ -363,14 +372,42 @@ def fit_scored_keys(interface: Any, ir: dict, nodes: list[dict[str, Any]]) -> No
                 p["plot_mm"] for p in ir["layout"]["panels"] if p["view_id"] == node["view_id"]
             )
         else:
-            left, top, _, _ = Ink(ir, view, node["allowed_bounds_mm"]).place(
-                kw,
-                kh,
-                location,
-                avoid=avoid,
-                cells=native_cells(box, dpi, inset),
-                fixed="position_fraction" not in guide,
-            )
+            ink = Ink(ir, view, node["allowed_bounds_mm"])
+            fixed = "position_fraction" not in guide
+            cells = native_cells(box, dpi, inset)
+            rect = ink.place(kw, kh, location, avoid=avoid, cells=cells, fixed=fixed)
+            if (
+                guide.get("native_layout") == "auto"
+                and guide["columns"] == 1
+                and len(ir["views"]) == 1
+                and 5 <= len(guide["entries"]) <= 10
+                and kh > 0.42 * height
+            ):
+                # Compare real native layouts at the same scale. A rejected
+                # trial must restore the single-column setting before save.
+                path = node["path"] + "/columns"
+                interface.Set(path, 2)
+                double = _measure_key(document, key, frame, dpi)
+                tw, th = (n * 25.4 / dpi + 2 * inset for n in double.dims)
+                chosen = False
+                if tw <= 0.62 * width:
+                    pairs = native_cells(double, dpi, inset)
+                    trial = ink.place(tw, th, location, avoid=avoid, cells=pairs, fixed=fixed)
+                    axis, gap = ink.placement_gaps(trial, pairs, avoid)
+                    if (
+                        axis >= ink.edge
+                        and gap >= ink.gap
+                        and ink.gaps(trial, pairs)[1] > ink.gaps(rect, cells)[1]
+                    ):
+                        rect = trial
+                        chosen = True
+                if not chosen:
+                    interface.Set(path, 1)
+                if rect[2] > width or rect[3] > height:
+                    raise ValueError(
+                        "No measured legend fits. Shorten the labels or enlarge the panel."
+                    )
+            left, top, _, kh = rect
         for k, v in dict(
             horzPosn="manual",
             vertPosn="manual",

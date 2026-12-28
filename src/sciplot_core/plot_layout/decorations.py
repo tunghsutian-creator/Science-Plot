@@ -210,7 +210,15 @@ def guide_metrics(guide: dict[str, Any]) -> tuple[float, float, float]:
         style = guide["style"]
         # Native corner keys inset by one line-height on both axes.
         return native_key_budget(
-            label_cells=max((_text_cells(label) for label in labels), default=0),
+            labels=labels if "native_layout" in guide else None,
+            label_cells=max(
+                (
+                    _text_cells(line)
+                    for label in labels
+                    for line in (label.split("\n") if "native_layout" in guide else [label])
+                ),
+                default=0,
+            ),
             font_size_pt=font,
             key_length_mm=float(style["key_length_mm"]),
             columns=columns,

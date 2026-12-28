@@ -86,8 +86,8 @@ def normalize_legend(view):
         view.setdefault("legend", True)
     if "legend_columns" in view:
         n = view["legend_columns"]
-        if type(n) is not int or not 1 <= n <= 32:
-            raise ValueError("Use an integer legend_columns from 1 to 32.")
+        if n != "auto" and (type(n) is not int or not 1 <= n <= 32):
+            raise ValueError("Use legend_columns='auto' or an integer from 1 to 32.")
 
 
 def measured_key(name, role, selector, table, binding, choices=None):

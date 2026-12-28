@@ -81,3 +81,12 @@ def test_separate_bar_paths(tmp_path, native):
     assert ink.probe(mark, box, paths=[first]) == "visible"
     assert ink.probe(mark, box, paths=[second]) == "empty"
     assert ink.probe("axis:main:x", box, paths=[first]) == "unknown"
+
+
+@pytest.mark.parametrize(
+    "measured,expected", [(98, 100), (100, 100), (101, 108), (112, 118.72), (135, 128)]
+)
+def test_scientific_single_line_step(native, measured, expected):
+    from veusz.widgets.key import Key
+
+    assert Key._rowHeight(100, measured) == pytest.approx(expected)

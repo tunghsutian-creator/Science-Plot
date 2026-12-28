@@ -265,6 +265,8 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
                 )
             )
         audit = dict(rect_mm=rect, axis_mm=round(axis, 3), data_mm=round(data, 3))
+        if node["type"] == "key" and "native_layout" in guide:
+            audit["columns"] = box.columns
         report.setdefault("legend_clearance", {})[ident] = audit
         if axis < ink.edge - 0.001 or data < ink.gap - 0.001:
             report["soft"].append(

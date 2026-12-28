@@ -297,6 +297,7 @@ def curve_key_correction(size, spec, scale, geometry):
     cells = max(sum(0.5 if c in " /.,:;!|il" else 1 for c in n) for n in names)
     kw, kh, _ = native_key_budget(
         label_cells=cells,
+        labels=names if "native_layout" in key else None,
         font_size_pt=font,
         columns=cols,
         rows=ceil(len(names) / cols),

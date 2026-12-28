@@ -262,6 +262,13 @@ class Key(widget.Widget):
             formatting=True) )
 
         s.add( setting.Bool(
+            'compactRows',
+            False,
+            descr=_('Measure explicit lines and scientific glyphs'),
+            usertext=_('Compact scientific labels'),
+            formatting=True) )
+
+        s.add( setting.Bool(
             'symbolswap',
             False,
             descr=_('Put key symbol on right and text on left'),
@@ -381,6 +388,13 @@ class Key(widget.Widget):
         with painter:
             self._doDrawing(painter, phelper, parentposn)
 
+    @staticmethod
+    def _rowHeight(height, measured):
+        """A taller glyph is still one line. Keep the plain font pitch."""
+        if measured <= height:
+            return height
+        return max(height * 1.08, min(measured * 1.06, height * 1.28))
+
     def _doDrawing(self, painter, phelper, parentposn):
         """Do the actual drawing."""
 
@@ -389,7 +403,8 @@ class Key(widget.Widget):
         textpen = s.get('Text').makeQPen(painter)
 
         painter.setFont(font)
-        height = utils.FontMetrics(font, painter.device()).height()
+        metrics = utils.FontMetrics(font, painter.device())
+        height = metrics.height()
         margin = s.marginSize * height
 
         showtext = not s.Text.hide
@@ -430,6 +445,7 @@ class Key(widget.Widget):
 
         entries = []
         widths = {}
+        measured = {}
         for c in widgets:
             if c.name in exclude or c.settings.hide:
                 continue
@@ -441,7 +457,26 @@ class Key(widget.Widget):
             # add an entry for each key entry for each widget
             for i in range(num):
                 lines = 1
-                if showtext:
+                if showtext and s.compactRows:
+                    # Managed labels escape all backslashes except the
+                    # explicit Veusz line separator. Measure each line at
+                    # its actual baseline, including fallback-font descent.
+                    parts = c.getKeyText(i).split(r"\\")
+                    lines = len(parts)
+                    runs = measured[c, i] = []
+                    widths[c, i] = 0
+                    for text in parts:
+                        w, h = utils.Renderer(
+                            painter, font, 0, 0, text,
+                            doc=self.document).getDimensions()
+                        ink = metrics.tightBoundingRect(text)
+                        above = max(0, -ink.top() - metrics.ascent())
+                        below = max(0, ink.bottom() - metrics.descent())
+                        pitch = self._rowHeight(height, max(h, height+above+below))
+                        runs.append((text, pitch, above))
+                        widths[c, i] = max(widths[c, i], w)
+                        maxwidth = max(maxwidth, w)
+                elif showtext:
                     w, h = utils.Renderer(
                         painter, font, 0, 0,
                         c.getKeyText(i),
@@ -467,6 +502,17 @@ class Key(widget.Widget):
         totalwidth = max(keyswidth, titlewidth)
 
         totalheight = numrows * height + titleheight
+        if measured:
+            # A row is shared by all columns. An explicit multiline entry
+            # spans rows, while a subscript changes only its own row pitch.
+            pitches = [height] * numrows
+            for plotter, num, xp, yp, lines in layout:
+                for j, (_, pitch, _) in enumerate(measured[plotter, num]):
+                    pitches[yp+j] = max(pitches[yp+j], pitch)
+            offsets = [0]
+            for pitch in pitches:
+                offsets.append(offsets[-1] + pitch)
+            totalheight = offsets[-1] + titleheight
         if not s.Border.hide:
             totalwidth += 2*margin
             totalheight += margin
@@ -526,19 +572,20 @@ class Key(widget.Widget):
         # plot dataset entries
         for (plotter, num, xp, yp, lines) in layout:
             xpos = x + xp*(maxwidth+2*gap+symbolwidth)
-            ypos = y + yp*height
+            ypos = y + (offsets[yp] if measured else yp*height)
+            span = offsets[yp+lines] - offsets[yp] if measured else height*lines
 
             cells.append((xpos-boxposn[0], ypos-boxposn[1],
                           symbolwidth + gap + widths.get((plotter, num), 0),
-                          height*lines))
+                          span))
 
             # plot key symbol
             painter.save()
             keyoffset = 0
             if s.keyAlign == 'centre':
-                keyoffset = (lines-1)*height/2.0
+                keyoffset = (span-height)/2.0 if measured else (lines-1)*height/2.0
             elif s.keyAlign == 'bottom':
-                keyoffset = (lines-1)*height
+                keyoffset = span-height if measured else (lines-1)*height
 
             sx = xpos
             if swap:
@@ -558,14 +605,21 @@ class Key(widget.Widget):
                     lx = xpos + gap + symbolwidth
                     alignx = -1
 
-                utils.Renderer(
-                    painter, font,
-                    lx, ypos,
-                    plotter.getKeyText(num),
-                    alignx, 1,
-                    doc=self.document).render()
+                if measured:
+                    for j, (text, _, above) in enumerate(measured[plotter, num]):
+                        utils.Renderer(
+                            painter, font, lx, y + offsets[yp+j] + above,
+                            text, alignx, 1, doc=self.document).render()
+                else:
+                    utils.Renderer(
+                        painter, font,
+                        lx, ypos,
+                        plotter.getKeyText(num),
+                        alignx, 1,
+                        doc=self.document).render()
 
         control = ControlKey(self, phelper, parentposn, boxposn, boxdims, height)
+        control.columns = numcols
         control.cells = cells if s.Border.hide and not s.title and not swap else []
         phelper.setControlGraph(self, [control])
 

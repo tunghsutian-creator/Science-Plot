@@ -71,6 +71,19 @@ class Clearance:
         axis = min(x - left, left + width - x - w, y - t, t + height - y - h) - self.axis
         return axis, data
 
+    def placement_gaps(self, rect, cells, avoid):
+        x, y, width, height = rect
+        edge, gap = self.gaps(rect, cells)
+        for a, b, u, v in avoid:
+            gap = min(
+                gap,
+                hypot(
+                    max(a - x - width, x - a - u, 0),
+                    max(b - y - height, y - b - v, 0),
+                ),
+            )
+        return edge, gap
+
     def place(self, width, height, preferred, *, avoid=(), fixed=False, cells=()):
         origin, t, w, h = self.frame
         pad = self.edge + self.axis + (self.physical["key_pad_mm"] if self.physical else 0.18)
@@ -94,15 +107,7 @@ class Clearance:
         best = None
         for x, y in candidates:
             rect = [x, y, width, height]
-            edge, gap = self.gaps(rect, cells)
-            for a, b, u, v in avoid:
-                gap = min(
-                    gap,
-                    hypot(
-                        max(a - x - width, x - a - u, 0),
-                        max(b - y - height, y - b - v, 0),
-                    ),
-                )
+            edge, gap = self.placement_gaps(rect, cells, avoid)
             score = min(edge - self.edge, gap - self.gap)
             if score >= 0.06:
                 return rect

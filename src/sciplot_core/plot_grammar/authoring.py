@@ -18,7 +18,7 @@ def view_legend(
     view_id: str = _MAIN_VIEW,
     visible: bool = True,
     location: str = "inside-best",
-    columns: int = 1,
+    columns: int | str = 1,
 ) -> dict[str, Any]:
     return {
         "id": "guide:legend",
@@ -30,7 +30,7 @@ def view_legend(
         "labels": {},
         "visible": visible,
         "location": location,
-        "columns": columns,
+        "columns": 1 if columns == "auto" else columns,
         "style": {},
     }
 

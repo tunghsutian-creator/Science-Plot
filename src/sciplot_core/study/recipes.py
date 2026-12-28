@@ -267,6 +267,7 @@ def extract(fig):
             (
                 "type",
                 "scope",
+                "native_layout",
                 "columns",
                 "location",
                 "visible",
@@ -384,7 +385,7 @@ def prepare_view(item, recipe, bindings):
     for g in recipe["guides"].values():
         if g.get("view_id") == "view:" + item["id"] and g["type"] == "legend":
             view["legend"] = True
-            view["legend_columns"] = g["columns"]
+            view["legend_columns"] = "auto" if g.get("native_layout") == "auto" else g["columns"]
     return view
 
 
