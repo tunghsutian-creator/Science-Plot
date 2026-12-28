@@ -20,7 +20,7 @@ from sciplot_core.study.derivation import groups
 
 DOC = Path(__file__).resolve().parents[1] / "skill/references/preprocessing-recipes.md"
 CLI = os.environ.get("SCIPLOT_TEST_COMMAND", DOC.parents[1] / "scripts/sciplot")
-COMMON, *RECIPES = re.findall(r"```python\n(.*?)\n```", DOC.read_text(), re.S)
+COMMON, *RECIPES, DECAY = re.findall(r"```python\n(.*?)\n```", DOC.read_text(), re.S)
 CASES = ["mechanics", "dsc", "dma", "spectra", "electrochemistry"]
 UNITS = {
     "Modulus": "MPa",

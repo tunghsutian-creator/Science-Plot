@@ -13,11 +13,16 @@
 {"name":"Fig1a","rule_id":"tensile_curve","source":"prepared/strain.csv","x":"Strain (%)","y":"Tensile stress (MPa)","sample_id":"A","panel_size":"90x55"}
 ```
 具名表在 paper.tables 中声明路径和读取方式。records 布局按 Sample 和可选 Condition、Component 选择行，paired 布局按配对列。显式 paper.samples 给 color、marker，可选 label。指定 palette 时可省略色形。使用默认配色时可省略整个样品表。全稿复用 ID，区分样品与试样。
+例如长表表头为 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa)。省略 samples 时按首次出现继承主题色形，局部覆盖放在 paper.samples。用量 ID、列名或零基列号选列。下例两图的样品、色形和顺序一致，拼版共用首图图例。独立交付时各自开图例。
+```json
+{"op":"propose","kind":"create","paper":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},"figures":[{"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","marks":"point_line","panel_size":"90x55","legend":{"columns":2}},{"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","marks":"point_line","panel_size":"90x55","legend":false}]}
+```
+多指标只对所选列检验单位，无量纲列用 (1) 或显式 y_unit="1"，轴标题不印 (1)。保留 G(t)/G(t₀) 等函数参数。顶层可给 limits、x_label、y_label 和 legend 对象（visible、location、columns、frame_visible）。实测曲线用 point_line 继承不同点形兼顾灰阶。平滑展示线不能冒充实测点。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 
 ## 规格、领域与局部操作
 paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏宽选规格，再选 VisualTheme v4。投稿前核对目标期刊当前指南。内置领域为 general、mechanics、rheology_dma、thermal、spectroscopy_scattering、cellular_spatial、electrochemistry_porosity。实验室包按摘要随工程冻结。
-用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。已有曲线用 add_view 的 view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} 直接复用冻结数据。用 data_box.x/y 给放大域，view_relative_box.box 给父视图相对位置，box_mm 是整图毫米框。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。普通拼版后导出分层 SVG 或 PDF，复杂终版和机理图在 Illustrator 完成。
+用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。已有曲线用 add_view 的 view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} 直接复用冻结数据。用 data_box.x/y 给放大域，view_relative_box.box 给父视图相对位置，box_mm 是整图毫米框。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。拼版后从工程导出分层 SVG 或 PDF，改图回到 Study 提案。
 
 ## 组合视图
 堆叠柱用 categorical 等分类规则，视图给 `"stack_bars":{"enabled":true,"ribbons":true,"composition_100":true,"segment_labels":"auto"}`。多视图每个组分独立绑定相同的 x 和单列 y，按堆叠顺序列出绑定 ID。仅在无 views 的顶层宽表可给 y 列数组或 series。records 表用 Component 与可选 components 顺序。只接受同单位非负值。百分比由外部算好，每组须在 99.85–100.15%。总误差范围用末组分的绝对 low/high 列。

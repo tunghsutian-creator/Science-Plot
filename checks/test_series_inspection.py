@@ -39,7 +39,9 @@ def test_multichannel_long_table(tmp_path, x, y):
     assert result["mapping"] == dict(x=1, y=3) and result["axes"]["y"]["scale"] == "linear"
     assert result["grouped_by"] == "Sample" and result["row_counts"] == dict.fromkeys("BADC", 16)
     assert result["columns"][1]["turns"] == 6 and result["per_group_max_turns"] == 0
+    assert "per_group_max_turns" not in result["columns"][0]
     for g in result["groups"].values():
+        assert g["columns"][0] is None
         assert g["columns"][1] == dict(
             index=1,
             first=16,

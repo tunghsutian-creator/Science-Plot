@@ -86,3 +86,41 @@ def test_mcp_proof_does_not_duplicate_resolved_axes_or_swallow_drift(tmp_path):
         )
         for channel in (body, drift):
             assert channel["invariance_report"]["Fig1a"]["unexpected_drift"]
+
+
+def test_revision_queue_text_preserves_instructions_and_resolvable_ids(tmp_path):
+    root = tmp_path / "study"
+    with Renderer() as worker:
+        seed(root, worker, "pin")
+        receipt, text = call(root, worker, "study_brief", scope="revision_queue")
+        pin, note = [result["revision_queue"][0]["pins"][0] for result in (receipt, text)]
+        assert pin["resolved_target"]["config"]["placement"]["box_mm"] == [81, 40, 48, 26]
+        assert "config" not in note["resolved_target"]
+        assert note["resolved_target"]["target"] == pin["resolved_target"]["target"]
+        for key in ("id", "text", "target", "at_mm"):
+            assert note[key] == pin[key]
+
+
+def test_milestone_summary_keeps_both_measurements_and_their_scope():
+    from sciplot_core.study.mcp_results import milestone_summary
+
+    before = dict(
+        scope="specimens",
+        n=5,
+        mean=12,
+        unit="MPa",
+        error_definition="SD",
+        sd=2,
+        values_sha256="a" * 64,
+    )
+    row = dict(
+        panel="A",
+        sample_id="foam",
+        before=before,
+        after=dict(before, mean=14, values_sha256="b" * 64),
+    )
+    delta = milestone_summary(dict(numeric_shifts=[row], sample_diff=[]))
+    [item] = delta["numeric_shifts"]
+    assert item["before"]["scope"] == "specimens" and item["after"]["mean"] == 14
+    assert item["before"]["mean"] == 12 and item["after"]["unit"] == "MPa"
+    assert "values_sha256" not in item["after"] and row["after"]["values_sha256"] == "b" * 64

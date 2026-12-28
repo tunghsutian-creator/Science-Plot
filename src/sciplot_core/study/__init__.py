@@ -185,17 +185,51 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     return result
 
 
+class DeliveryBlocked(ValueError):
+    def __init__(self, code, message, issues):
+        super().__init__(message)
+        self.reason_code = code
+        self.issues = issues
+
+
+def require_accepted(study, doc):
+    if doc["figures"]:
+        return
+    count = len(proposals.listing(study, pending=True))
+    action = (
+        "Stop and ask the user to review and accept the pending proposal in Workbench."
+        if count
+        else "Submit a proposal for user review in Workbench first."
+    )
+    raise DeliveryBlocked(
+        "no_accepted_figures",
+        f"No accepted panels. {count} proposal(s) awaiting user acceptance. {action} "
+        "Never package or edit files from .sciplot/proposals/.",
+        [dict(code="no_accepted_figures", pending_proposal_count=count)],
+    )
+
+
+def require_resolved(drift):
+    if any(row["code"] != "statistics_pending" for row in drift):
+        raise DeliveryBlocked(
+            "upstream_drift",
+            "Resolve upstream drift and refresh the affected panels before delivery.",
+            drift,
+        )
+    if drift:
+        raise DeliveryBlocked(
+            "statistics_pending",
+            "Review and submit the pending external statistics before delivery.",
+            drift,
+        )
+
+
 def ensure_current(study, state, doc):
+    require_accepted(study, doc)
     scanned = {}
-    if not doc["figures"]:
-        raise ValueError(
-            "No accepted panels. Pending proposals do not count. Review a proposal in the "
-            "workbench and accept it before requesting a manuscript report or delivery."
-        )
-    if lineage.detect_drift(study, state, doc, lineage.graph(state, doc), scanned=scanned):
-        raise ValueError(
-            "Add panels and resolve upstream drift and statistics reviews before delivering."
-        )
+    require_resolved(
+        lineage.detect_drift(study, state, doc, lineage.graph(state, doc), scanned=scanned)
+    )
     return scanned
 
 

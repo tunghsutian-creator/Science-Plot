@@ -167,7 +167,11 @@ def warning_summary(by_panel):
         hints = []
         for row in rows:
             if row["code"] != "off_palette_color":
-                hints.append(row)
+                hints.append(
+                    dict(row, suggestion="Vary markers or line styles.")
+                    if row["code"] == "cvd_indistinguishable_series"
+                    else row
+                )
                 continue
             colors = groups.setdefault(row["palette_id"], {})
             colors.setdefault(row["mark_id"], {}).update(
@@ -178,7 +182,7 @@ def warning_summary(by_panel):
                 code="off_palette_color",
                 palette_id=key,
                 marks=colors,
-                message="Inherit the theme or set paper_config.palette to the intended swatches.",
+                message="Inherit colors or set paper_config.palette.",
             )
             for key, colors in groups.items()
         )
@@ -242,6 +246,26 @@ def table_answer(data):
     return summarized(data, body)
 
 
+def revision_answer(data):
+    """Text clients need actionable locations and IDs. Configs remain inspectable."""
+
+    def location(pin):
+        brief = {
+            k: v
+            for k, v in pin.items()
+            if k not in {"targets_config", "created_at", "resolved_target"}
+        }
+        resolved = pin.get("resolved_target")
+        if resolved:
+            brief["resolved_target"] = {
+                k: v for k, v in resolved.items() if k != "config" and v is not None
+            }
+        return brief
+
+    rows = [dict(row, pins=[location(p) for p in row["pins"]]) for row in data["revision_queue"]]
+    return summarized(data, dict(data, revision_queue=rows))
+
+
 def review_answer(data):
     body = {
         k: v
@@ -265,8 +289,10 @@ def review_answer(data):
         body.pop("revision_queue_summary", None)
     if "preview" in data:
         body["preview"] = {k: v for k, v in data["preview"].items() if k != "boxes_px"}
-    if "context" in data:
-        body["context"] = {k: v for k, v in data["context"].items() if v or k == "selected_panel"}
+    # Empty selection and absent notes need no duplicate text. Structured
+    # clients still receive the exact selection (including explicit nulls).
+    if context := {k: v for k, v in data.get("context", {}).items() if v}:
+        body["context"] = context
     if "grid" in data:
         body["panels"] = [p["name"] for g in data["grid"] for p in g["panels"]]
     if data.get("drift"):
@@ -284,35 +310,91 @@ def review_answer(data):
             summary = dict(
                 proof,
                 modified=[
-                    [d["target"], d["property"], d.get("delta_mm", d.get("after"))]
+                    # Keep the delta for spatial edits. Full before/after
+                    # values, including nested configs, are in structuredContent.
+                    [d["target"], d["property"]] + ([d["delta_mm"]] if "delta_mm" in d else [])
                     for d in proof["modified"]
                 ],
             )
+            if "preserved" in proof and not proof.get("unexpected_drift"):
+                summary["preserved"] = {
+                    k: v for k, v in proof["preserved"].items() if k in ("data_unchanged", "plate")
+                }
             body["invariance_report"][panel] = summary
     return summarized(data, body)
 
 
-def ledger_answer(data):
-    facts = [
+def milestone_summary(diff):
+    """Do not repeat integrity hashes, point arrays or full descriptive statistics in text."""
+
+    def change(row):
+        item = {
+            k: v
+            for k, v in row.items()
+            if k not in {"plot_id", "before", "after"} and v is not None
+        }
+        for side in ("before", "after"):
+            if values := row.get(side):
+                item[side] = {
+                    k: v
+                    for k, v in values.items()
+                    if k
+                    in {
+                        "unit",
+                        "scope",
+                        "mean",
+                        "n",
+                        "error_definition",
+                        "pct_change",
+                        "sd",
+                        "sem",
+                        "comparisons",
+                    }
+                    and v is not None
+                }
+        return item
+
+    return dict(diff, numeric_shifts=[change(row) for row in diff["numeric_shifts"]])
+
+
+def fact_summary(rows):
+    return [
         {
             k: r[k]
             for k in ("panel", "sample_id", "quantity", "unit", "mean", "n", "error_definition")
             if r.get(k) is not None
         }
-        | {"changes": [[c["baseline_sample"], c["pct_change"]] for c in r["comparisons"]]}
-        for r in data["quantitative_facts"]
+        | (
+            {"changes": [[c["baseline_sample"], c["pct_change"]] for c in r["comparisons"]]}
+            if r["comparisons"]
+            else {}
+        )
+        for r in rows
+    ]
+
+
+def ledger_answer(data):
+    figures = [
+        {k: r[k] for k in ("figure", "panel", "group", "source_data")}
+        | {"quantitative_facts": fact_summary(r["quantitative_facts"])}
+        for r in data.get("rebuttal_figures", [])
     ]
     return summarized(
         data,
         dict(
+            **{
+                k: data[k]
+                for k in ("has_accepted_figures", "pending_proposal_count", "status")
+                if k in data
+            },
             generation=data["generation"],
-            quantitative_facts=facts,
+            quantitative_facts=fact_summary(data["quantitative_facts"]),
+            **({"rebuttal_figures": figures} if figures else {}),
             **(
-                {"rebuttal_figures": data["rebuttal_figures"]}
-                if data.get("rebuttal_figures")
+                {"milestone_diff": milestone_summary(data["milestone_diff"])}
+                if "milestone_diff" in data
                 else {}
             ),
-            **({"milestone_diff": data["milestone_diff"]} if "milestone_diff" in data else {}),
             impacted_panels=sorted({r["panel"] for r in data["impacted_by_recent_updates"]}),
             drift=data["drift"],
             cross_panel_consistency=data["cross_panel_consistency"],

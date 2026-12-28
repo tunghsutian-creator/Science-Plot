@@ -202,6 +202,9 @@ def _groups(result, table, group, explicit, rows, sr, ur, x):
         groups.setdefault(key, []).append(i)
     if not groups or not explicit and len(groups) == len(rows):
         return groups
+    # Preserve indices, but do not label identifiers and text status fields
+    # as non-monotonic measurement series in every group.
+    measured = {c["index"] for c in result["columns"] if c["numeric_count"] and c["index"] != group}
     result.update(
         grouped_by=table.headers[group],
         row_counts={k: len(v) for k, v in groups.items()},
@@ -209,7 +212,7 @@ def _groups(result, table, group, explicit, rows, sr, ur, x):
             key: dict(
                 row_count=len(indices),
                 columns=[
-                    _profile(table, c, indices, sr, ur, grouped=True)
+                    _profile(table, c, indices, sr, ur, grouped=True) if c in measured else None
                     for c in range(len(table.headers))
                 ],
             )
@@ -217,10 +220,12 @@ def _groups(result, table, group, explicit, rows, sr, ur, x):
         },
     )
     for c in result["columns"]:
+        if c["index"] not in measured:
+            continue
         c["per_group_max_turns"] = max(
             g["columns"][c["index"]]["turns"] for g in result["groups"].values()
         )
-    if x is not None:
+    if x in measured:
         result["per_group_max_turns"] = result["columns"][x]["per_group_max_turns"]
     return groups
 

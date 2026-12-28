@@ -13,6 +13,7 @@ from .mcp_results import (
     answer,
     bounded,
     review_answer,
+    revision_answer,
     panel_answer,
     table_answer,
     warning_summary,
@@ -149,7 +150,10 @@ TOOLS = [
                 ROWS,
                 description=(
                     "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
-                    "bindings + views for composition. Use id=main for the primary view, including "
+                    "bindings + views for composition. For long tables pass paper_config.tables as "
+                    "{id:{source,layout:'records'}} in the create step. Use table=id, rule_id, x and y "
+                    "on each linked figure. Sample sets the series and default colors and markers. "
+                    "Use id=main for the primary view, including "
                     "single categorical views, to keep stable inspection and specimen addresses. "
                     "Each named series binds a single y column. Declare a measured sample_id on the "
                     "binding even for a single point. Text labels do not establish identity. "
@@ -569,6 +573,8 @@ def invoke(study, worker, op, args, server):
         return answer(data, data["title"])
     if op == "brief":
         data = focus(study, args.get("scope", "focus"))
+        if "revision_queue" in data:
+            return revision_answer(data)
         if "context" not in data:
             return answer(data)
         if args.get("scope") != "full":

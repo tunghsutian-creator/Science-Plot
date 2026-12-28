@@ -341,6 +341,9 @@ export function failure(data){
   const {message,reason_code:code,panel}=data
   if(document.documentElement.lang!=='en')return Error(message,{cause:data})
   const action={
+    no_accepted_figures:'Review the first proposal in Workbench.',
+    upstream_drift:'Check changed inputs and refresh the affected panels.',
+    statistics_pending:'Review the pending external statistics.',
     project_conflict:'The paper changed. Refresh and retry.',
     project_sync_failed:'Changes installed. Reopen to verify before retrying.',
     cleanup_failed:'Changes installed. Check folder permissions. Do not resubmit.',

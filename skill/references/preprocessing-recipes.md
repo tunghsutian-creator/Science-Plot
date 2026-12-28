@@ -136,3 +136,44 @@ for p in specimens:
     table(p.stem+"-eis", "Frequency (Hz),Z' (ohm),-Z'' (ohm)", zip(f,re,-im))
 write_derivation("Specific capacity", "mAh/g", capacity, "Discharge integral", cycle=selected, mass_g=mass)
 ```
+
+## 弛豫与衰减曲线的过零截止和分表
+以下独立脚本只适用于已确认过零源于噪声底、且已人工核实有效段和参考时刻的实验。真实平台、反向载荷或未决状态不得套用。每行保留原始秒数、模量和状态码。review.csv 按样品给出 t0_s 和选择依据，例如阶跃结束后的首个稳定读数。WMa 等状态含义须核实并披露，不能据此自动删点。
+在空 prepared/ 下运行外部 scripts/decay.py。trace 保留原始尾段。quantitative 保留未平滑比值（含首个非正实测值）。display 只在首个有效非正点给一个标记零端点，随后截止。三点轻平滑只适用于等距对数时间，保留首末实测正点。需披露权重、参考起点和有无平滑对结论的影响，展示线不能标成原始测点。
+```python
+import csv, math
+from pathlib import Path
+def rows(name, header):
+    with Path("raw", name + ".csv").open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        if next(reader) != header.split(","): raise ValueError(name)
+        return list(reader)
+refs = rows("review", "Sample,t0_s,Basis")
+ref = {s:(float(t), basis) for s,t,basis in refs if s.strip() and basis.strip()}
+data = rows("decay", "Sample,s,Pa,Status")
+if not data or len(ref)!=len(refs) or set(ref)!={r[0] for r in data}: raise ValueError("review")
+trace, quant, display = [], [], []
+for sample, (t0, basis) in ref.items():
+    a = [(float(t),float(g),flag,i) for i,(s,t,g,flag) in enumerate(data,2) if s==sample]
+    if not all(math.isfinite(t) and math.isfinite(g) for t,g,_,_ in a) or any(u[0]>=v[0] for u,v in zip(a,a[1:])): raise ValueError(sample)
+    g0, = [g for t,g,_,_ in a if t==t0 and t>0 and g>0]
+    cut, series = False, []
+    for t,g,flag,i in a:
+        why = "before_reference" if t<t0 else "after_zero_cutoff" if cut else "zero_endpoint" if g<=0 else "measured"
+        trace.append([sample,i,t,g,flag,t0,basis,why])
+        if cut or t<t0: continue
+        y = g/g0
+        if not math.isfinite(y): raise ValueError(sample)
+        quant.append([sample,t,y,i])
+        cut = g<=0
+        series.append([sample,t,0 if cut else y,why])
+    for j, point in enumerate(series):
+        if 0<j<len(series)-1-int(cut):
+            l,m,r = series[j-1:j+2]
+            if not math.isclose(math.log(m[1]/l[1]),math.log(r[1]/m[1]),rel_tol=0.01): raise ValueError("log spacing")
+            point = [sample,m[1],l[2]/4+m[2]/2+r[2]/4,"smoothed"]
+        display.append(point)
+for name, extra, values in [("trace","RawRow,s,Pa,Status,t0_s,Basis,Reason",trace),("quantitative","Time (s),G(t)/G(t₀) (1),RawRow",quant),("display","Time (s),G(t)/G(t₀) (1),Role",display)]:
+    with Path("prepared", name+".csv").open("x",newline="") as f: csv.writer(f).writerows([["Sample",*extra.split(",")],*values])
+```
+登记两份原件、脚本及全部三张输出表与摘要。按样品核对行号、端点和不等长序列。定量比较用 quantitative，展示图只用 display 的线并在图注明示零端点为处理标记。

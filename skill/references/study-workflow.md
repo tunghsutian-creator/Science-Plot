@@ -20,6 +20,7 @@
 ```
 
 遇到 selection_required，从 sheets 选择工作表，再传 sheet。列索引和元数据行号从 0 开始，表头下一行是 unit_row=1，其后可有 sample_row=2。核对原始表头、单位、取值范围、空值和 turns。折返数据应保留采集顺序。只有 diagnostics 为空时才使用 mapping，并保留输入 sha256，不通过改标签换算单位。
+多指标表传 rule_id、x、y（网格加 z），用表头或零基列号试绑，mapping 仅作输出。重复 Sample 自动分组，其他列用 group_by。看 groups 内的 turns 与 row_counts。clamped_constant_tail 仅提示核对原始记录、真实平台和处理限值，不得自动截断。
 原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。
 ```json
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
@@ -69,6 +70,8 @@
 {"op":"propose","kind":"grid","grid":[{"id":"Fig1","title":"Figure 1","panels":["Fig1a","Fig1b","Fig1c"]}]}
 ```
 
+正式交付前确认账本 has_accepted_figures，核对 pending_proposal_count 与目标代次。有待审修改时先请用户处置。no_accepted_figures 时停下请用户审稿，upstream_drift 先核源刷新，statistics_pending 需独立复核。严禁从 `.sciplot/proposals/` 提取候选交付，严禁用脚本或手工改写 PDF/SVG 文本或图形流。改动回到 Study 提案，采纳后重新导出。
+四联图和角标统一用 compose。180 mm 通栏 2×2 可用四张 90×55 mm，格子起点按 (行,列) 为 (0,0)、(0,3)、(1,0)、(1,3)。独立单图另核目标期刊实际栏宽。
 **compose 排整页**。从零计行列，默认六列，每列 30 mm、每行 55 mm、行距 2.5 mm。在下例中 Fig1a、Fig1b 各 60 × 55 mm，Fig1c 为 120 × 112.5 mm，顶底齐平。
 ```json
 {"op":"propose","kind":"compose","group":"Fig1","cells":[{"row":0,"col":0,"kind":"panel","panel":"Fig1a"},{"row":1,"col":0,"kind":"panel","panel":"Fig1b"},{"row":0,"col":2,"kind":"panel","panel":"Fig1c"}]}

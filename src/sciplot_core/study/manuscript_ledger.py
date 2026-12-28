@@ -7,7 +7,7 @@ from statistics import mean, median, stdev
 from sciplot_core.current import observations, project, samples
 from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.rendering_contract.quantities import header
-from . import history, lineage, plates, source_data, sections
+from . import history, lineage, plates, proposals, source_data, sections
 from .state import read
 
 
@@ -612,6 +612,7 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
     with study.locked(readonly=True):
         state = read(study.state)
         doc, gen = study.view_document()
+        pending = len(proposals.listing(study, pending=True))
         if since_milestone is not None:
             from .milestones import load
 
@@ -679,6 +680,9 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
         )
     return dict(
         **extra,
+        has_accepted_figures=bool(full_doc["figures"]),
+        pending_proposal_count=pending,
+        **({} if full_doc["figures"] else dict(status="awaiting_first_acceptance")),
         generation=gen,
         grid_hash=project.digest(grid),
         baseline_sample=baseline_sample,

@@ -13,6 +13,8 @@ from sciplot_core.current import publication, project, workbook
 from . import (
     composer,
     ensure_current,
+    require_accepted,
+    require_resolved,
     lineage,
     plate_labels,
     plates,
@@ -192,9 +194,13 @@ def page_export(study, req, renderer):
         if not names:
             return
         drift = lineage.detect_drift(study, current, doc, links)
-        for row in drift:
-            if set(names).intersection(row["direct_panels"] + row["review_panels"]):
-                raise ValueError("本页有上游数据变化，请先核对。")
+        require_resolved(
+            [
+                row
+                for row in drift
+                if set(names).intersection(row["direct_panels"] + row["review_panels"])
+            ]
+        )
 
     check_inputs(state)
     prior = submitted_page(study, state, stem, signature)
@@ -538,11 +544,12 @@ def publish(study, req, renderer):
         raise ValueError("请选择 SVG 或 PDF。")
     with study.locked():
         state = read(study.state)
-        if bundle:
+        if bundle and study.file.exists():
             paper = project.read_bytes(study.file)
             doc, gen = project.unpack(paper)
         else:
             doc, gen = study.document()
+        require_accepted(study, doc)
     grid = project.digest(state["grid"])
     if req.get("base_generation", gen) != gen or req.get("base_grid_hash", grid) != grid:
         raise project.Conflict("论文已更新，请重新导出。")
