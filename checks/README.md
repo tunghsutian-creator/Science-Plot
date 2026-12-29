@@ -49,7 +49,7 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 - `test_controlled_units.py` 覆盖伪单位、默认单位、原始单位行缺失、统计绑定、领域包及 CLI 待核回执。`test_instrument_status.py` 在已提交的完整状态列上区分控制模式和告警，核验 PDF 与 SVG 中的空心点间距、工作簿与旧版回放。
 - `test_scale_and_ink.py` 验证非负柱图跨零下帽、真实负值、显式限值、跨图范围建议、分类样品身份与换表。核对原生图例净距和 PDF、SVG 画布左边缘的实际墨迹。开发检查用本仓库入口及独立 HOME、TMPDIR，正式发行另按上节流程复验。
 
-- `test_candidate_review.py` 从 CLI 和 stdio MCP 复核未采纳候选的检视、测量预检、局部返修、同名隔离、选择性归档、并发批注和中断回滚。`test_candidate_lifecycle.py` 在零采纳下验证柱图换箱线图、量名修订、换表、改名、删除和组合提交，核对未改图的硬链接、归档和输入摘要。`workbench_browser.cjs` 用真实 Chromium 验证手动冷启、自动唤醒、跨课题定位、窄屏及桌面单图、卷帘点击与拖动、候选 SVG、测点、量尺、印刷实尺、派生卡、Pin 与框选。复制指令后从回环 MCP 读取意见并更新候选。确认模拟用户点击采纳前工程与正式图件均未写入，未自动拼版。
+- `test_candidate_review.py` 从 CLI 和 stdio MCP 复核未采纳候选的检视、测量预检、局部返修、同名隔离、选择性归档、并发批注和中断回滚。`test_preflight_schema.py` 在 stdio 的 tools/list 中比对预检与提交契约，用 12 种提案与各类 revise 参数测量预检并核对文件未变。`test_candidate_lifecycle.py` 在零采纳下验证柱图换箱线图、量名修订、换表、改名、删除和组合提交，核对未改图的硬链接、归档和输入摘要。`workbench_browser.cjs` 用真实 Chromium 验证手动冷启、自动唤醒、跨课题定位、窄屏及桌面单图、卷帘点击与拖动、候选 SVG、测点、量尺、印刷实尺、派生卡、Pin 与框选。复制指令后从回环 MCP 读取意见并更新候选。确认模拟用户点击采纳前工程与正式图件均未写入，未自动拼版。
 
 ## 开发分支工作台隔离
 

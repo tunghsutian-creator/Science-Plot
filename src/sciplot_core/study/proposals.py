@@ -41,6 +41,22 @@ from . import (
 from .state import install, now, read
 
 
+PROPOSAL_KINDS = (
+    "batch",
+    "import",
+    "retarget",
+    "create",
+    "adjust",
+    "revise",
+    "replace",
+    "remove",
+    "rename",
+    "grid",
+    "compose",
+    "preference",
+)
+
+
 def proposal_dir(study, key):
     if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
         raise ValueError("Invalid proposal ID.")

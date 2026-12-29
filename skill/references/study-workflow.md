@@ -25,7 +25,7 @@
 ```
 改动已有数据前，先用 `{"op":"impact","raw_id":"tensile"}`。也可单选 script_id、table、panel、sample_id。按 direct_panels、review_panels、affected_scripts 和锁定范围决定复核对象。先查清 raw_changed 和 script_changed 的来源，再重算、复核和更新登记。具名表用稳定 ID，同名独立表用完整相对路径。禁止凭文件名猜测来源。
 ## 选择提案
-所有绘图改动都用 `sciplot_study_propose`。建议从最新 brief 带回 base_generation，修改拼版时同时传 base_grid_hash。用 title 讲清目的，note 标明涉及的数据、假设和例外。下面每个请求独立使用。
+所有绘图改动都用 `sciplot_study_propose`。提交前以同一请求调用 `sciplot_study_preflight`，去掉 return_preview，需实测时加 measure=true。预检支持全部提案类型，含 revise 的 panel 与 prepared、refresh、profiles、theme、journal 或 steps。建议从最新 brief 带回 base_generation，修改拼版时同时传 base_grid_hash。用 title 讲清目的，note 标明涉及的数据、假设和例外。下面每个请求独立使用。
 **create 添加新图**。下例要求标准表有 Sample、Strain (%) 和 Tensile stress (MPa) 列。首次采纳后才有 Paper.sciplot。更多输入见[建图手册](figure-authoring.md)。
 ```json
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}

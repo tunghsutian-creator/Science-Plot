@@ -208,14 +208,11 @@ class Report(Review):
 
 
 def preflight(study, request, renderer):
-    from .proposals import propose
-    from .revisions import CANDIDATE_KINDS
+    from .proposals import PROPOSAL_KINDS, propose
 
     req = dict(request)
-    if req.get("kind") not in CANDIDATE_KINDS | {"create"}:
-        raise ValueError(
-            "Preflight supports create, replace, adjust, revise, remove, rename and batch."
-        )
+    if req.get("kind") not in PROPOSAL_KINDS:
+        raise ValueError("Preflight supports " + ", ".join(PROPOSAL_KINDS) + ".")
     measure = req.pop("measure", False)
     if type(measure) is not bool:
         raise ValueError("Use a boolean measure.")

@@ -2229,7 +2229,7 @@ async function candidateReview(){
     assert((await p.locator('#photo svg').textContent()).includes('Tensile strength'))
     await p.click('#exit-view')
     fs.writeFileSync(root+'/prepared/updated.csv','X,Y,Z\n1,1,3\n2,12,9\n3,15,5\n')
-    await revise({kind:'revise',steps:[{panel:'B',prepared:{source:'prepared/updated.csv',x:0,y:1,sample_id:'A',label:'A'}}],resolve_pins:[]})
+    await revise({kind:'revise',panel:'B',prepared:{source:'prepared/updated.csv',x:0,y:1,sample_id:'A',label:'A'},resolve_pins:[]})
     await openPanel('B')
     assert(Number((await p.locator('#photo svg g[data-view-id]').first().getAttribute('data-y-domain')).split(',')[1])>=15)
     await p.click('#exit-view')

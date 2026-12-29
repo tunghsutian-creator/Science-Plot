@@ -63,6 +63,148 @@ STRING = dict(type="string")
 OBJECT = dict(type="object")
 COLUMN = dict(type=["string", "integer"], minimum=0, minLength=1)
 ROWS = dict(type="array", items=OBJECT)
+
+
+def proposal_tools():
+    """One request vocabulary. Only saving a proposal can return a preview."""
+    fields = dict(
+        kind=dict(type="string", enum=list(proposals.PROPOSAL_KINDS)),
+        title=STRING,
+        agent=STRING,
+        note=STRING,
+        base_generation=dict(type=["string", "null"]),
+        paper_config=dict(
+            OBJECT,
+            description=(
+                "Paper-wide palette (ID or 2–16 #RRGGBB), tables, samples, scale_groups and color_groups. Each explicit paper sample "
+                "may override the style inferred from table samples or the records Sample column. "
+                "Without tables, give marker and color or a palette. "
+                "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
+            ),
+        ),
+        theme=STRING,
+        journal=STRING,
+        imports=dict(
+            type="array",
+            minItems=1,
+            items=dict(
+                type="object",
+                properties=dict(
+                    source_paper=STRING,
+                    generation=STRING,
+                    panels=dict(type="object", minProperties=1, additionalProperties=STRING),
+                    sample_map=dict(type="object", additionalProperties=STRING),
+                ),
+                required=["source_paper", "panels"],
+                additionalProperties=False,
+            ),
+            description="Import accepted panels from discovered absolute source_paper directories. Map source panel names to new names and sample_map from old IDs to shared paper IDs. Optionally pin each generation.",
+        ),
+        harmonize_style=dict(type="boolean", default=True),
+        retarget_widths=dict(type="boolean", default=False),
+        target_journal=dict(type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]),
+        figures=dict(
+            ROWS,
+            description=(
+                "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
+                "bindings + views for composition. For long tables pass paper_config.tables as "
+                "{id:{source,layout:'records'}} in the create step. Use table=id, rule_id, x and y "
+                "on each linked figure. Sample sets the series and default colors and markers. "
+                "Use id=main for the primary view, including "
+                "single categorical views, to keep stable inspection and specimen addresses. "
+                "Each named series binds a single y column. Declare a measured sample_id on the "
+                "binding even for a single point. Text labels do not establish identity. "
+                "For geometry put x/y in layer "
+                "mappings, style inside each marks item and x_scale/y_scale on the view. "
+                "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
+                "For grouped bars use summary.condition and replicates.condition (column IDs, no conditions list). "
+                "Leave generous headroom for brackets and legends above data, including error bars. "
+                "For raincloud_distribution use archetype=raincloud. Copy the external box values literally into binding.boxes "
+                "as {sample_id:{mean,whisker_low,q1,median,q3,whisker_high}} (no source or selectors there). "
+                "Paired X/Y statistics use x_summary/x_replicates and y_summary/y_replicates with x_quantity/x_unit and y_quantity/y_unit. "
+                "Bind color and size columns directly. Bubble area is linear by default. Omit size_range_pt or give two strictly positive diameters. "
+                "A parameter column creates one shared colorbar automatically. A zoom inherits the parent style. "
+                "Use only id, zoom, placement and optional axis_layout on zoom views. Never set colorbar_visible there."
+            ),
+        ),
+        preference=OBJECT,
+        proposal_id=dict(
+            type="string",
+            description="Edit a pending candidate via adjust, replace, revise, rename, remove or a batch of those steps. Pass this ID only at top level. The successor stays pending.",
+        ),
+        resolve_pins=dict(
+            type="array",
+            items=STRING,
+            uniqueItems=True,
+            description="Retire only these pin IDs, or omit for all reviewed pins on edited panels. Renames retain open pins by default. Removed panels archive all their pins.",
+        ),
+        panel=STRING,
+        prepared=dict(
+            OBJECT,
+            description="With revise and panel, supply a replacement measurement binding with source and column selectors such as x and y. Retain the existing units, series labels and sample identity.",
+        ),
+        panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
+        renames=dict(type="object", additionalProperties=STRING),
+        edits=OBJECT,
+        patch=OBJECT,
+        ops=dict(
+            ROWS,
+            description=(
+                "Ordered adjust operations. Use {target,set} for properties. New data: "
+                '{"op":"add_binding","id":"aux","binding":{"source":"prepared/input.csv","x":0,"y":1}} '
+                'then {"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}. '
+                "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new source. To zoom frozen data use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} without add_binding. Box pins supply data_box.x/y and view_relative_box.box. "
+                "Use placement.anchor top-right, top-left, bottom-right, bottom-left or auto. Reserve bottom and left margins for tick labels and titles. For categorical insets with explicit "
+                "sample labels, omit the generic x title via axis_layout.x.label_visible=false."
+            ),
+        ),
+        grid_target=dict(
+            type="string",
+            description="For create, existing group ID for the new panels, e.g. a rebuttal group. Omit to use the first group. Replace retains the existing group.",
+        ),
+        base_grid_hash=STRING,
+        group=STRING,
+        cells=ROWS,
+        tracks=OBJECT,
+        grid=ROWS,
+        refresh=dict(
+            ROWS,
+            description=(
+                "Named tables only. When an independently reviewed table depends on upstream data "
+                "via review_with, propose the upstream refresh first, then after acceptance read "
+                "study_brief drift and submit the reviewed dependents with {table,review:true}. "
+                "Verify accepted refreshes via study_rebuild status=current."
+            ),
+        ),
+        steps=dict(
+            ROWS,
+            description="For batch, use import first followed by grid or compose, or give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
+        ),
+        profiles=ROWS,
+        request=OBJECT,
+    )
+    check = tool(
+        "study_preflight",
+        "Validate a study_propose request without saving. Omit return_preview and set measure=true for native clearance.",
+        dict(fields, measure=dict(type="boolean")),
+        ["kind"],
+    )
+    submit = tool(
+        "study_propose",
+        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), panel + prepared or refresh/profiles/steps for revise, grid for grouping (section main/si/rebuttal, R or FigR prefix routes to rebuttal), group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
+        dict(
+            fields,
+            return_preview=dict(
+                type="boolean",
+                default=False,
+                description="Append a 150 dpi PNG of up to six candidate PDFs, uniformly reduced if needed to fit 1024 px.",
+            ),
+        ),
+        ["kind"],
+    )
+    return check, submit
+
+
 TOOLS = [
     tool(
         "study_milestone",
@@ -109,178 +251,7 @@ TOOLS = [
         "Register raw [{id,path,kind,note}] and scripts [{id,path,inputs,outputs}].",
         dict(raw=ROWS, scripts=ROWS),
     ),
-    tool(
-        "study_preflight",
-        "Check proposal bindings, units, layout and embedded media without saving. Set measure=true for native clearance.",
-        dict(
-            kind=dict(enum=["create", "replace", "adjust", "revise", "remove", "rename", "batch"]),
-            # Match the review metadata accepted by propose. These fields never alter the layout.
-            title=STRING,
-            agent=STRING,
-            note=STRING,
-            figures=ROWS,
-            request=OBJECT,
-            paper_config=OBJECT,
-            measure=dict(type="boolean"),
-            proposal_id=STRING,
-            resolve_pins=dict(type="array", items=STRING, uniqueItems=True),
-            panel=STRING,
-            panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
-            renames=dict(type="object", additionalProperties=STRING),
-            patch=OBJECT,
-            ops=ROWS,
-            edits=OBJECT,
-            steps=ROWS,
-            grid_target=STRING,
-            base_generation=dict(type=["string", "null"]),
-            base_grid_hash=STRING,
-        ),
-        ["kind"],
-    ),
-    tool(
-        "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), refresh/profiles/steps for revise, grid for grouping (section main/si/rebuttal, R or FigR prefix routes to rebuttal), group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
-        dict(
-            return_preview=dict(
-                type="boolean",
-                default=False,
-                description="Append a 150 dpi PNG of up to six candidate PDFs, uniformly reduced if needed to fit 1024 px.",
-            ),
-            kind=dict(
-                type="string",
-                enum=[
-                    "batch",
-                    "import",
-                    "retarget",
-                    "create",
-                    "adjust",
-                    "revise",
-                    "replace",
-                    "remove",
-                    "rename",
-                    "grid",
-                    "compose",
-                    "preference",
-                ],
-            ),
-            title=STRING,
-            agent=STRING,
-            note=STRING,
-            base_generation=dict(type=["string", "null"]),
-            paper_config=dict(
-                OBJECT,
-                description=(
-                    "Paper-wide palette (ID or 2–16 #RRGGBB), tables, samples, scale_groups and color_groups. Each explicit paper sample "
-                    "may override the style inferred from table samples or the records Sample column. "
-                    "Without tables, give marker and color or a palette. "
-                    "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
-                ),
-            ),
-            theme=STRING,
-            journal=STRING,
-            imports=dict(
-                type="array",
-                minItems=1,
-                items=dict(
-                    type="object",
-                    properties=dict(
-                        source_paper=STRING,
-                        generation=STRING,
-                        panels=dict(type="object", minProperties=1, additionalProperties=STRING),
-                        sample_map=dict(type="object", additionalProperties=STRING),
-                    ),
-                    required=["source_paper", "panels"],
-                    additionalProperties=False,
-                ),
-                description="Import accepted panels from discovered absolute source_paper directories. Map source panel names to new names and sample_map from old IDs to shared paper IDs. Optionally pin each generation.",
-            ),
-            harmonize_style=dict(type="boolean", default=True),
-            retarget_widths=dict(type="boolean", default=False),
-            target_journal=dict(
-                type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]
-            ),
-            figures=dict(
-                ROWS,
-                description=(
-                    "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
-                    "bindings + views for composition. For long tables pass paper_config.tables as "
-                    "{id:{source,layout:'records'}} in the create step. Use table=id, rule_id, x and y "
-                    "on each linked figure. Sample sets the series and default colors and markers. "
-                    "Use id=main for the primary view, including "
-                    "single categorical views, to keep stable inspection and specimen addresses. "
-                    "Each named series binds a single y column. Declare a measured sample_id on the "
-                    "binding even for a single point. Text labels do not establish identity. "
-                    "For geometry put x/y in layer "
-                    "mappings, style inside each marks item and x_scale/y_scale on the view. "
-                    "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
-                    "For grouped bars use summary.condition and replicates.condition (column IDs, no conditions list). "
-                    "Leave generous headroom for brackets and legends above data, including error bars. "
-                    "For raincloud_distribution use archetype=raincloud. Copy the external box values literally into binding.boxes "
-                    "as {sample_id:{mean,whisker_low,q1,median,q3,whisker_high}} (no source or selectors there). "
-                    "Paired X/Y statistics use x_summary/x_replicates and y_summary/y_replicates with x_quantity/x_unit and y_quantity/y_unit. "
-                    "Bind color and size columns directly. Bubble area is linear by default. Omit size_range_pt or give two strictly positive diameters. "
-                    "A parameter column creates one shared colorbar automatically. A zoom inherits the parent style. "
-                    "Use only id, zoom, placement and optional axis_layout on zoom views. Never set colorbar_visible there."
-                ),
-            ),
-            preference=OBJECT,
-            proposal_id=dict(
-                type="string",
-                description="Edit a pending candidate via adjust, replace, revise, rename, remove or a batch of those steps. Pass this ID only at top level. The successor stays pending.",
-            ),
-            resolve_pins=dict(
-                type="array",
-                items=STRING,
-                uniqueItems=True,
-                description="Retire only these pin IDs, or omit for all reviewed pins on edited panels. Renames retain open pins by default. Removed panels archive all their pins.",
-            ),
-            panel=STRING,
-            prepared=dict(
-                OBJECT,
-                description="With revise and panel, supply a replacement measurement binding with source and column selectors such as x and y. Retain the existing units, series labels and sample identity.",
-            ),
-            panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
-            renames=dict(type="object", additionalProperties=STRING),
-            edits=OBJECT,
-            patch=OBJECT,
-            ops=dict(
-                ROWS,
-                description=(
-                    "Ordered adjust operations. Use {target,set} for properties. New data: "
-                    '{"op":"add_binding","id":"aux","binding":{"source":"prepared/input.csv","x":0,"y":1}} '
-                    'then {"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}. '
-                    "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new source. To zoom frozen data use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} without add_binding. Box pins supply data_box.x/y and view_relative_box.box. "
-                    "Use placement.anchor top-right, top-left, bottom-right, bottom-left or auto. Reserve bottom and left margins for tick labels and titles. For categorical insets with explicit "
-                    "sample labels, omit the generic x title via axis_layout.x.label_visible=false."
-                ),
-            ),
-            grid_target=dict(
-                type="string",
-                description="For create, existing group ID for the new panels, e.g. a rebuttal group. Omit to use the first group. Replace retains the existing group.",
-            ),
-            base_grid_hash=STRING,
-            group=STRING,
-            cells=ROWS,
-            tracks=OBJECT,
-            grid=ROWS,
-            refresh=dict(
-                ROWS,
-                description=(
-                    "Named tables only. When an independently reviewed table depends on upstream data "
-                    "via review_with, propose the upstream refresh first, then after acceptance read "
-                    "study_brief drift and submit the reviewed dependents with {table,review:true}. "
-                    "Verify accepted refreshes via study_rebuild status=current."
-                ),
-            ),
-            steps=dict(
-                ROWS,
-                description="For batch, use import first followed by grid or compose, or give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
-            ),
-            profiles=ROWS,
-            request=OBJECT,
-        ),
-        ["kind"],
-    ),
+    *proposal_tools(),
     dict(
         tool(
             "raw_inspect",
