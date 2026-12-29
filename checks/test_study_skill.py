@@ -232,3 +232,42 @@ def test_statistical_example_keeps_raw_values_without_drawing_points(tmp_path):
     assert [
         m["type"] for layer in layers if layer.get("visible", True) for m in layer["marks"]
     ] == ["bar", "errorbar"] * 2
+
+
+@pytest.mark.usefixtures("study_home")
+def test_sweep_scale_example_requires_positive_observations(tmp_path):
+    from sciplot_core.current import figure
+
+    guide = (SKILL / "references/figure-authoring.md").read_text()
+    overrides = re.findall(r'`(\{"y_scale":"log"\})`', guide)
+    assert len(overrides) == 1
+    study = Study(tmp_path)
+    study.init("Temperature sweep")
+    src = tmp_path / "prepared" / "sweep.csv"
+    text = "Temperature (°C),Storage modulus (MPa)\n20,1300\n30,700\n40,35\n50,0.8\n60,0.6\n"
+    src.write_text(text)
+    panel = dict(
+        name="Sweep", rule_id="dma_temperature_sweep", source="prepared/sweep.csv", x=0, y=1
+    )
+    opts = dict(kind="create", figures=[panel], measure=True)
+    panel.update(json.loads(overrides[0]))
+    assert handle(tmp_path, dict(op="preflight", **opts))["status"] == "ready"
+    proposal = handle(tmp_path, dict(op="propose", kind="create", figures=[panel]))
+    handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    compiled = figure.compile_plot(study.document()[0]["figures"][0])
+    assert {s["dimension"]: s["transform"] for s in compiled["scales"]} == {
+        "x": "linear",
+        "y": "log",
+    }
+    panel["name"] = "Zero"
+    panel["source"] = "prepared/zero.csv"
+    (tmp_path / panel["source"]).write_text(text.replace("60,0.6", "60,0"))
+    gap = handle(tmp_path, dict(op="preflight", **opts))
+    assert gap["display_gaps"]["Zero"][0]["nonpositive_rows"] == [6]
+    panel["y_scale"] = "linear"
+    full = handle(tmp_path, dict(op="preflight", **opts))
+    assert full["status"] == "ready" and not full.get("display_gaps")
+    proposal = handle(tmp_path, dict(op="propose", kind="create", figures=[panel]))
+    handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    saved = study.document()[0]["figures"][-1]
+    assert next(iter(saved["datasets"].values()))["columns"]["y"]["values"][-1] == 0
