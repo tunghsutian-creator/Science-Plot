@@ -167,7 +167,10 @@ def test_auto_cli_mcp_browser_and_upgrade(tmp_path, isolated, monkeypatch):
     monkeypatch.setattr(
         isolated, "ensure_running", lambda *args, **kw: original(*args, port=0, **kw)
     )
-    first = handle(a, dict(op="propose", **body))
+    reply = mcp.call(a, None, dict(name="sciplot_study_propose", arguments=body))
+    assert not reply["isError"] and all(item["type"] != "image" for item in reply["content"])
+    first = reply["structuredContent"]
+    assert first["workbench_opened"] and first["status"] == "pending"
     assert len(opened) == 1
     first_url = urlsplit(opened[0])
     assert first_url.hostname == "127.0.0.1"

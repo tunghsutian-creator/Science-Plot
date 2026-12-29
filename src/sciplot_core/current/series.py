@@ -49,7 +49,9 @@ def style_parts(link, color, contract):
 
 
 def drawing(fig, *, fitting=False):
-    spec, data = render_rules(fig)
+    from .display_gaps import project as project_gaps
+
+    spec, data = project_gaps(fig, *render_rules(fig))
     if any("coordinate" in v for v in spec["views"]):
         from sciplot_core.plot_grammar.coordinate_views import project_views
 

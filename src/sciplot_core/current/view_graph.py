@@ -153,7 +153,7 @@ def _window(scales, windows):
         scale["domain"] = limits
 
 
-def _component(options, bindings, profiles, doc, cache, contract):
+def _component(options, bindings, profiles, doc, cache, contract, *, creating=False):
     from .figure import rule_component
 
     keys = options["bindings"]
@@ -235,7 +235,9 @@ def _component(options, bindings, profiles, doc, cache, contract):
         mark = mark[0]
     if mark == "stick" or isinstance(mark, dict) and mark.get("type") == "stick":
         opts["marks"] = "stick"
-    part = rule_component(opts, doc, cache, contract, options.get("links"))
+    part = rule_component(
+        opts, doc, cache, contract, options.get("links"), options=options if creating else None
+    )
     if opts.get("marks") == "stick":
         for layer in sole_view(part["spec"])["layers"]:
             layer["marks"][0].update(stick(mark))
@@ -737,7 +739,7 @@ def bind_views(req, doc, cache):
             else:
                 if "bindings" not in item:
                     raise ValueError("Declare view bindings explicitly.")
-                part = _component(item, bindings, profiles, doc, cache, contract)
+                part = _component(item, bindings, profiles, doc, cache, contract, creating=True)
                 if (
                     item.get("implicit_series")
                     and len(part["sources"]) > 1
@@ -1433,6 +1435,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                         "sample_id",
                         "specimen_id",
                         "raw_y",
+                        "quality_flag",
                         "dictionaries",
                         "categories",
                         "series_role",

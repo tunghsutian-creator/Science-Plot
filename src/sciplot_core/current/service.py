@@ -134,10 +134,14 @@ def assemble(
             from .themes import active
 
             cache["paper_tables"] = tables
-            tables = register(doc, tables, cache, verified=verified)
+            tables = register(doc, tables, cache, verified=verified, review=review)
             contract = active(doc, cache)
         prior = policy["samples"]
-        styles = profiles(config, tables, cache, existing=prior, contract=contract)
+        styles = (
+            prior
+            if review and review.issues and not tables and not config.get("samples")
+            else profiles(config, tables, cache, existing=prior, contract=contract)
+        )
         if (
             any(styles.get(k) != v for k, v in prior.items())
             or config.get("units", {}) != policy["units"]
@@ -151,6 +155,16 @@ def assemble(
         doc["paper"]["journal"] = request["paper"]["journal"]
     for number, definition in enumerate(figures, 1):
         validator.start(number, definition)
+        if (
+            review
+            and isinstance(definition, dict)
+            and any(
+                issue.get("code") == "dependency_blocked"
+                and issue.get("panel_id") == definition.get("name")
+                for issue in review.issues
+            )
+        ):
+            continue
         try:
             item = definition
             if not isinstance(item, dict):

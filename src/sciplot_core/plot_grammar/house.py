@@ -20,6 +20,9 @@ def series_layers(layers):
     index = 0
     components = {}
     for layer in layers:
+        if "palette_slot" in layer:
+            yield layer["palette_slot"], layer
+            continue
         if "condition_name" in layer:
             yield components.setdefault(layer["condition_name"], len(components)), layer
             continue

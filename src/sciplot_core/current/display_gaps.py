@@ -1,0 +1,233 @@
+"""Temporary XY channels for display only. The signed observations remain immutable."""
+
+from copy import deepcopy
+
+from sciplot_core.plot_grammar.house import series_layers
+from sciplot_core.rendering_contract import contract_value
+from .tables import index_for
+
+
+def quality(table, opts, rows):
+    headers = table.headers
+    if "quality_flag" in opts:
+        index = index_for(headers, opts["quality_flag"])
+    else:
+        keys = {
+            "quality_flag",
+            "quality flag",
+            "status",
+            "status code",
+            "instrument status",
+            "状态",
+            "状态码",
+        }
+        matches = [i for i, h in enumerate(headers) if h.casefold() in keys]
+        if len(matches) != 1:
+            return None
+        index = matches[0]
+    values = [
+        str(table.rows[i][index]).strip() if table.rows[i][index] is not None else "" for i in rows
+    ]
+    return dict(header=headers[index], column=index, values=values)
+
+
+def flagged(source):
+    good = {"", "0", "0.0", "ok", "normal", "good", "valid", "pass", "stable", "正常", "有效"}
+    return {
+        i
+        for i, code in enumerate(source.get("quality_flag", {}).get("values", ()))
+        if code.casefold() not in good
+    }
+
+
+def invalid_rows(cols, axes):
+    return {i for d in axes for i, v in enumerate(cols[d]["values"]) if v is not None and v <= 0}
+
+
+def masked(col, exclude):
+    return dict(col, values=[None if i in exclude else v for i, v in enumerate(col["values"])])
+
+
+def positive(cols, axes):
+    invalid = invalid_rows(cols, axes)
+    if not invalid:
+        return cols
+    if len(invalid) == len(cols["x"]["values"]):
+        raise ValueError("No positive pairs on the requested log axes. Show the signed range.")
+    return {k: masked(col, invalid) for k, col in cols.items()}
+
+
+def _segments(fig, spec, data):
+    logs = {s["id"] for s in spec["scales"] if s["transform"] == "log"}
+    if not logs and not any("quality_flag" in src for src in fig["sources"]):
+        return
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    for i, view in enumerate(spec["views"]):
+        for j, (slot, layer) in enumerate(series_layers(view["layers"])):
+            key = layer["dataset_id"]
+            if key not in sources or not layer.get("visible", True) or layer["role"] == "guide":
+                continue
+            src = sources[key]
+            axes = {layer["mappings"][d] for d in "xy" if layer[d + "_scale"] in logs}
+            invalid = invalid_rows(data[key]["columns"], axes)
+            flags = flagged(src) - invalid
+            if not invalid and not flags:
+                continue
+            if not any(m["type"] in ("line", "point") for m in layer["marks"]):
+                continue
+            yield i, j, slot, invalid, flags
+
+
+def receipt(figures):
+    result = {}
+    for fig in figures:
+        for i, j, _, bad, flags in _segments(fig, fig["spec"], fig["datasets"]):
+            view = fig["spec"]["views"][i]
+            layer = view["layers"][j]
+            rows = fig["datasets"][layer["dataset_id"]]["provenance"]["sources"][0]["rows"]
+            info = dict(view=view["id"], layer=layer["id"])
+            for field, indices in (("nonpositive", bad), ("flagged", flags)):
+                if indices:
+                    info[field + "_count"] = len(indices)
+                    info[field + "_rows"] = [rows[n] + 1 for n in sorted(indices)[:5]]
+            result.setdefault(fig["name"], []).append(info)
+    return dict(display_gaps=result) if result else {}
+
+
+def _islands(layer, data, slot, view, add):
+    """Draw singleton runs without adding markers to the continuous parts of a line."""
+    if not any(m["type"] == "line" for m in layer["marks"]):
+        return
+    mapping = layer["mappings"]
+    columns = data[layer["dataset_id"]]["columns"]
+    x = columns[mapping["x"]]["values"]
+    y = columns[mapping["y"]]["values"]
+    runs = columns[mapping["group_id"]]["values"] if "group_id" in mapping else [0] * len(x)
+    visible = [
+        g if a is not None and b is not None else None for a, b, g in zip(x, y, runs, strict=True)
+    ]
+    isolated = {
+        i
+        for i, g in enumerate(visible)
+        if g is not None
+        and (not i or visible[i - 1] != g)
+        and (i + 1 == len(visible) or visible[i + 1] != g)
+    }
+    if not isolated:
+        return
+    marks = layer["marks"]
+    only_points = len(isolated) == sum(g is not None for g in visible)
+    if only_points:
+        layer["marks"] = [m for m in marks if m["type"] != "line"]
+    if any(m["type"] == "point" for m in marks):
+        return
+    line = next(m for m in marks if m["type"] == "line")
+    color = line["style"].get("line_color", layer["style"].get("line", {}).get("line_color"))
+    style = {"marker_color": color} if color else {}
+    point = dict(id=line["id"] + ":isolated", type="point", style=style)
+    if only_points:
+        layer["marks"].append(point)
+        return
+    extra = dict(
+        layer,
+        id=f"aux:{layer['id']}:isolated",
+        role="guide",
+        palette_slot=slot,
+        legend=dict(visible=False, label=""),
+        marks=[point],
+        mappings={},
+    )
+    for d in "xy":
+        col = columns[mapping[d]]
+        values = [v if i in isolated else None for i, v in enumerate(col["values"])]
+        add(
+            extra,
+            d,
+            f"isolated_{len(data[layer['dataset_id']]['columns'])}_{d}",
+            dict(col, values=values),
+        )
+    view["layers"].append(extra)
+
+
+def project(fig, spec, data):
+    changes = list(_segments(fig, spec, data))
+    if not changes:
+        return spec, data
+    spec, data = deepcopy(spec), dict(data)
+
+    def add(layer, k, name, column):
+        key = layer["dataset_id"]
+        ds = data[key]
+        data[key] = dict(ds, columns={**ds["columns"], name: column})
+        layer["mappings"][k] = name
+
+    for i, j, slot, invalid, flags in changes:
+        view = spec["views"][i]
+        layer = view["layers"][j]
+        columns = data[layer["dataset_id"]]["columns"]
+        original = dict(layer["mappings"])
+        n = len(columns[original["x"]]["values"])
+
+        def select(target, excluded, suffix, i=i, j=j, columns=columns, original=original):
+            for k, col in original.items():
+                add(target, k, f"display_{i}_{j}_{suffix}_{k}", masked(columns[col], excluded))
+
+        if len(invalid | flags) < n:
+            select(layer, invalid | flags, "steady")
+            _islands(layer, data, slot, view, add)
+        if not flags:
+            continue
+        if len(invalid | flags) == n:
+            weak = layer
+        else:
+            weak = dict(
+                layer,
+                id="aux:" + layer["id"] + ":flagged",
+                role="guide",
+                palette_slot=slot,
+                legend=dict(visible=False, label=""),
+                mappings={},
+            )
+            view["layers"].append(weak)
+        select(weak, set(range(n)) - flags, "flagged")
+        styles = {m["type"]: m["style"] for m in layer["marks"]}
+        line = styles.get("line", {})
+        point = styles.get("point", {})
+        color = line.get("line_color", point.get("marker_color"))
+        stroke = 0.5
+        diameter = contract_value("marker.diameter_pt", spec["rendering_contract"])
+        weak["marks"] = []
+        if "line" in styles and any(k + 1 in flags for k in flags):
+            weak["marks"].append(
+                dict(
+                    id=weak["id"] + ":line",
+                    type="line",
+                    style=dict(line, line_style="dashed", line_width_pt=stroke, line_opacity=0.45),
+                )
+            )
+        style = dict(
+            point,
+            marker_line_width_pt=stroke,
+            marker_size_pt=(diameter - stroke) / 2,
+            marker_opacity=0.45,
+            marker_fill_color="#FFFFFF",
+            marker_density="manual",
+            marker_thin_factor=1,
+        )
+        if color:
+            style["marker_color"] = color
+        weak["marks"].append(dict(id=weak["id"] + ":point", type="point", style=style))
+    return spec, data
+
+
+def restore(view, original):
+    """Only the saved column identities, never display-only columns, enter the project."""
+    if not any(
+        str(layer["mappings"].get("x", "")).startswith("display_") for layer in view["layers"]
+    ):
+        return
+    raw = {layer["id"]: layer for v in original["views"] for layer in v["layers"]}
+    for layer in view["layers"]:
+        if layer["id"] in raw:
+            for key in ("mappings", "marks"):
+                layer[key] = raw[layer["id"]][key]

@@ -124,6 +124,17 @@ def unit_suffix(unit):
     return f" ({printed})" if printed else ""
 
 
+_PLACEHOLDER = re.compile(
+    r"^(?:unreported|unknown|unspecified|not reported|not specified|tbd|"
+    r"未(?:报|报告|知|注明|标注)|待(?:定|确认)|\?+)$",
+    re.I,
+)
+
+
+def placeholder(value):
+    return bool(value and _PLACEHOLDER.fullmatch(str(value).strip()))
+
+
 def normalize_label(label, *, unit=None):
     """A bound unit may be in the source header as well as a separate field."""
     title, given = header(label)

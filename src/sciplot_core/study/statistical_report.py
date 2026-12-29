@@ -433,7 +433,14 @@ def compile_summary(figures, mapping):
             "",
         ]
     )
+    from sciplot_core.current.unit_review import pending as unit_issues
+
     pending = [f"- {a.title} — {msg}" for a in rows for msg in dict.fromkeys(a.pending)]
+    for issue in unit_issues(figures[n] for n in ordered):
+        panels = ", ".join(mapping[n] for n in issue["panels"])
+        pending.append(
+            f"- {panels} — Confirm unit for {clean(issue['header'])} (column {issue['column'] + 1}) before submission."
+        )
     lines.extend(
         pending or ["No additional panel-specific flags. Author review is still required."]
     )
@@ -441,7 +448,16 @@ def compile_summary(figures, mapping):
 
 
 def summary(study, expected=None, grid_hash=None):
-    gen, raw = source_data.read_publication(study, expected, grid_hash, compile_summary)
+    from sciplot_core.current.unit_review import receipt
+
+    def build(figures, mapping):
+        return compile_summary(figures, mapping), receipt(figures[n] for n in mapping)
+
+    gen, (raw, units) = source_data.read_publication(study, expected, grid_hash, build)
     return dict(
-        generation=gen, filename=NAME, sha256=sha256(raw).hexdigest(), markdown=raw.decode()
+        generation=gen,
+        filename=NAME,
+        sha256=sha256(raw).hexdigest(),
+        markdown=raw.decode(),
+        **units,
     )

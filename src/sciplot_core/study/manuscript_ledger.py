@@ -678,7 +678,10 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
             since_milestone=since_milestone,
             milestone_diff=milestone_diff(info, past, doc, current, facts, baseline_sample),
         )
+    from sciplot_core.current.unit_review import receipt
+
     return dict(
+        **receipt(full_doc["figures"]),
         **extra,
         has_accepted_figures=bool(full_doc["figures"]),
         pending_proposal_count=pending,

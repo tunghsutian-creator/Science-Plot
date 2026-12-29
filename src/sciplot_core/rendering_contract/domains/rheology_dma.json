@@ -13,6 +13,6 @@
     "rheology_creep": {"x":"time","y":"shear_strain","y_options":["shear_strain","strain","creep_compliance"],"variable_scale":["x","y"],"default_on_generic":["y"]},
     "rheology_stress_relaxation": {"x":"time","y":"norm","x_scale":"log","variable_scale":["x","y"],"y_options":["norm","normalized_modulus","relaxation_modulus","g1","e1","stress","tensile"],"default_on_generic":["y"]},
     "rheology_tts": {"x":"reduced_frequency","y":"g1","marks":"point_line","y_options":["g1","g2","gstar","eta","tan","phase"],"y_scale":"log","variable_scale":["x","y"],"scales":{"phase":"linear","tan":"linear"}},
-    "van_gurp_palmen": {"x":"modulus","y":"phase","marks":"point_line","x_options":["modulus","gstar","estar"],"y_options":["phase","tan"],"variable_scale":["x","y"],"axis_labels":{"gstar":"Complex modulus"},"default_on_generic":["x","y"]}
+    "van_gurp_palmen": {"x":"modulus","y":"phase","marks":"point_line","x_options":["modulus","gstar","estar","eta"],"y_options":["phase","tan"],"variable_scale":["x","y"],"axis_labels":{"gstar":"Complex modulus"},"default_on_generic":["x","y"]}
   }
 }

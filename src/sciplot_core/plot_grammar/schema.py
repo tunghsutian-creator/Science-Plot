@@ -555,6 +555,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         point_dodge={"enum": ["none", "beeswarm", "beeswarm_right"]},
         swarm_start=NUMBER,
         condition_name=TEXT,
+        palette_slot={"type": "integer", "minimum": 0},
         category_offset=NUMBER,
         slot_width=POSITIVE,
         paired_labels={"type": "array", "items": TEXT, "minItems": 2, "maxItems": 2},

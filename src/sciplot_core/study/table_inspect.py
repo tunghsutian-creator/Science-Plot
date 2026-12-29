@@ -354,6 +354,11 @@ def _inspect(study, request):
         result["axes"] = _validate(table, name, rule, selected, columns, ur, result["diagnostics"])
         if not result["diagnostics"]:
             result["mapping"] = selected
+            if "y" in selected and columns[selected["y"]]["range"]:
+                from sciplot_core.current import authoring
+
+                extent = columns[selected["y"]]["range"]
+                authoring.display(name, result["axes"], [{"y": {"values": extent}}], request)
     if (
         pair.keys() == {"x", "y"}
         and (rule is None or rule.get("marks", "line") in {"line", "point", "point_line"})

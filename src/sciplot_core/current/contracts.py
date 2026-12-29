@@ -145,9 +145,11 @@ def measurement_unit(name, column, declared, observed, default=None):
                     "Check the heading and declare a supported unit explicitly."
                 )
     if len(set(facts)) > 1:
-        raise ValueError(
+        error = ValueError(
             f"Conflicting units for {column}: {facts}. Supply consistently processed data."
         )
+        error.unit_conflict = facts
+        raise error
     if (
         "/" in column
         and (default is not None or facts)

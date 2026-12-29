@@ -28,6 +28,7 @@ COLUMNS = {
     "x",
     "y",
     "raw_y",
+    "quality_flag",
     "z",
     "low",
     "high",
@@ -536,6 +537,12 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 "transforms": [],
             },
         }
+        if "quality_flag" in opts or (not grid and not labels and not layers):
+            from .display_gaps import quality
+
+            flags = quality(table, opts, range(start, start + len(rows)))
+            if flags:
+                details = {**details, "quality_flag": flags}
         details.update(definitions)
         if role != "data":
             details["series_role"] = role
@@ -655,12 +662,21 @@ def refresh_series(f, src, change, cache):
         raw = raw_heat_flow(
             table, src["raw_y_header"], rows["data_start_row"], values, indices, src["y_quantity"]
         )
+    if "quality_flag" in src:
+        from .display_gaps import quality
+
+        raw["quality_flag"] = quality(
+            table,
+            {"quality_flag": src["quality_flag"]["header"]},
+            range(region["data_start_row"], region["data_end_row"]),
+        )
     if dictionaries or "dictionaries" in src:
         raw["dictionaries"] = dictionaries
     if (
         values == old
         and dictionaries == src.get("dictionaries", {})
         and raw.get("raw_y") == src.get("raw_y")
+        and raw.get("quality_flag") == src.get("quality_flag")
     ):
         return False
     total_bounds = any(

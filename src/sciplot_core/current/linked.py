@@ -241,7 +241,7 @@ def _record_workbooks(policy, by_path):
         policy["workbooks"] = sorted(sorted(group) for group in groups)
 
 
-def register(doc, supplied, cache, *, refreshing=False, verified=None):
+def register(doc, supplied, cache, *, refreshing=False, verified=None, review=None):
     """An added panel may reuse a table only from the last checked input snapshot."""
     existing = {
         s["link"]["table"]: s["link"] for f in doc["figures"] for s in f["sources"] if "link" in s
@@ -254,30 +254,38 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None):
     saved = doc["paper"].setdefault("tables", {})
     tables, by_path = {}, {}
     for name, item in supplied.items():
-        if not isinstance(name, str) or not name.strip() or name != name.strip():
-            raise ValueError("Use a nonempty, stable table ID.")
-        config = {"source": item} if isinstance(item, str) else item
-        only_keys(config, {"source", *TABLE_FIELDS})
-        before = saved.get(name, existing.get(name, {}))
-        defaults = {k: v for k, v in before.items() if k in TABLE_FIELDS}
-        config = {"layout": "paired", **defaults, **config}
-        path = Path(config["source"]).expanduser().resolve(strict=True)
-        data = snapshot(path, config.get("sheet"), cache)
-        if data.sheet is not None:
-            by_path.setdefault(path, set()).add(name)
-        settings = {k: v for k, v in config.items() if k in TABLE_FIELDS}
-        if name in existing and not refreshing:
-            if before.get("sha256") != data.sha256 and (verified or {}).get(name) != data.sha256:
-                raise ValueError(
-                    f"{name}: refresh the original table before adding a panel from changed data."
-                )
-            if settings != defaults:
-                raise ValueError(
-                    f"{name}: reuse the saved layout. Select samples or conditions on the new panel."
-                )
-        if before.get("sha256") != data.sha256:
-            saved[name] = dict(**settings, file=data.name, sha256=data.sha256)
-        tables[name] = {**settings, "source": data}
+        try:
+            if not isinstance(name, str) or not name.strip() or name != name.strip():
+                raise ValueError("Use a nonempty, stable table ID.")
+            config = {"source": item} if isinstance(item, str) else item
+            only_keys(config, {"source", *TABLE_FIELDS})
+            before = saved.get(name, existing.get(name, {}))
+            defaults = {k: v for k, v in before.items() if k in TABLE_FIELDS}
+            config = {"layout": "paired", **defaults, **config}
+            path = Path(config["source"]).expanduser().resolve(strict=True)
+            data = snapshot(path, config.get("sheet"), cache)
+            if data.sheet is not None:
+                by_path.setdefault(path, set()).add(name)
+            settings = {k: v for k, v in config.items() if k in TABLE_FIELDS}
+            if name in existing and not refreshing:
+                if (
+                    before.get("sha256") != data.sha256
+                    and (verified or {}).get(name) != data.sha256
+                ):
+                    raise ValueError(
+                        f"{name}: refresh the original table before adding a panel from changed data."
+                    )
+                if settings != defaults:
+                    raise ValueError(
+                        f"{name}: reuse the saved layout. Select samples or conditions on the new panel."
+                    )
+            if before.get("sha256") != data.sha256:
+                saved[name] = dict(**settings, file=data.name, sha256=data.sha256)
+            tables[name] = {**settings, "source": data}
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            if not hasattr(review, "table_error"):
+                raise
+            review.table_error(name, exc)
     if not refreshing:
         _record_workbooks(doc["paper"], by_path)
     return tables
@@ -515,6 +523,9 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
                 series.append(
                     dict(
                         **cols,
+                        **(
+                            {"quality_flag": link["quality_flag"]} if "quality_flag" in link else {}
+                        ),
                         sample_id=sid,
                         series_role=role,
                     )

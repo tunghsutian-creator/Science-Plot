@@ -41,6 +41,7 @@ def tool(name, description, properties=None, required=()):
         "table_inspect",
         "raw_inspect",
         "study_impact",
+        "study_preflight",
     }:
         properties = dict(
             properties or {},
@@ -105,6 +106,26 @@ TOOLS = [
         "study_register",
         "Register raw [{id,path,kind,note}] and scripts [{id,path,inputs,outputs}].",
         dict(raw=ROWS, scripts=ROWS),
+    ),
+    tool(
+        "study_preflight",
+        "Check proposal bindings, units, layout and embedded media without saving. Set measure=true for native clearance.",
+        dict(
+            kind=dict(enum=["create", "replace", "adjust", "revise"]),
+            figures=ROWS,
+            request=OBJECT,
+            paper_config=OBJECT,
+            measure=dict(type="boolean"),
+            panel=STRING,
+            patch=OBJECT,
+            ops=ROWS,
+            edits=OBJECT,
+            steps=ROWS,
+            grid_target=STRING,
+            base_generation=dict(type=["string", "null"]),
+            base_grid_hash=STRING,
+        ),
+        ["kind"],
     ),
     tool(
         "study_propose",
@@ -433,6 +454,7 @@ for spec in TOOLS:
         "sciplot_manuscript_ledger",
         "sciplot_statistical_summary",
         "sciplot_proposal_preview",
+        "sciplot_study_preflight",
     ):
         spec["annotations"] = dict(readOnlyHint=True)
     if spec["name"] == "sciplot_app":
@@ -545,7 +567,8 @@ def bind_study(path, op, args, server):
     if op == "recipe" and "source_paper" in args:
         return None
     if (
-        op in ("table_inspect", "raw_inspect", "recipe", "ledger", "summary", "preview")
+        op
+        in ("table_inspect", "raw_inspect", "recipe", "ledger", "summary", "preview", "preflight")
         or op == "milestone"
         and args["action"] != "create"
     ) and (selector or not (server or path)):
@@ -661,6 +684,8 @@ def invoke(study, worker, op, args, server):
                 "status",
                 "title",
                 "layout_ok",
+                "unresolved_units",
+                "display_gaps",
                 "layout_issues",
                 "soft_warnings",
                 "review_panels",

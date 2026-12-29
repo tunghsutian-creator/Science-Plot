@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from sciplot_core.current import (
     changes,
+    display_gaps,
+    unit_review,
     external_stats,
     feedback,
     figure,
@@ -147,7 +149,9 @@ def proposal_fields(kind, body, existing=None):
             known.add(name.casefold())
 
 
-def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediate=False):
+def draw(
+    study, doc, gen, req, grid, paths, state, grouping=None, *, intermediate=False, review=None
+):
     kind = req["kind"]
     body = deepcopy(
         req.get(
@@ -247,8 +251,20 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediat
             config["samples"] = styles
         if body.get("script"):
             body["script"] = str(study.path(body["script"], "scripts"))
-        inputs(study, body["figures"])
-        for figure_req in body["figures"]:
+        from . import media_preflight, proposal_review
+
+        rows = []
+        report = review or proposal_review.Report(body["figures"])
+        for row in body["figures"]:
+            try:
+                inputs(study, row)
+                rows.append(row)
+            except proposal_review.INVALID as exc:
+                if not review:
+                    raise
+                report.problem(row.get("name"), exc, field="source")
+
+        for figure_req in rows:
             keys = [figure_req.get("table")] + [
                 g.get("table") for g in figure_req.get("groups", []) if isinstance(g, dict)
             ]
@@ -267,19 +283,40 @@ def draw(study, doc, gen, req, grid, paths, state, grouping=None, *, intermediat
                     if name in paths and name in doc.get("paper", {}).get("tables", {}):
                         config = body.setdefault("paper", config)
                         config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
-        for key, table in config.get("tables", {}).items():
-            inputs(study, table)
-            path = Path(table["source"]).relative_to(study.root).as_posix()
-            if key in paths and paths[key] != path:
-                raise ValueError(f"{key}: refresh the named table before changing its path.")
-            paths[key] = path
+        for key, table in list(config.get("tables", {}).items()):
+            try:
+                inputs(study, table)
+                path = Path(table["source"]).relative_to(study.root).as_posix()
+                if key in paths and paths[key] != path:
+                    raise ValueError(f"{key}: refresh the named table before changing its path.")
+                paths[key] = path
+            except proposal_review.INVALID as exc:
+                if not review:
+                    raise
+                review.table_error(key, exc)
+                del config["tables"][key]
+        if review and review.issues and not config.get("tables"):
+            config.pop("tables", None)
+            if not config:
+                body.pop("paper", None)
         verified = lineage.verified_versions(state, doc)
         replacing = existing if kind == "replace" else None
         if replacing:
             doc["figures"] = [f for name, f in existing.items() if name not in names]
+        if any("assets" in row for row in rows):
+            media_preflight.scan(doc, rows, report, intermediate=intermediate)
+            if report.issues and not review:
+                report.reject()
+        if review and review.issues:
+            rejected = {i["panel_id"] for i in review.issues if i.get("scope") != "table"}
+            if None in rejected:
+                return
+            rows = [row for row in rows if row.get("name") not in rejected]
         added, _, _ = service.assemble(
-            doc, body, body["figures"], verified=verified, replacing=replacing, author=author
+            doc, body, rows, verified=verified, replacing=replacing, author=author, review=review
         )
+        if review and review.issues:
+            return
         # Only promote a checked version when the new binding actually consumed it.
         promoted = {}
         for fig in added:
@@ -600,8 +637,8 @@ def palette_request(data):
     )
 
 
-def propose(study, req, renderer=None, *, renew=None, rebuild=None):
-    state, ctx, base, gen = study.snapshot()
+def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None):
+    state, ctx, base, gen = study.snapshot(readonly=review is not None)
     body = req.get("request", req)
     if "resolve_pins" in req or "resolve_pins" in body:
         if req["kind"] not in revisions.KINDS or rebuild:
@@ -665,7 +702,9 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         }:
             grouping = {}
             scale_groups.release(doc)
-            authorized = draw(study, doc, gen, req, grid, paths, state, grouping)
+            authorized = draw(study, doc, gen, req, grid, paths, state, grouping, review=review)
+            if review and review.issues:
+                return
             cascade = scale_groups.synchronize(base, doc, grouping)
             if req["kind"] == "adjust":
                 authorized.update(cascade)
@@ -696,6 +735,18 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
         if affected.get(f["name"]) == ["added"]
         for src in f["sources"]
     }
+    changed_figures = [f for f in doc["figures"] if f["name"] in affected]
+    if review:
+        review.ready.update({f["name"]: f for f in changed_figures})
+        review.check_capacity(doc, base)
+        return
+    if any(f["spec"].get("resources") for f in doc["figures"]):
+        from .proposal_review import Report
+
+        capacity = Report([])
+        capacity.check_capacity(doc, base)
+        if capacity.issues:
+            capacity.reject()
     inputs_used = {
         v["path"]: v["sha256"]
         for k, v in tables.items()
@@ -1002,6 +1053,8 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None):
     }
     return dict(
         record,
+        **unit_review.receipt(changed_figures),
+        **display_gaps.receipt(changed_figures),
         layout_ok=not issues,
         soft_warnings=soft,
         **({"layout_issues": issues} if issues else {}),

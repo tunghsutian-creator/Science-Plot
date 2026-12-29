@@ -32,6 +32,7 @@ KEY_FIELDS = (
     "legend_mode",
     "condition_labels",
     "corner_label",
+    "quality_flag",
     "segment_column",
     "y_limits",
 )

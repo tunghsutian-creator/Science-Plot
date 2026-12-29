@@ -104,6 +104,23 @@ def _archive(project):
     return dict(project, paper=paper, figures=figures)
 
 
+def archive_size(project):
+    """Count the exact v4 payload without serializing the shared base64 pool twice."""
+    archive = _archive(project)
+    paper = archive.get("paper", {})
+    assets = paper.get("embedded_assets", {})
+    if assets:
+        # Only canonical base64 goes into the asset pool. No JSON escaping is needed.
+        empty = dict.fromkeys(assets, "")
+        archive = dict(archive, paper=dict(paper, embedded_assets=empty))
+    encoded = sum(map(len, assets.values()))
+    return dict(
+        archive_bytes=len(encode(archive)) + encoded,
+        asset_bytes=encoded,
+        unique_assets=len(assets),
+    )
+
+
 def generation(project):
     return digest(_archive(project))
 

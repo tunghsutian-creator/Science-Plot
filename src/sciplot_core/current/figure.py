@@ -15,7 +15,7 @@ from sciplot_core.plot_grammar.domain_values import numeric_axis
 from sciplot_core.plot_grammar.scalar_grids import grid_values, scalar_grid_edges
 from sciplot_core.rendering_contract import contract_value, resolved_style_defaults
 
-from . import project
+from . import project, authoring, display_gaps
 from .panel import (
     candidate_widths,
     panel_size,
@@ -258,6 +258,7 @@ def fit(fig, *, auto_columns=False):
             f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
         )
     for view in fitted["views"]:
+        display_gaps.restore(view, spec)
         view["layers"] = [
             item
             for item in view["layers"]
@@ -674,13 +675,13 @@ def build(req, doc, cache, *, link=None, before_fit=None):
     return fig
 
 
-def rule_component(req, doc, cache, contract, link=None):
+def rule_component(req, doc, cache, contract, link=None, *, options=None):
     """Produce a view's rule-bound sources, scales and marks. Never fit a panel here."""
     name, rule = rule_for(req.get("rule_id"))
     if "stack_bars" in req:
-        from sciplot_core.plot_grammar.stacked_bars import options
+        from sciplot_core.plot_grammar.stacked_bars import options as stack_options
 
-        settings = options(req["stack_bars"], rule)
+        settings = stack_options(req["stack_bars"], rule)
         req = dict(req)
         if settings:
             if req.get("marks", "bar") != "bar" or req.get("stack") or "boxes" in req:
@@ -710,7 +711,14 @@ def rule_component(req, doc, cache, contract, link=None):
     )
     if grid and link:
         rule = dict(rule, y="category")
-    scales, axes = _figure_axes(req, name, coords, columns, rule, cats, grid, link)
+    if options is not None:
+        authoring.display(name, coords, columns, options)
+    axis_columns = columns
+    if not cats and not grid and kind in ("line", "point_line", "point"):
+        logs = {d for d in "xy" if coords[d]["scale"] == "log"}
+        if logs:
+            axis_columns = [display_gaps.positive(c, logs) for c in columns]
+    scales, axes = _figure_axes(req, name, coords, axis_columns, rule, cats, grid, link)
     layers = _series_layers(req, records, columns, coords, cats, grid, kind, link, contract)
     guides, stacked = _figure_guides(req, rule, layers, link, grid, kind, cats, contract)
     spec = single_view_figure(

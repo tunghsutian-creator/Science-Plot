@@ -266,6 +266,7 @@ def handle(path, request, *, renderer=None):
         "raw_inspect",
         "manuscript_ledger",
         "study_propose",
+        "study_preflight",
         "app",
     }:
         from .mcp import json_request
@@ -323,6 +324,10 @@ def operate(study, request, renderer=None, *, interactive=False):
         from . import recipes
 
         return recipes.public(study, request["panel"], request.get("source_paper"))
+    if op == "preflight":
+        from .proposal_review import preflight as check_proposal
+
+        return check_proposal(study, request, renderer)
     if op == "table_inspect":
         from .table_inspect import inspect_table
 

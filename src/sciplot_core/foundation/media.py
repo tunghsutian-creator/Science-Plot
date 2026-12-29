@@ -90,22 +90,43 @@ def static_svg(raw):
     return dict(format="SVG", size=dims[2:], view_box=dims, orientation=1)
 
 
+def header(path):
+    """Apply the still-image contract without decoding raster pixels."""
+    with path.open("rb") as stream:
+        return _inspect(stream, path.stat().st_size, decode=False)
+
+
 def inspect(raw):
-    if not raw or len(raw) > MAX_FILE:
+    return _inspect(BytesIO(raw), len(raw), decode=True)
+
+
+def _inspect(stream, size, *, decode):
+    if not 0 < size <= MAX_FILE:
         raise ValueError("Use a nonempty media file of at most 64 MiB.")
-    if raw.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
-        return static_svg(raw)
+    first = stream.read(512).lstrip(b"\xef\xbb\xbf \t\r\n")
+    stream.seek(0)
+    if not first or first.startswith(b"<"):
+        return static_svg(stream.read(8 * 1024**2 + 1))
     try:
-        with Image.open(BytesIO(raw), formats=["PNG", "JPEG", "TIFF"]) as image:
+        with Image.open(stream, formats=["PNG", "JPEG", "TIFF"]) as image:
             width, height = image.size
             if width * height > MAX_PIXELS or min(width, height) < 1:
                 raise ValueError("Decoded raster exceeds 48 million pixels.")
-            if getattr(image, "n_frames", 1) != 1:
-                raise ValueError("Use a single-page still raster.")
+            frames = getattr(image, "n_frames", 1)
+            if frames != 1:
+                error = ValueError(
+                    f"Use a single-page still raster. {image.format} has {frames} frames."
+                )
+                error.actual = dict(format=image.format, frames=frames, size=[width, height])
+                error.reason_code = "multiple_frames"
+                raise error
             if image.mode not in {"1", "L", "LA", "P", "RGB", "RGBA"}:
                 raise ValueError(
                     "Prepare an 8-bit grayscale or RGB display rendering before import."
                 )
+            if not decode:
+                # PNG.getexif() may force a full decode. Orientation is verified at freeze.
+                return dict(format=image.format, frames=frames, size=[width, height])
             orientation = image.getexif().get(274, 1)
             if orientation not in range(1, 9):
                 raise ValueError("Invalid EXIF orientation.")

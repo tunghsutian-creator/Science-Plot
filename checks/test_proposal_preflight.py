@@ -1,0 +1,177 @@
+"""Preflight must exercise the Study paths and never publish an unreviewed fragment."""
+
+import pytest
+from PIL import Image
+
+from sciplot_core.current import project
+from sciplot_core.plot_backends.managed import Renderer
+from sciplot_core.study import Study, handle, proposals
+from test_entrypoint_parity import study
+from test_proposal_preview import call, figures, snapshot
+
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
+def image_panel(name, path):
+    return dict(
+        name=name,
+        panel_size="60x55",
+        assets={"field": dict(source="prepared/" + path, provenance="Simulation")},
+        bindings={},
+        views=[dict(id="main", kind="media_view", asset_id="field")],
+    )
+
+
+def test_media_problems_together_before_freeze(tmp_path, monkeypatch):
+    handle(tmp_path, dict(op="init"))
+    folder = tmp_path / "prepared"
+    a = Image.new("RGB", (60, 50))
+    for ext, fmt in (("tif", "TIFF"), ("png", "PNG"), ("jpg", "MPO")):
+        a.save(
+            folder / ("multi." + ext),
+            format=fmt,
+            save_all=True,
+            append_images=[Image.new("RGB", a.size, "green")],
+        )
+    (folder / "broken.tiff").write_bytes(b"corrupt")
+    (folder / "bad.svg").write_text("<svg/>")
+    with (folder / "huge.png").open("wb") as f:
+        f.truncate(64 * 1024**2 + 1)
+    rows = [
+        image_panel(f"A{i}", name)
+        for i, name in enumerate(
+            (
+                "multi.tif",
+                "multi.png",
+                "multi.jpg",
+                "broken.tiff",
+                "bad.svg",
+                "huge.png",
+                "../bad.tiff",
+            )
+        )
+    ]
+    before = snapshot(tmp_path)
+    monkeypatch.setattr(Renderer, "paint", lambda *a, **kw: pytest.fail("paint"))
+    from sciplot_core.current import media
+
+    monkeypatch.setattr(media, "freeze", lambda *a, **kw: pytest.fail("freeze"))
+    report = handle(tmp_path, dict(op="preflight", kind="create", figures=rows))
+    issues = {row["panel_id"]: row for row in report["issues"]}
+    assert set(issues) == {r["name"] for r in rows}
+    for n, fmt in enumerate(("TIFF", "PNG", "MPO")):
+        assert issues[f"A{n}"]["actual"]["frames"] == 2
+        assert issues[f"A{n}"]["actual"]["format"] == fmt
+    assert "64 MiB" in issues["A5"]["message"]
+    assert snapshot(tmp_path) == before
+
+
+def test_archive_size_and_deduplication_at_the_boundary(tmp_path, monkeypatch):
+    handle(tmp_path, dict(op="init"))
+    p = tmp_path / "prepared/a.tiff"
+    Image.new("RGB", (400, 320), "green").save(p)
+    p.with_name("b.tiff").write_bytes(p.read_bytes())
+    rows = [image_panel("I1", "a.tiff"), image_panel("I2", "b.tiff"), image_panel("I3", "a.tiff")]
+    req = dict(kind="create", figures=rows)
+    report = handle(tmp_path, dict(op="preflight", **req))
+    cap = report["capacity"]
+    assert cap["unique_assets"] == 1 and cap["asset_bytes"] == 4 * ((p.stat().st_size + 2) // 3)
+    before = snapshot(tmp_path)
+    with monkeypatch.context() as mp:
+        mp.setattr(project, "MAX_BYTES", cap["archive_bytes"] - 1)
+        mp.setattr(Renderer, "paint", lambda *a, **kw: pytest.fail("paint before capacity check"))
+        failure = call(tmp_path, None, "study_propose", **req)
+        assert (
+            failure["isError"] and failure["structuredContent"]["reason_code"] == "project_capacity"
+        )
+        assert snapshot(tmp_path) == before
+    monkeypatch.setattr(project, "MAX_BYTES", cap["archive_bytes"])
+    draft = handle(tmp_path, dict(op="propose", **req))
+    folder = proposals.proposal_dir(Study(tmp_path), draft["proposal_id"])
+    doc, _ = project.unpack((folder / "candidate.sciplot").read_bytes())
+    assert project.MAX_BYTES == len(project.encode(project._archive(doc)))
+    handle(tmp_path, dict(op="accept", proposal_id=draft["proposal_id"]))
+    fresh = handle(
+        tmp_path, dict(op="preflight", kind="create", figures=[image_panel("I4", "b.tiff")])
+    )
+    assert fresh["status"] == "blocked" and fresh["capacity"]["existing_bytes"] == project.MAX_BYTES
+    assert fresh["capacity"]["asset_bytes"] == cap["asset_bytes"]
+
+
+def test_header_only_120_same_length_tiffs_and_reused_files(tmp_path, monkeypatch):
+    from sciplot_core.current import media, service
+
+    handle(tmp_path, dict(op="init"))
+    rows = []
+    for i in range(120):
+        filename = f"map{i}.tif"
+        Image.new("L", (128, 96), i).save(tmp_path / "prepared" / filename)
+        rows.append(image_panel(f"Map{i + 1}", filename))
+    size = (tmp_path / "prepared/map0.tif").stat().st_size
+    monkeypatch.setattr(project, "MAX_BYTES", 4 * ((size + 2) // 3) * 65)
+    monkeypatch.setattr(media, "freeze", lambda *a, **kw: pytest.fail("decoded"))
+    monkeypatch.setattr(service, "assemble", lambda *a, **kw: pytest.fail("bound"))
+    monkeypatch.setattr(Renderer, "paint", lambda *a, **kw: pytest.fail("painted"))
+    before = snapshot(tmp_path)
+    report = call(tmp_path, None, "study_propose", kind="create", figures=rows)
+    assert report["isError"] and report["structuredContent"]["reason_code"] == "project_capacity"
+
+    assert snapshot(tmp_path) == before
+
+
+def test_independent_problems_and_ready_panel(tmp_path):
+    rows = figures(tmp_path, 4)
+    rows[0].update(x=42, y=51)
+    rows[1]["y_unit"] = "Pa"
+    rows[2]["limits"] = {"x": [5, 2]}
+    before = snapshot(tmp_path)
+    req = dict(kind="create", figures=rows)
+    reply = study(tmp_path, op="preflight", **req)
+    assert reply["status"] == "blocked"
+    assert {i["panel_id"] for i in reply["issues"]} == {"Fig1", "Fig2", "Fig3"}
+    assert reply["panels"]["Fig4"]["status"] == "ready"
+    assert {i["field"] for i in reply["issues"] if i["panel_id"] == "Fig1"} == {"x", "y"}
+    assert snapshot(tmp_path) == before
+
+
+def test_actual_native_failures_aggregated_and_zero_changes(tmp_path):
+    from test_view_graph import synthetic
+
+    rows = figures(tmp_path, 1)
+    inset = synthetic(tmp_path / "prepared")["hidden"]
+    inset["views"][-1]["placement"]["anchor"] = "top-right"
+    req = dict(kind="create", figures=[dict(inset, name=name) for name in ("Alpha", "Beta")] + rows)
+    before = snapshot(tmp_path)
+    with Renderer() as worker:
+        check = handle(tmp_path, dict(op="preflight", measure=True, **req), renderer=worker)
+        assert check["measured"] == ["Alpha", "Beta", "Fig1"]
+        assert {r["panel_id"] for r in check["issues"]} == {"Alpha", "Beta"}
+        assert {
+            r["panel_id"]
+            for r in check["issues"]
+            if r.get("other_id") == "guide:legend" and r["deficit_mm"] > 0
+        } == {"Alpha", "Beta"}
+    assert snapshot(tmp_path) == before
+
+
+def test_unrelated_table_errors_and_blocked_links(tmp_path):
+    rows = figures(tmp_path, 5)
+    rows[0]["x"] = 40
+    rows[1] = dict(name="Fig2", table="missing", rule_id="ordinary_xy", x=0, y=1)
+    rows[2] = dict(rows[1], name="Fig3", table="broken")
+    (tmp_path / "prepared/bad.csv").write_text("invalid\n")
+    before = snapshot(tmp_path)
+    paper = dict(
+        tables=dict(missing="prepared/absent.csv", broken="prepared/bad.csv"),
+    )
+    response = handle(tmp_path, dict(op="preflight", kind="create", figures=rows, paper=paper))
+    assert {r["target"] for r in response["issues"] if r.get("scope") == "table"} == {
+        "missing",
+        "broken",
+    }
+    assert {r["panel_id"] for r in response["issues"] if r["code"] == "dependency_blocked"} == {
+        "Fig2",
+        "Fig3",
+    }
+    assert response["panels"]["Fig5"]["status"] == "ready"
+    assert snapshot(tmp_path) == before

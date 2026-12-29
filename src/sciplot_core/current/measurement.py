@@ -6,7 +6,7 @@ from .figure import compile_plot
 from .print_review import dpi_warnings
 
 
-def _probe(fig, worker):
+def probe(fig, worker):
     choices = candidates(fig["spec"])
     attempts = []
     measurements = 0
@@ -63,7 +63,7 @@ def _probe(fig, worker):
 def resolve_automatic(fig, worker):
     if len(candidates(fig["spec"])) < 2:
         return
-    report = _probe(fig, worker)
+    report = probe(fig, worker)
     failures = report["attempts"][report["selected"]]["failures"]
     if failures:
         error = ValueError(f"{fig['name']}: no automatic inset position passed native clearance.")
@@ -81,7 +81,7 @@ def inspect(figures, review, worker, stamp):
     indices = []
     results = []
     for number, (fig, fact) in enumerate(zip(figures, review.facts, strict=True), 1):
-        result = _probe(fig, worker)
+        result = probe(fig, worker)
         fact["measurement"] = result
         if "resources" in fig["spec"] and "ir_hash" in result:
             from .media import manifest
@@ -122,7 +122,7 @@ def select(figures, stamp, plan, worker):
             raise ValueError
         for fig, number in zip(figures, indices, strict=True):
             if number in "abcdefgh":
-                report = _probe(fig, worker)
+                report = probe(fig, worker)
                 if report["selected"] != ord(number) - 97 or not report["attempts"][
                     report["selected"]
                 ].get("repairs"):
