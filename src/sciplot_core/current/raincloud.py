@@ -96,6 +96,9 @@ def _replicates(key, raw, options, contract, cache):
     if not {"sample_id", "specimen_id", "value"} <= reps.keys():
         raise ValueError("Bind sample_id, specimen_id and value to real specimens.")
     unit = canonical_unit(raw["unit"])
+    title, inline = header(raw["quantity"])
+    if inline is not None and canonical_unit(inline) != unit:
+        raise ValueError("Conflicting units in the distribution quantity and binding.")
     samples = {}
     for _, columns, _, r in _rows(reps, ("specimen_id", "value"), unit, cache):
         indices = columns
@@ -125,11 +128,9 @@ def _replicates(key, raw, options, contract, cache):
         ):
             raise ValueError("External box differs from the bound specimens.")
     bound = {k: v for k, v in reps.items() if k in ("source", "sheet", "sha256")}
-    bound.update(
-        x=reps["sample_id"], y=reps["value"], y_quantity=raw["quantity"], y_unit=unit, boxes=boxes
-    )
+    bound.update(x=reps["sample_id"], y=reps["value"], y_quantity=title, y_unit=unit, boxes=boxes)
     opts = dict(options, marks="box", bindings=[key])
-    opts.setdefault("y_label", raw["quantity"] + unit_suffix(unit))
+    opts.setdefault("y_label", title + unit_suffix(unit))
     result = categories.component(opts, {key: bound}, contract, cache)
     ds = result["datasets"][key]
     ds["provenance"]["sources"][0]["column_indices"]["specimen_id"] = indices["specimen_id"]

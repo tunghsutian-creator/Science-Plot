@@ -343,16 +343,25 @@ def _inspect(study, request):
     elif "rule_id" in request or selectors:
         name, rule = contracts.rule_for(request.get("rule_id", "ordinary_xy"))
         result["rule_id"] = name
+        if rule["x"] == "category" and "group_by" not in request:
+            group = None
         selected = _select(name, rule, headers, result["diagnostics"], selectors, group)
     if selectors and rule is None:
         raise ValueError("Test x/y with a measurement rule or x/y/z with a grid rule.")
     indices = selected or dict(enumerate(range(len(table.headers))))
     options = request if len(cells) > 1 else {"unit_row": None}
-    start, sr, ur = prepare._metadata(table, indices, options)
+    category = selected.get("x") if rule and rule["x"] == "category" else group
+    start, sr, ur = prepare._metadata(table, indices, options, category=category)
     if len(cells) <= start:
         result["diagnostics"].append(dict(code="no_measurements", message="No measurement rows."))
     rows = range(start, len(cells))
     columns = [_profile(table, i, rows, sr, ur) for i in range(len(headers))]
+    if "rule_id" not in result or result["rule_id"] in contracts.GENERAL_RULES:
+        for col in columns:
+            if col["numeric_count"] and not col["unit"] and col["index"] != group:
+                candidates = contracts.unit_candidates("ordinary_xy", col["title"])
+                if candidates:
+                    col["unit_candidates"] = candidates
     result.update(
         sheet=table.sheet,
         total_rows=len(table.rows),

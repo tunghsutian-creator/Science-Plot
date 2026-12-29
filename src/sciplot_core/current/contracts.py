@@ -77,12 +77,46 @@ def _display_title(key, title):
     )
 
 
+GENERAL_RULES = ("ordinary_xy", "categorical")
+
+
+def _term_key(name, selector):
+    key = normal(selector)
+    if name in GENERAL_RULES:
+        return catalog()["general_aliases"].get(key, key)
+    return key
+
+
+def _general_term(name, selector, key):
+    """Keep a general title distinct from a specialist alias sharing its channel ID."""
+    if name in GENERAL_RULES:
+        literal = _term_key(name, selector)
+        data = catalog()
+        if literal in data["general_terms"] and key in (literal, data["quantities"].get(literal)):
+            return literal
+    return None
+
+
+def unit_candidates(name, selector):
+    key = quantity(name, selector)
+    term = _general_term(name, selector, key)
+    if term:
+        return (
+            allowed_units(term, general=True)
+            if catalog()["general_terms"][term].get("require_unit")
+            else None
+        )
+    if catalog()["definitions"].get(key, {}).get("require_unit"):
+        return allowed_units(key)
+    return None
+
+
 def quantity(name, selector, unit=None):
     """Use context for exact display names, including f vs ω, T vs t and |G*|."""
     config = catalog()
     rule = config["rules"]["ordinary_xy" if name == "geometry" else name]
     title = str(selector).strip()
-    key = normal(title)
+    key = _term_key(name, title)
     if _MODULUS.fullmatch(title):
         key = key[0] + ("′" if key[1:] in {"′", "'", "‘", "’"} else "″")
     aliases = rule.get("aliases", {})
@@ -103,7 +137,7 @@ def quantity(name, selector, unit=None):
         return "absolute_mass"
     if key in config["axes"]:
         return key
-    if name in ("categorical", "ordinary_xy"):
+    if name in GENERAL_RULES:
         # Local labels and aliases are scoped to the active catalogue.
         local = {
             q
@@ -115,6 +149,11 @@ def quantity(name, selector, unit=None):
             raise ValueError(f"Ambiguous quantity {title!r}. Supply a quantity ID.")
         if local:
             return local.pop()
+        if "/" in title:
+            # A controlled ratio such as dW/dlog M is not a malformed unit.
+            ratios = [q for q in config["axes"] if _display_title(q, title)]
+            if len(ratios) == 1:
+                return ratios[0]
     if "," in title:
         parts = {quantity(name, part, unit) for part in title.split(",")}
         if len(parts) == 1 and parts <= config["axes"].keys():
@@ -146,7 +185,17 @@ def needs_quantity(rule, role):
     )
 
 
-def measurement_unit(name, column, declared, observed, default=None, *, key=None, replay=False):
+def measurement_unit(
+    name,
+    column,
+    declared,
+    observed,
+    default=None,
+    *,
+    accepted=None,
+    require_unit=False,
+    replay=False,
+):
     """Do not attach a unit to an unresolved slash heading by inheritance."""
     facts = [canonical_unit(v) for v in [*observed, declared] if v is not None]
     if default is not None:
@@ -162,13 +211,14 @@ def measurement_unit(name, column, declared, observed, default=None, *, key=None
                 f"Ambiguous unit in {column!r}. For a function, append [unit] to its heading."
             )
     if not replay:
-        accepted = allowed_units(key) if key else catalog()["units"]
+        if accepted is None:
+            accepted = catalog()["units"]
         for unit in facts:
             if placeholder(unit) or unit not in catalog()["units"]:
                 raise ValueError(
                     f"Unrecognized unit {unit!r} in {column!r}. Supported units: {list(accepted)}."
                 )
-        if key and not facts and catalog()["definitions"][key].get("require_unit"):
+        if require_unit and not facts:
             raise ValueError(
                 f"Declare a unit for {column!r} from {accepted}. Confirm the source scale first."
             )
@@ -221,7 +271,15 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     observed_key = quantity(name, column, evidence)
     chosen = quantity(name, explicit, evidence) if explicit is not None else observed_key
     generic = allowed == ["custom"]
-    if generic and chosen in catalog()["axes"] and chosen != "category":
+    # Keep the spelling that selected a channel. "Elongation" is not
+    # "Elongation at break", even when both resolve to the same legacy key.
+    literal = (
+        _general_term(name, explicit if explicit is not None else column, chosen)
+        if generic
+        else None
+    )
+    term = catalog()["general_terms"].get(literal)
+    if generic and (term or chosen in catalog()["axes"] and chosen != "category"):
         allowed = [chosen]
     custom = allowed == ["custom"]
     # A complete controlled title can belong to a different measurement.
@@ -245,7 +303,12 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         raise ValueError(f"Measured header {column!r} has conflicting quantities.")
     if (
         explicit is not None
-        and observed_key in catalog()["axes"]
+        and (
+            observed_key in catalog()["axes"]
+            or generic
+            and name in GENERAL_RULES
+            and observed_key in catalog()["general_terms"]
+        )
         and observed_key != chosen
         and (not custom or generic and observed_key != "category")
     ):
@@ -260,6 +323,12 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         chosen = rule[role]
     if custom:
         label, default, defaults = column, "", []
+    elif term:
+        label, default, defaults = (
+            term["label"],
+            catalog()["definitions"].get(chosen, {}).get("unit", ""),
+            [],
+        )
     else:
         label, default, *defaults = catalog()["axes"][chosen]
         label = rule.get("axis_labels", {}).get(chosen, label)
@@ -268,16 +337,18 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         if "(" in symbol and _display_title(chosen, symbol):
             label = symbol
     default = rule.get("unit_defaults", {}).get(chosen, default)
+    accepted = None if custom else allowed_units(literal or chosen, general=bool(term))
+    definition = term or catalog()["definitions"].get(chosen, {})
     unit = measurement_unit(
         name,
         column,
         declared,
         observed,
         None if custom else default,
-        key=None if custom else chosen,
+        accepted=accepted,
+        require_unit=definition.get("require_unit", False),
     )
-    accepted = [] if custom else allowed_units(chosen)
-    if not custom and unit not in accepted:
+    if accepted is not None and unit not in accepted:
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
         )

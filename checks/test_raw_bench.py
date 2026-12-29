@@ -155,3 +155,70 @@ def test_blind_grader_checks_marks_and_actual_vectors(key, kinds, expected_point
     if "bar" in kinds:
         with pytest.raises(AssertionError):
             raw_checks.default_marks(key, {"bar"}, stats, {})
+
+
+def test_statistical_answers_include_optional_mechanics_and_foam(tmp_path):
+    (tmp_path / "raw").mkdir()
+    fixtures.seed(tmp_path, fixtures.MATERIALS)
+    answers, _ = raw_checks.mechanical_truth(tmp_path / "raw", ["C0"])
+    assert sorted(answers["modulus"]["C0"]) == pytest.approx([1050, 1075, 1100, 1125, 1150])
+    assert sorted(answers["elongation"]["C0"]) == [26, 27, 28, 29, 30]
+    assert sorted(answers["area_density"]["C0"]) == [6000, 8000, 10000, 12000, 14000]
+    assert len(answers["strength"]["C0"]) == 5
+
+
+@pytest.mark.parametrize(
+    "key,xunit,yunit,x,y,wrong",
+    [
+        ("modulus", "", "MPa", "Sample", "Tensile modulus (MPa)", "|G*| (MPa)"),
+        ("modulus", "", "MPa", "Sample", "Modulus (MPa)", "Tensile strength (MPa)"),
+        (
+            "area_density",
+            "",
+            "cells cm⁻²",
+            "Sample",
+            "Area density (cells cm⁻²)",
+            "Area density (cells cm⁻³)",
+        ),
+        ("tensile", "%", "MPa", "Strain (%)", "Stress (MPa)", "Modulus (MPa)"),
+        (
+            "heat_flow",
+            "°C",
+            "W g⁻¹",
+            "Temperature (°C)",
+            "Heat flow (W g⁻¹)   Exo down",
+            "Power (W)",
+        ),
+        ("normalized_modulus", "s", "", "Δt (s)", "G(t)/G₀", "σ/σ₀"),
+        ("e1", "°C", "MPa", "Temperature (°C)", "E′ (MPa)", "E″ (MPa)"),
+        ("tan", "rad s⁻¹", "", "ω (rad s⁻¹)", "tan δ", "δ"),
+    ],
+)
+def test_semantic_grader_checks_both_vectors_and_optional_panels(key, xunit, yunit, x, y, wrong):
+    scales = [dict(id=d, dimension=d, unit=u) for d, u in zip("xy", (xunit, yunit), strict=True)]
+    axes = [dict(scale_id="x", label=x), dict(scale_id="y", label=y)]
+    ir = dict(views=[dict(axes=axes)], scales=scales)
+    printed = f"{y}\n1\n2\n{x}\n".replace("⁻²", "−2").replace("⁻¹", "−1").replace("₀", "0")
+    raw_checks.check_axes(key, ir, {}, printed)
+    with pytest.raises(AssertionError):
+        raw_checks.check_axes(key, ir, {}, "\n".join(printed.splitlines()[:-1]))
+    with pytest.raises(AssertionError):
+        raw_checks.check_axes(key, ir, {}, "\n".join(printed.splitlines()[1:]))
+    axes[1]["label"] = wrong
+    with pytest.raises(AssertionError):
+        raw_checks.check_axes(key, ir, {}, f"{x}\n{wrong}")
+
+
+@pytest.mark.parametrize("quantity", ["Work", "Work (J)", "Work [J]"])
+def test_unmatched_extra_axis_must_still_agree_with_evidence(quantity):
+    ir = dict(
+        views=[
+            dict(axes=[dict(scale_id="x", label="Sample"), dict(scale_id="y", label="Work (J)")])
+        ],
+        scales=[dict(id="x", dimension="x", unit=""), dict(id="y", dimension="y", unit="J")],
+    )
+    stats = {"extra": dict(quantity=quantity, unit="J")}
+    raw_checks.check_axes("extra", ir, stats, "Work (J)\nSample")
+    ir["views"][0]["axes"][1]["label"] = "|G*| (J)"
+    with pytest.raises(AssertionError):
+        raw_checks.check_axes("extra", ir, stats, "|G*| (J)\nSample")

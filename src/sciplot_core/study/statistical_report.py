@@ -9,6 +9,7 @@ import re
 
 from sciplot_core import __version__
 from sciplot_core.foundation.strict_json import decode_json
+from sciplot_core.rendering_contract.quantities import quantity_title
 from . import derivation, manuscript_ledger, source_data
 
 NAME = "Statistical_Reporting_Summary.md"
@@ -211,7 +212,7 @@ def audit_panel(fig, title, links):
         label = " / ".join(
             clean(fact[k]) for k in ("sample_id", "condition", "component") if fact[k] is not None
         )
-        quantity = clean(fact["quantity"])
+        quantity = clean(quantity_title(fact["quantity"], fact["unit"]))
         if fact["unit"]:
             quantity += f" ({clean(fact['unit'])})"
         audit.units.append(quantity)

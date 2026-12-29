@@ -4,7 +4,8 @@ from collections import defaultdict
 import csv
 from hashlib import sha256
 from math import isclose, pi, sqrt
-from statistics import mean, median
+from statistics import linear_regression, mean, median
+import unicodedata
 
 from openpyxl import load_workbook
 
@@ -46,17 +47,27 @@ def mechanical_truth(raw, ids):
         }
         curves[s] = {q: tests[q] for q in candidates}
         answers["toughness"][s] = list(work.values())
+        # Optional panels must be identified by their observations, too. A
+        # tensile slope and a peak stress can both honestly carry MPa.
+        for test in tests.values():
+            x, y = zip(
+                *[(strain / 100, stress) for strain, stress in test if strain <= 1], strict=True
+            )
+            answers["modulus"].setdefault(s, []).append(linear_regression(x, y).slope)
+            answers["strength"].setdefault(s, []).append(max(value for _, value in test))
+            answers["elongation"].setdefault(s, []).append(test[-1][0])
         areas = defaultdict(list)
         density = {}
+        area_density = {}
         for sid, _, _, area, frame, solid, foam in rows(raw / f"{s}_cells.csv"):
             areas[sid].append(float(area))
-            density[sid] = (len(areas[sid]) / (float(frame) * 1e-8)) ** 1.5 * (
-                float(solid) / float(foam)
-            )
+            area_density[sid] = len(areas[sid]) / (float(frame) * 1e-8)
+            density[sid] = area_density[sid] ** 1.5 * float(solid) / float(foam)
         answers["diameter"][s] = [
             mean(sqrt(a * 4 / pi) for a in samples) for samples in areas.values()
         ]
         answers["density"][s] = list(density.values())
+        answers["area_density"][s] = list(area_density.values())
     return answers, curves
 
 
@@ -220,6 +231,153 @@ def curve_check(root, observed, ir, kinds, markers, curves, book):
     }.get(key, key)
 
 
+# Physical expectations for the synthetic measurements, independent of the
+# renderer's ontology. Never infer a response from the panel name or order.
+_SAMPLE = ("", ("Sample", "Samples", "Group", "Formulation", "Composition"))
+_TEMPERATURE = ("°C", ("Temperature", "T"))
+_CURVE_AXES = {
+    "tensile": (
+        ("%", ("Strain", "Tensile strain", "ε")),
+        ("MPa", ("Tensile stress", "Stress", "σ")),
+    ),
+    "heat_flow": (_TEMPERATURE, ("W g⁻¹", ("Heat flow", "Heat flow rate"))),
+    "tan": (
+        ("rad s⁻¹", ("Angular frequency", "ω")),
+        ("", ("tan δ", "Loss factor", "Loss factor, tan δ")),
+    ),
+    "e1": (_TEMPERATURE, ("MPa", ("E′", "Storage modulus", "Storage modulus, E′"))),
+    "normalized_modulus": (
+        ("s", ("Δt", "Time", "Time, Δt", "Relaxation time", "Relaxation time, Δt")),
+        (
+            "",
+            (
+                "G(t)/G₀",
+                "G(t)/G(t₀)",
+                "G(t)/G(0)",
+                "G/G₀",
+                "Normalized modulus",
+                "Normalized relaxation modulus",
+            ),
+        ),
+    ),
+}
+_STAT_AXES = {
+    "modulus": (
+        "MPa",
+        (
+            "Modulus",
+            "Initial modulus",
+            "Elastic modulus",
+            "Tensile modulus",
+            "Young's modulus",
+            "Young modulus",
+            "E",
+        ),
+    ),
+    "strength": (
+        "MPa",
+        (
+            "Strength",
+            "Tensile strength",
+            "Ultimate tensile strength",
+            "Maximum tensile stress",
+            "UTS",
+        ),
+    ),
+    "elongation": (
+        "%",
+        (
+            "Elongation",
+            "Break strain",
+            "Strain at break",
+            "Elongation at break",
+            "Strain at rupture",
+        ),
+    ),
+    "toughness": ("MJ m⁻³", ("Toughness", "Tensile toughness", "Work to fracture")),
+    "diameter": (
+        "µm",
+        (
+            "Diameter",
+            "Cell diameter",
+            "Equivalent diameter",
+            "Equivalent cell diameter",
+            "Mean cell diameter",
+            "Equivalent circular diameter",
+        ),
+    ),
+    "density": (
+        "cells cm⁻³",
+        ("Cell density", "Cell number density", "Volumetric cell density", "Volume density"),
+    ),
+    "area_density": (
+        "cells cm⁻²",
+        (
+            "Area density",
+            "Areal density",
+            "Areal cell density",
+            "Cell area density",
+            "Cell areal density",
+        ),
+    ),
+}
+
+
+def _printed(value):
+    # PDF and SVG split math into separate runs and lower superscripts to ordinary digits.
+    text = unicodedata.normalize("NFKC", value).translate(str.maketrans("−′’", "-''"))
+    return "".join(text.split())
+
+
+def check_axes(key, ir, statistics, text):
+    """Verify both the bound axis semantics and the actual title in each vector."""
+    # Neither raw suite contains a measured complex shear modulus magnitude.
+    printed = _printed(text)
+    assert "|G*|" not in printed, (key, text)
+    if key in _CURVE_AXES:
+        expected = _CURVE_AXES[key]
+    else:
+        response = _STAT_AXES.get(key)
+        if response is None:
+            # Unrequested additional statistics still have to match their own evidence.
+            facts = {(r["unit"], r["quantity"]) for r in statistics.values()}
+            assert len(facts) == 1, (key, facts)
+            unit, quantity = facts.pop()
+            response = unit, (quantity,)
+        assert all(row["unit"] == response[0] for row in statistics.values())
+        expected = _SAMPLE, response
+    scales = {s["id"]: s for s in ir["scales"]}
+    labels = {}
+    for view in ir["views"]:
+        for axis in view["axes"]:
+            scale = scales[axis["scale_id"]]
+            dimension = scale["dimension"]
+            unit, titles = expected["xy".index(dimension)]
+            label = axis["label"]
+            assert scale["unit"] == unit, (key, dimension, scale["unit"], unit)
+            title = _printed(label)
+            assert title and title in printed, (key, dimension, label, text)
+            if key == "heat_flow" and dimension == "y":
+                title = title.removesuffix("Exodown")
+            candidates = {_printed(t) for t in titles}
+            if unit:
+                suffix = _printed(unit)
+                endings = (f"({suffix})", f"[{suffix}]", f"/{suffix}")
+                assert title.endswith(endings), (key, label, unit)
+                title = next(title.removesuffix(e) for e in endings if title.endswith(e))
+                # An additional binding may already include its unit in the quantity field.
+                candidates = {t.removesuffix(e) for t in candidates for e in endings}
+            assert title.casefold() in {t.casefold() for t in candidates}, (
+                key,
+                dimension,
+                label,
+                titles,
+            )
+            labels[axis["scale_id"]] = label
+    assert {scales[k]["dimension"] for k in labels} == {"x", "y"}, (key, labels)
+    return labels
+
+
 def default_marks(key, kinds, statistics, points):
     """Grade the two unguided tasks on both visible layers and page-space glyphs."""
     if statistics:
@@ -280,7 +438,7 @@ def manuscript(trial, entry, data, output):
         kinds, observed, markers, colors = layers(fig, ir, palette)
         stat = bool(fig["statistics"])
         if stat:
-            key = compare_statistics(fig, answers, kinds) or name
+            key = compare_statistics(fig, answers, kinds)
             # Hidden replicate layers still supply every source workbook reading.
             columns = list(zip(*sheets[name][2:], strict=True))
             assert len(columns) == len(fig["statistics"])
@@ -289,7 +447,8 @@ def manuscript(trial, entry, data, output):
         else:
             assert set(observed) == set(ids)
             key = curve_check(root, observed, ir, kinds, markers, curves, sheets[name])
-        assert key not in evidence, ("duplicate comparison", key)
+        comparison = key or name
+        assert comparison not in evidence, ("duplicate comparison", comparison)
         results = vector_ink.pair(
             folder / "figures",
             fig,
@@ -302,6 +461,7 @@ def manuscript(trial, entry, data, output):
         )
         for result in results:
             text = result.pop("text")
+            result["axes"] = check_axes(key, ir, fig["statistics"], text)
             if key == "heat_flow":
                 assert (
                     result["size_mm"] == [60, 55]
@@ -315,7 +475,7 @@ def manuscript(trial, entry, data, output):
                     if (n := result["points"][c])
                 )
             default_marks(key, kinds, fig["statistics"], result["points"])
-        evidence[key] = dict(
+        evidence[comparison] = dict(
             panel=name,
             pdf=results[0],
             svg=results[1],

@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
+from sciplot_core.rendering_contract.quantities import catalog, header
 from . import external_stats, feedback, project, publication, width_repair, measurement
 from sciplot_core.plot_layout.placements import candidates
 from .brief import brief
@@ -189,7 +189,12 @@ class Review:
             if not cols:
                 continue
             extra = extra_columns(names, opts, rule.get("marks") == "grid")
-            _, _, ur = _metadata(table, {**cols, **extra}, opts)
+            _, _, ur = _metadata(
+                table,
+                {**cols, **extra},
+                opts,
+                category=cols["x"] if rule["x"] == "category" else None,
+            )
             for role, j in cols.items():
                 title, unit = header(names[j])
                 field = role + "_quantity"
@@ -220,10 +225,12 @@ class Review:
                         dict(id="axis:" + role, label=axis["label"]),
                     )
                 except ValueError as exc:
-                    expected = catalog()["axes"].get(axis["quantity"], [title])[0] + unit_suffix(
-                        axis["unit"]
+                    # Offer the same title that building without this override would use.
+                    field = role + "_label"
+                    suggested = bound_axis(
+                        item, name, rule, {**opts, field: None}, role, title, observed
                     )
-                    self.error(exc, field=role + "_label", expected=expected, **location)
+                    self.error(exc, field=field, expected=suggested["label"], **location)
         for field, bindings in missing.items():
             self.issues.append(
                 dict(self.panel, code="quantity_assumed", field=field, bindings=bindings)

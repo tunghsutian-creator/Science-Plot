@@ -24,7 +24,7 @@ COMMON, *RECIPES = re.findall(r"```python\n(.*?)\n```", DOC.read_text(), re.S)
 DECAY = COMMON + "\n" + RECIPES[-1]
 CASES = ["mechanics", "dsc", "dma", "spectra", "electrochemistry", "cells", "step"]
 UNITS = {
-    "Modulus": "MPa",
+    "Tensile modulus": "MPa",
     "Toughness": "MJ m⁻³",
     "Strength": "MPa",
     "Break strain": "%",
@@ -122,7 +122,7 @@ def raw_files(root, case):
     if case == "mechanics":
         put("S4", "mm,N,slip", [(0, 0, 0), (0.05, 90, 1), (0.1, 160, 1)])
         return {
-            "Modulus": [100, 120, 140],
+            "Tensile modulus": [100, 120, 140],
             "Specific toughness": [0.5, 0.6, 0.7],
             "Toughness": [0.5, 0.6, 0.7],
             "Strength": [10, 12, 14],

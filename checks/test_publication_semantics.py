@@ -192,7 +192,7 @@ def test_same_sample_keeps_series_in_workbooks(tmp_path, layout):
             )
             row.update(source="prepared/" + path.name, y="Intensity")
     if layout == "ordinary_xy":
-        spec.update(rule_id="ordinary_xy", series=series)
+        spec.update(rule_id="ordinary_xy", series=series, y_unit="a.u.")
     else:
         spec["layers"] = [dict(row, type="line") for row in series]
     make(tmp_path, data, **spec)

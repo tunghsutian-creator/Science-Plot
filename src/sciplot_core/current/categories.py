@@ -226,7 +226,7 @@ def _series(raw, key, kind, cache):
     ids = {role: index_for(table.headers, col) for role, col in columns.items()}
     if len(set(ids.values())) != len(ids):
         raise ValueError("Bind distinct sample, condition and response columns.")
-    start, _, ur = _metadata(table, ids, raw)
+    start, _, ur = _metadata(table, ids, raw, category=ids["x"])
     units = {}
     for role, j in ids.items():
         if role.startswith("y"):

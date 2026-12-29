@@ -10,7 +10,7 @@ from sciplot_core.rendering_contract.quantities import (
     unit_suffix,
     canonical_unit,
 )
-from .contracts import quantity, rule_for
+from .contracts import GENERAL_RULES, quantity, rule_for
 from .prepare import only_keys
 from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options, measured_key, normalize_legend
 from .paper_style import series_label, style_panel
@@ -184,22 +184,19 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
         raise ValueError("Do not borrow another sample ID as a display label.")
     units = config.get("units", {})
     if not isinstance(units, dict) or any(
-        not isinstance(unit, str)
-        or not isinstance(key, str)
-        or not (
-            key in catalog()["axes"]
-            or (
-                key.partition(".")[0] in catalog()["rules"]
-                and key.partition(".")[2] in catalog()["axes"]
-            )
-        )
-        for key, unit in units.items()
+        not isinstance(unit, str) or not isinstance(key, str) for key, unit in units.items()
     ):
         raise ValueError("Pin units by quantity or rule_id.quantity.")
     from sciplot_core.rendering_contract.quantities import allowed_units
 
     for key, unit in units.items():
-        accepted = allowed_units(key.rsplit(".", 1)[-1])
+        scope, separator, channel = key.rpartition(".")
+        general = not separator or scope in GENERAL_RULES
+        if (separator and scope not in catalog()["rules"]) or not (
+            channel in catalog()["axes"] or general and channel in catalog()["general_terms"]
+        ):
+            raise ValueError("Pin units by quantity or rule_id.quantity.")
+        accepted = allowed_units(channel, general=general)
         if canonical_unit(unit) not in accepted:
             raise ValueError(
                 f"Use a supported unit for {key}: {accepted}. Convert values externally."

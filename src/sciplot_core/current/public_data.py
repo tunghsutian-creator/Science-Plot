@@ -87,7 +87,7 @@ def _comparisons(fig, view):
 def _crosses(fig):
     """Export each measured group once, even when enlarged in several views."""
     from .view_graph import binding_key
-    from sciplot_core.rendering_contract.quantities import unit_suffix
+    from sciplot_core.rendering_contract.quantities import normalize_label
 
     by_binding = defaultdict(list)
     for src in fig.get("sources", ()):
@@ -107,7 +107,7 @@ def _crosses(fig):
                 summary[k].append(v)
             for d, r in dims.items():
                 a = d.upper()
-                q = r["quantity"] + unit_suffix(r["unit"])
+                q = normalize_label(r["quantity"], unit=r["unit"])
                 for field in ("mean", "low", "high", "sd" if "sd" in r else "sem"):
                     label = field.upper() if field in ("sd", "sem") else field.title()
                     summary[f"{a} {label} · {q}"].append(r[field])

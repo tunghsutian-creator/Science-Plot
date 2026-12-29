@@ -220,6 +220,13 @@ def catalog_with(packs):
     data = deepcopy(builtin_catalog())
     data["custom"] = {}
     local_ids = {key for pack in packs for key in pack["quantities"]}
+    # A general heading is not a reserved quantity ID. A laboratory can define
+    # e.g. its own "length" with a controlled default and retain it on replay.
+    for key in local_ids:
+        data["general_terms"].pop(key, None)
+    data["general_aliases"] = {
+        alias: key for alias, key in data["general_aliases"].items() if key not in local_ids
+    }
     reserved = local_ids & _NEW_QUANTITIES
     if reserved:
         for rule in data["rules"].values():

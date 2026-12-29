@@ -1,7 +1,7 @@
 """One visible summary per group, backed by four independently frozen sources."""
 
 from sciplot_core.plot_grammar.authoring import single_view_figure
-from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
+from sciplot_core.rendering_contract.quantities import canonical_unit, header, normalize_label
 
 from .intervals import ROLES
 from .panel import set_presentation
@@ -45,7 +45,7 @@ def _spread(r):
 
 def _column(r, values, field=None):
     return dict(
-        label=(field or r["quantity"]) + unit_suffix(r["unit"]), unit=r["unit"], values=values
+        label=normalize_label(field or r["quantity"], unit=r["unit"]), unit=r["unit"], values=values
     )
 
 
@@ -189,7 +189,7 @@ def component(key, raw, options, contract, cache, profiles):
         coord = dict(
             quantity=q,
             unit=unit,
-            label=options.get(d + "_label", q + unit_suffix(unit)),
+            label=options.get(d + "_label", normalize_label(q, unit=unit)),
             scale=options.get(d + "_scale", "linear"),
             direction=options.get(d + "_direction", "ascending"),
         )

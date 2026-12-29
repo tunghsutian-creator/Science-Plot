@@ -24,6 +24,12 @@ def builtin_catalog():
         dimensions=dimensions,
         definitions=ontology["quantities"],
         quantities=ontology["aliases"],
+        general_terms=ontology["general_terms"],
+        general_aliases={
+            alias: key
+            for key, term in ontology["general_terms"].items()
+            for alias in term.get("aliases", ())
+        },
         unit_labels=ontology["unit_labels"],
         axis_titles=ontology["axis_titles"],
         units={u: dim["aliases"].get(u, []) for dim in dimensions.values() for u in dim["units"]},
@@ -75,8 +81,17 @@ def register_quantities(data, definitions):
             data["label_runs"][key] = item["label_runs"]
 
 
-def allowed_units(key):
+def allowed_units(key, *, general=False):
     data = catalog()
+    if general and (term := data["general_terms"].get(key)):
+        if term.get("any_unit"):
+            return list(data["units"])
+        if "dimensions" in term:
+            return [
+                unit
+                for dimension in term["dimensions"]
+                for unit in data["dimensions"][dimension]["units"]
+            ] + term.get("extra_units", [])
     definition = data["definitions"][key]
     return definition.get("units", data["dimensions"][definition["dimension"]]["units"])
 
@@ -148,14 +163,18 @@ def placeholder(value):
     return bool(value and _PLACEHOLDER.fullmatch(str(value).strip()))
 
 
+def quantity_title(label, unit):
+    """Strip only an inline unit that matches the bound canonical unit."""
+    title, given = header(label)
+    return title if given is not None and canonical_unit(given) == unit else label
+
+
 def normalize_label(label, *, unit=None):
     """A bound unit may be in the source header as well as a separate field."""
-    title, given = header(label)
     if unit is not None:
         unit = canonical_unit(unit)
-        if given is not None and canonical_unit(given) == unit:
-            label = title
-        return label + unit_suffix(unit)
+        return quantity_title(label, unit) + unit_suffix(unit)
+    title, given = header(label)
     # Preserve the author's deliberate slash typography on editable axes.
     if given is not None and label.endswith((")", "]")) and not exo_direction(label):
         known = canonical_unit(given)

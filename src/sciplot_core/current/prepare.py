@@ -274,14 +274,18 @@ def _bindings(request, rule_id, rule, cache):
             yield table, opts
 
 
-def _metadata(table, columns, options):
+def _metadata(table, columns, options, *, category=None):
     # Recognize only a complete declared units row, never a row of numbers.
     unit_row = options.get("unit_row")
     if "unit_row" not in options and options.get("sample_row") != 1:
         units = [str(table.rows[1][i] or "").strip() for i in columns.values()]
         known = catalog()["units"]
-        if any(any(c.isalpha() or c in "%°" for c in u) for u in units) and all(
-            canonical_unit(u) in known for u in units
+        # A category ID can look like an SI unit. Sample A with a reading of
+        # 1 is a real observation, not a row of amperes and dimensionless units.
+        if (
+            (category is None or not canonical_unit(table.rows[1][category] or ""))
+            and any(any(c.isalpha() or c in "%°" for c in u) for u in units)
+            and all(canonical_unit(u) in known for u in units)
         ):
             unit_row = 1
     if unit_row is not None and (type(unit_row) is not int or unit_row != 1):
@@ -410,7 +414,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             rule["x"] == "category" or len(set(cols.values())) != len(cols)
         ):
             raise ValueError("Map separate uncertainty columns on numeric axes.")
-        start, sr, ur = _metadata(table, cols, opts)
+        start, sr, ur = _metadata(
+            table, cols, opts, category=cols["x"] if rule["x"] == "category" else None
+        )
         if (
             rule.get("sample_blocks")
             and len(headers) == 2

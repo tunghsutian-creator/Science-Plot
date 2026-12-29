@@ -63,7 +63,7 @@ write_derivation("Toughness","MJ m⁻³",work,"Trapezoids, MPa × (%/100) = MJ m
 if rho: write_derivation("Specific toughness","J/g",{s:u/rho for s,u in work.items()},"MJ m⁻³ / (g cm⁻³) = J g⁻¹",density_g_cm3=rho,**params)
 write_derivation("Strength","MPa",strength,"Maximum stress",**params)
 write_derivation("Break strain","%",end,"Strain at rupture × 100",**params)
-write_derivation("Modulus","MPa",modulus,"Linear slope",(0,1,"%"),**params)
+write_derivation("Tensile modulus","MPa",modulus,"Linear slope",(0,1,"%"),**params)
 ```
 ## DSC
 先看 domain_window_hint 分离平衡与折返段，limits.x 聚焦相变。示例 −1 为首降温，2 为二次升温。仪器确认放热向下，图上注明 Exo down。恒速扫描，积分区间两端须有实测点。熔融焓按总样品质量计，无冷结晶时按聚合物质量分数 w 折算。

@@ -5,7 +5,12 @@ from itertools import pairwise
 from math import isclose, sqrt
 from statistics import mean, stdev
 
-from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
+from sciplot_core.rendering_contract.quantities import (
+    canonical_unit,
+    header,
+    normalize_label,
+    unit_suffix,
+)
 from .contracts import resolve_axis, rule_for
 from .tables import ScopedSource, snapshot, index_for, number
 from .prepare import only_keys, binding_object
@@ -307,7 +312,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             key = group + ":" + kind
             columns = dict(
                 x=dict(label="Sample", unit="", values=[slot] * len(rows)),
-                y=dict(label=quantity + unit_suffix(unit), unit=unit, values=values),
+                y=dict(label=normalize_label(quantity, unit=unit), unit=unit, values=values),
             )
             if kind == "summary":
                 for edge in ("low", "high"):
