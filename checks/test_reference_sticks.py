@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 import pytest
 
-from sciplot_core.current import figure, publication, samples
+from sciplot_core.current import figure, project, publication, samples
 from sciplot_core.study import handle, source_data
 from test_adjust_ast import accept, adjust
 from test_view_graph import make, render
@@ -294,3 +294,68 @@ def test_spectral_layer_marks(tmp_path):
     assert layers[1]["marks"][0]["base"] == 0.5
     with publication.worker() as worker:
         assert render(fig, worker)[0]["scientific_audit"] == "passed"
+
+
+@pytest.mark.parametrize("kind", ["line", "point", "stick"])
+def test_general_reference_follows_requested_mark(tmp_path, kind):
+    from test_adjust_ast import request
+
+    handle(tmp_path, dict(op="init"))
+    req, _, _ = request(tmp_path)
+    req.pop("shared_legend")
+    before = accept(tmp_path, handle(tmp_path, dict(op="propose", kind="create", figures=[req])))
+    ops = [
+        dict(
+            op="add_binding",
+            id="drift",
+            binding=dict(
+                source="prepared/sensor.csv",
+                x=0,
+                y=1,
+                series_role="reference",
+                label="Drift standard",
+            ),
+        ),
+        dict(
+            op="add_layer",
+            target="view:main",
+            layer=dict(id="standard", binding_id="drift", marks=kind),
+        ),
+    ]
+    plan = handle(
+        tmp_path, dict(op="preflight", kind="adjust", panel="Fig1a", measure=True, ops=ops)
+    )
+    assert plan["status"] == "ready"
+    after = accept(tmp_path, adjust(tmp_path, ops=ops))
+    layers = after["declaration"]["views"][0]["layers"]
+    assert layers[:-1] == before["declaration"]["views"][0]["layers"]
+    assert [m["type"] for m in layers[-1]["marks"]] == [kind]
+    assert after["datasets"]["drift"]["columns"]["y"]["values"] == [1, 4, 3, 6, 5]
+    assert {s["sample_id"] for s in samples.panel_entries(after)} == {"A", "B"}
+
+
+def test_general_view_accepts_explicit_reference_trace(tmp_path):
+    (tmp_path / "ramp.csv").write_text("Time (s),Pressure (Pa)\n0,18\n2,20\n4,17\n")
+    req = dict(
+        name="Ramp",
+        panel_size="90x55",
+        bindings=dict(
+            standard=dict(
+                source=str(tmp_path / "ramp.csv"),
+                x=0,
+                y=1,
+                series_role="reference",
+                label="Standard",
+            )
+        ),
+        views=[
+            dict(
+                id="main",
+                rule_id="ordinary_xy",
+                layers=[dict(binding_id="standard", marks=["line"])],
+            )
+        ],
+    )
+    fig = figure.build(req, project.new(), {})
+    [layer] = figure.compile_plot(fig)["views"][0]["layers"]
+    assert layer["marks"][0]["type"] == "line"

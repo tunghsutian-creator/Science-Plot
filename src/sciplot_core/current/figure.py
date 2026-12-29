@@ -574,7 +574,8 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                     ident,
                     {**req, "boxes": record["boxes"]} if link and kind == "box" else req,
                     {
-                        "reference": "stick",
+                        # A generic reference carries provenance, not a spectrum-card geometry.
+                        "reference": kind if req.get("rule_id") == "ordinary_xy" else "stick",
                         "baseline": "line",
                         "fit": "line",
                         "fit_component": "line",

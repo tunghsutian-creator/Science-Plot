@@ -651,7 +651,10 @@ def bind_views(req, doc, cache):
                             line_marks[item["id"], entry["binding_id"]] = config
                             marks = ["line"]
                         if marks[0] == "line":
-                            if bindings[entry["binding_id"]].get("series_role") == "reference":
+                            if (
+                                item.get("rule_id") != "ordinary_xy"
+                                and bindings[entry["binding_id"]].get("series_role") == "reference"
+                            ):
                                 raise ValueError("Use a stick for a reference spectrum.")
                             item["marks"] = "line"
                         else:
