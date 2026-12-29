@@ -34,7 +34,9 @@ def layer_key(layer, source, declared, siblings, dataset):
         return slug(binding)
     if binding in declared:
         return declared[binding]
-    if not binding.startswith("source:"):
+    # A split category retains its compound binding internally. Its public
+    # layer target follows the same sample identity as an unnamed series.
+    if "category_slot" not in source and not binding.startswith("source:"):
         return binding
     sample = source.get("specimen_id") or source.get("sample_id")
     if (

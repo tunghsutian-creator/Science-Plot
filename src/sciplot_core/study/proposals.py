@@ -956,6 +956,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
                     f,
                     lane,
                     vector=dest.with_suffix(".svg"),
+                    refine=req["kind"] not in {"rollback", "import", "rename"},
                     tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
                 )
 

@@ -305,12 +305,12 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         not custom
         and unit
         and isinstance(override_label, str)
-        and "," in override_label
+        and (generic or "," in override_label)
         and " / " not in override_label
         and header(override_label)[1] is None
         and _matches(name, chosen, override_label)
     ):
-        # A verified name-symbol pair inherits its measured unit for display.
+        # A recognized generic title or name-symbol pair inherits the bound unit.
         # An explicit unit, including (1), is still checked against the scale.
         override_label += suffix
     text, runs = axis_title({"quantity": chosen, "unit": unit}, override_label or label + suffix)

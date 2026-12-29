@@ -204,7 +204,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 },
             )
         elif kind == "errorbar":
-            fields["auto_contrast"] = BOOL
+            fields.update(auto_contrast=BOOL, clip_at_zero=BOOL)
         elif kind == "boxplot":
             fields.update(
                 position=NUMBER,
@@ -263,6 +263,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "width_policy",
                         "stack_rows",
                         "auto_contrast",
+                        "clip_at_zero",
                         "sparse",
                         "min_separation_diameters",
                     )

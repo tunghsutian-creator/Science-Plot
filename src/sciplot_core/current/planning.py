@@ -244,7 +244,9 @@ class Review:
         )
         report = review(figure, doc)
         fact["colors"] = report["colors"]
-        fact["soft_warnings"] = report["soft_warnings"]
+        from .series import clipping_notices
+
+        fact["soft_warnings"] = report["soft_warnings"] + list(clipping_notices(figure))
         if report["warnings"]:
             fact.setdefault("warnings", []).extend(report["warnings"])
         if "rule_id" not in original and "views" not in original:

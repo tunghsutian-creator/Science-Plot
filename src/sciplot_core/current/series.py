@@ -50,10 +50,106 @@ def style_parts(link, color, contract):
     return color
 
 
+def resolve_error_floors(fig):
+    """Persist a display policy at fit time. Old saved figures replay unchanged."""
+    from math import isclose
+
+    spec = fig["spec"]
+    if not unified(spec.get("rendering_contract")):
+        return
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    for scale in spec["scales"]:
+        if scale["dimension"] != "y":
+            continue
+        rule = scale["domain_rule"]["minimum"]
+        automatic = rule["mode"] == "auto_zero_if_nonnegative"
+        eligible = scale["transform"] == "linear" and (automatic or rule.get("value") == 0)
+        crossing = []
+        for view in spec["views"]:
+            for layer in view["layers"]:
+                if layer["y_scale"] != scale["id"] or layer["role"] != "measurement":
+                    continue
+                marks = {m["type"]: m for m in layer["marks"]}
+                error = marks.get("errorbar", {})
+                prior = error.pop("clip_at_zero", False)
+                if not eligible or not layer.get("visible", True):
+                    continue
+                key = layer["dataset_id"]
+                source = sources[key]
+                cols = fig["datasets"][key]["columns"]
+                records = list(source.get("statistics", {}).values())
+                if sid := source.get("statistic_id"):
+                    records.append(fig["statistics"][sid])
+                if "mean_evidence" in source:
+                    records.append(source["mean_evidence"])
+                ys = cols.get("y", {}).get("values", [])
+                if any(y is not None and y < 0 for y in ys) or any(
+                    y < 0 for record in records for y in record.get("values", [])
+                ):
+                    eligible = False
+                    continue
+                if (
+                    not (automatic or prior)
+                    or not error
+                    or "bar" not in marks
+                    or "stack_bars" in view
+                ):
+                    continue
+                if not {"y_low", "y_high"} <= cols.keys() or marks["bar"].get("baseline") != 0:
+                    continue
+                below = [
+                    (lo, y, hi)
+                    for lo, y, hi in zip(
+                        cols["y_low"]["values"], ys, cols["y_high"]["values"], strict=True
+                    )
+                    if lo is not None and lo < 0
+                ]
+                if below and all(isclose(y - lo, hi - y) for lo, y, hi in below):
+                    crossing.append(error)
+        if eligible:
+            for error in crossing:
+                error["clip_at_zero"] = True
+
+
+def clipped_errors(spec):
+    return {
+        layer["dataset_id"]
+        for view in spec["views"]
+        for layer in view["layers"]
+        if any(m.get("clip_at_zero") for m in layer["marks"])
+    }
+
+
+def clipping_notices(fig):
+    by_unit = {}
+    for key in sorted(clipped_errors(fig["spec"])):
+        col = fig["datasets"][key]["columns"]["y_low"]
+        low = min(v for v in col["values"] if v is not None)
+        unit = col["unit"]
+        by_unit[unit] = min(low, by_unit.get(unit, low))
+    for unit, minimum in by_unit.items():
+        yield dict(
+            code="nonnegative_error_clipped",
+            panels=[fig["name"]],
+            minimum=minimum,
+            unit=unit,
+            message=f"All observations are nonnegative. Lower error bars extend to {minimum:g} {unit} and are clipped at zero for display. Source bounds are unchanged.",
+        )
+
+
 def drawing(fig, *, fitting=False):
     from .display_gaps import project as project_gaps
 
     spec, data = project_gaps(fig, *render_rules(fig))
+    if floors := clipped_errors(spec):
+        data = dict(data)
+        for key in floors:
+            cols = data[key]["columns"]
+            low = cols["y_low"]
+            display = dict(
+                low, values=[max(0.0, y) if y is not None else None for y in low["values"]]
+            )
+            data[key] = dict(data[key], columns=dict(cols, y_low=display))
     if any("coordinate" in v for v in spec["views"]):
         from sciplot_core.plot_grammar.coordinate_views import project_views
 

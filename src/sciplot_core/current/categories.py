@@ -111,6 +111,62 @@ def comparison(options, bindings):
     )
 
 
+def inherit_samples(part, profiles, *, legend=False):
+    """Bind matching categories to paper identities while keeping their absolute slots."""
+    from copy import deepcopy
+    from .samples import identity
+
+    if not profiles or part["rule_id"] != "categorical" or len(part["sources"]) != 1:
+        return
+    (src,) = part["sources"]
+    if src.keys() & {"link", "condition", "sample_id", "specimens", "statistic_id"}:
+        return
+    cats = src.get("categories", [])
+    if not any(identity(c) in profiles for c in cats):
+        return
+    spec = part["spec"]
+    view = spec["views"][0]
+    if "stack_bars" in view or len(view["layers"]) != 1:
+        return
+    (layer,) = view["layers"]
+    kinds = {m["type"] for m in layer["marks"]}
+    if not kinds & {"point", "bar"} or kinds - {"point", "bar", "errorbar"}:
+        return
+    key = src["binding_id"]
+    ds = part["datasets"][key]
+    cols = ds["columns"]
+    origin = ds["provenance"]["sources"][0]
+    slots = [[] for _ in cats]
+    for i, x in enumerate(cols["x"]["values"]):
+        slots[int(x) - 1].append(i)
+    parts, sources, layers = {}, [], []
+    for slot, (category, indices) in enumerate(zip(cats, slots, strict=True), 1):
+        binding = f"{key}:category{slot}"
+        sid = identity(category)
+        sub = dict(
+            src, dataset_id=binding, binding_id=binding, categories=[category], category_slot=slot
+        )
+        if sid in profiles:
+            sub.update(sample_id=sid, category_ids={category: sid})
+        sources.append(sub)
+        rows = [origin["rows"][i] for i in indices]
+        provenance = dict(ds["provenance"], sources=[dict(origin, rows=rows)])
+        columns = {k: dict(c, values=[c["values"][i] for i in indices]) for k, c in cols.items()}
+        parts[binding] = dict(ds, id=binding, columns=columns, provenance=provenance)
+        entry = deepcopy(layer)
+        entry.update(
+            dataset_id=binding,
+            binding_id=binding,
+            label=category,
+            legend=dict(visible=legend, label=category),
+        )
+        layers.append(entry)
+    view["layers"] = layers
+    part.update(datasets=parts, sources=sources)
+    if not legend:
+        spec["guides"] = []
+
+
 def boxes_for(boxes, sample, condition):
     if condition:
         return (

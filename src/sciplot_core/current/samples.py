@@ -44,7 +44,7 @@ def panel_entries(fig):
             if "row_samples" in link:
                 count = cols["y"]["values"].count(index)
             elif "categories" in src and not link:
-                count = cols["x"]["values"].count(index)
+                count = cols["x"]["values"].count(src.get("category_slot", index))
             display = category or layer["label"]
             if link:
                 display = view["axes"][1]["tick_labels"][index - 1] if scalar else layer["label"]
@@ -320,10 +320,31 @@ def binding_order(panels, tables):
                 yield identity(raw["sample_id"])
 
 
+def reserve(doc, contract, keys):
+    """Allocate shared styles in declared binding order, never in category row order."""
+    from sciplot_core.rendering_contract.registry import contract_value
+    from . import themes
+
+    if not keys:
+        return
+    styles = doc.setdefault("paper", dict(samples={}, units={}))["samples"]
+    colors = contract_value("palette.colors", contract)
+    markers = contract_value("marker.sequence", contract)
+    for sid in keys:
+        key = identity(sid)
+        if key in styles:
+            continue
+        i = len(styles)
+        style = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+        if contract["contract_id"] != themes.HOUSE_ID and "palette" not in doc["paper"]:
+            style["palette_source"] = contract["content_hash"]
+        styles[key] = style
+
+
 def enroll(doc, fig, definition):
     """Capture confirmed identities on this candidate only, in measured binding order."""
-    from sciplot_core.rendering_contract.registry import unified, contract_value
-    from . import themes, view_graph
+    from sciplot_core.rendering_contract.registry import unified
+    from . import view_graph
 
     contract = fig["spec"]["rendering_contract"]
     if not unified(contract):
@@ -335,19 +356,8 @@ def enroll(doc, fig, definition):
     )
     if not keys:
         return
-    styles = doc.setdefault("paper", dict(samples={}, units={}))["samples"]
-    colors = contract_value("palette.colors", contract)
-    markers = contract_value("marker.sequence", contract)
+    reserve(doc, contract, keys)
     provided = definition.get("samples", {})
-    for sid in keys:
-        key = identity(sid)
-        if key in styles:
-            continue
-        i = len(styles)
-        style = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
-        if contract["contract_id"] != themes.HOUSE_ID and "palette" not in doc["paper"]:
-            style["palette_source"] = contract["content_hash"]
-        styles[key] = style
     # Summary rows may keep a verbatim spelling for provenance.
     profiles = view_graph._contract({"samples": provided}, doc, contract)
     for sid in keys:
@@ -357,7 +367,12 @@ def enroll(doc, fig, definition):
         if sid not in keys or "link" in src or "condition_name" in layer:
             continue
         profile = fig["sample_contract"][sid]
-        raw = definition["bindings"].get(src["binding_id"], {})
+        raw = definition["bindings"].get(
+            view_graph.binding_key(src["binding_id"])
+            if "category_slot" in src
+            else src["binding_id"],
+            {},
+        )
         if "marker" in raw:
             profile["marker"] = raw["marker"]
         if layer["role"] == "geometry":

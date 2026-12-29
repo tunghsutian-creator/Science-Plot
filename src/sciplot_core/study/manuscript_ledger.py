@@ -453,7 +453,7 @@ def audit(doc, facts, full_doc=None):
     from . import consistency
 
     included = {f["name"] for f in doc["figures"]}
-    yield from consistency.audit(doc)
+    yield from consistency.audit(doc, full_doc=full_doc)
     for check in scale_groups.audit(full_doc or doc):
         if set(check["panels"]) <= included:
             yield check

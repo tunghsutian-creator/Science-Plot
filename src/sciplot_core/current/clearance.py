@@ -27,6 +27,7 @@ def advance(fig, ir, failures):
     panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
     margins = {}
     deficits = {}
+    wrapped = False
     for failure in failures:
         owner = failure.get("view_id")
         ident = failure.get("semantic_id", "")
@@ -54,6 +55,19 @@ def advance(fig, ir, failures):
         bounds = failure.get("bounds_mm")
         role = failure.get("role")
         code = failure["code"]
+        if (width := failure.get("wrap_width_mm")) and width <= 0.62 * frame[2]:
+            guide = next(g for g in spec["guides"] if g["id"] == failure["guide_id"])
+            guide["columns"] = 2
+            wrapped = True
+            continue
+        if code == "left_axis_ink":
+            if (
+                "margins_mm" not in view.get("placement", {})
+                and "outer_margins_mm" not in spec["layout"]
+            ):
+                current = margins.setdefault(key, [0.0] * 4)
+                current[0] = max(current[0], failure["deficit_mm"] + 0.45)
+            continue
         if bounds and (
             role in ("axis_label", "tick_label", "colorbar", "facet_strip")
             or code in ("axis_label_clipping", "tick_label_clipping", "frame_overflow")
@@ -68,6 +82,7 @@ def advance(fig, ir, failures):
                     current[i] = max(current[i], delta + 0.45)
             continue
         if code not in {
+            "crowded_curve_key",
             "response_clearance",
             "spectral_clearance",
             "annotation_outside_view",
@@ -100,7 +115,7 @@ def advance(fig, ir, failures):
         if deficit <= 0 or scale["domain_rule"][end]["mode"] != "auto":
             continue
         length = frame[2 if horizontal else 3]
-        bound = next_bound(scale, length, deficit + 0.15, end)
+        bound = next_bound(scale, length, deficit + 0.15, end, fine=code == "crowded_curve_key")
         merge = max if end == "maximum" else min
         deficits[sid, end] = merge(deficits.get((sid, end), bound), bound)
     resolved = {}
@@ -113,7 +128,7 @@ def advance(fig, ir, failures):
             return False
         old = _overflow(p["cell_mm"], [x, y, w, h])
         resolved[key] = [round(max(0.0, a) + b, 6) for a, b in zip(old, extra, strict=True)]
-    if not resolved and not deficits:
+    if not resolved and not deficits and not wrapped:
         return False
     if resolved:
         spec["layout"].setdefault("resolved_margins_mm", {}).update(resolved)
@@ -125,9 +140,31 @@ def advance(fig, ir, failures):
     return True
 
 
-def repair(fig, worker, ir, failures, *, include_soft=False):
+def targets(spec, measurement, *, retry=False):
+    from sciplot_core.plot_layout.decorations import left_ink_deficits
+    from sciplot_core.plot_layout.physical import crowded_keys
+    from sciplot_core.rendering_contract.registry import unified
+
+    if not unified(spec.get("rendering_contract")):
+        return []
+    return [
+        *left_ink_deficits(spec["views"], measurement.get("labels", []), retry=retry),
+        *crowded_keys(spec, measurement.get("legend_clearance", {}), retry=retry),
+    ]
+
+
+def refine(fig, worker, measurement, *, include_soft=False):
+    """Improve a private candidate without adding a measurement pass to unaffected plots."""
+    if needs := targets(fig["spec"], measurement):
+        return repair(
+            fig, worker, figure.compile_plot(fig), needs, include_soft=include_soft, refine=True
+        )
+
+
+def repair(fig, worker, ir, failures, *, include_soft=False, refine=False):
     """Commit only a fully remeasured candidate. Failed attempts never change the drawing."""
     trial = deepcopy(fig)
+    fallback = None
     for n in range(1, 4):
         try:
             if not advance(trial, ir, failures):
@@ -138,10 +175,21 @@ def repair(fig, worker, ir, failures, *, include_soft=False):
         qa = worker.measure(ir)
         failures = qa["hard"]
         if qa["status"] == "passed" and not failures and qa["dpi"] == 720:
-            declaration.refresh(trial)
-            fig.update(trial)
             result = dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"])
             if include_soft:
                 result["soft"] = qa.get("soft", [])
-            return result, n
+            failures = targets(trial["spec"], qa["measurement"], retry=True)
+            if not failures:
+                declaration.refresh(trial)
+                fig.update(trial)
+                return result, n
+            if not refine:
+                # Keep a successful hard repair if an optional refinement cannot fit.
+                fallback = deepcopy(trial), result, n
+                refine = True
+    if fallback:
+        trial, result, n = fallback
+        declaration.refresh(trial)
+        fig.update(trial)
+        return result, n
     return None

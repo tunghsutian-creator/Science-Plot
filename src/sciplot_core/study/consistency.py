@@ -2,6 +2,10 @@
 
 from collections import defaultdict
 from itertools import combinations
+from math import log10
+
+from sciplot_core.current.series import clipping_notices
+from sciplot_core.current.scale_groups import groups as scale_groups
 
 from sciplot_core.current.samples import identity
 from sciplot_core.current.color_review import resolved_marks
@@ -64,7 +68,72 @@ def observations(doc):
                     yield fig["name"], sid, color, view, scales[layer["y_scale"]]
 
 
-def audit(doc):
+def _axis_span(domain, log):
+    lo, hi = domain
+    return log10(hi) - log10(lo) if log else hi - lo
+
+
+def _coverage(fig, view, scale, domain):
+    """Compare measured span in plot space, excluding uncertainty caps and guides."""
+    dim = scale["dimension"]
+    log = scale["transform"] == "log"
+    lo, hi = domain
+    bottom, top = hi, lo
+    for layer in view["layers"]:
+        if (
+            layer[dim + "_scale"] != scale["id"]
+            or not layer.get("visible", True)
+            or layer["role"] == "guide"
+        ):
+            continue
+        field = layer["mappings"].get(dim)
+        if not field:
+            continue
+        col = fig["datasets"][layer["dataset_id"]]["columns"][field]
+        for value in col["values"]:
+            if value is not None:
+                bottom = min(bottom, value)
+                top = max(top, value)
+        for mark in layer["marks"]:
+            if mark["type"] == "bar" and dim == "y" and not log:
+                bottom = min(bottom, mark["baseline"])
+                top = max(top, mark["baseline"])
+    full = _axis_span(domain, log)
+    occupied = _axis_span((max(bottom, lo), min(top, hi)), log) if bottom < hi and top > lo else 0
+    return occupied / full, full - occupied if log else 0
+
+
+def _axis_notices(doc, figures):
+    for fig in figures.values():
+        yield from clipping_notices(fig)
+    if not doc.get("paper", {}).get("scale_groups"):
+        return
+    for family, name, _, members, _ in scale_groups(doc):
+        if family != "scale_groups":
+            continue
+        for m in members:
+            if m.fig["name"] not in figures:
+                continue
+            scale = m.item
+            fraction, blank = _coverage(m.fig, m.view, scale, scale["domain"])
+            if fraction < 0.35 or blank >= 1.5:
+                yield dict(
+                    code="scale_group_compression",
+                    status="warning",
+                    group=name,
+                    panels=[m.fig["name"]],
+                    view=m.view["id"].removeprefix("view:"),
+                    axis=scale["dimension"],
+                    fraction=round(fraction, 5),
+                    blank_decades=round(blank, 5),
+                    message=f"{m.fig['name']} uses {fraction:.1%} of the shared {scale['dimension']} range. Consider unlinking this panel from scale_groups.{name}.",
+                )
+
+
+def audit(doc, *, full_doc=None):
+    figures = {f["name"]: f for f in doc["figures"]}
+    yield from _axis_notices(full_doc or doc, figures)
+    details = {}
     inks = defaultdict(dict)
     axes = defaultdict(dict)
     locks = {
@@ -78,8 +147,16 @@ def audit(doc):
         vid = view["id"].removeprefix("view:")
         if (panel, vid) in locks or scale["quantity"] in {"category", "index", "layout", "sample"}:
             continue
-        key = (view["rule_id"], scale["quantity"], scale["unit"])
-        axes[key].setdefault((panel, vid, scale["id"], max(scale["domain"])), set()).add(sid)
+        key = (
+            view["rule_id"],
+            scale["quantity"],
+            scale["unit"],
+            scale["transform"],
+            scale["direction"],
+        )
+        ref = (panel, vid, scale["id"])
+        details[ref] = view, scale
+        axes[key].setdefault(ref, set()).add(sid)
     for sid, panels in inks.items():
         first = next(iter(panels))
         for name, actual in panels.items():
@@ -91,13 +168,27 @@ def audit(doc):
                     colors=[panels[first], actual],
                     message=f"{sid} uses {panels[first]} in {first} and {actual} in {name}. Check the override against paper.samples.",
                 )
-    for (rule, quantity, unit), groups in axes.items():
-        for ((a, va, _, x), left), ((b, vb, _, y), right) in combinations(groups.items(), 2):
-            if (
-                a == b
-                or not left.isdisjoint(right)
-                or min(x, y) <= 0
-                or max(x, y) <= 1.5 * min(x, y)
+    for (rule, quantity, unit, transform, _), groups in axes.items():
+        for (first_ref, left), (second_ref, right) in combinations(groups.items(), 2):
+            a, va, _ = first_ref
+            b, vb, _ = second_ref
+            if a == b or not left.isdisjoint(right):
+                continue
+            first_view, first_scale = details[first_ref]
+            second_view, second_scale = details[second_ref]
+            d1, d2 = first_scale["domain"], second_scale["domain"]
+            x, y = d1[1], d2[1]
+            if min(x, y) <= 0 or not 1.5 < max(x, y) / min(x, y) <= 4:
+                continue
+            if transform == "log" and abs(_axis_span(d1, True) - _axis_span(d2, True)) >= 1.5:
+                continue
+            shared = [min(d1[0], d2[0]), max(x, y)]
+            if any(
+                _coverage(figures[panel], view, scale, shared)[0] < 0.4
+                for panel, view, scale in (
+                    (a, first_view, first_scale),
+                    (b, second_view, second_scale),
+                )
             ):
                 continue
             yield dict(

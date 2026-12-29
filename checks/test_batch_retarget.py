@@ -277,9 +277,13 @@ def test_native_margin_overflow_and_replay(tmp_path):
         assert data["ready"]
         m = data["figures"][0]["measurement"]
         left = m["resolved_margins_mm"]["view:main"][0]
-        assert left == pytest.approx(
-            14.45 - m["attempts"][0]["initial_failures"][0]["bounds_mm"][0]
-        )
+        # Native Veusz clamps the rotated title at zero after fixing only
+        # the first overflowing tick. Keep the original allowance and check
+        # the full set of visible labels after the measured second pass.
+        assert left >= 14.45 - m["attempts"][0]["initial_failures"][0]["bounds_mm"][0] - 1e-6
+        labels = [row for row in m["labels"] if row["id"] == "axis:main:y"]
+        assert min(row["bounds_mm"][0] for row in labels) >= 0.8
+        assert len(labels) == 6
         planning.prepare(
             "-",
             dict(op="draw", out=str(tmp_path / "out"), plan=data["plan"], figures=[request]),

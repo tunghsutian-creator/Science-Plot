@@ -43,6 +43,11 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 - 长测通过独立 CLI 进程逐张建图、撤走数据、重开核对数列、轴名和图元、输出 PDF 和 TIFF。核对原生回读摘要、像素、字体、物理尺寸和文件摘要，同时检查并发冲突、修改过期、输入错误、重复导出和破损文件。逐份读 PDF，检查嵌入字体和缺失字形，并核对代表性轴和色条的斜体、正体、字号和基线偏移。用例清单必须覆盖 rules 列表，任何失败或图面检查警告均不通过。三路并发，实际耗时依赖机器。
 - 数据为合成验证表，期望值单独记录在 data/cases.json，测试只读取 data/prepared。图种变化时独立复核这些预期。检查结果和图面概览位于 .tmp_verify/release，发布前复核图面和包摘要。自动检测不提供人工签名。
 
+## 14.1 开发分支合成回归
+
+- `test_controlled_units.py` 覆盖伪单位、默认单位、原始单位行缺失、统计绑定、领域包及 CLI 待核回执。`test_instrument_status.py` 在已提交的完整状态列上区分控制模式和告警，核验 PDF 与 SVG 中的空心点间距、工作簿与旧版回放。
+- `test_scale_and_ink.py` 验证非负柱图跨零下帽、真实负值、显式限值、跨图范围建议、分类样品身份与换表。核对原生图例净距和 PDF、SVG 画布左边缘的实际墨迹。开发检查用本仓库入口及独立 HOME、TMPDIR，正式发行另按上节流程复验。
+
 ## 开发分支工作台隔离
 
 开发与测试前同时设置 `SCIPLOT_NO_DAEMON=1` 和 `SCIPLOT_NO_BROWSER=1`，并使 HOME、TMPDIR 同属本轮 .tmp_verify。pytest 和离线基准自动静默。仅 test_workbench_daemon.py 和 workbench_browser.cjs 在独立 HOME 内为专用合成用例临时允许守护进程。前者用模拟浏览器核对打开次数，后者只用无界面 Chromium 测试同页热切换。均在结束时用 `serve --stop` 释放本轮服务。检查 `serve --status --json` 返回 running=false，避免在日用 HOME 操作。

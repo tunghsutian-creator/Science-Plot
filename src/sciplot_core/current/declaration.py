@@ -402,7 +402,12 @@ def bind_declaration(fig, definition=None):
         else:
             inputs["source"] = source.get("relative_path", source["file"])
         for key in ("sample_id", "specimen_id"):
-            if key in source and "summary" not in inputs and "x_summary" not in inputs:
+            if (
+                key in source
+                and "category_slot" not in source
+                and "summary" not in inputs
+                and "x_summary" not in inputs
+            ):
                 inputs[key] = source[key]
         bindings[k] = inputs
     views = []

@@ -582,6 +582,16 @@ def bind_views(req, doc, cache):
     for key in bindings:
         if not re.fullmatch(r"source:\d+", key):
             _id(key)
+    if (
+        unified(contract)
+        and "candidate_panels" in cache
+        and any(isinstance(v, dict) and v.get("rule_id") == "categorical" for v in req["views"])
+    ):
+        from .samples import binding_order, reserve
+
+        panels = cache.pop("candidate_panels")
+        order = binding_order(panels, cache.get("paper_tables", {}))
+        reserve(doc, contract, dict.fromkeys(order))
     profiles = _contract(req, doc, contract)
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
@@ -799,6 +809,10 @@ def bind_views(req, doc, cache):
                             meta["input"]["columns"] = entry["mappings"]
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
+                if part["rule_id"] == "categorical" and unified(contract) and "links" not in item:
+                    from .categories import inherit_samples
+
+                    inherit_samples(part, profiles, legend=bool(item.get("legend")))
                 view = sole_view(part["spec"])
                 if encoded.get(name) is not None:
                     continuous.bind(view, part["datasets"], encoded[name])
@@ -810,8 +824,9 @@ def bind_views(req, doc, cache):
                 entries = {e["binding_id"]: e for e in item.get("layers", [])}
                 for layer in view["layers"]:
                     key = layer["binding_id"]
-                    if key in bindings and key in part["datasets"]:
-                        options = {**bindings[key], **entries.get(key, {})}
+                    input_key = binding_key(key) if ":category" in key else key
+                    if input_key in bindings and key in part["datasets"]:
+                        options = {**bindings[input_key], **entries.get(input_key, {})}
                         if any(m["type"] == "point" for m in layer["marks"]):
                             options = {**point_options, **options}
                         src = next(s for s in part["sources"] if s["binding_id"] == key)
@@ -1015,7 +1030,8 @@ def bind_views(req, doc, cache):
     # Standalone requests can contain files with the same name and bytes.
     # Remember which bindings share a file without recording its absolute path.
     file_groups = {}
-    for key, src in sources.items():
+    for ident, src in sources.items():
+        key = binding_key(ident) if "category_slot" in src else ident
         if "relative_path" not in src and key in bindings and "source" in bindings[key]:
             from .tables import Table
 
@@ -1118,7 +1134,7 @@ def bind_series(fig, doc):
 
 
 def binding_key(key):
-    return key if key.startswith("source:") else key.partition(":")[0]
+    return key.partition(":category")[0] if key.startswith("source:") else key.partition(":")[0]
 
 
 def validate_graph(fig):
@@ -1336,6 +1352,7 @@ def series_bindings(fig):
     return (
         len(fig["spec"]["views"]) == 1
         and not fig["statistics"]
+        and not any("category_slot" in s for s in fig["sources"])
         and all(
             meta["rule_id"] not in {"geometry", "media_view"} and key.startswith("source:")
             for key, meta in fig["bindings"].items()
@@ -1455,14 +1472,31 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                             ]
                             m["text"] = m["labels"][0]
         else:
+            component_options = dict(rule_id=meta["rule_id"], bindings=[key])
+            split = any(
+                "category_slot" in src and binding_key(k) == key for k, src in sources.items()
+            )
+            if split:
+                layer = next(
+                    layer
+                    for layer, src in bound_layers(fig)
+                    if binding_key(src["binding_id"]) == key
+                )
+                component_options["marks"] = (
+                    "bar" if any(m["type"] == "bar" for m in layer["marks"]) else "point"
+                )
             part = _component(
-                dict(rule_id=meta["rule_id"], bindings=[key]),
+                component_options,
                 {key: raw},
                 fig["sample_contract"],
                 doc,
                 cache,
                 fig["spec"]["rendering_contract"],
             )
+            if split:
+                from .categories import inherit_samples
+
+                inherit_samples(part, fig["sample_contract"])
         if {s for s in sources if binding_key(s) == key} != part["datasets"].keys():
             raise ValueError("Changing group coverage requires a new declaration.")
         if (

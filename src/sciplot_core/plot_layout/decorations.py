@@ -117,6 +117,36 @@ def suppression(layout: dict[str, Any], axes: list[dict[str, Any]]) -> set[str]:
     return hidden
 
 
+def left_ink_deficits(views, labels, *, retry=False):
+    """Use native glyph bounds for both raised title runs and the widest visible tick."""
+    axes = {
+        a["id"]: v["id"]
+        for v in views
+        if "coordinate" not in v
+        for a in v["axes"]
+        if a["side"] == "left" and a["visible"] and a["label_visible"]
+    }
+    left, pinned, ticks = {}, {}, {}
+    for label in labels:
+        key = axes.get(label["id"])
+        if key and label["role"] in {"axis_label", "tick_label"}:
+            x, _, width, height = label["bounds_mm"]
+            left[key] = min(left.get(key, 0.8), x)
+            if height > width and abs(x) < 1e-6:
+                pinned[key] = width
+            elif width >= height:
+                ticks[key] = min(ticks.get(key, x), x)
+    for key, x in left.items():
+        if x < 0.8:
+            # Veusz can clamp a title at zero and hide the widest ticks. On
+            # retry allow its measured breadth plus room for the missing ticks.
+            extra = 0
+            if retry and key in pinned:
+                width = pinned[key]
+                extra = max(width / 2, 2 * width - ticks.get(key, width))
+            yield dict(code="left_axis_ink", view_id=key, deficit_mm=0.8 - x + extra)
+
+
 def extra_title_mm(axis, default_size):
     if not axis["visible"] or not axis["label_visible"]:
         return 0

@@ -440,7 +440,44 @@ def expanded_axis(scale, domain, ticks, clearance):
     return result, linear_ticks(result)
 
 
-def next_bound(scale, length, deficit, edge):
+def crowded_keys(spec, measured, *, retry=False):
+    """Reflow only automatic curve keys after native packing and edge search."""
+    for guide in spec["guides"]:
+        if not guide["visible"] or guide.get("location") != "inside-best":
+            continue
+        key = guide.get("view_id")
+        gap = measured.get(key, {}).get("data_mm")
+        target = contract_value("legend.curve_clearance_mm", spec["rendering_contract"])
+        if gap is None or gap >= (target if retry else 1.0):
+            continue
+        view = next(v for v in spec["views"] if v["id"] == key)
+        layers = [
+            s for s in view["layers"] if s.get("visible", True) and s["role"] == "measurement"
+        ]
+        if not layers or not any(m["type"] == "line" for s in layers for m in s["marks"]):
+            continue
+        if len({s["y_scale"] for s in layers}) != 1 or "coordinate" in view:
+            continue
+        scale = next(s for s in spec["scales"] if s["id"] == layers[0]["y_scale"])
+        wrap = (
+            guide.get("native_layout") == "auto"
+            and guide["columns"] == 1
+            and measured[key].get("columns", 1) == 1
+        )
+        if not wrap and scale["domain_rule"]["maximum"]["mode"] != "auto":
+            continue
+        yield dict(
+            code="crowded_curve_key",
+            guide_id=guide["id"],
+            wrap_width_mm=2 * measured[key]["rect_mm"][2] if wrap else None,
+            view_id=key,
+            scale_id=scale["id"],
+            edge="bottom" if scale["direction"] == "descending" else "top",
+            deficit_mm=target - gap,
+        )
+
+
+def next_bound(scale, length, deficit, edge, *, fine=False):
     """Invert the measured gap in projected coordinates. Limit one step to 35%."""
     from math import ceil, floor, log10
     from sciplot_core.plot_grammar.domain_values import linear_ticks
@@ -453,6 +490,8 @@ def next_bound(scale, length, deficit, edge):
     extra = span * min(0.35, deficit / max(length - deficit, 0.01))
     ticks = linear_ticks([lo, hi])
     unit = ticks[1] - ticks[0] if len(ticks) >= 2 else span / 5
+    if fine:
+        unit /= 4
     if edge == "maximum":
         target = min(hi + 0.35 * span, ceil((hi + extra) / unit) * unit)
     else:

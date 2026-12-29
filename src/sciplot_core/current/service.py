@@ -90,6 +90,8 @@ def assemble(
 
     validator = review or Review(figures, discover=False)
     cache, added = {}, []
+    if author and len(figures) > 1:
+        cache["candidate_panels"] = figures
     if replacing and not doc["figures"]:
         cache["replaced_contract"] = next(iter(replacing.values()))["spec"]["rendering_contract"]
     tables = {}

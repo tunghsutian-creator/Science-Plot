@@ -205,7 +205,7 @@ def test_same_sample_keeps_series_in_workbooks(tmp_path, layout):
     assert export.read_bytes() == (tmp_path / "delivery/source-data.xlsx").read_bytes()
     assert list(load_workbook(export).active.values) == [
         ("25 °C", None, "100 °C", None),
-        ("Time (s)", "Intensity") * 2,
+        ("Time (s)", "Intensity (a.u.)" if layout == "ordinary_xy" else "Intensity") * 2,
         (0, 3, 0, 8),
         (1, 4, 1, 7),
         (2, 2, 2, 13),

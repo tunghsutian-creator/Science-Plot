@@ -130,7 +130,7 @@ def cached(study, renderer, doc, fig, entry):
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
+def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, refine=False):
     if entry and not (vector or tiff):
         if entry.get("binding") == project.digest(
             [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
@@ -165,6 +165,11 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
             or receipt["pdf_sha256"] != digest
         ):
             raise ValueError("Unverified native rendering.")
+        if refine:
+            from sciplot_core.current import clearance
+
+            if clearance.refine(fig, renderer, receipt["publication_qa"].get("measurement", {})):
+                return render(study, doc, fig, renderer, vector=vector, tiff=tiff)
         if tiff:
             (target / "figure.tiff").replace(tiff)
         if vector:

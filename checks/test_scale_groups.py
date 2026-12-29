@@ -228,7 +228,8 @@ def test_revise_config_both_axes_and_unlink(tmp_path):
 @pytest.mark.parametrize(
     ("field", "diff"),
     [
-        ("quantity", dict(quantity="Current")),
+        # Both columns must be valid independently before comparing quantities.
+        ("quantity", dict(quantity="Voltage")),
         ("unit", dict(unit="mV")),
         ("transform", dict(y_scale="log")),
     ],

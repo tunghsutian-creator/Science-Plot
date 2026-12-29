@@ -44,10 +44,16 @@ def probe(fig, worker, *, include_soft=False):
     from .declaration import refresh
 
     refresh(fig)
-    if result and (failures := attempts[index]["failures"]):
-        from .clearance import repair, resolution
+    if result:
+        from .clearance import repair, refine, resolution
 
-        if fixed := repair(fig, worker, compile_plot(fig), failures, include_soft=include_soft):
+        failures = attempts[index]["failures"]
+        fixed = (
+            repair(fig, worker, compile_plot(fig), failures, include_soft=include_soft)
+            if failures
+            else refine(fig, worker, result, include_soft=include_soft)
+        )
+        if fixed:
             result, steps = fixed
             result.update(resolution(fig["spec"]))
             measurements += steps

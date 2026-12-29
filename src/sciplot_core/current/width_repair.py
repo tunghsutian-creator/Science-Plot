@@ -39,7 +39,8 @@ def render(fig, workspace, renderer, watch=None):
     spec = fig["spec"]
     scientific_hash = token(fig)["scientific_hash"]
 
-    def attempt(width):
+    def attempt(width, *, refine=False):
+        nonlocal spec
         candidate = deepcopy(fig)
         candidate["spec"]["layout"]["width_mm"] = width
         with TemporaryDirectory(dir=workspace) as tmp:
@@ -54,12 +55,18 @@ def render(fig, workspace, renderer, watch=None):
                 or evidence.get("publication_qa") != "passed"
             ):
                 raise RenderError("The drawing did not preserve the audited figure.")
+            if refine:
+                from . import clearance
+
+                if clearance.refine(fig, renderer, evidence.get("measurement", {})):
+                    spec = fig["spec"]
+                    return {**attempt(width), "repair": clearance.resolution(spec)}
             os.link(Path(tmp) / "figure.pdf", workspace / "figure.pdf")
         return evidence
 
     before = spec["layout"]["width_mm"]
     try:
-        return attempt(before)
+        return attempt(before, refine=True)
     except NativeLayoutConflict as exc:
         from .clearance import repair as heal, resolution
         from .figure import compile_plot

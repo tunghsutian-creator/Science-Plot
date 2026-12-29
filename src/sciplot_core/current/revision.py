@@ -111,7 +111,8 @@ def summary_raw_change(old, src, unit):
 
 
 def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
-    from .view_graph import rebind
+    from copy import deepcopy
+    from .view_graph import rebind, binding_key
 
     if series_bindings(fig):
         return rebind(
@@ -125,20 +126,33 @@ def _replace(doc, fig, hit, prepared, sample_id, cache, *, allow_equal=False):
     if "statistic_role" in old:
         raise ValueError("Replace joint statistics by binding ID with both tables.")
     patch = {k: v for k, v in prepared.items() if k != "script"}
+    split = "category_slot" in old
+    key = binding_key(old["binding_id"]) if split else old["binding_id"]
+    candidate = deepcopy(fig) if split else fig
     rebind(
-        fig,
+        candidate,
         doc,
         dict(
-            bindings={old["binding_id"]: patch},
+            bindings={key: patch},
             **({"script": prepared["script"]} if "script" in prepared else {}),
         ),
         cache,
     )
-    new = fig["datasets"][sid]
-    if original == new:
+    new = candidate["datasets"][sid]
+    if split and any(
+        old_ds["columns"] != candidate["datasets"][other]["columns"]
+        for other, old_ds in fig["datasets"].items()
+        if other != sid and binding_key(other) == key
+    ):
+        raise ValueError(
+            "Another category changed. Supply a table changing only the selected sample."
+        )
+    if original == new or split and original["columns"] == new["columns"]:
         if allow_equal:
             return None
         raise ValueError("No measurement changed for this target.")
+    if split:
+        fig.update(candidate)
     return dict(
         hit,
         before=_facts(original, None),

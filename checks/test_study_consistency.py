@@ -128,9 +128,15 @@ def test_drift_is_advisory_and_reports_original_ink(tmp_path):
 def test_comparable_upper_limits(tmp_path, ids, upper, expected):
     op(tmp_path, "init")
     p = tmp_path / "prepared"
-    a = curves(p, "North", ["A"], limits=dict(y=[0, 16]))
+
+    def broad(name, ids, maximum):
+        panel = curves(p, name, ids, limits=dict(y=[0, maximum]))
+        (p / f"{name}.csv").write_text("Strain (%),Tensile stress (MPa)\n0,2\n1,8\n2,14\n")
+        return panel
+
+    a = broad("North", ["A"], 16)
     accept(tmp_path, make(tmp_path, a))
-    b = curves(p, "South", ids, limits=dict(y=[0, upper]))
+    b = broad("South", ids, upper)
     review = op(tmp_path, "preflight", kind="create", figures=[b])
     proposal = make(tmp_path, b)
     code = "cross_panel_scale_mismatch"
