@@ -39,6 +39,8 @@
 - `study/table_inspect.py` 和 `sciplot_rules_catalog` 先给出可核对的工作表、单位、折返点和候选列。7 个内置领域包保留 48 条已有规则并扩充到 57 条。自定义包从 `~/.sciplot/domains/` 读取，限定声明字段、大小、量纲和命名。按内容冻结用过的定义，重开时用上下文隔离的目录离线回放。
 - JournalProfile 提供 house、Nature、Wiley、ACS 和 Elsevier 的纸面尺寸、字号、线宽和角标约束。VisualTheme v4 管理视觉样式。配置与目标期刊最新指南仍须人工核对。等比例坐标按物理单位布局，循环数据保留分支与采集次序。
 - `study/revisions.py` 按图组顺序投影未完成意见。focus 附 revision_queue_summary，revision_queue 返回各分图的锁、整图批注、最近的驳回原因和带目标浅层配置、毫米落点与可选数据坐标的 Pin。context.panel_feedback 按图记录原因，last_feedback 保留旧客户端的最近反馈。改名随图迁移。网页与嵌入工作台复用 gallery.js 抽屉、pins.js 定位和复制指令，粘贴前不向外发送。
+- 工作台启动时按 URL 的 paper、proposal 和 panel 定位。跨课题切换只使用已登记的目录。没有已采纳分图时优先显示待审项。无当前版的卡片只展示候选图。网页和 MCP App 的灯箱共用提案 ID 和候选代次，按原生回执核验 SVG，从候选工程读取测点、语义地址和派生证据。
+- `context.proposal_annotations` 按 proposal_id 存放候选批注。队列按所属提案的图组投影，同名审定图和其他提案保持独立。`study/review_edit.py` 接收带顶层 proposal_id 的 adjust，复用预检、局部渲染和锁检查。生成新的待审 ID，在同一事务里更新队列、归档已处理的批注并撤下旧提案。最近 15 次有处理记录的候选返修独立存放在 `.sciplot/history/resolved-candidates.json`。未处理及并发修改的意见随候选迁移，采纳时转入审定图队列，驳回时随该提案撤下。
 - 在 Pin 模式下，指针移动不足 5 个屏幕像素记为点，达到 5 像素则框选。前端按整图归一化坐标保存框和中心，记录与框相交的至多 16 个不同目标。完整包含时附带父视图相对位置。可反算的笛卡尔净绘图区至少覆盖框面积的一半时，按线性或对数标度及轴向反算交集，升序输出数据界限。断轴仅在整框位于同一连续段时提供此项，瀑布图省略。拖动只添加批注。
 - `study/regions.py` 校验空间字段。`study/inspection.py` 按最新画布尺寸返回毫米框和框内目标的浅层配置。队列和分图详情共用此投影。调整时 `add_view` 可直接引用冻结父视图做局部放大，沿用原绑定。
 - adjust、replace、revise 提案按 ID 冻结每条意见摘要。resolve_pins 可限制归档的 Pin，省略时包含所有发生变更的分图上已审阅的 Pin，空列表保留全部。采纳在同一事务内归档摘要仍匹配的意见和备注。独立提案续期保留原范围，自动重建和偏好提案不清空 Pin。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。

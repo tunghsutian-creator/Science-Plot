@@ -23,7 +23,7 @@ function updateLanguage(){
   $('#app-language').innerHTML=languagePicker()+icon('down')
   if(!study)return
   show(mode)
-  if($('#viewer').open)presentApp.show(study,selected,slides)
+  if($('#viewer').open)presentApp.show(reviewView(study,appProposal),selected,slides)
 }
 document.addEventListener('localechange',updateLanguage)
 let seq=0, epoch=0, transition=0, refreshID=0, study, paper, selected, reviewID, reviewGrid, groupIndex=0, mode
@@ -85,12 +85,12 @@ async function load(data) {
   const next=data.reviews?data:await tool('view',{},target)
   if(ticket!==transition)return
   presentApp.detach()
-  appOpener=null
+  appOpener=appProposal=null
   refreshCards=false
   if(paper!==target){imagesApp.clear();reasons.clear()}
   finder.reset()
   paper=target
-  reviewID=data.app.proposal_id
+  reviewID=data.app.proposal_id||(!next.grid.some(g=>g.panels.length)&&next.reviews[0]?.proposal_id)||undefined
   study=next
   reviewGrid=study.grid_hash
   selected=data.app.panel || study.context.selected_panel
@@ -184,7 +184,8 @@ async function renderApp(ticket) {
     },t('待审方案'))
     else content.innerHTML=`<h2 id="task">${html(reviewTitle(r))}</h2>`
     const proposal_id=r.proposal_id
-    const canSlide=Object.values(r.panels).every(aligned)&&
+    const pairs=Object.values(r.panels).filter(item=>item.before_size&&item.after_size)
+    const canSlide=pairs.every(aligned)&&
       r.plates.every(plate=>samePlateSize(plate,study.plate_label))
     const layout=canSlide?compareMode:'both'
     let body=reviewMessages(r)
@@ -202,7 +203,7 @@ async function renderApp(ticket) {
       content.insertAdjacentHTML('beforeend',`<div class="empty">${t('请在工作台核对图组顺序')}</div>`)
       return
     }
-    const images=names.length||r.plates.length
+    const images=pairs.length||r.plates.length
     content.insertAdjacentHTML('beforeend',(images?comparisonSwitch(layout,canSlide):'')+body)
     if(images)content.querySelector('.segment').onclick=e=>{
       if(e.target.dataset.mode){compareMode=e.target.dataset.mode;setComparison(content,compareMode)}
@@ -286,14 +287,21 @@ const finder=galleryControls(filterApp,index=>{
   $('#content .tile')?.focus({preventScroll:true})
 })
 let slides=[],writing=Promise.resolve(),writeCount=0, refreshCards=false
-let appOpener
+let appOpener,appProposal
+inspectCandidates($('#content'),name=>openDetail(name,[],{proposal_id:reviewID}))
 function openDetail(name,order=slides,destination) {
   if(!name)return
-  if(!$('#viewer').open)appOpener=destination
+  if(!$('#viewer').open){
+    appOpener=destination
+    appProposal=destination?.proposal_id
+  }
+  const view=reviewView(study,appProposal)
+  if(!view)return
   selected=name
   $('#notice').textContent=''
-  slides=order
-  presentApp.show(study,name,slides,destination)
+  slides=appProposal?view.grid[0].panels.map(p=>p.name):order
+  presentApp.show(view,name,slides,destination)
+  if(appProposal)return
   if(writeCount||study.context.selected_panel!==name){
     const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
     writeApp({selected_panel:name,selected_group:group.id})
@@ -302,14 +310,18 @@ function openDetail(name,order=slides,destination) {
 const presentApp=lightbox({
   points:args=>tool('panel_points',args),
   provenance:args=>tool('derivation',args),
-  jump:name=>openDetail(name,study.grid.flatMap(g=>g.panels.map(p=>p.name))),
+  jump:name=>{
+    if(appProposal&&slides.includes(name))return openDetail(name)
+    appProposal=null
+    openDetail(name,study.grid.flatMap(g=>g.panels.map(p=>p.name)))
+  },
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
-  async image(panel){
-    const target=paper, request=transition, generation=study.generation, parts=[]
+  async image(panel,proposal_id,generation){
+    const target=paper, request=transition, parts=[]
     let vector_cursor
     do{
-      const chunk=await tool('vector',{panel,vector_cursor,base_generation:generation},target)
-      if(request!==transition||generation!==study.generation)return
+      const chunk=await tool('vector',{panel,proposal_id,vector_cursor,base_generation:generation},target)
+      if(request!==transition||generation!==reviewView(study,proposal_id)?.generation)return
       if(chunk.pdf)return {pdf:async viewport=>
         (await tool('pdf_view',{panel,viewport,base_generation:generation},target)).src}
       parts.push(chunk.svg)
@@ -318,7 +330,7 @@ const presentApp=lightbox({
     return parts.join('')
   },
   report:message=>alertError(Error(message)),
-  write:writeApp, closed:closeDetail, preview:imageFor, canReturn:()=>!refreshCards
+  write:writeApp, closed:closeDetail, preview:(name,id)=>id?imageFor(name,id,'after'):imageFor(name), canReturn:()=>!refreshCards
 })
 installGlass()
 function redrawCards(focus){
@@ -333,7 +345,7 @@ function closeDetail(){
   }
   if(appOpener?.queue)$('#revision-queue').focus({preventScroll:true})
   refreshCards=false
-  appOpener=null
+  appOpener=appProposal=null
 }
 async function appError(err,request){
   if(request!==transition)return
@@ -349,7 +361,7 @@ async function appError(err,request){
         const names=new Set(study.grid.flatMap(g=>g.panels.map(p=>p.name)))
         slides=slides.filter(n=>names.has(n))
       }
-      if(slides.includes(selected))presentApp.show(study,selected,slides)
+      if(slides.includes(selected)&&reviewView(study,appProposal))presentApp.show(reviewView(study,appProposal),selected,slides)
       else $('#viewer').close()
     }
   }
@@ -362,7 +374,7 @@ function writeApp(data,done){
   writing=writing.then(async()=>{
     const result=await tool('context',data,target)
     done?.()
-    if(target!==paper||request!==transition||study.generation!==data.base_generation)return
+    if(target!==paper||request!==transition||reviewView(study,data.proposal_id)?.generation!==data.base_generation)return
     $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
@@ -372,7 +384,7 @@ function writeApp(data,done){
       refreshCards=$('#viewer').open
       if(!refreshCards)redrawCards(document.activeElement.dataset)
     }
-    if($('#viewer').open)presentApp.show(study,selected,slides)
+    if($('#viewer').open)presentApp.show(reviewView(study,appProposal),selected,slides)
   }).catch(err=>appError(err,request)).catch(alertError).finally(()=>writeCount--)
   return writing
 }

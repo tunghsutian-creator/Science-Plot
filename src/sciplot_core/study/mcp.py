@@ -122,6 +122,8 @@ TOOLS = [
             request=OBJECT,
             paper_config=OBJECT,
             measure=dict(type="boolean"),
+            proposal_id=STRING,
+            resolve_pins=dict(type="array", items=STRING, uniqueItems=True),
             panel=STRING,
             patch=OBJECT,
             ops=ROWS,
@@ -220,11 +222,15 @@ TOOLS = [
                 ),
             ),
             preference=OBJECT,
+            proposal_id=dict(
+                type="string",
+                description="For adjust, edit this pending candidate and return its successor for review. No acceptance.",
+            ),
             resolve_pins=dict(
                 type="array",
                 items=STRING,
                 uniqueItems=True,
-                description="For adjust/replace/revise, retire only these pin IDs on acceptance. Omit for all reviewed pins on changed panels.",
+                description="For adjust/replace/revise, retire only these pin IDs on acceptance or candidate replacement. Omit for all reviewed pins on changed panels.",
             ),
             panel=STRING,
             prepared=dict(
@@ -330,6 +336,7 @@ TOOLS = [
         dict(
             panel=STRING,
             watch=OBJECT,
+            proposal_id=STRING,
             target=dict(type="string", minLength=1),
             detail=dict(enum=["compact", "full"], default="compact"),
         ),
@@ -688,7 +695,7 @@ def invoke(study, worker, op, args, server):
         app = dict(
             paper=str(study.root),
             proposal_id=data["proposal_id"],
-            panel=next(iter(data["panels"]), None),
+            panel=data.get("focus_panel") or next(iter(data["panels"]), None),
         )
         panels = list(data["panels"])
         changes = {name: info["change_kinds"] for name, info in data["panels"].items()}
@@ -696,6 +703,9 @@ def invoke(study, worker, op, args, server):
             k: data[k]
             for k in (
                 "proposal_id",
+                "supersedes",
+                "resolved_annotations",
+                "focus_panel",
                 "status",
                 "title",
                 "layout_ok",

@@ -49,7 +49,7 @@ export function quickGuide(){
   } catch { /* Some embedded hosts disable storage. Keep the guide usable. */ }
   function renderGuide(){
     const items=[
-      ['compare',t('审定提案'),t('并排或卷帘对比，点「采纳」将 PDF、分层 SVG 和 300 dpi PNG 写入 figures/。')],
+      ['compare',t('审定提案'),t('点击候选图放大核查。确认后点「采纳」，将 PDF、分层 SVG 和 300 dpi PNG 写入 figures/。')],
       ['pin',t('圈出修改处'),t('点 Pin 标记，拖框 Box-Pin 圈选区域。将「复制 AI 返修指令」的内容粘回对话。')],
       ['search',t('直接核数'),t('灯箱悬停读冻结值和试样卡，按住 Shift 拖尺量间距与差值。无需 AI Token。')],
       ['sheet',t('拼版与投稿'),t('按 1:1 印刷尺寸检查色卡与拼版，在工作台导出 Source Data.xlsx 和 Statistical_Reporting_Summary.md。')]

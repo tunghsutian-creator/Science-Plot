@@ -63,6 +63,44 @@ def load(study, key):
     return record
 
 
+def pending(study, key, panel=None, expected=None):
+    """Read under the study lease. Never substitute the accepted drawing of the same name."""
+    record = load(study, key)
+    if record["status"] != "pending" or expected not in (None, record["generation"]):
+        raise project.Conflict("Reopen the pending proposal.")
+    if panel is not None and not record["panels"].get(panel, {}).get("after_size"):
+        raise ValueError("Unknown candidate panel.")
+    return record
+
+
+def candidate_document(study, record):
+    path = proposal_dir(study, record["proposal_id"]) / "candidate.sciplot"
+    raw = study.path(path, ".sciplot").read_bytes()
+    doc, gen = project.unpack(raw)
+    if not raw.startswith(project.MAGIC):
+        raise project.Conflict("请按当前绘图规则重新预览旧提案，然后再采纳。")
+    if gen != record["generation"]:
+        raise ValueError("Candidate generation mismatch.")
+    return doc, raw
+
+
+def candidate_svg(study, record, name):
+    info = record["panels"][name]
+    evidence = info["receipt"]
+    if "svg_sha256" not in evidence:
+        raise project.Conflict("请重新预览包含 SVG 的提案。")
+    path = (
+        proposal_dir(study, record["proposal_id"])
+        / "figures"
+        / Path(info["after_png"]).with_suffix(".svg").name
+    )
+    raw = study.path(path, ".sciplot").read_bytes()
+    if previews.sha(raw) != evidence["svg_sha256"]:
+        raise project.Conflict("Reviewed artwork changed.")
+    previews.audit_svg(raw)
+    return raw
+
+
 def listing(study, *, pending=False):
     rows = [
         load(study, d.name)
@@ -661,7 +699,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         resolution = dict(resolve_pins=selection)
     else:
         resolution = {}
-    if req.get("base_generation", gen) != gen:
+    if "proposal_id" in req.get("request", {}):
+        raise ValueError("Pass proposal_id at the top level.")
+    if "proposal_id" in req and req["kind"] != "adjust":
+        raise ValueError("Use kind=adjust to edit a pending proposal.")
+    if "proposal_id" not in req and req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
     if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
         raise project.Conflict("图组已更新，请重新确认位置。")
@@ -680,7 +722,11 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
                 raise ValueError("Use edits or one panel and ops/patch.")
             body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
         proposal_fields("adjust", req.get("request", req))
-        check_locks(state, req.get("request", req)["edits"], grid)
+        check_locks(state, body["edits"], grid)
+        if "proposal_id" in req:
+            from .review_edit import update
+
+            return update(study, req, resolution, renderer, review)
     cascade = rebuild[3] if rebuild else {}
     imported = None
     if req["kind"] == "batch":
@@ -913,8 +959,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         TemporaryDirectory(dir=study.meta) as tmp,
         publication.worker(renderer) as worker,
     ):
-        from sciplot_core.current.measurement import resolve_automatic
-
         folder = Path(tmp) / "review"
         folder.mkdir()
         if imported:
@@ -946,29 +990,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             if reuse:
                 original = next(o for o in old.values() if o["plot_id"] == f["plot_id"])
                 return before, lifecycle.reuse(study, base, original, f, state, lane, dest)
-            from sciplot_core.plot_backends.managed import NativeLayoutConflict
-            from sciplot_core.current.clearance import repair
-
-            def paint():
-                return previews.render(
-                    study,
-                    doc,
-                    f,
-                    lane,
-                    vector=dest.with_suffix(".svg"),
-                    refine=req["kind"] not in {"rollback", "import", "rename"},
-                    tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
-                )
-
-            if req["kind"] == "rollback":
-                return before, paint()
-            resolve_automatic(f, lane)
-            try:
-                return before, paint()
-            except NativeLayoutConflict as exc:
-                if not repair(f, lane, figure.compile_plot(f), exc.issues):
-                    raise
-                return before, paint()
+            return before, render_candidate(study, doc, f, lane, dest, req["kind"], formats)
 
         painted = previews.batch(worker, affected, render_pair) if affected else []
         if doc == base:
@@ -981,7 +1003,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         for (name, kinds), (old_image, output) in zip(affected.items(), painted, strict=True):
             prev, f = old.get(name), new.get(name)
             slug = previews.pdf_path(study, doc if f else base, f or prev).stem
-            before, after = f"before/{slug}.png", f"after/{slug}.png"
+            before = f"before/{slug}.png"
             if prev:
                 (folder / before).write_bytes(old_image)
                 before_hash = previews.sha(old_image)
@@ -996,49 +1018,24 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
                     warnings=[],
                 )
                 continue
-            pdf, image, receipt = output
-            # A reused preview may have been compared with a different set of peers.
-            soft = [
-                w
-                for w in receipt.get("soft_warnings", [])
-                if w["code"] not in {consistency.DRIFT, consistency.SCALE}
-            ]
-            if soft or name in comparisons or "soft_warnings" in receipt:
-                receipt = dict(receipt, soft_warnings=soft + comparisons.get(name, []))
-            (folder / after).write_bytes(image)
-            (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
-            record["warnings"].extend(receipt["warnings"])
-            record["panels"][name] = dict(
-                change_kinds=kinds,
-                before_size=panel_size(prev) if prev else None,
-                after_size=panel_size(f),
-                changes=[] if reuse else difference(prev, f),
-                before_png=before if prev else None,
-                before_sha256=before_hash if prev else None,
-                after_png=after,
-                receipt=receipt,
-                warnings=receipt["warnings"],
+            proof = (
+                (prev, authorized[name], state["grid"], old_image)
+                if req["kind"] == "adjust"
+                else None
             )
-            # Preserve native warnings. Only a deliberately cropped trace in
-            # an explicit zoom is expected to have vertices outside its window.
-            zoom_layers = feedback.zoom_layers(f)
-            if zoom_layers:
-                record["panels"][name]["zoom_layers"] = zoom_layers
-            from sciplot_core.current.clearance import resolution as resolved
-
-            if correction := resolved(f["spec"]):
-                record["panels"][name]["layout_repair"] = correction
-            if req["kind"] == "adjust":
-                report = invariance.proof(
-                    prev, f, authorized[name], state["grid"], grid, old_image, image
-                )
-                record.setdefault("invariance_report", {})[name] = report
-                if report["unexpected_drift"]:
-                    record["warnings"].append(
-                        dict(
-                            code="unexpected_drift", panel=name, message=f"{name} · 请复核联动变化"
-                        )
-                    )
+            record_panel(
+                record,
+                folder,
+                f,
+                prev,
+                kinds,
+                slug,
+                before_hash if prev else None,
+                output,
+                comparisons,
+                reuse=reuse,
+                proof=proof,
+            )
         seal = project.digest(record)[:32]
         key = record["proposal_id"] = renew["proposal_id"] if renew else seal
         (folder / "proposal.json").write_bytes(project.encode(record))
@@ -1059,6 +1056,98 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             else:
                 with study.publish():
                     os.replace(folder, study.proposals / key)
+    return receipt_for(record, changed_figures)
+
+
+def record_panel(
+    record,
+    folder,
+    f,
+    prev,
+    kinds,
+    slug,
+    before_hash,
+    output,
+    comparisons,
+    *,
+    reuse=False,
+    proof=None,
+):
+    from . import consistency
+
+    name = f["name"]
+    before, after = f"before/{slug}.png", f"after/{slug}.png"
+    pdf, image, receipt = output
+    # A reused preview may have been compared with a different set of peers.
+    soft = [
+        w
+        for w in receipt.get("soft_warnings", [])
+        if w["code"] not in {consistency.DRIFT, consistency.SCALE}
+    ]
+    if soft or name in comparisons or "soft_warnings" in receipt:
+        receipt = dict(receipt, soft_warnings=soft + comparisons.get(name, []))
+    (folder / after).write_bytes(image)
+    (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
+    record["warnings"].extend(receipt["warnings"])
+    record["panels"][name] = dict(
+        change_kinds=kinds,
+        before_size=panel_size(prev) if prev else None,
+        after_size=panel_size(f),
+        has_derivation=bool(f.get("derivations")),
+        changes=[] if reuse else difference(prev, f),
+        before_png=before if prev else None,
+        before_sha256=before_hash if prev else None,
+        after_png=after,
+        receipt=receipt,
+        warnings=receipt["warnings"],
+    )
+    # Preserve native warnings. Only a deliberately cropped trace in
+    # an explicit zoom is expected to have vertices outside its window.
+    zoom_layers = feedback.zoom_layers(f)
+    if zoom_layers:
+        record["panels"][name]["zoom_layers"] = zoom_layers
+    from sciplot_core.current.clearance import resolution as resolved
+
+    if correction := resolved(f["spec"]):
+        record["panels"][name]["layout_repair"] = correction
+    if proof:
+        original, targets, grid, old_image = proof
+        report = invariance.proof(original, f, targets, grid, record["grid"], old_image, image)
+        record.setdefault("invariance_report", {})[name] = report
+        if report["unexpected_drift"]:
+            record["warnings"].append(
+                dict(code="unexpected_drift", panel=name, message=f"{name} · 请复核联动变化")
+            )
+
+
+def render_candidate(study, doc, f, lane, dest, kind, formats):
+    from sciplot_core.current.measurement import resolve_automatic
+    from sciplot_core.plot_backends.managed import NativeLayoutConflict
+    from sciplot_core.current.clearance import repair
+
+    def paint():
+        return previews.render(
+            study,
+            doc,
+            f,
+            lane,
+            vector=dest.with_suffix(".svg"),
+            refine=kind not in {"rollback", "import", "rename"},
+            tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
+        )
+
+    if kind == "rollback":
+        return paint()
+    resolve_automatic(f, lane)
+    try:
+        return paint()
+    except NativeLayoutConflict as exc:
+        if not repair(f, lane, figure.compile_plot(f), exc.issues):
+            raise
+        return paint()
+
+
+def receipt_for(record, changed_figures):
     issues = [
         f"{n} · {code}"
         for n, row in record["panels"].items()
@@ -1131,7 +1220,6 @@ def preview(study, proposal_id, panels=None, *, renderer=None):
 def stage_accept(study, state, base, obj, folder, renderer, restore):
     """Validate private artifacts and prepare expensive derived outputs without a write lease."""
     files = {}
-    candidate = folder / "candidate.sciplot"
     if "submission_hash" in obj and "submission_keys" not in state:
         from .exports import Publication, location
 
@@ -1145,15 +1233,9 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         ).keys
     doc = base
     if obj["generation"] and obj["generation"] != obj["base_generation"]:
-        raw = study.path(candidate, ".sciplot").read_bytes()
-        doc, gen = project.unpack(raw)
-        if not raw.startswith(project.MAGIC):
-            raise project.Conflict("请按当前绘图规则重新预览旧提案，然后再采纳。")
-        if gen != obj["generation"]:
-            raise ValueError("Candidate generation mismatch.")
+        doc, raw = candidate_document(study, obj)
         linked.preflight(doc)
-        if gen != obj["base_generation"]:
-            files[study.file] = raw
+        files[study.file] = raw
     validate_grid(obj["grid"], doc)
     if obj["kind"] in ("create", "replace"):
         for fig in doc["figures"]:
@@ -1189,18 +1271,11 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
         files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
             study, obj, name, "after"
         )
-        if "svg_sha256" in evidence:
-            svg = folder / "figures" / Path(info["after_png"]).with_suffix(".svg").name
-            raw = study.path(svg, ".sciplot").read_bytes()
-            if previews.sha(raw) != evidence["svg_sha256"]:
-                raise project.Conflict("Reviewed artwork changed.")
-            previews.audit_svg(raw)
-            files[previews.svg_path(study, doc, f)] = raw
-            files[previews.vector_path(study, evidence)] = raw + previews.vector_seal(
-                evidence, evidence["svg_sha256"]
-            )
-        else:
-            raise project.Conflict("请重新预览包含 SVG 的提案。")
+        raw = candidate_svg(study, obj, name)
+        files[previews.svg_path(study, doc, f)] = raw
+        files[previews.vector_path(study, evidence)] = raw + previews.vector_seal(
+            evidence, evidence["svg_sha256"]
+        )
         state.setdefault("renders", {})[name] = evidence
     lifecycle.stage_prints(study, state, base, doc, files, renderer)
     previous = None
@@ -1354,6 +1429,9 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
             existing = {n for group in state["grid"] for n in group["panels"]}
             for name in existing.intersection(obj["panels"]):
                 ctx.setdefault("panel_feedback", {})[name] = reason
+            files[study.context] = ctx
+        if key in ctx.get("proposal_annotations", {}):
+            revisions.finish_candidate(ctx, key, accept=accept)
             files[study.context] = ctx
         if study.context in files:
             ctx["updated_at"] = now()

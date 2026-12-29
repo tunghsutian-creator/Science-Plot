@@ -104,7 +104,7 @@ The last row of each plate shows what happens to the underlying measurements. [X
 ## How it works
 
 1. **Start a Study.** Even for one panel, ask the AI to initialize a study or read the existing brief. Review the proposed figure and its size, palette, fill and resolution warnings. Use `adjust` for local edits to views, layers and styling and `revise` for data updates.
-2. **Review in the workbench.** Zoom to 400%, pin a comment and compare revisions side by side or with a swipe. Review a whole-panel redesign with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
+2. **Review in the workbench.** Click the candidate to zoom up to 400% and annotate a point or region. Once an accepted panel exists, compare revisions side by side or with a swipe. Review a whole-panel redesign with `replace`, discard a panel with `remove` or swap labels with `rename`. Accept or reject each proposal. Lock finished panels.
 3. **Publish.** Place panels on 30 mm columns or specify journal widths. A 120 × 112.5 mm panel aligns with two 55 mm rows and their 2.5 mm gap. Export layered SVG, PDF and `Source Data.xlsx`. The violin sheet keeps all 116 observations and omits density vertices.
 
 In the workbench or MCP App, select **Pin** and click an object, or drag at least 5 screen pixels to mark a region. For a zoom, draw one box around the peak and another where the inset should go. Each Box-Pin records its size in mm and up to 16 target addresses. Eligible Cartesian plots also provide a data interval. A box inside a view carries the relative placement. Drawing a box leaves the artwork unchanged.
@@ -113,7 +113,7 @@ Hover over a point to see its frozen values and source row. Press **C** to copy 
 
 Use a single `batch` to combine 2–12 edits, new panels and placement steps. One acceptance applies them together. A history entry restores the previous state. Use `retarget` to change journals and verify that frozen tables match. The renderer can adjust automatic bounds or margins after a measured collision. Explicit limits and panel locks remain in force.
 
-Open **Revision Queue** to see pins, panel notes and rejection reasons across the paper. Select a pin to locate it in the lightbox. **Copy AI Prompt** copies the study path and a request for `sciplot_study_brief(scope="revision_queue")`. Paste it into your AI client. For partial edits, include handled pin IDs in `resolve_pins`. Acceptance archives reviewed comments on revised panels. Later comments survive, and a history rollback can restore earlier pins.
+Open **Revision Queue** to see pins, panel notes and rejection reasons across the paper. Select a pin to locate it in the lightbox. **Copy AI Prompt** copies the study path and a request for `sciplot_study_brief(scope="revision_queue")`. Paste it into your AI client. For a pending panel, the AI can submit `kind="adjust"` with its `proposal_id` before you accept anything. The revised proposal stays pending. List handled pin IDs in `resolve_pins` for partial edits. The new candidate keeps unresolved comments and archives the rest. Comments on an accepted panel are archived when you accept a revision and can be restored with a history rollback.
 
 Layered SVG keeps scientific labels in editable text runs. Plate panels are translated groups in one viewport. Clipping remains where strokes can cross a plot boundary.
 

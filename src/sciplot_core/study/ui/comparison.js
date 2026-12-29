@@ -11,6 +11,38 @@ document.addEventListener('input',({target}) => {
   }
 })
 
+// A click on the exposed candidate should inspect it. Keep dragging and keyboard
+// nudges on the existing wipe slider, including over the candidate.
+export function inspectCandidates(root,open){
+  let start
+  root.addEventListener('pointerdown',e=>{
+    const slider=e.target.closest('.wipe input[data-split]')
+    if(!slider)return
+    const rect=slider.parentElement.getBoundingClientRect()
+    start={slider,x:e.clientX,y:e.clientY,value:slider.value,
+      after:e.clientX>rect.left+rect.width*slider.value/100+4}
+  })
+  root.addEventListener('click',e=>{
+    const from=start
+    start=null
+    let image=e.target.closest('[data-candidate]')
+    if(from?.slider===e.target&&from.after&&Math.hypot(e.clientX-from.x,e.clientY-from.y)<5){
+      image=e.target.parentElement.querySelector('[data-candidate]')
+      if(image){
+        e.target.value=from.value
+        e.target.dispatchEvent(new Event('input',{bubbles:true}))
+      }
+    }
+    if(image)open(image.dataset.candidate)
+  })
+  root.addEventListener('keydown',e=>{
+    if(e.target.matches('[data-candidate]')&&['Enter',' '].includes(e.key)){
+      e.preventDefault()
+      if(!e.repeat)e.target.click()
+    }
+  })
+}
+
 const aligned = info => info.before_size && info.before_size === info.after_size
 function differences(info) {
   const names = {'panel.theme':t('出版风格'),'panel.size':t('物理尺寸'), 'panel.reference_lines':t('参考线'), 'legend.visible':t('图例可见'),
@@ -63,7 +95,7 @@ export function comparisonSwitch(mode,enabled) {
 // Keep the same two images, the split position and any review text when switching.
 export function setComparison(root,mode) {
   for(const button of root.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',button.dataset.mode===mode)
-  for(const pair of root.querySelectorAll('.compare')){
+  for(const pair of root.querySelectorAll('.compare:not(:has(.empty))')){
     pair.classList.toggle('both',mode==='both')
     pair.classList.toggle('wipe',mode==='curtain')
   }
@@ -92,14 +124,17 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
     const report=info.invariance_report
     const overlay=report&&side==='after'?`<svg aria-hidden="true" class="highlights" viewBox="0 0 ${report.panel_mm.join(' ')}">${report.highlight_boxes_mm.map(([x,y,w,h])=>
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`:''
+    const inspect=side==='after'&&paper?` data-candidate="${html(name)}" role="button" tabindex="0"`:''
     return `<figure${unit}><figcaption>${caption}${label}</figcaption>
-      ${size?`<div class="proof-image" style="--pw:${w};--ph:${h}"><img draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}${guides}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
+      ${size?`<div class="proof-image" style="--pw:${w};--ph:${h}"><img${inspect} draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}${guides}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :
     info.change_kinds.includes('linked_scale_sync') ? t('标度或色阶同步') :
     info.change_kinds.includes('source') ? t('含数据更新') : ''
-  const views=view('before',left,before)+view('after',right,after)
+  const single=paper&&!beforeMM&&afterMM
+  const views=single?`<div class="single-proof" style="--ratio:${afterMM[0]/afterMM[1]}">${view('after',right,after)}</div>`:
+    pair(aligned(info)?mode:'both',key,name,view('before',left,before)+view('after',right,after),geometry)
   const heading=title.includes(name)?'':`<h3>${html(name)}</h3>`
   const faults=info.layout_issues||[]
   const checks=[]
@@ -109,7 +144,7 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
     ${printAdvice([[name,info.soft_warnings]])}
-    <div class="proof">${pair(mode,key,name,views,geometry)}${differences(info)}</div></section>`
+    <div class="proof">${views}${differences(info)}</div></section>`
 }
 
 export { comparison, aligned }
@@ -157,13 +192,14 @@ export function review(p,reviews,mode,feedback,spec,paper) {
   const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = Object.entries(p.panels)
   const plates=p.plates||[]
-  const canSlide = items.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
+  const pairs=items.filter(([,item])=>item.before_size&&item.after_size)
+  const canSlide = pairs.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
   if(!canSlide)mode='both'
   return `<section class="review">
     <div class="row between review-top">
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
         `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${showAgent?html(q.agent)+' · ':''}${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
-      ${items.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
+      ${pairs.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${reviewMessages(p)}
     ${groupChange(p)}

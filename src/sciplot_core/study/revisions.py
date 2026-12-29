@@ -8,7 +8,66 @@ KINDS = {"adjust", "replace", "revise"}
 FIELDS = ("panel_notes", "panel_feedback", "panel_pins")
 
 
-def queue(state, ctx, figures=None):
+def queue(state, ctx, figures=None, *, study=None):
+    """Keep pending notes in their proposal's grid, even when names coincide."""
+    from . import proposals, previews
+
+    rows = panel_rows(state, ctx, figures)
+    for key, notes in ctx.get("proposal_annotations", {}).items():
+        record = proposals.pending(study, key)
+        drawings = None
+        if figures is not None:
+            doc, _ = proposals.candidate_document(study, record)
+            drawings = previews.panels(doc)
+        for row in panel_rows(
+            dict(grid=record["grid"], locked_panels=state["locked_panels"]), notes, drawings
+        ):
+            rows.append(dict(row, proposal_id=key))
+    return rows
+
+
+def take_candidate(ctx, key):
+    by_id = ctx.get("proposal_annotations", {})
+    notes = by_id.pop(key, None)
+    if not by_id:
+        ctx.pop("proposal_annotations", None)
+    return notes
+
+
+def finish_candidate(ctx, key, *, accept):
+    notes = take_candidate(ctx, key)
+    if not notes or not accept:
+        return
+    for name, pins in notes["panel_pins"].items():
+        ctx.setdefault("panel_pins", {}).setdefault(name, []).extend(pins)
+    for name, note in notes["panel_notes"].items():
+        previous = ctx["panel_notes"].get(name)
+        ctx["panel_notes"][name] = previous + "\n" + note if previous else note
+
+
+def revise_candidate(ctx, key, successor, frozen, changed):
+    """Keep concurrent edits. Move surviving normalized markers to the new panel size."""
+    from .regions import box_mm
+
+    notes = take_candidate(ctx, key)
+    if not notes:
+        return 0, {}
+    archived = {}
+    count = 0
+    for name, figure in changed.items():
+        count += retire(notes, name, frozen, archive=archived)
+        layout = figure["declaration"]["layout"]
+        for pin in notes["panel_pins"].get(name, []):
+            if "at_mm" in pin:
+                pin["at_mm"] = [pin["x"] * layout["width_mm"], pin["y"] * layout["height_mm"]]
+            if pin.get("kind") == "box":
+                pin["box_mm"] = box_mm(pin["box"], layout)
+    if any(notes.values()):
+        ctx.setdefault("proposal_annotations", {})[successor] = notes
+    return count, archived
+
+
+def panel_rows(state, ctx, figures=None):
     rows = []
     for group in state["grid"]:
         for name in group["panels"]:
@@ -75,7 +134,7 @@ def freeze(ctx, affected, req):
     )
 
 
-def retire(ctx, name, frozen=None):
+def retire(ctx, name, frozen=None, *, archive=None):
     count = 0
     for key in FIELDS[:2]:
         entries = ctx.get(key, {})
@@ -83,6 +142,8 @@ def retire(ctx, name, frozen=None):
             frozen is None or frozen[key].get(name) == project.digest(entries[name])
         ):
             value = entries.pop(name)
+            if archive is not None:
+                archive.setdefault(key, {})[name] = value
             count += 1
             if (
                 key == "panel_feedback"
@@ -100,6 +161,11 @@ def retire(ctx, name, frozen=None):
         ]
         if keep:
             pins[name] = keep
+        if archive is not None and len(keep) != len(before):
+            remaining = {pin["id"] for pin in keep}
+            archive.setdefault("panel_pins", {})[name] = [
+                p for p in before if p["id"] not in remaining
+            ]
         count += len(before) - len(keep)
     return count
 

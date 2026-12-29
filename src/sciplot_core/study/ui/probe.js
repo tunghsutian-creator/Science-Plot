@@ -90,14 +90,14 @@ export function dataProbe(points){
     ticket=map=null
     delete photo.dataset.points
   }
-  async function load(name,generation){
+  async function load(name,generation,proposal_id){
     reset()
     panel=name
     const current=ticket={}
     let offset=0
     try{
       do{
-        const page=await points({panel:name,base_generation:generation,points_offset:offset})
+        const page=await points({panel:name,base_generation:generation,points_offset:offset,proposal_id})
         if(ticket!==current||page.generation!==generation)return
         if(!offset)map=targets(page.width_mm,page.height_mm)
         for(const layer of page.layers)map.add(layer)

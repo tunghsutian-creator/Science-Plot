@@ -80,23 +80,27 @@ def view(study):
     reviews = []
     for row in state["reviews"]:
         panels = {
-            n: {
-                k: p[k]
-                for k in (
-                    "before_size",
-                    "after_size",
-                    "change_kinds",
-                    "invariance_report",
-                    "changes",
-                    "layout_issues",
-                    "soft_warnings",
-                )
-            }
+            n: dict(
+                has_derivation=p.get("has_derivation", True),
+                **{
+                    k: p[k]
+                    for k in (
+                        "before_size",
+                        "after_size",
+                        "change_kinds",
+                        "invariance_report",
+                        "changes",
+                        "layout_issues",
+                        "soft_warnings",
+                    )
+                },
+            )
             for n, p in row["panels"].items()
         }
         reviews.append(
             dict(
                 proposal_id=row["proposal_id"],
+                generation=row["generation"],
                 title=row["title"],
                 rebuild=bool(row.get("rebuild")),
                 kind=row["kind"],
@@ -134,11 +138,22 @@ def view(study):
     )
 
 
-def vector(study, worker, panel, cursor, expected):
+def vector(study, worker, panel, cursor, expected, proposal_id=None):
     """Page only the embedded transport. Later chunks read the same sealed file by offset."""
     # Valid XML needs at most two JSON bytes per UTF-8 byte, including escaped quotes.
     limit = mcp_results.BUDGET // 2 - 256
     start = 0
+    if proposal_id is not None:
+        with study.locked(readonly=True):
+            record = proposals.pending(study, proposal_id, panel, expected)
+            raw = proposals.candidate_svg(study, record, panel)
+        version = record["panels"][panel]["receipt"]["svg_sha256"]
+        if cursor:
+            token, offset = cursor.split(":")
+            start = int(offset)
+            if token != version or not 0 < start < len(raw):
+                raise project.Conflict("分图已变化，请重新打开。")
+        return chunk(raw[start : start + limit], start, len(raw), version)
     if not cursor:
         raw = previews.svg(study, worker, panel, expected, viewer=True)
         if raw is None:
@@ -176,9 +191,13 @@ def vector(study, worker, panel, cursor, expected):
                 if stat.st_size != len(raw) or stream.read() != seal:
                     raise project.Conflict("分图已变化，请重新打开。")
                 raw = raw[:limit]
-    text, length = utf_8_decode(raw, "strict", start + len(raw) == stat.st_size)
+    return chunk(raw, start, stat.st_size, version)
+
+
+def chunk(raw, start, total, version):
+    text, length = utf_8_decode(raw, "strict", start + len(raw) == total)
     result = dict(svg=text)
-    if start + length < stat.st_size:
+    if start + length < total:
         result["next_cursor"] = f"{version}:{start + length}"
     return result
 
@@ -189,11 +208,20 @@ def action(study, worker, args):
         return view(study)
     expected = args.get("base_generation")
     if op == "vector":
-        return vector(study, worker, args["panel"], args.get("vector_cursor"), expected)
+        return vector(
+            study,
+            worker,
+            args["panel"],
+            args.get("vector_cursor"),
+            expected,
+            args.get("proposal_id"),
+        )
     if op == "panel_points":
         from .panel_points import panel_points
 
-        return panel_points(study, args["panel"], expected, args.get("points_offset", 0))
+        return panel_points(
+            study, args["panel"], expected, args.get("points_offset", 0), args.get("proposal_id")
+        )
     if op == "pdf_view":
         data = exports.panel_pdf(study, args["panel"], expected)
         raw = worker.pdf_view(data, args["viewport"])

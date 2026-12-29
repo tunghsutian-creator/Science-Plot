@@ -19,7 +19,7 @@ GUIDE = """<!-- sciplot-study-3 -->
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
 查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
 从 context.panel_notes 读整图批注，context.panel_pins 按图列出点选与框选批注。框选的 data_box 是数据区间，view_relative_box.box 可用于插图 placement.box。
-target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
+target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。待审图按 proposal_id 分组，用相同 ID 提交 adjust，更新后仍待审。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
 保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
 所有建图、改图、刷新和图组调整通过 propose 提交，等待用户在侧边栏比较并采纳。
@@ -46,6 +46,27 @@ def read(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing or linked state file: {path.name}")
     return decode_json(path.read_bytes())
+
+
+def edit_notes(ctx, req, figures):
+    panels = {f["name"] for f in figures}
+    notes = dict(req.get("panel_notes", {}))
+    if "note" in req:
+        current = ctx["panel_notes"].get(ctx["selected_panel"], "")
+        if req.get("base_note", current) != current and req["note"] != current:
+            raise project.Conflict("整图批注已更新，请刷新后重试。")
+        notes[ctx["selected_panel"]] = req["note"]
+    if not set(notes) <= panels or (ctx["selected_panel"] and ctx["selected_panel"] not in panels):
+        raise ValueError("Unknown panel.")
+    if not all(isinstance(text, str) for text in notes.values()):
+        raise ValueError("Use text for panel notes.")
+    for name, text in notes.items():
+        if text.strip():
+            ctx["panel_notes"][name] = text
+        else:
+            ctx["panel_notes"].pop(name, None)
+    ctx.setdefault("panel_pins", {})
+    edit_pins(ctx, req, figures)
 
 
 def edit_pins(ctx, req, figures):
@@ -176,6 +197,15 @@ class Study:
         if (exists or full.exists()) and not full.is_file():
             raise ValueError(f"Expected a regular file: {path}")
         return full
+
+    def review_document(self, key, name, expected=None):
+        from .proposals import candidate_document, pending
+
+        record = pending(self, key, name, expected)
+        if self.view:
+            return self.view.review_document(self, record), record
+        doc, _ = candidate_document(self, record)
+        return doc, record
 
     def view_document(self, expected=None):
         doc, generation = self.view.document(self) if self.view else self.document()
@@ -311,9 +341,28 @@ class Study:
         with self.locked(readonly=readonly):
             return read(self.state), read(self.context), *self.document()
 
+    def annotate_candidate(self, req, state, ctx):
+        key, name = req["proposal_id"], req.get("selected_panel")
+        if not name or req.keys() & {"lock", "unlock", "decisions", "panel_notes"}:
+            raise ValueError("Choose one candidate panel for annotation.")
+        doc, _ = self.review_document(key, name, req.get("base_generation"))
+        by_id = ctx.setdefault("proposal_annotations", {})
+        notes = by_id.setdefault(key, dict(panel_notes={}, panel_pins={}))
+        edit_notes(dict(notes, selected_panel=name), req, doc["figures"])
+        if not any(notes.values()):
+            del by_id[key]
+        if not by_id:
+            del ctx["proposal_annotations"]
+        ctx["updated_at"] = now()
+        with self.publish():
+            self.commit({self.context: ctx})
+        return dict(context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"])
+
     def focus(self, req):
         with self.locked():
             state, ctx = read(self.state), read(self.context)
+            if "proposal_id" in req:
+                return self.annotate_candidate(req, state, ctx)
             doc, generation = self.view_document()
             self.selection(ctx, generation)
             original = deepcopy(ctx)
@@ -338,25 +387,7 @@ class Study:
 
                 if load(self, req["selected_proposal"])["status"] != "pending":
                     raise project.Conflict("This proposal is no longer pending.")
-            notes = dict(req.get("panel_notes", {}))
-            if "note" in req:
-                current = ctx["panel_notes"].get(ctx["selected_panel"], "")
-                if req.get("base_note", current) != current and req["note"] != current:
-                    raise project.Conflict("整图批注已更新，请刷新后重试。")
-                notes[ctx["selected_panel"]] = req["note"]
-            if not set(notes) <= panels or (
-                ctx["selected_panel"] and ctx["selected_panel"] not in panels
-            ):
-                raise ValueError("Unknown panel.")
-            if not all(isinstance(text, str) for text in notes.values()):
-                raise ValueError("Use text for panel notes.")
-            for name, text in notes.items():
-                if text.strip():
-                    ctx["panel_notes"][name] = text
-                else:
-                    ctx["panel_notes"].pop(name, None)
-            ctx.setdefault("panel_pins", {})
-            edit_pins(ctx, req, doc["figures"])
+            edit_notes(ctx, req, doc["figures"])
             decisions = {d["id"]: d for d in state["decisions"]}
             for item in req.get("decisions", []):
                 key = item.get("id") or uuid4().hex

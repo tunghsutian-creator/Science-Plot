@@ -174,7 +174,9 @@ def test_auto_cli_mcp_browser_and_upgrade(tmp_path, isolated, monkeypatch):
     assert len(opened) == 1
     first_url = urlsplit(opened[0])
     assert first_url.hostname == "127.0.0.1"
-    assert parse_qs(first_url.query) == dict(paper=[str(a)], proposal=[first["proposal_id"]])
+    assert parse_qs(first_url.query) == dict(
+        paper=[str(a)], proposal=[first["proposal_id"]], panel=["Fig1a"]
+    )
     second = mcp.call(
         a, None, dict(name="sciplot_study_propose", arguments=dict(**body, title="Second"))
     )

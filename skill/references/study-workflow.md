@@ -4,10 +4,10 @@
 - 有 MCP 时用 `sciplot_study_list` 找课题，`sciplot_study_switch` 切换，或在工具参数 `paper` 中传绝对目录。新目录才调用 `sciplot_study_init`。
 - 无 MCP 时用同一套操作。下文 JSON 是 `sciplot study <目录> --request '<JSON>' --json` 的请求，可改用 JSON 文件路径或标准输入 `-`。新建请给 `{"op":"init","title":"拉伸实验"}`。
 - MCP 调用 `sciplot_study_<op>` 时去掉 `op`，把请求里的论文配置 `paper` 改名为 `paper_config`。工具未提供的操作仍使用 Study 请求。结果有 `next_cursor` 时保留原查询，追加 `cursor` 继续。
-- 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。看到预览或待审状态后请勿重复提案，由审阅者先处置当前项。
-- 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。adjust、replace、revise 在用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。新增或被修改的意见保留，历史回退可恢复。
+- 调用 `sciplot_study_brief` 或发送 `{"op":"brief"}`。读取 `generation`、选中图、锁、批注、漂移和待审提案。需要全稿时传 `scope=full`，登记清单用 `scope=registry`。有同目标待审项时先核对它。同一事项不要重复提案，已有候选批注时沿用该提案返修。
+- 跨图返修先看 focus 的 revision_queue_summary，再读 `sciplot_study_brief(scope="revision_queue")`。按图组顺序核对整图意见、驳回原因、Pin 的 resolved_target 和落点。跳过锁图，局部修改合并到 edits。待审图按 proposal_id 分组，panel_inspect、预检及 kind=adjust 提案均传同一顶层 proposal_id。成功后用新 ID 继续审图，已处理的候选意见随替换归档，未处理的保留，无需先采纳。已采纳图通过 adjust、replace、revise 返修，用户采纳时归档已审阅的整图意见和驳回原因。顶层 resolve_pins 只列本轮处理的 Pin ID，[] 保留全部，省略则归档改动分图上全部已审阅的 Pin。保留新增或被修改的意见。回退已采纳版本可恢复相应批注。
 - 合拢前用 `sciplot_study_discover`（CLI op=discover）盘点已采纳分图。roots 给 1–16 个绝对目录，限定范围时传 include_recent=false。按 study_path、generation、panels 和 samples 核对来源及异名，无法确认样品对应时先问作者。
-- 提案成功后默认唤起工作台。查 workbench_opened，仅为真才说自动打开。否则调用 sciplot_open_workbench，提供 workbench_url 或 `sciplot serve <目录>`。见 first_review_guide 时按首页三行中文介绍卷帘、Pin / Box-Pin 后「复制 AI 返修指令」、1:1、采纳及投稿导出。灯箱悬停读数、Shift 量尺和色卡按需介绍。需要细看时用局部校样，用户要求时才发高清 PNG。
+- 提案成功后默认唤起工作台。查 workbench_opened，仅为真才说自动打开。否则调用 sciplot_open_workbench，提供 workbench_url 或 `sciplot serve <目录>`。见 first_review_guide 时按首页三行中文介绍点击候选图放大、Pin / Box-Pin 后到「待改意见」点「复制 AI 返修指令」、1:1、采纳及投稿导出。灯箱悬停读数、Shift 量尺和色卡按需介绍。需要细看时用局部校样，用户要求时才发高清 PNG。
 ## 看清返修目标
 `context.panel_notes` 记录整图意见。`panel_pins` 按图名组织，每条包含 id、text、x、y。左上角为 (0, 0)，右下角为 (1, 1)，坐标按整张画布归一化。优先读取 `resolved_target`。其 target 与 SVG 的 data-target 一致，config 仅给出本节点属性，children 列出子地址。at_mm 是整图毫米坐标，笛卡尔绘图区内的 data_at 给出视图 ID 与真实数据坐标。
 用 `sciplot_panel_inspect` 传 `panel` 默认读紧凑拓扑，传 `target` 精确地址或前缀（如 `layer:main:`）读配置，`detail=full` 追加属性与 Pin。可加 `"watch":{"layer:main:A":[{"i":0}]}` 核对测点。`sciplot_panel_crop` 的 box 顺序为左、上、右、下。查看原 PDF、SVG 和轴标签。真实测点相交不构成删点理由。
@@ -86,7 +86,7 @@
 ## 增量重建与审定
 - 标准表变更后调用 `sciplot_study_rebuild` 或发送 `{"op":"rebuild"}`。current 表示本轮无需重画。pending 会生成提案。locked_conflict 或 blocked 时先处理相应的锁或文件。
 - statistics_pending 要核对 issues 的 panel、binding_id、method、upstream_bindings。外部拟合、KDE、箱线摘要和显著性桥由研究者复算。多视图按[派生结果复核](figure-authoring.md#派生结果复核)提交。有 review_with 且结果表单独复核时，先刷新上游。采纳后查 brief 的 statistics_pending，再对已核验的关联表单独提交 `refresh=[{"table":"表名","review":true}]`。采纳后查 brief 无漂移并用 study_rebuild 确认 current。
-- 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。用 `sciplot serve --status` 查看后台服务，用户要求时用 `sciplot serve --stop` 关闭。设置 SCIPLOT_NO_BROWSER=1 禁止自动打开浏览器，SCIPLOT_NO_DAEMON=1 禁用自动守护。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
+- 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 点击候选图放大。已有当前版时可并排或同尺寸卷帘对比。用 `sciplot serve --status` 查看后台服务，用户要求时用 `sciplot serve --stop` 关闭。设置 SCIPLOT_NO_BROWSER=1 禁止自动打开浏览器，SCIPLOT_NO_DAEMON=1 禁用自动守护。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
 - 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
 ## 外部计算证据
 峰值提取、积分、单位换算等交给课题外部脚本。.derivation.json 专用于有 specimens 和 summaries 的统计结果。连续曲线、单条轨迹与逐点质控明细列为普通 CSV 输出，不编造重复试样或统计旁证。为 prepared/summary.csv 同时写出 prepared/summary.derivation.json。先在 raw/ 保留原件，在 scripts/ 保存实际执行的脚本，再用 register 一并登记原件、脚本、inputs 和汇总表 outputs。脚本不由 SciPlot 运行。

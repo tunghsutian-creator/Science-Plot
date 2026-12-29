@@ -80,7 +80,7 @@ def test_guide_contract():
             "三行中文",
             "sciplot_open_workbench",
             "workbench_opened",
-            "卷帘",
+            "候选图",
             "采纳",
             "Box-Pin",
             "复制 AI 返修指令",
@@ -92,4 +92,5 @@ def test_guide_contract():
     assert all(word in text for word in ("Shift", "色卡"))
     root = (skill / "SKILL.md").read_text()
     guide = root.split("三行中文介绍工作台。")[1].split("5.")[0].strip().splitlines()
+    assert "卷帘" not in "".join(guide) and "proposal_id" in text
     assert len(guide) == 3 and all(len(line) < 50 for line in guide)

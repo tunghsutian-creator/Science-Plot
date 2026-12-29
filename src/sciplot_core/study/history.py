@@ -24,6 +24,15 @@ def summary(study):
     ]
 
 
+def resolved_candidates(study, key, successor, annotations):
+    """Retain addressed comments separately from accepted paper snapshots."""
+    path = study.path(".sciplot/history/resolved-candidates.json", ".sciplot", exists=False)
+    path.parent.mkdir(exist_ok=True)
+    rows = read(path) if path.exists() else []
+    entry = dict(proposal_id=key, successor=successor, created_at=now(), **annotations)
+    return {path: [entry, *rows[: LIMIT - 1]]}
+
+
 def snapshot(study, state, proposal, base):
     rows = records(study)
     folder = study.meta / "history"

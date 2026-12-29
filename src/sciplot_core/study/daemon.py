@@ -191,6 +191,8 @@ def ensure_running(root, proposal_id=None, panel=None, *, port=PORT):
         params = dict(paper=paper)
         if proposal_id:
             params["proposal"] = proposal_id
+        if panel:
+            params["panel"] = panel
         return dict(
             running=True,
             pid=cfg["pid"],
@@ -204,8 +206,10 @@ def ensure_running(root, proposal_id=None, panel=None, *, port=PORT):
 def wake(study, data, *, explicit=False):
     # Enrich the caller's receipt only. Never change the sealed private proposal.
     key = data.get("proposal_id")
+    panels = data.get("panels", ())
     if explicit and data.get("reviews"):
         key = data["reviews"][0]["proposal_id"]
+        panels = data["reviews"][0]["panels"]
     if key and not study.file.exists() and not (study.meta / "history/index.json").exists():
         data["first_review_guide"] = True
     if os.environ.get("SCIPLOT_NO_DAEMON") == "1" or not recent.tracked(study.root):
@@ -215,7 +219,7 @@ def wake(study, data, *, explicit=False):
         if not current or current[0]["path"] != str(study.root):
             recent.papers(study, read(study.state)["title"])
         result = ensure_running(
-            study.root, proposal_id=key, panel=next(iter(data.get("panels", ())), None)
+            study.root, proposal_id=key, panel=data.get("focus_panel") or next(iter(panels), None)
         )
         data.update(workbench_url=result["workbench_url"], workbench_opened=False)
         if (explicit or result["started"] or result["first"]) and os.environ.get(

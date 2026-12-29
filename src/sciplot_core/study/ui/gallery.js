@@ -334,10 +334,10 @@ export function revisionQueue(open,notify) {
   const list=$('#queue-list'), copy=$('#copy-revisions'), fallback=$('#queue-prompt')
   let rows=[],order=[],paper
   function draw() {
-    const markup=rows.map(({name,note,reason,pins,locked})=>{
+    const markup=rows.map(({name,note,reason,pins,locked,proposal_id,title})=>{
       const entry=(label,value)=>value?`<button data-comment="${html(name)}">
         <span class="pin-label">${t(label)}</span><span class="pin-summary">${html(value)}</span></button>`:''
-      return `<section><h3 class="row">${html(name)} ${locked?icon('lock')+t('已锁定'):''}</h3>
+      return `<section data-proposal="${html(proposal_id||'')}"><h3 class="row">${html(name)} ${proposal_id?html(title)+' · '+t('待审'):''} ${locked?icon('lock')+t('已锁定'):''}</h3>
         ${entry('整图批注',note)}${entry('驳回意见',reason)}
         ${pins.map((pin,i)=>pinEntry(name,pin,i)).join('')}</section>`
     }).join('')
@@ -352,7 +352,7 @@ export function revisionQueue(open,notify) {
     if(!entry)return
     e.stopPropagation()
     drawer.hidePopover()
-    open(entry.dataset.comment,order,{...entry.dataset,queue:true})
+    open(entry.dataset.comment,order,{...entry.dataset,queue:true,proposal_id:entry.closest('section').dataset.proposal||undefined})
   }
   copy.onclick=async()=>{
     const path=JSON.stringify(paper)
@@ -365,7 +365,11 @@ export function revisionQueue(open,notify) {
     const geometry=document.documentElement.lang==='en'?
         ' For box pins use data_box for zoom limits, view_relative_box.box for placement, and check box_mm and targets_in_box.':
         ' 框选批注请用 data_box 确定放大范围，用 view_relative_box.box 放置插图，核对 box_mm 和 targets_in_box。'
-    const prompt=base+(boxes?geometry:'')
+    const candidates=rows.some(row=>row.proposal_id)
+    const edit=document.documentElement.lang==='en'?
+      ' Group pending edits by proposal_id. Pass that ID to panel_inspect, preflight and adjust. Keep the revision pending.':
+      ' 待审图按 proposal_id 分组，查图、预检和提交 adjust 时都传该 ID，返修后仍留待审。'
+    const prompt=base+(candidates?edit:'')+(boxes?geometry:'')
     try {
       await navigator.clipboard.writeText(prompt)
       if(target!==paper)return
@@ -392,6 +396,16 @@ export function revisionQueue(open,notify) {
       if(!note&&!reason&&!pins.length)continue
       count+=Number(!!note)+Number(!!reason)+pins.length
       rows.push({name,note,reason,pins,locked:state.locked_panels.includes(name)})
+    }
+    for(const review of state.reviews){
+      const {proposal_id,title}=review, notes=ctx.proposal_annotations?.[proposal_id]
+      if(!notes)continue
+      for(const name of Object.keys(review.panels)){
+        const note=notes.panel_notes[name], pins=notes.panel_pins[name]||[]
+        if(!note&&!pins.length)continue
+        count+=Number(!!note)+pins.length
+        rows.push({name,note,pins,proposal_id,title,locked:state.locked_panels.includes(name)})
+      }
     }
     button.hidden=!count
     button.title=t('待改意见')+' ('+count+')'

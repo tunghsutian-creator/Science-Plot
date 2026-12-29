@@ -103,22 +103,35 @@ def changes(server, study):
         os.close(fd)
 
 
+def file_identity(path):
+    stat = path.lstat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 class Sidebar:
     """One read-only projection per open paper. Writes always recheck actual inputs."""
 
     def __init__(self):
-        self.snapshot = self.decoded = None
+        self.snapshot = self.decoded = self.candidate = None
         self.lock = threading.Lock()
 
     def document(self, study):
         """All callers hold the study lease and only read the returned document."""
         if not study.file.exists():
             return study.document()
-        stat = study.file.lstat()
-        key = stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        key = file_identity(study.file)
         if self.decoded is None or self.decoded[0] != key:
             self.decoded = key, study.document()
         return self.decoded[1]
+
+    def review_document(self, study, record):
+        """Reuse one verified candidate across point pages. A replacement invalidates the view."""
+        path = study.path(study.proposals / record["proposal_id"] / "candidate.sciplot", ".sciplot")
+        key = record["proposal_id"], record["generation"], file_identity(path)
+        if self.candidate is None or self.candidate[0] != key:
+            doc, _ = proposals.candidate_document(study, record)
+            self.candidate = key, doc
+        return self.candidate[1]
 
     def inputs(self, study, state, doc, gen):
         with self.lock:
@@ -378,18 +391,21 @@ class Handler(BaseHTTPRequestHandler):
         if "epoch" in query and query["epoch"] != [epoch]:
             raise project.Conflict("论文已切换，请刷新后重试。")
         (expected,) = query.get("v", [None])
+        (proposal_id,) = query.get("proposal", [None])
         if route == "/api/panel_points":
             from .panel_points import panel_points
 
             (panel,) = query["panel"]
             (offset,) = query.get("offset", ["0"])
-            return self.send(200, encode_json_line(panel_points(w, panel, expected, int(offset))))
+            return self.send(
+                200, encode_json_line(panel_points(w, panel, expected, int(offset), proposal_id))
+            )
         if route == "/api/derivation":
             from .derivation import cards
 
             (panel,) = query["panel"]
             (target,) = query["target"]
-            return self.send(200, encode_json_line(cards(w, panel, target, expected)))
+            return self.send(200, encode_json_line(cards(w, panel, target, expected, proposal_id)))
         if route == "/api/statistical-summary.md":
             from .statistical_report import summary
 
@@ -434,6 +450,11 @@ class Handler(BaseHTTPRequestHandler):
                 raw = proposals.artifact(w, proposals.load(w, key), item[:-4], side)
                 return self.send(200, raw, "image/png")
             case ["api", "svg", item] if item.endswith(".svg"):
+                if proposal_id is not None:
+                    with w.locked(readonly=True):
+                        record = proposals.pending(w, proposal_id, item[:-4], expected)
+                        raw = proposals.candidate_svg(w, record, item[:-4])
+                    return self.send(200, raw, "image/svg+xml")
                 raw = previews.svg(
                     w, self.server.renderer, item[:-4], expected, viewer="viewer" in query
                 )
@@ -470,6 +491,10 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(epoch, str):
             raise project.Conflict("论文已切换，请刷新后重试。")
         if parts == ["api", "switch"]:
+            if data.get("registered") and not any(
+                p["path"] == data["path"] for p in recent.papers()
+            ):
+                raise ValueError("Select a registered study.")
             result = dict(study_epoch=self.server.switch(data["path"], epoch)[0])
         else:
             result = self.mutate(self.server.bound(epoch), parts, data)

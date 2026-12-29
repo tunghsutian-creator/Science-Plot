@@ -109,7 +109,19 @@ def bounded(result, op, cursor, *, paper):
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
         if op == "propose":
             summary.update(workbench_fields(data))
-            summary.update({k: data[k] for k in ("preview", "preview_error") if k in data})
+            summary.update(
+                {
+                    k: data[k]
+                    for k in (
+                        "preview",
+                        "preview_error",
+                        "supersedes",
+                        "focus_panel",
+                        "resolved_annotations",
+                    )
+                    if k in data
+                }
+            )
 
         # Keep the requested proof when abbreviating a long receipt. Count it on the wire.
         def receipt():

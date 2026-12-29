@@ -4,8 +4,8 @@ import { calibrate } from './print.js'
 import { menu, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
-import { review, setComparison } from './comparison.js'
-import { lightbox } from './viewer.js'
+import { review, setComparison, inspectCandidates } from './comparison.js'
+import { lightbox, reviewView } from './viewer.js'
 import { $, url, icon, installGlass, quickGuide } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
@@ -20,7 +20,7 @@ let historical, state, timer, busy = false, refreshing = false, pending = false,
 const operations = new Set()
 let navigation=0
 let redrawGallery=false, settling=0
-let tab = 'figures', mode = 'curtain', reviewId, current, opener
+let tab = 'figures', mode = 'curtain', reviewId, current, opener, viewingProposal, located
 let collapsed = false, visible = [], slides = []
 const feedback = new Map()
 const locked = name => state.locked_panels.includes(name)
@@ -92,17 +92,69 @@ function notify(message,target,figure) {
   box.onpointerenter=box.onpointerleave=box.onfocusin=box.onfocusout=schedule
   schedule()
 }
-async function api(path, data) {
+async function api(path, data, epoch=state?.study_epoch) {
   const res = await fetch('/api/' + path, data === undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data,study_epoch:state.study_epoch})
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data,study_epoch:epoch})
   })
   const body = await res.json()
   if (!res.ok) throw failure(body)
   return body
 }
+const paperPath=data=>data.project_file.slice(0,-'/Paper.sciplot'.length)
+function address(){
+  const params=new URLSearchParams(location.search)
+  params.set('paper',paperPath(state))
+  params.delete('proposal')
+  params.delete('panel')
+  if(tab==='reviews'&&reviewId)params.set('proposal',reviewId)
+  if(located)params.set('panel',located)
+  history.replaceState(null,'',location.pathname+'?'+params+location.hash)
+}
+function locate(focus){
+  const name=focus?.panel
+  const accepted=group(name)
+  let review=state.reviews.find(p=>p.proposal_id===focus?.proposal_id)
+  if(!review&&name&&!accepted)review=state.reviews.find(p=>p.panels[name]?.after_size)
+  if(!review&&!state.figure_count)review=state.reviews.find(p=>!p.stale)??state.reviews[0]
+  reviewId=review?.proposal_id
+  tab=review?'reviews':'figures'
+  located=(review?Object.hasOwn(review.panels,name):accepted)?name:undefined
+  address()
+}
+function focusTarget(scroll=true){
+  if(!located)return
+  main.querySelector('[data-located]')?.removeAttribute('data-located')
+  const attr=tab==='reviews'?'data-review-panel':'data-panel'
+  const target=main.querySelector('['+attr+'="'+CSS.escape(located)+'"]')
+  if(!target)return
+  target.dataset.located=''
+  if(!scroll)return
+  const item=target.querySelector('[data-candidate]')||target
+  if(item.tabIndex<0)item.tabIndex=-1
+  item.focus({preventScroll:true})
+  item.scrollIntoView({block:'center',behavior:'instant'})
+}
 async function refresh() {
   const ticket = ++sequence
-  const next = await api('state')
+  let next = await api('state')
+  let requested
+  if(!state){
+    const params=new URLSearchParams(window.location.search)
+    const path=params.get('paper')
+    let matches=!path||path===paperPath(next)
+    if(!matches){
+      const {recent}=await api('recent')
+      if(recent.some(r=>r.path===path)){
+        await api('switch',{path,registered:true},next.study_epoch)
+        next=await api('state')
+        matches=paperPath(next)===path
+      }
+      if(!matches)notify(t('请先在本机打开该课题'))
+    }
+    if(matches&&(params.has('proposal')||params.has('panel'))){
+      requested={proposal_id:params.get('proposal'),panel:params.get('panel')}
+    }
+  }
   if (ticket !== sequence || JSON.stringify(state) === JSON.stringify(next)) return
   if (composing && !busy) {
     pending = true
@@ -117,7 +169,7 @@ async function refresh() {
     $('#folder').value=''
     tab='figures'
     mode='curtain'
-    historical=reviewId=current=opener=rebuildIssue=null
+    historical=reviewId=current=opener=rebuildIssue=viewingProposal=located=null
     collapsed=redrawGallery=false
     finder.reset()
     feedback.clear()
@@ -126,36 +178,33 @@ async function refresh() {
   }
   if (historical && (next.generation!==historical.info.generation ||
       !next.history.some(i=>i.id===historical.id))) historical = null
-  if(tab==='reviews' && reviewId && !next.reviews.some(r=>r.proposal_id===reviewId)){
+  const activated=state?.study_epoch!==next.study_epoch
+  let focus=requested??(activated?next.focus:null)
+  const waiting=tab==='figures'&&!next.figure_count&&next.reviews.length>0
+  let relocate=activated||(waiting&&state?.reviews.length!==next.reviews.length)
+  if(!activated&&tab==='reviews' && reviewId && !next.reviews.some(r=>r.proposal_id===reviewId)){
+    const successor=next.reviews.find(r=>r.supersedes===reviewId)
+    if(successor)focus={proposal_id:successor.proposal_id,panel:successor.focus_panel||located}
+    relocate=true
     feedback.delete(reviewId)
     reviewId=null
     tab='figures'
     navigation++
   }
   if(!state)$('#more').disabled=false
-  const focus = state?.study_epoch !== next.study_epoch && next.focus
-  if(focus?.proposal_id && next.reviews.some(p=>p.proposal_id===focus.proposal_id)){
-    tab='reviews'
-    reviewId=focus.proposal_id
-  }
   state = next
-  render()
-  if(focus){
-    const params=new URLSearchParams({paper:next.project_file.slice(0,-'/Paper.sciplot'.length)})
-    if(focus.proposal_id)params.set('proposal',focus.proposal_id)
-    history.replaceState(null,'','/?'+params)
-    if(focus.panel){
-      const target=focus.proposal_id?'data-review-panel':'data-panel'
-      main.querySelector('['+target+'="'+CSS.escape(focus.panel)+'"]')?.scrollIntoView({block:'nearest'})
-    }
-  }
+  if(relocate)locate(focus)
+  render(undefined,relocate)
 }
 function selectTab(next) {
   navigation++
+  located=null
+  reviewId=next==='reviews'?active()?.proposal_id:null
   historical = null
   finder.hide()
   $('#options').hidePopover()
   tab = next
+  address()
   render()
   window.scrollTo(0,0)
 }
@@ -199,7 +248,7 @@ $('#upstream').onclick=e=>{
     }
   })
 }
-function render(focus = document.activeElement.dataset) {
+function render(focus = document.activeElement.dataset,relocate=false) {
   const field = document.activeElement
   const previous = visible
   const editing = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
@@ -239,10 +288,11 @@ function render(focus = document.activeElement.dataset) {
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
   if (viewer.open) {
-    slides = slides.filter(group)
+    if(!viewingProposal)slides = slides.filter(group)
     inspect()
   }
   if (tab==='figures' && !viewer.open) restoreFocus(focus,previous)
+  if(!viewer.open)focusTarget(relocate)
   const next = editing && !viewer.open && document.getElementById(field.id)
   if (next && next!==field && next.selectionStart !== null) {
     next.focus({preventScroll:true})
@@ -282,26 +332,32 @@ function figures() {
 }
 
 const present=lightbox({
-  async points({panel,base_generation,points_offset}){
+  async points({panel,base_generation,points_offset,proposal_id}){
     const params=new URLSearchParams({panel,v:base_generation,epoch:state.study_epoch,offset:points_offset})
+    if(proposal_id)params.set('proposal',proposal_id)
     const res=await fetch('/api/panel_points?'+params)
     if(!res.ok)throw Error((await res.json()).message)
     return res.json()
   },
-  async provenance({panel,target,base_generation}){
+  async provenance({panel,target,base_generation,proposal_id}){
     const params=new URLSearchParams({panel,target,v:base_generation,epoch:state.study_epoch})
+    if(proposal_id)params.set('proposal',proposal_id)
     const res=await fetch('/api/derivation?'+params)
     const data=await res.json()
     if(!res.ok)throw Error(data.message)
     return data
   },
   jump:name=>{
+    if(viewingProposal&&slides.includes(name))return openPanel(name)
+    viewingProposal=null
     slides=state.grid.flatMap(g=>g.panels.map(p=>p.name))
     openPanel(name)
   },
-  files:true, write:context, report:notify, closed:closePanel, preview, canReturn:()=>!redrawGallery,
-  image:async name=>{
-    const query='?epoch='+state.study_epoch+'&v='+state.generation
+  files:true, write:context, report:notify, closed:closePanel,
+  preview:(name,id)=>id?'/api/proposal/'+id+'/after/'+url(name)+'.png':preview(name),
+  canReturn:()=>!redrawGallery,
+  image:async (name,id,generation)=>{
+    const query='?epoch='+state.study_epoch+'&v='+generation+(id?'&proposal='+id:'')
     const res=await fetch('/api/svg/'+url(name)+'.svg'+query+'&viewer=1')
     if(!res.ok)throw Error((await res.json()).message)
     if(res.status===204)return {pdf:region=>'/api/pdf/'+url(name)+'.pdf'+query+'&viewport='+region.join(',')}
@@ -310,12 +366,29 @@ const present=lightbox({
   step:delta=>openPanel(slides[slides.indexOf(current)+delta])
 })
 installGlass()
+inspectCandidates(main,name=>openPanel(name,[],{proposal_id:active().proposal_id}))
 function inspect(destination) {
-  if(!group(current))return viewer.close()
-  present.show(state,current,slides,destination)
+  const view=reviewView(state,viewingProposal)
+  if(!view?.grid.some(g=>g.panels.some(p=>p.name===current)))return viewer.close()
+  present.show(view,current,slides,destination)
 }
 function openPanel(name,order=visible,destination) {
-  if(!name||!group(name))return
+  if(!name)return
+  if(!viewer.open)viewingProposal=destination?.proposal_id
+  if(viewingProposal){
+    const view=reviewView(state,viewingProposal)
+    if(!view)return
+    slides=view.grid[0].panels.map(p=>p.name)
+    if(!slides.includes(name))return
+    if(!viewer.open)opener=destination
+    if(tab==='reviews'&&reviewId===viewingProposal){
+      located=name
+      address()
+    }
+    current=name
+    return inspect(destination)
+  }
+  if(!group(name))return
   if(!viewer.open){
     slides=order.slice()
     opener=destination||{panel:name}
@@ -332,7 +405,8 @@ function closePanel(){
     main.querySelector('.slot[aria-pressed=true]')?.focus({preventScroll:true})
   }
   if(opener?.queue)$('#revision-queue').focus({preventScroll:true})
-  current=opener=null
+  else if(tab==='reviews'&&located)focusTarget()
+  current=opener=viewingProposal=null
 }
 document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
@@ -373,7 +447,7 @@ function context(data, done) {
       pending = true
     }
     done?.()
-    if(state.generation!==data.base_generation)return
+    if(reviewView(state,data.proposal_id)?.generation!==data.base_generation)return
     state.context = result.context
     state.locked_panels = result.locked_panels
     if (done || 'lock' in data || 'unlock' in data) render()
@@ -619,6 +693,8 @@ document.addEventListener('click',e => {
       feedback.delete(key)
       if(page===navigation){
         tab=composed&&action==='accept'?'compose':'figures'
+        reviewId=located=null
+        address()
         window.scrollTo(0,0)
       }
     },key)

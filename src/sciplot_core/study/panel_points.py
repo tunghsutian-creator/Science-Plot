@@ -1,4 +1,4 @@
-"""Read-only, generation-bound pages of physical targets on an accepted figure."""
+"""Read-only, generation-bound pages of physical targets on a reviewed figure."""
 
 from sciplot_core.current import figure
 from sciplot_core.foundation.strict_json import encode_json_line
@@ -320,9 +320,13 @@ def snapshot(fig, offset=0):
     raise ValueError("Point label too long.")
 
 
-def panel_points(study, name, expected=None, offset=0):
+def panel_points(study, name, expected=None, offset=0, proposal_id=None):
     with study.locked(readonly=True):
-        doc, generation = study.view_document(expected)
+        if proposal_id is None:
+            doc, generation = study.view_document(expected)
+        else:
+            doc, record = study.review_document(proposal_id, name, expected)
+            generation = record["generation"]
         fig = panels(doc).get(name)
         if not fig:
             raise ValueError("Unknown panel.")

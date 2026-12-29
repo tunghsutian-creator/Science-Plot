@@ -48,10 +48,12 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         doc, gen = study.view_document()
         study.selection(ctx, gen)
         if queue:
-            rows = revisions.queue(state, ctx, previews.panels(doc))
+            rows = revisions.queue(state, ctx, previews.panels(doc), study=study)
             return dict(
                 generation=gen, revision_queue=rows, revision_queue_summary=revisions.summary(rows)
             )
+        if focus:
+            queue_summary = revisions.summary(revisions.queue(state, ctx, study=study))
         pending = proposals.listing(study, pending=True)
         if sidebar:
             recent = history.summary(study)
@@ -97,7 +99,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     if state.get("import_batches"):
         result["import_batches"] = state["import_batches"]
     if focus:
-        result["revision_queue_summary"] = revisions.summary(revisions.queue(state, ctx))
+        result["revision_queue_summary"] = queue_summary
         result["context"] = {
             k: ctx[k] for k in ("selected_panel", "selected_proposal", "panel_notes", "panel_pins")
         }
@@ -319,7 +321,13 @@ def operate(study, request, renderer=None, *, interactive=False):
     if op == "derivation":
         from .derivation import cards
 
-        return cards(study, request["panel"], request["target"], request.get("base_generation"))
+        return cards(
+            study,
+            request["panel"],
+            request["target"],
+            request.get("base_generation"),
+            request.get("proposal_id"),
+        )
     if op == "panel_recipe":
         from . import recipes
 
@@ -407,8 +415,15 @@ def operate(study, request, renderer=None, *, interactive=False):
 
         return deliver(study, request)
     if op == "inspect":
-        _, ctx, doc, gen = study.snapshot()
         name = request["panel"]
+        if "proposal_id" in request:
+            key = request["proposal_id"]
+            with study.locked(readonly=True):
+                doc, record = study.review_document(key, name)
+                gen = record["generation"]
+                ctx = read(study.context).get("proposal_annotations", {}).get(key, {})
+        else:
+            _, ctx, doc, gen = study.snapshot()
         return inspect_panel(
             previews.panels(doc)[name], gen, ctx.get("panel_pins", {}).get(name, []), request
         )

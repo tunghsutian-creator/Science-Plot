@@ -273,7 +273,7 @@ function viewerMotion(dialog,closed,canReturn) {
   return {open,enter,changed,leave,detach,beforeRedraw,closing:()=>!!visit?.closing}
 }
 
-// Only accepted evidence for the currently visible SVG may populate this card.
+// Only evidence for the currently visible SVG may populate this card.
 function evidencePanel(provenance,jump,report){
   const card=$('#evidence'), photo=$('#photo')
   let ticket=0, panel, start
@@ -339,7 +339,7 @@ function evidencePanel(provenance,jump,report){
     const target=hit.target,id=ticket
     if(!/^(layer|decoration):/.test(target))return
     try{
-      let {cards}=await provenance({panel:panel.name,target,base_generation:panel.generation})
+      let {cards}=await provenance({panel:panel.name,target,base_generation:panel.generation,proposal_id:panel.proposal_id})
       if(id!==ticket||!cards.length)return
       if(hit.data_at&&target.startsWith('layer:')&&cards.length>1){
         const distance=c=>Math.abs(c.x-hit.data_at.x)
@@ -363,15 +363,29 @@ function evidencePanel(provenance,jump,report){
   }}
 }
 
+// Project only reviewed candidate panels into the existing lightbox. Never expose
+// an accepted file link, lock, marker or note for a different drawing of that name.
+export function reviewView(state,id){
+  if(!id)return state
+  const review=state.reviews.find(r=>r.proposal_id===id)
+  if(!review)return
+  const panels=Object.entries(review.panels).filter(([,info])=>info.after_size).map(([name,info])=>{
+    const [width_mm,height_mm]=info.after_size.split('x').map(Number)
+    return {name,width_mm,height_mm,has_derivation:info.has_derivation??true,proposal_id:id}
+  })
+  return {...state,proposal_id:id,generation:review.generation,grid:[{panels}],
+    context:state.context.proposal_annotations?.[id]||{panel_notes:{},panel_pins:{}}}
+}
+
 export function lightbox({points,provenance,jump,write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
   const lock=$('#finalize'), note=$('#note'), clear=$('#clear-note'), loading=$('#image-loading')
-  let generation
+  let generation, proposal_id
   const save=(data,done)=>{
     motion.changed()
-    return write({...data,base_generation:generation},done)
+    return write({...data,base_generation:generation,proposal_id},done)
   }
   let name, revision, feedback, draftKey, savedNote
   const probe=dataProbe(points)
@@ -419,7 +433,7 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
     if(!drafts.has(draftKey)||!conflict.hidden)return
     const key=draftKey, draft=drafts.get(key), text=draft.text
     // Freeze the edit now, but read its acknowledged predecessor when the queue sends it.
-    write({selected_panel:name,base_generation:generation,note:text.trim(),get base_note(){return draft.base}},()=>{
+    write({selected_panel:name,base_generation:generation,proposal_id,note:text.trim(),get base_note(){return draft.base}},()=>{
       draft.base=text.trim()
       if(drafts.get(key)!==draft||draft.text!==text)return
       drafts.delete(key)
@@ -458,7 +472,7 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
       $('#point').focus({preventScroll:true})
       $('#point').click()
     }
-    if(key==='l'&&!e.repeat)lock.click()
+    if(key==='l'&&!e.repeat&&!lock.hidden)lock.click()
     if(e.target.id==='zoom')return
     if(key==='n'){e.preventDefault();note.focus()}
     if(key==='arrowleft'||key==='arrowright'){
@@ -469,7 +483,7 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
   async function fetchPreview(id,panel){
     try{
       const img=new Image()
-      img.src=await preview(panel)
+      img.src=await preview(panel,proposal_id)
       await img.decode()
       if(id===revision&&dialog.open&&!motion.closing()&&!$('#photo').firstChild&&canvas.preview(img))
         loading.hidden=true
@@ -478,7 +492,7 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
   async function load(id,settled,state) {
     const failed=err=>{if(id===revision)report(t('无法加载矢量图')+' · '+err.message)}
     try{
-      const raw=await image(name)
+      const raw=await image(name,proposal_id,generation)
       await settled
       if(id!==revision||!dialog.open||motion.closing()||raw==null)return
       if(raw.pdf){
@@ -486,17 +500,18 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
         canvas.pdf(raw.pdf,panel,id.pin,failed)
       }else{
         canvas.show(raw,name,id.pin)
-        if(files)$('#get-svg').hidden=false
+        if(files&&!state.proposal_id)$('#get-svg').hidden=false
       }
     }catch(err){failed(err)}
     finally{if(id===revision)loading.hidden=true}
   }
   function show(state,panel,slides,destination) {
     if(motion.closing())return
-    const key=JSON.stringify([state.project_file,panel,state.generation])
+    const key=JSON.stringify([state.project_file,panel,state.generation,state.proposal_id])
     if(key!==draftKey){note.blur();pins.dismiss()}
     name=panel
     generation=state.generation
+    proposal_id=state.proposal_id
     draftKey=key
     const index=slides.indexOf(name), locked=state.locked_panels.includes(name)
     const opening=!dialog.open
@@ -508,10 +523,15 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
     $('#previous').disabled=index===0
     $('#following').disabled=index===slides.length-1
     $('#panel-title').textContent=name
+    lock.hidden=!!proposal_id
     lock.setAttribute('aria-checked',locked)
     lock.title=locked?t('解除定稿'):t('锁定定稿')
     lock.innerHTML=icon(locked?'lock':'unlock')
     if(files){
+      for(const el of dialog.querySelectorAll('.viewer-bar .divider,#open-pdf,.link-menu'))el.hidden=!!proposal_id
+      if(proposal_id)$('#get-svg').hidden=true
+    }
+    if(files&&!proposal_id){
       const links=dialog.querySelector('.link-menu')
       if(links.dataset.linkPanel!==name)links.open=false
       links.dataset.linkPanel=name
@@ -525,14 +545,14 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
       // A second visit to the same panel must not reuse an earlier request.
       revision={key,pin:destination?.pin}
       canvas.clear()
-      probe.load(name,generation)
+      probe.load(name,generation,proposal_id)
       clearTimeout(feedback)
       $('#annotation > svg').outerHTML=icon('note')
       // The gallery can still represent the previous generation during a refresh.
       const panelKey=CSS.escape(name)
-      const thumb=destination?.thumbnail||document.querySelector(
+      const thumb=destination?.thumbnail||!proposal_id&&document.querySelector(
         '.tile[data-panel="'+panelKey+'"] img,.composer .board img[data-art="'+panelKey+'"]')
-      const current=thumb?.closest('[data-generation]')?.dataset.generation===String(generation)
+      const current=thumb&&thumb.closest('[data-generation]')?.dataset.generation===String(generation)
       const bitmap=current&&canvas.preview(thumb)
       loading.hidden=!!bitmap
       if(!bitmap)fetchPreview(revision,name)
@@ -552,7 +572,7 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
   }
   return {show,beforeRedraw:motion.beforeRedraw,
     pending(state){
-      return state.grid.flatMap(g=>g.panels).filter(p=>drafts.has(JSON.stringify([state.project_file,p.name,state.generation]))).map(p=>p.name)
+      return state.grid.flatMap(g=>g.panels).filter(p=>drafts.has(JSON.stringify([state.project_file,p.name,state.generation,state.proposal_id]))).map(p=>p.name)
     },
     detach(){
       motion.detach()

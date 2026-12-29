@@ -492,8 +492,16 @@ def drift(study, state, doc, links, scanned):
     return list({project.digest(row): row for row in issues}.values())
 
 
-def cards(study, panel, target, expected=None):
-    state, _, doc, generation = study.snapshot(readonly=True)
+def cards(study, panel, target, expected=None, proposal_id=None):
+    if proposal_id is None:
+        state, _, doc, generation = study.snapshot(readonly=True)
+    else:
+        from .state import read
+
+        with study.locked(readonly=True):
+            doc, record = study.review_document(proposal_id, panel, expected)
+            generation = record["generation"]
+            state = dict(read(study.state), tables=record["tables"], grid=record["grid"])
     if expected not in (None, generation):
         raise project.Conflict("Reopen the current panel.")
     by_id = {f["plot_id"]: f["name"] for f in doc["figures"]}
