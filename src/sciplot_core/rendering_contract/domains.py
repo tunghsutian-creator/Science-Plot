@@ -100,6 +100,15 @@ def validator():
 # Only saved definitions can reserve them. Never reinterpret an old local
 # quantity as a new physical channel in a built-in rule.
 _NEW_QUANTITIES = {
+    "area_density",
+    "absolute_mass",
+    "density",
+    "specific_volume",
+    "specific_heat",
+    "tensile_modulus",
+    "tensile_toughness",
+    "line_length",
+    "equivalent_diameter",
     "force",
     "displacement",
     "creep_compliance",
@@ -113,6 +122,12 @@ _NEW_QUANTITIES = {
     "mass_loss_rate",
 }
 _NEW_ALIASES = {
+    "specific_heat_capacity",
+    "heat_capacity",
+    "cp",
+    "c_p",
+    "break_strain",
+    "strain_at_break",
     "load",
     "normalized_relaxation_modulus",
     "relative_modulus",

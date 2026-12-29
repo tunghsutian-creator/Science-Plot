@@ -125,7 +125,9 @@ def _replicates(key, raw, options, contract, cache):
         ):
             raise ValueError("External box differs from the bound specimens.")
     bound = {k: v for k, v in reps.items() if k in ("source", "sheet", "sha256")}
-    bound.update(x=reps["sample_id"], y=reps["value"], y_unit=unit, boxes=boxes)
+    bound.update(
+        x=reps["sample_id"], y=reps["value"], y_quantity=raw["quantity"], y_unit=unit, boxes=boxes
+    )
     opts = dict(options, marks="box", bindings=[key])
     opts.setdefault("y_label", raw["quantity"] + unit_suffix(unit))
     result = categories.component(opts, {key: bound}, contract, cache)
@@ -220,7 +222,13 @@ def component(options, bindings, profiles, contract, cache):
     if density:
         name = density[0]
         ds, src = _density(
-            name, bindings[name], samples, key, raw["quantity"], canonical_unit(raw["unit"]), cache
+            name,
+            bindings[name],
+            samples,
+            key,
+            result["sources"][0]["y_quantity"],
+            result["spec"]["scales"][1]["unit"],
+            cache,
         )
         result["datasets"][name] = ds
         result["sources"].append(src)
@@ -287,6 +295,12 @@ def rebind_density(fig, key, raw, cache):
         s["sample_id"] for s in sources if s["statistic_role"] == "replicates"
     ]
     ds, src = _density(
-        key, raw, samples, upstream, observed["quantity"], canonical_unit(observed["unit"]), cache
+        key,
+        raw,
+        samples,
+        upstream,
+        sources[0]["y_quantity"],
+        canonical_unit(observed["unit"]),
+        cache,
     )
     return dict(datasets={key: ds}, sources=[src])

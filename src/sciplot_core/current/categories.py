@@ -5,7 +5,7 @@ from math import isfinite
 
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.quantities import header, unit_suffix
-from .contracts import measurement_unit
+from .contracts import measurement_unit, resolve_axis, rule_for
 from .panel import set_presentation
 from .prepare import only_keys, _metadata
 from .tables import snapshot, index_for, number
@@ -175,9 +175,21 @@ def _series(raw, key, kind, cache):
     for role, j in ids.items():
         if role.startswith("y"):
             title, u = header(table.headers[j])
-            units[role] = measurement_unit(
-                "categorical", title, raw.get("y_unit"), [u, table.rows[ur][j] if ur else None]
-            )
+            cell = table.rows[ur][j] if ur else None
+            observed = [u, cell if str(cell or "").strip() else None]
+            if role == "y":
+                axis = resolve_axis(
+                    "categorical",
+                    rule_for("categorical")[1],
+                    "y",
+                    title,
+                    raw.get("y_unit"),
+                    observed,
+                    raw,
+                )
+                units[role] = axis["unit"]
+            else:
+                units[role] = measurement_unit("categorical", title, units["y"], observed)
     if len(set(units.values())) != 1:
         raise ValueError("Both endpoints and errors require matching units.")
     groups = {}
@@ -216,7 +228,7 @@ def _series(raw, key, kind, cache):
             a >= b for a, b in zip(values["y"]["values"], values["y_end"]["values"], strict=True)
         ):
             raise ValueError("span_bar requires low < high for each category.")
-        yield rid, label, rows, values, ids, table
+        yield rid, label, rows, values, ids, table, axis, ur
 
 
 def component(options, bindings, contract, cache):
@@ -276,7 +288,7 @@ def component(options, bindings, contract, cache):
     unit = series[0][1][3]["y"]["unit"]
     title = options.get("y_label") or (
         (
-            header(series[0][1][3]["y"]["label"])[0]
+            header(series[0][1][6]["label"])[0]
             if not grouped or "condition" in series[0][0]
             else "Response"
         )
@@ -285,8 +297,10 @@ def component(options, bindings, contract, cache):
     if kind in PAIRS:
         title = options.get("y_label", "Response" + unit_suffix(unit))
     quantity = header(title)[0]
+    if kind not in PAIRS and (not grouped or "condition" in series[0][0]):
+        quantity = series[0][1][6]["quantity"]
     data, sources, layers = {}, [], []
-    for i, (raw, (key, label, rows, values, ids, table)) in enumerate(series):
+    for i, (raw, (key, label, rows, values, ids, table, _axis, ur)) in enumerate(series):
         observed = [c for _, c in rows]
         if (
             set(observed) != set(cats)
@@ -316,6 +330,10 @@ def component(options, bindings, contract, cache):
         )
         for field in ("sample_id", "statistic_role", "statistic_id"):
             del src[field]
+        if ur:
+            ds["provenance"]["sources"][0]["table_selection"]["unit_row"] = ur
+            if not str(table.rows[ur][ids["y"]] or "").strip():
+                src["missing_unit_cells"] = ["y"]
         src.update(categories=cats)
         if grouped:
             src["condition"] = label

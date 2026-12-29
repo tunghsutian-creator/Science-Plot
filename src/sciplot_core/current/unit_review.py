@@ -1,17 +1,17 @@
 """Collect unknown units by physical input and column, independently of draft rendering."""
 
 import re
-from sciplot_core.rendering_contract.quantities import allowed_units, catalog, header, placeholder
+from sciplot_core.rendering_contract.quantities import catalog, header, placeholder
 
 
-def issue(label, unit, quantity, declared=None, *, metadata=False):
+def issue(label, unit, quantity, *, metadata=False):
     title, inline = header(label)
     if placeholder(unit):
         return "unreported"
-    if (metadata and unit) or any(
-        v is not None and str(v).strip() and not placeholder(v) for v in (inline, declared)
-    ):
+    if metadata or inline is not None and inline.strip() and not placeholder(inline):
         return None
+    if unit:
+        return "inferred_default"
     if placeholder(inline) or placeholder(title):
         return "unreported"
     definition = catalog()["definitions"].get(quantity, {})
@@ -27,16 +27,6 @@ def issue(label, unit, quantity, declared=None, *, metadata=False):
         "序号",
         "循环次数",
     }:
-        return None
-    # Exact controlled IDs with a single physical unit constitute schema evidence.
-    # In particular, do not assume that an unlabelled fraction is a percentage.
-    if (
-        definition
-        and title == quantity
-        and definition["dimension"] not in {"percent", "arbitrary"}
-        and len(allowed_units(quantity)) == 1
-        and unit == definition["unit"]
-    ):
         return None
     return (
         "ambiguous"
@@ -67,24 +57,18 @@ def pending(figures):
                 or link.get("table")
                 or src["file"]
             )
-            for d in ("x", "y", "z"):
-                fields = trace["column_indices"]
-                role = d
-                if src.get("statistic_role") and d == "y":
-                    role = "mean" if src["statistic_role"] == "summary" else "value"
+            fields = trace["column_indices"]
+            headers = src.get("statistic_headers", {})
+            roles = [(d, d) for d in ("x", "y", "z")]
+            if headers:
+                dim = "x" if src["statistic_role"].startswith("x_") else "y"
+                roles = [(dim, role) for role in headers]
+            for d, role in roles:
                 if d not in ds["columns"] or role not in fields or rule.get(d) == "category":
                     continue
                 col = ds["columns"][d]
                 idx = fields[role]
-                declared = inp.get(d + "_unit", link.get("units", {}).get(d + "_unit"))
-                if d == "y" and src.get("series_role") in (
-                    "fit",
-                    "fit_component",
-                    "baseline",
-                    "masked",
-                    "flagged",
-                ):
-                    declared = declared or col["unit"]
+                label = headers.get(role, col["label"])
                 q = (
                     src.get("y_quantity")
                     if d == "y"
@@ -95,21 +79,22 @@ def pending(figures):
 
                     q = quantity(meta.get("rule_id", fig["rule_id"]), header(col["label"])[0])
                 reason = issue(
-                    col["label"],
+                    label,
                     col["unit"],
                     q,
-                    declared,
-                    metadata=select.get("unit_row") is not None,
+                    metadata=select.get("unit_row") is not None
+                    and d not in src.get("missing_unit_cells", []),
                 )
                 if not reason:
                     continue
                 row = groups.setdefault(
-                    (table, select["sheet"], idx, trace["sha256"]),
+                    (table, select["sheet"], idx, trace["sha256"], col["unit"]),
                     dict(
                         table=table,
                         sheet=select["sheet"],
                         column=idx,
-                        header=col["label"],
+                        header=label,
+                        **({"matched_unit": col["unit"]} if reason == "inferred_default" else {}),
                         reason=reason,
                         panels=[],
                     ),

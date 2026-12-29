@@ -438,8 +438,9 @@ def compile_summary(figures, mapping):
     pending = [f"- {a.title} — {msg}" for a in rows for msg in dict.fromkeys(a.pending)]
     for issue in unit_issues(figures[n] for n in ordered):
         panels = ", ".join(mapping[n] for n in issue["panels"])
+        matched = " " + clean(issue["matched_unit"]) if "matched_unit" in issue else ""
         pending.append(
-            f"- {panels} — Confirm unit for {clean(issue['header'])} (column {issue['column'] + 1}) before submission."
+            f"- {panels} — Confirm unit{matched} for {clean(issue['header'])} ({clean(issue['table'])}, column {issue['column'] + 1}) before submission."
         )
     lines.extend(
         pending or ["No additional panel-specific flags. Author review is still required."]

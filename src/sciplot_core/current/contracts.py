@@ -12,6 +12,7 @@ from sciplot_core.rendering_contract.quantities import (
     canonical_unit,
     catalog,
     normalize_label,
+    placeholder,
     header,
     unit_suffix,
 )
@@ -92,8 +93,28 @@ def quantity(name, selector, unit=None):
         key = aliases[canonical]
     else:
         key = aliases.get(key, canonical)
+    if (
+        key == "mass"
+        and unit
+        and canonical_unit(unit) in config["dimensions"]["mass"]["units"]
+        and "custom" in (rule.get("x"), rule.get("y"))
+    ):
+        # TGA uses relative mass (%). A gravimetric reading has its own dimension.
+        return "absolute_mass"
     if key in config["axes"]:
         return key
+    if name in ("categorical", "ordinary_xy"):
+        # Local labels and aliases are scoped to the active catalogue.
+        local = {
+            q
+            for pack in config.get("custom", {}).values()
+            for q in pack["quantities"]
+            if _display_title(q, title)
+        }
+        if len(local) > 1:
+            raise ValueError(f"Ambiguous quantity {title!r}. Supply a quantity ID.")
+        if local:
+            return local.pop()
     if "," in title:
         parts = {quantity(name, part, unit) for part in title.split(",")}
         if len(parts) == 1 and parts <= config["axes"].keys():
@@ -125,7 +146,7 @@ def needs_quantity(rule, role):
     )
 
 
-def measurement_unit(name, column, declared, observed, default=None):
+def measurement_unit(name, column, declared, observed, default=None, *, key=None, replay=False):
     """Do not attach a unit to an unresolved slash heading by inheritance."""
     facts = [canonical_unit(v) for v in [*observed, declared] if v is not None]
     if default is not None:
@@ -140,12 +161,17 @@ def measurement_unit(name, column, declared, observed, default=None):
             raise ValueError(
                 f"Ambiguous unit in {column!r}. For a function, append [unit] to its heading."
             )
+    if not replay:
+        accepted = allowed_units(key) if key else catalog()["units"]
         for unit in facts:
-            if unit not in catalog()["units"]:
+            if placeholder(unit) or unit not in catalog()["units"]:
                 raise ValueError(
-                    f"Unrecognized unit {unit!r} in {column!r}. "
-                    "Check the heading and declare a supported unit explicitly."
+                    f"Unrecognized unit {unit!r} in {column!r}. Supported units: {list(accepted)}."
                 )
+        if key and not facts and catalog()["definitions"][key].get("require_unit"):
+            raise ValueError(
+                f"Declare a unit for {column!r} from {accepted}. Confirm the source scale first."
+            )
     if len(set(facts)) > 1:
         error = ValueError(
             f"Conflicting units for {column}: {facts}. Supply consistently processed data."
@@ -173,7 +199,7 @@ def measurement_unit(name, column, declared, observed, default=None):
 
 def _check_saved_heading(rule, label, unit):
     title, given = header(label)
-    measurement_unit(rule, title, unit, [given])
+    measurement_unit(rule, title, unit, [given], replay=True)
 
 
 @domains.scoped("fig")
@@ -194,18 +220,15 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     evidence = next((u for u in observed if u is not None), declared)
     observed_key = quantity(name, column, evidence)
     chosen = quantity(name, explicit, evidence) if explicit is not None else observed_key
-    if (
-        allowed == ["custom"]
-        and explicit
-        and any(chosen in pack["quantities"] for pack in catalog().get("custom", {}).values())
-    ):
+    generic = allowed == ["custom"]
+    if generic and chosen in catalog()["axes"] and chosen != "category":
         allowed = [chosen]
     custom = allowed == ["custom"]
     # A complete controlled title can belong to a different measurement.
     # Only exact titles are reserved. Single letters and generic group names
     # stay local to the rules that define them.
     if (
-        not custom
+        not generic
         and observed_key not in catalog()["axes"]
         and len(column.strip()) > 1
         and any(
@@ -214,7 +237,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     ):
         raise ValueError(f"Measured header {column!r} conflicts with {name} {role}.")
     if (
-        not custom
+        not generic
         and "," in column
         and observed_key not in catalog()["axes"]
         and any(quantity(name, part) in catalog()["axes"] for part in column.split(","))
@@ -224,7 +247,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         explicit is not None
         and observed_key in catalog()["axes"]
         and observed_key != chosen
-        and not custom
+        and (not custom or generic and observed_key != "category")
     ):
         raise ValueError(
             f"Explicit quantity {chosen} conflicts with the submitted header {column}."
@@ -245,17 +268,27 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         if "(" in symbol and _display_title(chosen, symbol):
             label = symbol
     default = rule.get("unit_defaults", {}).get(chosen, default)
-    unit = measurement_unit(name, column, declared, observed, None if custom else default)
+    unit = measurement_unit(
+        name,
+        column,
+        declared,
+        observed,
+        None if custom else default,
+        key=None if custom else chosen,
+    )
     accepted = [] if custom else allowed_units(chosen)
     if not custom and unit not in accepted:
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
         )
+    if generic:
+        # Choosing a recognized unit in a general-purpose plot never changes the axis transform.
+        defaults = []
     scale = rule.get(role + "_scale", defaults[0] if defaults else "linear")
     scale = rule.get("scales", {}).get(chosen, scale)
     override = options.get(role + "_scale")
     if override and override != scale:
-        if not custom and role not in rule.get("variable_scale", ()):
+        if not generic and role not in rule.get("variable_scale", ()):
             raise ValueError(
                 f"{name} requires {scale} {role}. Supply a different rule for other data."
             )
@@ -264,6 +297,10 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         raise ValueError("Axes must use log or linear scales.")
     suffix = unit_suffix(unit)
     override_label = options.get(role + "_label")
+    if isinstance(override_label, str) and placeholder(header(override_label)[1]):
+        raise ValueError(
+            f"Use a supported unit for {column!r}: {accepted or list(catalog()['units'])}."
+        )
     if (
         not custom
         and unit

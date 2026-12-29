@@ -196,6 +196,14 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
         for key, unit in units.items()
     ):
         raise ValueError("Pin units by quantity or rule_id.quantity.")
+    from sciplot_core.rendering_contract.quantities import allowed_units
+
+    for key, unit in units.items():
+        accepted = allowed_units(key.rsplit(".", 1)[-1])
+        if canonical_unit(unit) not in accepted:
+            raise ValueError(
+                f"Use a supported unit for {key}: {accepted}. Convert values externally."
+            )
     return styles
 
 

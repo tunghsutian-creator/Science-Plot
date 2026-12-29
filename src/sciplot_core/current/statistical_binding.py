@@ -6,6 +6,7 @@ from math import isclose, sqrt
 from statistics import mean, stdev
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
+from .contracts import resolve_axis, rule_for
 from .tables import ScopedSource, snapshot, index_for, number
 from .prepare import only_keys, binding_object
 
@@ -86,10 +87,34 @@ def check_box(record, summary):
         raise ValueError("External box differs from the bound specimens.")
 
 
+def statistical_axis(binding, cache):
+    title, inline = header(binding["quantity"])
+    observed = [inline]
+    for kind, fields in (
+        ("summary", ("mean", "sd", "sem", "low", "high")),
+        ("replicates", ("value",)),
+    ):
+        options = binding[kind]
+        table = snapshot(options["source"], options.get("sheet"), cache)
+        observed.append(options.get("unit"))
+        for field in fields:
+            if field in options:
+                observed.append(header(table.headers[index_for(table.headers, options[field])])[1])
+    return resolve_axis(
+        "categorical", rule_for("categorical")[1], "y", title, binding.get("unit"), observed, {}
+    )
+
+
 def join(binding, cache, *, rel_tol=1e-12):
+    groups, wide, repeats, _ = _join(binding, cache, rel_tol)
+    return groups, wide, repeats
+
+
+def _join(binding, cache, rel_tol=1e-12):
     binding_object(binding, joint=True)
     only_keys(binding, {"summary", "replicates", "quantity", "unit", "n", "order", "boxes"})
-    unit = canonical_unit(binding["unit"])
+    axis = statistical_axis(binding, cache)
+    unit = axis["unit"]
     summary, replicates = binding["summary"], binding["replicates"]
     if (
         not {"sample_id", "mean"} <= summary.keys()
@@ -151,7 +176,7 @@ def join(binding, cache, *, rel_tol=1e-12):
     sequence = [r["sample_id"] for r in groups.values()]
     if "order" in binding and binding["order"] not in (sequence, list(dict.fromkeys(sequence))):
         raise ValueError("Summary group order differs from the sample contract.")
-    return list(groups.values()), wide, repeats
+    return list(groups.values()), wide, repeats, axis
 
 
 def source(table, indices, rows, key, columns, record, quantity, options, group, role):
@@ -180,6 +205,15 @@ def source(table, indices, rows, key, columns, record, quantity, options, group,
         statistic_id=group,
         statistic_role=role,
     )
+    if role in ("summary", "replicates", "x_summary", "x_replicates", "y_summary", "y_replicates"):
+        missing = {
+            field: table.headers[idx]
+            for field, idx in indices.items()
+            if field in ("mean", "sd", "sem", "low", "high", "value")
+            and not header(table.headers[idx])[1]
+        }
+        if missing:
+            src["statistic_headers"] = missing
     if isinstance(options["source"], ScopedSource):
         path = options["source"]
         src["relative_path"] = path.path.relative_to(path.root).as_posix()
@@ -213,7 +247,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             "bar_panel_fraction",
         },
     )
-    groups, wide, repeats = join(binding, cache)
+    groups, wide, repeats, axis = _join(binding, cache)
     from .categories import GROUPS, boxes_for
 
     if "marks" in options and options["marks"] not in GROUPS:
@@ -222,7 +256,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
     if "marks" in options and not grouped:
         raise ValueError("Grouped statistics require multiple conditions.")
     quantity = binding["quantity"]
-    unit = canonical_unit(binding["unit"])
+    unit = groups[0]["unit"]
     supplied = options.get("projection", {})
     if not isinstance(supplied, dict):
         raise ValueError("projection must be a JSON object of statistical marks.")
@@ -362,7 +396,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         y=dict(
             quantity=quantity,
             unit=unit,
-            label=options.get("y_label", quantity + unit_suffix(unit)),
+            label=options.get("y_label", axis["label"]),
             direction="ascending",
             scale="linear",
         ),

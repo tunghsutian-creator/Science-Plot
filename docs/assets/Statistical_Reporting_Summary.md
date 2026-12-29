@@ -61,3 +61,7 @@ Confirm applicable items in the manuscript before submission. [Reporting form](h
 - Fig. 2a — Confirm independent n for Intensity (a.u.).
 - Fig. 2b — Confirm independent n for Amount.
 - Fig. 2f — Confirm independent n for value.
+- Fig 1c — Confirm unit rad s⁻¹ for omega (prepared/rheology/A.csv, column 1) before submission.
+- Fig 1c — Confirm unit rad s⁻¹ for omega (prepared/rheology/B.csv, column 1) before submission.
+- Fig 1c — Confirm unit rad s⁻¹ for omega (prepared/rheology/C.csv, column 1) before submission.
+- Fig 1c — Confirm unit rad s⁻¹ for omega (prepared/rheology/D.csv, column 1) before submission.

@@ -427,7 +427,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             observed = [u]
             if ur:
                 cell = str(table.rows[ur][idx] or "")
-                if cell.strip() or rule.get(role) != "custom":
+                if cell.strip():
                     observed.append(cell)
             if role in ("text", "reference"):
                 units[role] = ""
@@ -607,6 +607,10 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 "transforms": [],
             },
         }
+        if ur and (
+            missing := [d for d, j in cols.items() if not str(table.rows[ur][j] or "").strip()]
+        ):
+            details = {**details, "missing_unit_cells": missing}
         if "quality_flag" in opts or (not grid and not labels and not layers):
             from .display_gaps import quality
 

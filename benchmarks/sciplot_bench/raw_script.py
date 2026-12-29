@@ -75,7 +75,15 @@ def statistics(name, unit, measurements, title):
 
 def strength(samples):
     results = {
-        k: {} for k in ("Toughness", "Strength", "Modulus", "Elongation", "Diameter", "Density")
+        k: {}
+        for k in (
+            "Toughness",
+            "Strength",
+            "Tensile modulus",
+            "Elongation",
+            "Diameter",
+            "Cell density",
+        )
     }
     for s in samples:
         curves = {}
@@ -90,14 +98,14 @@ def strength(samples):
             )
             results["Strength"][s][key] = max(y for x, y in rows)
             results["Elongation"][s][key] = rows[-1][0]
-            results["Modulus"][s][key] = mean(y * 100 / x for x, y in rows if 0 < x <= 1)
+            results["Tensile modulus"][s][key] = mean(y * 100 / x for x, y in rows if 0 < x <= 1)
         energy = results["Toughness"][s]
         key = min(energy, key=lambda sid: abs(energy[sid] - median(energy.values())))
         table(s + "-" + key, ["Strain (%)", "Stress (MPa)"], curves[key])
         fields = {}
         for sid, _, _, a, frame, solid, foam in read(Path("raw") / (s + "_cells.csv")):
             fields.setdefault(sid, []).append(2 * sqrt(float(a) / pi))
-            results["Density"][s][sid] = (
+            results["Cell density"][s][sid] = (
                 (len(fields[sid]) * 1e8 / float(frame)) ** 1.5 * float(solid) / float(foam)
             )
         results["Diameter"][s] = {sid: mean(values) for sid, values in fields.items()}
@@ -109,11 +117,11 @@ def strength(samples):
         )
     for key, unit, title in [
         ("Toughness", "MJ m⁻³", "Trapezoidal integral in MPa with strain divided by 100"),
-        ("Modulus", "MPa", "Elastic slope, 0–1% strain"),
+        ("Tensile modulus", "MPa", "Elastic slope, 0–1% strain"),
         ("Strength", "MPa", "Maximum tensile stress"),
         ("Elongation", "%", "Strain at rupture"),
         ("Diameter", "µm", "Mean equivalent diameter by specimen, 2 sqrt(area/pi)"),
-        ("Density", "cells cm⁻³", "(count / frame area in cm²)^1.5 × solid / foam density"),
+        ("Cell density", "cells cm⁻³", "(count / frame area in cm²)^1.5 × solid / foam density"),
     ]:
         statistics(key, unit, results[key], title)
 

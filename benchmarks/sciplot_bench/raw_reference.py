@@ -47,10 +47,10 @@ def reference(root, call):
         for letter, key, unit in [
             ("b", "Toughness", "MJ m⁻³"),
             ("c", "Strength", "MPa"),
-            ("d", "Modulus", "MPa"),
+            ("d", "Tensile modulus", "MPa"),
             ("e", "Elongation", "%"),
             ("f", "Diameter", "µm"),
-            ("g", "Density", "cells cm⁻³"),
+            ("g", "Cell density", "cells cm⁻³"),
         ]:
             spec = dict(
                 quantity=key,

@@ -100,8 +100,10 @@ def header(value):
         if bracket is not None:
             return prefix.strip(), bracket
         last = prefix[-1]
-        if canonical_unit(token) in catalog()["units"] or not (
-            last.isalnum() or last in "_'′″‘’“”"
+        if (
+            placeholder(token)
+            or canonical_unit(token) in catalog()["units"]
+            or not (last.isalnum() or last in "_'′″‘’“”")
         ):
             return prefix.strip(), token
         return value, None
@@ -112,7 +114,7 @@ def header(value):
         title, _, unit = value.partition(" / " if " / " in value else "/")
         if " / " in value and title.strip() and unit.strip():
             return title.strip(), canonical_unit(unit)
-        if title.strip() and canonical_unit(unit) in _axis_units():
+        if title.strip() and (placeholder(unit) or canonical_unit(unit) in _axis_units()):
             return title.strip(), unit.strip()
     return value, None
 
@@ -136,7 +138,7 @@ def unit_suffix(unit):
 
 
 _PLACEHOLDER = re.compile(
-    r"^(?:unreported|unknown|unspecified|not reported|not specified|tbd|"
+    r"^(?:(?:(?:source|raw)[\s_-]+)?units?|unreported|unknown|unspecified|not reported|not specified|tbd|"
     r"未(?:报|报告|知|注明|标注)|待(?:定|确认)|\?+)$",
     re.I,
 )

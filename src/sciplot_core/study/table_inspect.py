@@ -158,7 +158,7 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
         observed = [inline]
         if unit_row:
             cell = str(table.rows[unit_row][idx] or "")
-            if cell.strip() or rule.get(role) != "custom":
+            if cell.strip():
                 observed.append(cell)
 
         def issue(code, message, axis=role, index=idx):
@@ -246,14 +246,17 @@ def _warnings(table, groups, x, y):
 
 def inspect_table(study, request):
     name = request.get("rule_id")
-    if not name or name in catalog()["rules"]:
+    generic = (
+        name in ("ordinary_xy", "categorical") or not name and ("x" in request or "y" in request)
+    )
+    if not generic and (not name or name in catalog()["rules"]):
         return _inspect(study, request)
     from sciplot_core.current import project
     from sciplot_core.rendering_contract import domains
 
     doc = project.read(study.file)[0] if study.file.is_file() else {}
-    with domains.using(doc) as data:
-        if name in data["rules"]:
+    with domains.using(doc, local=generic) as data:
+        if generic or name in data["rules"]:
             return _inspect(study, request)
     with domains.using(doc, local=True):
         return _inspect(study, request)
