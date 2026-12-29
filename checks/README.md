@@ -1,6 +1,6 @@
 # Mac 构建与日用验收
 
-在唯一开发仓库根目录中运行。14.0.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
+在唯一开发仓库根目录中运行。14.1.0 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
 
 构建前核对 git status。准备隔离 HOME、可用的 Playwright 与本地隐私策略 .tmp_verify/policy.json。先将属于发行物的新源码和技能文件纳入 Git 索引。打包器从索引核对成员，从工作树读取字节，缺失文件、额外文件和链接均会拒绝。用独立解释器编译标准库和依赖，避免本机缓存改变包内容。
 
@@ -11,11 +11,12 @@ mkdir -p "$TMPDIR/home"
 # 如需真机盲测，在隔离 HOME 前指定已认证的 CODEX_HOME。
 export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export HOME="$TMPDIR/home"
+export SCIPLOT_NO_DAEMON=1 SCIPLOT_NO_BROWSER=1
 export DYLD_FRAMEWORK_PATH="$(dirname "$(realpath .venv/bin/python)" | sed 's|/Python.framework/.*||'):$PWD/.local/runtime/qt/lib"
 .venv/bin/python -B -m pip check
 .venv/bin/ruff check --no-cache .
 .venv/bin/ruff format --check --no-cache src checks development benchmarks
-for js in checks/workbench_browser.cjs src/sciplot_core/study/ui/*.js docs/assets/specs.js; do node --check "$js"; done
+for js in benchmarks/sciplot_bench/raw_browser.cjs checks/workbench_browser.cjs src/sciplot_core/study/ui/*.js docs/assets/specs.js; do node --check "$js"; done
 git diff --check
 git diff --cached --check
 skill/scripts/sciplot doctor --json
@@ -33,7 +34,7 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench1" 1
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench4" 4
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/agent_bench"
-.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-14.0.0-macos-arm64.zip
+.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-14.1.0-macos-arm64.zip
 ```
 
 - 浏览器回归使用已有的 Playwright 与 Chromium。需让 Node 能找到 Playwright。覆盖 1280 与 420 px、中英文、明暗主题、宿主模拟、400% PDF 视口、拼版和分图审定。进程测试在新解释器内分别验证服务和 MCP 处理并发请求后没有载入 PyQt6。基准每次应有 12 项任务和 9 份无位图的分层 SVG。
@@ -116,9 +117,9 @@ test_study_paths.py 覆盖相同表名、相同或不同数据、跨目录搬动
 
 ## 冻结工程回放
 
-分别使用本机 v8.0.0、v8.1.0、v9.0.0、v10.0.0、v11.0.0、v12.0.0、v12.1.0、v13.0.0 的原版代码保存合成曲线和分类柱图，封存工程、代次、对应 PDF 和 SVG，撤走测试源表。用候选包重新打开，逐字节核对工程与两种矢量文件，并逐一核验每个标签中已有的 v4 样式快照。
+分别使用本机 v8.0.0、v8.1.0、v9.0.0、v10.0.0、v11.0.0、v12.0.0、v12.1.0、v13.0.0、v14.0.0 的原版代码保存合成曲线和分类柱图，封存工程、代次、对应 PDF 和 SVG，撤走测试源表。用候选包重新打开，逐字节核对工程与两种矢量文件，并逐一核验每个标签中已有的 v4 和 v5 样式快照。
 
-v8.0.0 的 SVG 写入器为格式 2。v4 工程未保存写入器版本，原版回放需从随附的 SVG 根节点确认格式。仅对明确采用格式 2 的旧件，调用 `publication.render(..., svg=True, archive_svg_format="2")` 恢复原裁剪组和文字长度。所有工程另用当前默认写入器导出，逐字节对照 v13.0.0 重开同一工程的结果。分开报告两组摘要与默认导出差异。新建图不能指定此旧格式。
+v8.0.0 的 SVG 写入器为格式 2。v4 工程未保存写入器版本，原版回放需从随附的 SVG 根节点确认格式。仅对明确采用格式 2 的旧件，调用 `publication.render(..., svg=True, archive_svg_format="2")` 恢复原裁剪组和文字长度。所有工程另用当前默认写入器导出，逐字节对照 v14.0.0 重开同一工程的结果。分开报告两组摘要与默认导出差异。新建图不能指定此旧格式。
 
 ## 单目录交付验收
 
@@ -127,6 +128,6 @@ v8.0.0 的 SVG 写入器为格式 2。v4 工程未保存写入器版本，原版
 
 单工程交付的定向检查还包括旧 XLS 导入时诊断与 JSON 分流、首次预演文件集合和专用交付选项的保护。用不同的空目录跑每个样例，避免误用既有回执。
 
-第 44–48 题分别核对多段原件行号、有序色板和图例净距、首次引导与三种热链接字节、三批次合拢的卡片及投稿文件、颜色继承和回退。仅用临时 HOME 内的合成组会，发现工具限定指定目录并禁用最近课题。以本机 v13.0.0 的原版客户端和候选包客户端交替测量，同一工作目录、相同依赖和 o200k_base 编码。逐题核对原 48 题题序与题干摘要，按前 48 题 MCP 请求和结果计量。1 和 4 进程分别预热再交替运行 12 项任务，核对 9 份分层 SVG，记录所有轮次和中位数。参考客户端累计延迟、真机每题耗时与并行实跑总耗时分开报告。
+第 44–48 题分别核对多段原件行号、有序色板和图例净距、首次引导与三种热链接字节、三批次合拢的卡片及投稿文件、颜色继承和回退。仅用临时 HOME 内的合成组会，发现工具限定指定目录并禁用最近课题。以本机 v14.0.0 的原版客户端和候选包客户端交替测量，同一工作目录、相同依赖和 o200k_base 编码。逐题核对50 题题序与题干摘要，分别统计前 48 题和全部 50 题的 MCP 请求和结果。1 和 4 进程分别预热再交替运行 12 项任务，核对 9 份分层 SVG，记录所有轮次和中位数。参考客户端累计延迟、真机每题耗时与并行实跑总耗时分开报告。
 
 第 49、50 题用本机沙箱执行被测模型自行编写的外部脚本，只提供合成 CSV、正式手册和工具接口。独立评分器复算派生量、核对原始记录、候选 PDF/SVG 和源数据工作簿。两题都在独立 HOME 自动启动工作台，浏览器回调指向无头 Chromium，确认 URL 指向对应提案和分图，点击候选加载分层 SVG，核对提案仍待审且没有拼版。用 test_raw_bench.py 核对题序摘要、提示边界、脚本权限、变换后的线宽和失败判据。原始轨迹、候选图件和提示只留在本机。

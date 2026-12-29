@@ -1,7 +1,8 @@
-"""Exercise the checkout command, Study JSON and real newline-framed stdio transport."""
+"""Exercise the selected command, Study JSON and real newline-framed stdio transport."""
 
 from base64 import b64decode
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -10,7 +11,11 @@ import pytest
 from sciplot_core.current import color_review, project, service
 from sciplot_core.study import Study, handle, recent
 
-CLI = Path(__file__).resolve().parents[1] / "skill/scripts/sciplot"
+CLI = Path(
+    os.environ.get(
+        "SCIPLOT_TEST_COMMAND", Path(__file__).resolve().parents[1] / "skill/scripts/sciplot"
+    )
+)
 SWEEP = "rheology_frequency_sweep"
 SAMPLES = ("R3", "R1", "R4", "R2")
 COLORS = ["#222222", "#3568C0", "#C83E4D", "#2A9D8F"]

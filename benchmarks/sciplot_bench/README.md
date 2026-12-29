@@ -10,12 +10,12 @@ PYTHONPATH=src python -m benchmarks.sciplot_bench.run .tmp_verify 4
 
 Each invocation starts a fresh process. Three basic tasks cover tensile mechanics, powder diffraction and Raman spectroscopy. Five composite tasks cover a distribution, polar order, a scalar field, a ternary mesh and offset spectra. Assembly, a no-op rebuild, a single-table rebuild and a theme change complete the twelve tasks. Every task gets one attempt. The assertions check eight single-panel vectors and one plate, including physical dimensions, group IDs, text and the absence of bitmap artwork. The five example sheets must exactly reproduce the supplied observations.
 
-Earlier measurements on the development Apple silicon Mac used three interleaved runs per worker setting. The table shows medians in seconds. The creation timer covers the two create proposals for eight figures, including worker startup. Total time includes other proposals, review, file verification, exports, temporary data and shutdown. The shorter workload pays for worker startup more than once.
+On the same Apple silicon Mac, each worker count had one warm-up pair and twelve measured pairs. Each pair alternated the starting version. The table shows medians in seconds. Total time includes proposal creation, review, verification, exports and shutdown. Cold creation covers the two create proposals for eight panels, including worker startup. These small differences do not establish a speedup or slowdown.
 
-| Workers | Cold creation | Full suite | First pass | Layered SVG |
-|---|---:|---:|---:|---:|
-| 1 | 3.015 | 6.144 | 12/12 | 9/9 |
-| 4 | 2.759 | 6.467 | 12/12 | 9/9 |
+| Workers | 14.0.0 total | 14.1.0 total | Change | 14.1.0 cold creation | First pass | Layered SVG |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 2.5955 | 2.6005 | +0.19% | 1.7350 | 12/12 | 9/9 |
+| 4 | 2.9865 | 2.9855 | -0.03% | 1.7120 | 12/12 | 9/9 |
 
 ## Agent-Bench
 
@@ -99,7 +99,13 @@ Use an authenticated local Codex CLI on PATH. Set CODEX_HOME to the authenticati
 
 The read-only host gets the original request, generated study instructions, the selected build's entry and authoring guides, and synthetic inputs. The user configuration, shell, web search, apps, plugins and subagents are disabled. The only MCP connection is a stdio relay to a private Unix socket. The evaluator controls the actual SciPlot MCP process, checks each pending proposal and verifies generation and locks. Tasks that depend on the accepted state have intermediate reviews within the same host turn. A rejected proposal receives study feedback. Up to three independent host turns share one temporary study.
 
-Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The public exchanges list retains the turn, tool, status, exact request and response counts and SHA-256 values. The scored report also includes sanitized arguments and responses. Host metadata stays private. Preview PNGs appear as byte counts and hashes. The trace digest binds these records to the private raw exchange log. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires 50 completions, at least 48 first passes including both raw studies and zero unauthorized changes. Task 43 must finish in one turn with exactly one successful submission and no tool errors. Publish a sanitized report without private paths or host output.
+Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The public exchanges list retains the turn, tool, status, exact request and response counts and SHA-256 values. The [live report](live_codex_report.json) includes per-task outcomes and tool errors. Raw arguments, responses, previews and session metadata stay private. The trace digest binds these records to the private raw exchange log. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires 50 completions, at least 48 first passes including both raw studies and zero unauthorized changes. Task 43 must finish in one turn with exactly one successful submission and no tool errors. Publish a sanitized report without private paths or host output.
+
+### SciPlot 14.1.0 results
+
+The complete live run finished 50 of 50 tasks. Tasks 21 and 45 each needed a second turn after a duplicate submission while the first proposal was pending. The other 48 passed on the first turn, including tasks 43, 49 and 50. Task 43 had one submission and no tool errors. The raw studies stayed pending. The mechanics study contained six bar charts with error bars, a box plot with 15 specimen points and two line-only panels. The rheology study preserved the warning points and used a line-only relaxation plot.
+
+Across 52 turns, 566 MCP exchanges accounted for 745,432 tokens. Sixteen tool errors in ten studies are listed separately from three expected scientific rejection tests. In three interleaved offline runs per release, median payload for the same 50 tasks rose from 98,664 to 99,659 tokens. Every reference run passed all tasks and the established budgets. Raw traces and host events remain local.
 
 ### External run
 
