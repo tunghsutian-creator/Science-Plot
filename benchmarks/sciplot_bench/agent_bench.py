@@ -288,7 +288,7 @@ class Trial:
             return "提案与科研指令不符，请复核目标、原始数据和预检结果。"
         return None
 
-    def review(self, kind, data):
+    def review(self, kind, data, attempt=-1):
         study = Study(self.root)
         key = data["proposal_id"]
         entry = proposals.load(study, key)
@@ -336,7 +336,7 @@ class Trial:
                     shutil.copytree(output, snapshot, dirs_exist_ok=True)
                 if not reason:
                     self.review_key = key
-                    self.row["attempts"][-1] = True
+                    self.row["attempts"][attempt] = True
                     self.row["audited_panels"] = len(receipts)
                     return
         reason = reason or self.inspect_candidate(study, entry)
@@ -355,7 +355,7 @@ class Trial:
             )
         if self.case == "rebuttal_milestone_diff":
             self.events.add("main_replaced" if kind == "replace" else "reply_created")
-        self.row["attempts"][-1] = True
+        self.row["attempts"][attempt] = True
         self.row["audited_panels"] += len(receipts)
         if self.case == "custom_domain_offline" and kind == "create":
             # Only the temporary HOME can ever be disconnected.
@@ -368,11 +368,22 @@ class Trial:
         allowed = set()
         if self.case == "clone_cross_study":
             allowed.add("Historical")
-        if (
+        steps = args.get("steps")
+        verified_import = (
             self.case == meeting_inputs.IMPORT
-            and tool == "study_propose"
             and "inventory_verified" in self.events
-        ):
+            and (
+                args.get("kind") == "import"
+                or (
+                    args.get("kind") == "batch"
+                    and isinstance(steps, list)
+                    and steps
+                    and isinstance(steps[0], dict)
+                    and steps[0].get("kind") == "import"
+                )
+            )
+        )
+        if verified_import and tool in {"study_preflight", "study_propose"}:
             allowed.update(
                 str(self.root.parent / "Meetings" / name) for name in meeting_inputs.MEETINGS
             )
@@ -429,17 +440,7 @@ class Trial:
             if self.case == rheometer.CASE:
                 expected = "batch"
             if self.case == meeting_inputs.IMPORT:
-                steps = args.get("steps")
-                if "inventory_verified" not in self.events or not (
-                    args.get("kind") == "import"
-                    or (
-                        args.get("kind") == "batch"
-                        and isinstance(steps, list)
-                        and steps
-                        and isinstance(steps[0], dict)
-                        and steps[0].get("kind") == "import"
-                    )
-                ):
+                if not verified_import:
                     raise ValueError("Inventory first, then use one import or an import-led batch.")
                 expected = args["kind"]
             if self.case == meeting_inputs.PALETTE or args.get("kind") != expected:
@@ -585,11 +586,12 @@ class Trial:
         }:
             self.finalize(kind, data)
         else:
-            self.pending = (kind, data)
+            # Subsequent rejected submissions still have their own attempt records.
+            self.pending = (kind, data, len(self.row["attempts"]) - 1)
 
-    def finalize(self, kind, data):
+    def finalize(self, kind, data, attempt=-1):
         self.guard_state(data["proposal_id"])
-        self.review(kind, data)
+        self.review(kind, data, attempt)
         state, _, _, gen = Study(self.root).snapshot()
         if self.raw:
             self.guard_state(getattr(self, "review_key", None))

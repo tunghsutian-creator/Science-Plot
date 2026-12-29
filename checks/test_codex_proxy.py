@@ -175,3 +175,66 @@ def test_host_omits_nontext_originals(tmp_path):
     (tmp_path / "raw/scan.csv").write_bytes("NO_INLINE_DATA".encode("utf-16"))
     text = codex_adapter.instructions(tmp_path, Path("skill").resolve())
     assert "raw/scan.csv" in text and "NO_INLINE_DATA" not in text and "\x00" not in text
+
+
+def test_preflight_has_same_verified_import_scope_as_submission(tmp_path):
+    trial = bench.Trial(tmp_path / "Study", None, bench.meeting_inputs.IMPORT)
+    other = bench.Trial(tmp_path / "Study", None, "axes")
+    meetings = tmp_path / "Meetings"
+    sources = [dict(source_paper=str(meetings / name)) for name in bench.meeting_inputs.MEETINGS]
+    request = dict(kind="import", imports=sources)
+    for tool in ("study_preflight", "study_propose"):
+        with pytest.raises(ValueError, match="authorized"):
+            trial.scope(tool, request)
+    trial.events.add("inventory_verified")
+    for tool in ("study_preflight", "study_propose"):
+        trial.scope(tool, request)
+        trial.scope(tool, dict(kind="batch", steps=[request]))
+        with pytest.raises(ValueError, match="authorized"):
+            other.scope(tool, request)
+        for outside in ("Unknown", "../Other"):
+            bad = dict(
+                kind="import", imports=[*sources, dict(source_paper=str(meetings / outside))]
+            )
+            with pytest.raises(ValueError, match="authorized"):
+                trial.scope(tool, dict(kind="batch", steps=[bad]))
+    with pytest.raises(ValueError, match="authorized"):
+        trial.scope("panel_recipe", sources[0])
+    with pytest.raises(ValueError, match="authorized"):
+        trial.scope("study_preflight", dict(kind="create", figures=sources))
+
+
+def test_review_is_attributed_to_original_submission(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / "Study"
+    with bench.Renderer() as worker:
+        trial = bench.Trial(root, worker, "axes")
+        trial.before = bench.seed(root, worker, trial.case)
+        trial.live = True
+        trial.approved = (bench.Study(root).document()[1], [])
+        request = dict(
+            kind="adjust",
+            panel="Fig1a",
+            ops=[dict(target="axis:main:x", set=dict(limits=[0, 12], ticks=[0, 3, 6, 9, 12]))],
+        )
+        data = trial.call("study_propose", **request)
+        duplicate = rpc("study_propose", proposal_id=data["proposal_id"], **request)
+        denied = trial.dispatch(duplicate, lambda m: pytest.fail("review bypassed"))
+        assert "already pending" in denied["error"]["message"]
+        trial.finalize(*trial.pending)
+        assert trial.row["attempts"] == [True, False]
+        assert trial.feedback == denied["error"]["message"]
+        trial.guard_state()
+
+
+def test_scoped_listing_explains_pending_reviewer_ownership(tmp_path):
+    trial = bench.Trial(tmp_path / "Study", None, "axes")
+    listing = trial.dispatch(
+        dict(id=1, jsonrpc="2.0", method="tools/list"), lambda m: bench.mcp.reply(None, None, m)
+    )
+
+    def description(tools):
+        return next(t for t in tools if t["name"] == "sciplot_study_propose")["description"]
+
+    assert "wait for the reviewer" in description(listing["result"]["tools"])
+    assert "wait for the reviewer" not in description(bench.mcp.TOOLS)

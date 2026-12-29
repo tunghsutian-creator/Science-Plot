@@ -49,7 +49,12 @@ def advertised(reply, *, palette=False, discover=False, preprocess=False):
     for spec in specs:
         spec.pop("_meta", None)
         props = spec["inputSchema"]["properties"]
-        if spec["name"] == "sciplot_app" and palette:
+        if spec["name"] == "sciplot_study_propose":
+            spec["description"] += (
+                " In this session the reviewer owns pending submissions. Inspect previews and"
+                " wait for the reviewer before editing or resubmitting, even with proposal_id."
+            )
+        elif spec["name"] == "sciplot_app" and palette:
             spec["inputSchema"]["properties"] = {
                 k: v for k, v in props.items() if k in PALETTE_FIELDS
             }
