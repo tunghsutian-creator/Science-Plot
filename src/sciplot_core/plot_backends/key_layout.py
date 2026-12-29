@@ -285,3 +285,51 @@ def audit_keys(ir, nodes, loaded, helper, dpi, report, observations):
                     ),
                 )
             )
+    _bracket_clearance(ir, nodes, report, observations)
+
+
+def _bracket_clearance(ir, nodes, report, observations):
+    """Keep the comparison mark clear of both the printed key and its swatches."""
+    from sciplot_core.plot_layout.publication import _rectangle_gap
+
+    brackets = [n for n in nodes if "bracket_mm" in n]
+    if not brackets:
+        return
+    labels = {t["semantic_id"]: t["bounds_mm"] for t in observations}
+    gap = render_value("legend.curve_clearance_mm", ir.get("rendering_contract"))
+    for guide in ir["guides"]:
+        key = guide.get("view_id")
+        if not guide["visible"] or not key or "cell" in guide:
+            continue
+        if guide.get("text_layout") == "legend-metric-flow":
+            boxes = [report["legend_clearance"][key]["rect_mm"]]
+        else:
+            # The resolved key draws each symbol separately from the measured label.
+            boxes = [entry["symbol_mm"] for entry in guide["entries"]]
+            boxes.extend(
+                b for name, b in labels.items() if name.startswith(guide["id"] + ":entry:")
+            )
+        top = guide["location"].startswith("top")
+        for node in brackets:
+            if node["view_id"] != key:
+                continue
+            identity = node["semantic_id"]
+            parts = [node["bracket_mm"], labels[identity]]
+            pairs = [(a, b) for a in parts for b in boxes if _rectangle_gap(a, b) < gap - 0.001]
+            if not pairs:
+                continue
+            deficit = max(
+                (b[1] + b[3] - a[1] if top else a[1] + a[3] - b[1]) + gap for a, b in pairs
+            )
+            report["hard"].append(
+                dict(
+                    code="response_clearance",
+                    view_id=key,
+                    semantic_id=identity,
+                    other_id=guide["id"],
+                    edge="top" if top else "bottom",
+                    deficit_mm=round(deficit, 6),
+                    threshold_mm=gap,
+                    gap_mm=round(min(_rectangle_gap(a, b) for a, b in pairs), 6),
+                )
+            )

@@ -287,3 +287,72 @@ def test_registered_records(tmp_path):
     )
     [fig], _, _ = service.assemble(project.new(), dict(paper=config), [req])
     assert list(public_data.sheet(fig).rows())[-2:] == [["A", 3, 4], ["B", 5, 7]]
+
+
+def bracket_and_key(root, group, *, upper=None):
+    req = request(
+        root,
+        "Sample,Dry (MPa),Damp (MPa),Wet (MPa)\nEast,5,7,8\nMid,5,8,9\nWest,4,6,9\n",
+        series=[dict(label=label, y=i) for i, label in enumerate(("Dry", "Damp", "Wet"), 1)],
+        marks="grouped_bars",
+        y_label="Strength (MPa)",
+        legend=True,
+        legend_location="top-right",
+        decorations=[
+            dict(type="bracket", x1=[group, "Dry"], x2=[group, "Wet"], y=13, text="p < 0.01")
+        ],
+    )
+    req["panel_size"] = "60x55"
+    if upper is not None:
+        req["limits"] = {"y": [0, upper]}
+    return service.assemble(project.new(), {}, [req])[0][0]
+
+
+@pytest.mark.parametrize(
+    "group, upper, blocked",
+    [("West", 15, True), ("Mid", 15, True), ("East", 15, False), ("West", 35, False)],
+)
+def test_grouped_key_has_to_clear_bracket_in_its_own_column(tmp_path, group, upper, blocked):
+    from sciplot_core.current import publication
+
+    fig = bracket_and_key(tmp_path, group, upper=upper)
+    ir = figure.compile_plot(fig)
+    with publication.worker() as worker:
+        qa = worker.measure(ir)
+    issues = [
+        x for x in qa["hard"] if x["code"] == "response_clearance" and "bracket" in x["semantic_id"]
+    ]
+    assert bool(issues) is blocked
+    assert (qa["status"] == "failed") is blocked
+    assert ir["scales"][1]["domain"] == [0, upper]
+    if group == "Mid":
+        # No legend text touches the comparison. Only the swatch is in the way.
+        from sciplot_core.plot_layout.publication import _rectangle_gap
+
+        measured = qa["measurement"]["labels"]
+        [text] = [t["bounds_mm"] for t in measured if t["text"] == "p < 0.01"]
+        assert (
+            min(_rectangle_gap(text, t["bounds_mm"]) for t in measured if t["role"] == "legend")
+            > 1.5
+        )
+        assert min(_rectangle_gap(text, e["symbol_mm"]) for e in ir["guides"][0]["entries"]) < 1.5
+
+
+def test_auto_headroom_keeps_key_and_comparison_readable(tmp_path):
+    from sciplot_core.current import publication, clearance
+    from sciplot_core.plot_layout.publication import _rectangle_gap
+
+    fig = bracket_and_key(tmp_path, "West")
+    ir = figure.compile_plot(fig)
+    with publication.worker() as worker:
+        qa = worker.measure(ir)
+        assert qa["hard"]
+        assert clearance.repair(fig, worker, ir, qa["hard"])
+        revised = figure.compile_plot(fig)
+        qa = worker.measure(revised)
+    assert not qa["hard"]
+    assert revised["scales"][1]["domain"][1] > ir["scales"][1]["domain"][1]
+    assert revised["guides"][0]["location"] == "top-right"
+    [text] = [t["bounds_mm"] for t in qa["measurement"]["labels"] if t["text"] == "p < 0.01"]
+    for entry in revised["guides"][0]["entries"]:
+        assert _rectangle_gap(text, entry["symbol_mm"]) >= 1.5

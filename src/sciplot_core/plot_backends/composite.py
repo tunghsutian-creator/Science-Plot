@@ -253,7 +253,10 @@ def ornaments(ir, view, panel, graphs, foreground):
             stroke(name + "b", (left, top), (right, top), pen=0.8)
             stroke(name + "c", (right, top), (right, base), pen=0.8)
             label(name, d["text"], [(left + right) / 2, top - 1.45], role="annotation")
-            foreground[-1]["decoration_target"] = address
+            foreground[-1].update(
+                decoration_target=address,
+                bracket_mm=[min(left, right), top, abs(right - left), base - top],
+            )
             continue
         if d["type"] == "annotation":
             p = point(d["at"])
