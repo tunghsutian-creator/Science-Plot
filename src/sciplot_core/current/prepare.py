@@ -743,6 +743,7 @@ def refresh_series(f, src, change, cache):
             table,
             {"quality_flag": src["quality_flag"]["header"]},
             range(region["data_start_row"], region["data_end_row"]),
+            policy=src["quality_flag"].get("policy"),
         )
     if dictionaries or "dictionaries" in src:
         raw["dictionaries"] = dictionaries

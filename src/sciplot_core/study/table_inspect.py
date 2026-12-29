@@ -362,6 +362,10 @@ def _inspect(study, request):
         sample_row=sr,
         columns=columns,
     )
+    from sciplot_core.current.display_gaps import diagnostics
+
+    if status := list(diagnostics(table, rows)):
+        result["instrument_status"] = status
     series = [c["index"] for c in columns if c["index"] != group and c["numeric_count"]]
     pair = selected
     if "rule_id" not in result and len(series) == 2:

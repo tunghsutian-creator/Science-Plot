@@ -203,6 +203,10 @@ def check(root, before, events, panels):
             assert prov["sha256"] == before[path] and prov["column_indices"] == dict(x=1, y=y)
             ids = [j for j, row in enumerate(rows) if row[0] == key]
             assert prov["rows"] == ids
+            if "Status" in rows[0]:
+                assert src["quality_flag"]["values"] == [
+                    rows[j][rows[0].index("Status")] for j in ids
+                ]
             for role, column in [("x", 1), ("y", y)]:
                 assert dataset["columns"][role]["values"] == [float(rows[j][column]) for j in ids]
         assert len(markers) == 4
@@ -257,14 +261,22 @@ def artifacts(trial, out=None):
         panels = {f["name"]: f for f in doc["figures"]}
         for sheet, name in zip(book, NAMES, strict=True):
             header, units, *rows = sheet.values
-            assert list(header[::2]) == list(SAMPLES)
-            for i, dataset in enumerate(panels[name]["datasets"].values()):
-                for j, k in enumerate(("x", "y")):
-                    values = dataset["columns"][k]["values"]
-                    measured = [r[2 * i + j] for r in rows if 2 * i + j < len(r)]
+            offset = 0
+            panel = panels[name]
+            for src, sample in zip(panel["sources"], SAMPLES, strict=True):
+                assert header[offset] == sample
+                dataset = panel["datasets"][src["dataset_id"]]
+                expected = [dataset["columns"][k]["values"] for k in ("x", "y")]
+                if status := src.get("quality_flag"):
+                    assert units[offset + 2] == status["header"]
+                    expected.append(status["values"])
+                for values in expected:
+                    measured = [r[offset] if offset < len(r) else None for r in rows]
                     assert measured[: len(values)] == values and all(
                         v is None for v in measured[len(values) :]
                     )
+                    offset += 1
+            assert offset == len(units)
     finally:
         book.close()
     trial.events.add("svg_audited")

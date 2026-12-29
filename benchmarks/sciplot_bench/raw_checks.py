@@ -170,12 +170,13 @@ def curve_check(root, observed, ir, kinds, markers, curves, book):
     raw = root / "raw"
     key = next(iter(observed.values()))[0]["y_quantity"]
     scales = {s["dimension"]: s for s in ir["scales"]}
-    for i, (sid, (source, values)) in enumerate(observed.items()):
+    offset = 0
+    for sid, (source, values) in observed.items():
         if key in {"tensile", "tensile_stress", "stress"} and curves:
             selected = [name for name, xy in curves[sid].items() if paired(values, xy)]
             assert len(selected) == 1, "Representative tensile curve"
             assert selected[0] in str(source.get("specimen_id", "")) + str(source["sample"]) + str(
-                book[0][2 * i]
+                book[0][offset]
             )
         elif key == "heat_flow":
             scan(raw, sid, values)
@@ -186,7 +187,9 @@ def curve_check(root, observed, ir, kinds, markers, curves, book):
             freq = rows(raw / f"{sid}_frequency.csv")
             assert scales["y"]["transform"] == "log"
             assert paired(values, [(float(x), float(y)) for x, y, _ in freq])
-            assert paired(values, [r[2 * i : 2 * i + 2] for r in book[2:] if r[2 * i] is not None])
+            assert paired(
+                values, [r[offset : offset + 2] for r in book[2:] if r[offset] is not None]
+            )
             if any(r[-1] == "WMa" for r in freq):
                 assert source["quality_flag"]["values"] == [r[-1] for r in freq]
         elif key in {"e1", "storage_modulus"}:
@@ -196,10 +199,19 @@ def curve_check(root, observed, ir, kinds, markers, curves, book):
             expected, tail = relaxation(raw / f"{sid}_relaxation.csv")
             assert scales["y"]["transform"] == "linear"
             assert paired(values, expected) and min(x for x, y in values) > 0
-            assert paired(values, [r[2 * i : 2 * i + 2] for r in book[2:] if r[2 * i] is not None])
+            assert paired(
+                values, [r[offset : offset + 2] for r in book[2:] if r[offset] is not None]
+            )
             if tail:
                 check_tail(root, sid, tail)
                 assert sum(y == 0 for x, y in values) == 1
+        offset += 2
+        if (status := source.get("quality_flag")) and any(status["values"]):
+            assert book[1][offset] == status["header"]
+            assert [
+                (r[offset] if offset < len(r) else None) or "" for r in book[2 : 2 + len(values)]
+            ] == status["values"]
+            offset += 1
     return {
         "tensile_stress": "tensile",
         "stress": "tensile",

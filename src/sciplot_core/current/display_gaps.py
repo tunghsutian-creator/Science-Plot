@@ -2,42 +2,91 @@
 
 from sciplot_core.rendering_contract.registry import ink
 from copy import deepcopy
+import re
 
 from sciplot_core.plot_grammar.house import series_layers
 from sciplot_core.rendering_contract import contract_value
 from .tables import index_for
 
 
-def quality(table, opts, rows):
+_QUALITY = {"quality_flag", "quality flag"}
+_STATUS = _QUALITY | {"status", "status code", "instrument status", "状态", "状态码"}
+_GOOD = {"", "0", "0.0", "ok", "normal", "good", "valid", "pass", "stable", "正常", "有效"}
+_CONTROLS = {"trustrain", "dy_auto", "ar+"}
+_WARNING = re.compile(
+    r"\b(?:wma|warning|warn|bad|invalid|fault|error|unstable|overload(?:ed)?|over[- ]?range|"
+    r"clip(?:ped|ping)?|saturat(?:ed|ion)|fail(?:ed)?)\b|超限|超量程|失稳|剪裁|削波|警告|异常|故障",
+    re.I,
+)
+
+
+def classify(code, policy):
+    """Unfamiliar instrument modes are evidence, not automatically measurement failures."""
+    value = code.strip().casefold()
+    if value in _GOOD:
+        return "normal"
+    if not policy:
+        return "warning"  # Frozen projects used every non-normal code as a flag.
+    parts = set(re.split(r"[\s,;|/、，；]+", value.replace("™", "").replace("®", "")))
+    if parts <= _CONTROLS | _GOOD:
+        return "control"
+    if policy == "quality" or _WARNING.search(value):
+        return "warning"
+    return "unclassified"
+
+
+def diagnostics(table, rows):
+    for i, h in enumerate(table.headers):
+        if h.casefold() not in _STATUS:
+            continue
+        status = quality(table, {}, rows, index=i)
+        groups = {"control": {}, "unclassified": {}, "warning": {}}
+        warnings = []
+        for n, code in zip(rows, status["values"], strict=True):
+            kind = classify(code, status["policy"])
+            if kind == "warning":
+                warnings.append(n + 1)
+            if kind in groups and len(groups[kind]) < 6:
+                groups[kind][code] = None
+        yield dict(
+            column=i,
+            header=h,
+            controls=list(groups["control"]),
+            warning_codes=list(groups["warning"]),
+            warning_count=len(warnings),
+            warning_rows=warnings[:5],
+            unclassified=list(groups["unclassified"]),
+        )
+
+
+def quality(table, opts, rows, *, index=None, policy=None):
     headers = table.headers
-    if "quality_flag" in opts:
-        index = index_for(headers, opts["quality_flag"])
-    else:
-        keys = {
-            "quality_flag",
-            "quality flag",
-            "status",
-            "status code",
-            "instrument status",
-            "状态",
-            "状态码",
-        }
-        matches = [i for i, h in enumerate(headers) if h.casefold() in keys]
-        if len(matches) != 1:
-            return None
-        index = matches[0]
+    if index is None:
+        if "quality_flag" in opts:
+            index = index_for(headers, opts["quality_flag"])
+        else:
+            matches = [i for i, h in enumerate(headers) if h.casefold() in _STATUS]
+            if len(matches) != 1:
+                return None
+            index = matches[0]
     values = [
         str(table.rows[i][index]).strip() if table.rows[i][index] is not None else "" for i in rows
     ]
-    return dict(header=headers[index], column=index, values=values)
+    if policy is None:
+        policy = (
+            "quality"
+            if headers[index].casefold() in _QUALITY or "quality_flag" in opts
+            else "instrument"
+        )
+    return dict(header=headers[index], column=index, values=values, policy=policy)
 
 
 def flagged(source):
-    good = {"", "0", "0.0", "ok", "normal", "good", "valid", "pass", "stable", "正常", "有效"}
+    status = source.get("quality_flag", {})
     return {
         i
-        for i, code in enumerate(source.get("quality_flag", {}).get("values", ()))
-        if code.casefold() not in good
+        for i, code in enumerate(status.get("values", ()))
+        if classify(code, status.get("policy")) == "warning"
     }
 
 
@@ -173,6 +222,7 @@ def project(fig, spec, data):
             for k, col in original.items():
                 add(target, k, f"display_{i}_{j}_{suffix}_{k}", masked(columns[col], excluded))
 
+        styles = {m["type"]: m["style"] for m in layer["marks"]}
         if len(invalid | flags) < n:
             select(layer, invalid | flags, "steady")
             _islands(layer, data, slot, view, add)
@@ -191,7 +241,16 @@ def project(fig, spec, data):
             )
             view["layers"].append(weak)
         select(weak, set(range(n)) - flags, "flagged")
-        styles = {m["type"]: m["style"] for m in layer["marks"]}
+        status = next(
+            s["quality_flag"] for s in fig["sources"] if s["dataset_id"] == layer["dataset_id"]
+        )
+        if not status.get("policy"):
+            styles = {m["type"]: m["style"] for m in layer["marks"]}
+        dense = (
+            bool(status.get("policy"))
+            and len(flags) > 5
+            and any(all(i + k in flags for k in range(1, 6)) for i in flags)
+        )
         line = styles.get("line", {})
         point = styles.get("point", {})
         color = line.get("line_color", point.get("marker_color"))
@@ -206,18 +265,25 @@ def project(fig, spec, data):
                     style=dict(line, line_style="dashed", line_width_pt=stroke, line_opacity=0.45),
                 )
             )
+        if dense and "point" not in styles and all(k - 1 in flags or k + 1 in flags for k in flags):
+            continue  # A continuous weak line already represents every observation.
         style = dict(
             point,
             marker_line_width_pt=stroke,
             marker_size_pt=(diameter - stroke) / 2,
             marker_opacity=0.45,
             marker_fill_color="#FFFFFF",
-            marker_density="manual",
+            marker_density="physical" if dense else "manual",
             marker_thin_factor=1,
         )
         if color:
             style["marker_color"] = color
-        weak["marks"].append(dict(id=weak["id"] + ":point", type="point", style=style))
+        marker = dict(id=weak["id"] + ":point", type="point", style=style)
+        if status.get("policy"):
+            marker["min_separation_diameters"] = 1.5
+        if dense:
+            marker["sparse"] = True
+        weak["marks"].append(marker)
     return spec, data
 
 

@@ -1,5 +1,6 @@
 # 外部预处理与计算证据
 在独立课题内把公共段和所需的一段顺序保存为 `scripts/process.py`，从课题根目录用 Python 和 NumPy 2 运行。SciPlot 只核验文件。按实测单位、仪器符号、窗口与试样尺寸修改示例参数。保留原件，输出到空的 prepared/，拒绝猜值或静默删点。
+流变、热分析逐行保留 Status。TruStrain、Dy_auto、AR+ 为常规控制或自动量程标志。用 table_inspect 核对 instrument_status，未知码先查仪器说明。仅把 WMa、超限、剪裁等测量警告映射到 quality_flag。短段弱化空心点，长段按实尺抽稀或用细虚线，保留全部读数。
 先扫描全课题建 paper.samples 配方及顺序。默认 60 × 55 mm，至少六簇分组柱或全景确需才用 85–120 mm。每个 raw/S*.csv 对应 Batch 的一根独立试样，首行按示例，辅助文件同号。多配方分别计算，至少两根才报 mean ± SD，证据用同名 .derivation.json。用 [register](study-workflow.md#外部计算证据) 登记实际 inputs 和 outputs，原件 ID 取文件名去后缀，脚本 ID 取 process。每项汇总与同名 -values.csv 分别绑定 summary 和 replicates。
 ```python
 import csv, json, hashlib

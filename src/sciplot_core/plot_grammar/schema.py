@@ -175,6 +175,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             )
         if kind == "point":
             fields["sparse"] = BOOL
+            fields["min_separation_diameters"] = POSITIVE
         if kind == "stick":
             fields["base"] = NUMBER
             fields["horizontal"] = BOOL
@@ -263,6 +264,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "stack_rows",
                         "auto_contrast",
                         "sparse",
+                        "min_separation_diameters",
                     )
                 ],
             )

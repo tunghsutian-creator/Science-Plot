@@ -261,6 +261,7 @@ def table_answer(data):
             "mapping",
             "warnings",
             "domain_window_hint",
+            "instrument_status",
             "advice",
             "exotherm",
             "grouped_by",

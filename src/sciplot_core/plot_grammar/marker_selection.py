@@ -118,9 +118,11 @@ def _candidates(
     scales = {scale["id"]: scale for scale in ir["scales"]}
     series, occupied = [], []
     for layer in view["layers"]:
-        if not layer.get("visible", True) or layer["role"] != "measurement":
+        if not layer.get("visible", True):
             continue
         for mark in layer["marks"]:
+            if layer["role"] != "measurement" and "min_separation_diameters" not in mark:
+                continue
             if mark["type"] != "point" or not visible_mark(
                 "point", {"marker_opacity": 1, **mark["style"]}
             ):
@@ -328,9 +330,17 @@ def marker_occurrence(
     # A spatial bin has the maximum possible pair clearance as its side;
     # only its immediate neighbors can block it. A finite-run endpoint isn't
     # sacrificed for a greedy optional marker placed earlier in the series.
+    # High-density warning runs may turn back onto an earlier endpoint.
+    # Retain the underlying line but suppress crowded glyphs at the actual print size.
+    minimum = {
+        m["id"]: m["min_separation_diameters"]
+        for layer in view["layers"]
+        for m in layer["marks"]
+        if "min_separation_diameters" in m
+    }
     side = (
         2
-        * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS)
+        * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS, *minimum.values())
         * max(m.radius for m in candidates)
     )
     cells: dict[tuple[int, int], list[tuple[MarkerGlyph, bool]]] = {}
@@ -338,6 +348,7 @@ def marker_occurrence(
     collisions: list[dict[str, Any]] = []
     for glyph, manual, has_adaptive in (*fixed_seeds, *seeds, *fills):
         gx, gy = floor(glyph.x_mm / side), floor(glyph.y_mm / side)
+        limit = 0 if manual else minimum.get(glyph.representative.mark_id, 0)
         if has_adaptive or glyph.landmark:
             obstructed = []
             for bx in range(gx - 1, gx + 2):
@@ -353,9 +364,16 @@ def marker_occurrence(
                             if same
                             else BETWEEN_SERIES_SEPARATION_DIAMETERS
                         )
-                        required = pitch * (glyph.radius_mm + other.radius_mm)
+                        required = (max(pitch, limit) if same else pitch) * (
+                            glyph.radius_mm + other.radius_mm
+                        )
                         if distance < required:
                             obstructed.append((other, distance, required))
+            if limit and any(
+                glyph.representative.layer_id == other.representative.layer_id
+                for other, _, _ in obstructed
+            ):
+                continue
             collisions.extend(
                 {
                     "left": other.representative.reference(),

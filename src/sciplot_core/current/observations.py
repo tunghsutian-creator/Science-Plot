@@ -428,7 +428,14 @@ def _data(fig, view, layer, src, distributions):
     ):
         yield "group", name, {labels["y"]: cols["y"]["values"]}
         return
-    yield "series", name, fields_by_role(cols, labels)
+    fields = fields_by_role(cols, labels)
+    status = src.get("quality_flag", {})
+    if status.get("policy") and any(status["values"]):
+        header = status["header"]
+        if header in fields:
+            header += " (instrument status)"
+        fields[header] = [v or None for v in status["values"]]
+    yield "series", name, fields
 
 
 def _combine(fig, parts):
