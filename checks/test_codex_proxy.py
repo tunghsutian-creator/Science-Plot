@@ -211,6 +211,7 @@ def test_review_is_attributed_to_original_submission(tmp_path, monkeypatch):
         trial = bench.Trial(root, worker, "axes")
         trial.before = bench.seed(root, worker, trial.case)
         trial.live = True
+        trial.row["turns"] = 1
         trial.approved = (bench.Study(root).document()[1], [])
         request = dict(
             kind="adjust",
@@ -225,6 +226,27 @@ def test_review_is_attributed_to_original_submission(tmp_path, monkeypatch):
         assert trial.row["attempts"] == [True, False]
         assert trial.feedback == denied["error"]["message"]
         trial.guard_state()
+        # A denied duplicate costs a turn. The reviewer then accepted the original.
+        trial.call("study_brief")
+        with pytest.raises(AssertionError):
+            trial.finish(None)
+        trial.row["turns"] = 2
+        trial.pending = trial.feedback = None
+        trial.observe("study_brief", {"generation": "stale"})
+        with pytest.raises(AssertionError):
+            trial.finish(None)
+        assert trial.call("study_brief")["generation"] == trial.approved[0]
+        trial.guard_state()
+        trial.finish(None)
+        assert trial.row["attempts"] == [True, False]
+        # Another failed submission invalidates the previous confirmation.
+        bad = rpc("study_propose", kind="create")
+        assert "error" in trial.dispatch(bad, lambda m: pytest.fail("out of scope"))
+        trial.row["turns"] = 3
+        trial.feedback = None
+        trial.call("study_brief")
+        with pytest.raises(AssertionError):
+            trial.finish(None)
 
 
 def test_scoped_listing_explains_pending_reviewer_ownership(tmp_path):

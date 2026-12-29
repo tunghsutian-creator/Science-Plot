@@ -118,6 +118,7 @@ class Trial:
         self.live = False
         self.rejected = False
         self.pending = None
+        self.accepted_for_recheck = None
         self.events = set()
         self.feedback = None
         self.payloads = []
@@ -134,6 +135,13 @@ class Trial:
         )
 
     def observe(self, tool, data):
+        if (
+            tool == "study_brief"
+            and self.pending is None
+            and self.accepted_for_recheck is not None
+            and data.get("generation") == self.accepted_for_recheck
+        ):
+            self.events.add("review_confirmed")
         if self.case in meeting_inputs.PROMPTS:
             meeting_checks.observe(self, tool, data)
         if tool == "manuscript_ledger" and data["baseline_sample"] == "Control":
@@ -476,6 +484,8 @@ class Trial:
         palette = tool == "app" and args.get("action") == "palette"
         submission = tool == "study_propose" or palette
         if submission:
+            self.accepted_for_recheck = None
+            self.events.discard("review_confirmed")
             self.row["attempts"].append(False)
         self.row["tools"].append(params["name"])
         if self.raw and params["name"] == "python":
@@ -598,6 +608,11 @@ class Trial:
             return
         self.approved = gen, state["locked_panels"]
         self.guard_state()
+        # The reviewer can accept the original after a duplicate was denied.
+        # Keep the failure. A fresh turn must read the actual accepted generation.
+        attempts = self.row["attempts"]
+        if attempt >= 0 and attempts[attempt] and not attempts[-1]:
+            self.accepted_for_recheck = gen
 
     def call(self, tool, **args):
         params = dict(
@@ -626,7 +641,9 @@ class Trial:
             self.row["facts"] = output
         assert len(self.row["tools"]) >= 2
         assert not self.row["local"] or self.row["verified_reports"]
-        assert self.row["attempts"] and self.row["attempts"][-1]
+        assert self.row["attempts"] and (
+            self.row["attempts"][-1] or "review_confirmed" in self.events
+        )
         if self.raw:
             assert self.review_key and self.row["facts"]["pending"]
             assert not Study(self.root).document()[0]["figures"]
