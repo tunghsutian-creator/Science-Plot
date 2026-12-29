@@ -120,9 +120,12 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
     from .categories import normalize
 
-    from .prepare import validate_strokes
+    from .prepare import validate_strokes, named_bindings, binding_object
 
     validate_strokes(raw_req)
+    named_bindings(raw_req.get("bindings", {}))
+    if "replicates" in raw_req:
+        binding_object(raw_req)
     contract = paper_context.get("contract")
     req = expand_columns(deepcopy(raw_req))
     if isinstance(req.get("facet"), dict) or req.keys() & {"facet_grid", "facet_wrap"}:

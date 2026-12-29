@@ -21,9 +21,11 @@ def renderer():
         yield worker
 
 
-def bars(root, **opts):
+def bars(root, *, dark=False, **opts):
     styles = series_styles()
     styles["A"]["conditions"]["wet"] = "#222222"
+    if dark:
+        styles["A"]["appearance"] = dict(bar_fill="#222222")
     panel = dict(
         name="Groups",
         rule_id="impact_metric",
@@ -70,18 +72,20 @@ def test_bar_width_survives_repeated_replay(tmp_path, renderer, kind):
 
 
 def test_dark_cap_native_geometry_and_user_override(tmp_path, renderer):
-    file, fig, _, _ = bars(tmp_path)
+    file, fig, _, _ = bars(tmp_path, dark=True)
     series = figure.summary(fig)["series"][1]
     page = paint(renderer, tmp_path, fig)
     drawings = page.get_drawings()
     dark = (34 / 255,) * 3
-    (bar,) = [
+    fills = [
         d["rect"]
         for d in drawings
         if d["type"] == "f"
         and d["fill"] == pytest.approx(dark, abs=0.001)
         and d["rect"].height > 15
     ]
+    assert len(fills) == 2
+    bar = max(fills, key=lambda rect: rect.x0)
     cx = (bar.x0 + bar.x1) / 2
     caps = [
         d["rect"].y0

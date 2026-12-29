@@ -190,9 +190,10 @@ def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any
     elif layer.get("specimens") or {"point", "boxplot"} <= {m["type"] for m in layer["marks"]}:
         from sciplot_core.plot_grammar.boxplots import specimen_positions
 
-        data["x"] = specimen_positions(ir, layer, data["y"])
+        category, value = ("y", "x") if layer["mappings"]["y"] == "x" else ("x", "y")
+        data[category] = specimen_positions(ir, layer, data[value])
         if "category_offset" in layer:
-            data["x"] = [v + layer["category_offset"] for v in data["x"]]
+            data[category] = [v + layer["category_offset"] for v in data[category]]
     return data
 
 

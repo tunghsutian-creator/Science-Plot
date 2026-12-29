@@ -1,5 +1,6 @@
 """Normalize public view declarations into one bound FigureSpec, before layout."""
 
+from sciplot_core.rendering_contract.registry import unified
 from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from itertools import combinations
@@ -75,9 +76,9 @@ def _contract(req, doc, binding):
     return result
 
 
-def _style(kind, profile, contract):
+def _style(kind, profile, contract, *, auto_error=False):
     base = profile["color"]
-    if kind in ("segment", "line", "stick"):
+    if kind in ("segment", "line", "stick") or (auto_error and unified(contract)):
         return {"line_color": base}
     if kind == "point":
         return {
@@ -86,6 +87,12 @@ def _style(kind, profile, contract):
         }
     if kind == "polygon":
         return dict(border_color=base, fill_color=base)
+    if kind == "boxplot" and unified(contract):
+        return dict(
+            border_color=base,
+            line_color=base,
+            fill_color=tint(base, contract_value("box.fill_tint", contract)),
+        )
     if kind in ("bar", "boxplot"):
         fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
         return dict(border_color=base, fill_color=fill.lower())
@@ -301,7 +308,9 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
             sample = source.get("sample_id")
             if sample in profiles and "link" not in source and "condition_name" not in layer:
-                inherited = _style(mark["type"], profiles[sample], contract)
+                inherited = _style(
+                    mark["type"], profiles[sample], contract, auto_error=mark.get("auto_contrast")
+                )
                 if layer["role"] == "geometry":
                     colors = {
                         k: v
@@ -450,7 +459,9 @@ def _portable(options):
 
 def resolve_tables(bindings, doc, cache):
     """Resolve a declared ID with the same verified snapshot used by linked series."""
-    resolved = deepcopy(bindings)
+    from .prepare import named_bindings
+
+    resolved = deepcopy(named_bindings(bindings))
     names = {}
     for key, raw in resolved.items():
         for role in [k for k in ("summary", "replicates", *intervals.ROLES) if k in raw] or [None]:
@@ -1214,7 +1225,12 @@ def validate_graph(fig):
         members.setdefault(sid, []).append(layer["id"])
         if sid in profiles and "link" not in source and "condition_name" not in layer:
             for mark in layer["marks"]:
-                style = _style(mark["type"], profiles[sid], spec["rendering_contract"])
+                style = _style(
+                    mark["type"],
+                    profiles[sid],
+                    spec["rendering_contract"],
+                    auto_error=mark.get("auto_contrast"),
+                )
                 style.update(mark.get("color_overrides", {}))
                 if any(mark["style"].get(k) != v for k, v in style.items()):
                     raise ValueError(f"Sample {sid} color differs from its figure contract.")
@@ -1557,12 +1573,14 @@ def restyle_profiles(fig, doc, changed):
         profiles[sid] = fresh[sid]
     for layer, src in bound_layers(fig):
         sid = src.get("sample_id")
-        if sid not in targets:
+        if sid not in targets or "condition_name" in layer:
             continue
         style = profiles[sid]
         layer["label"] = layer["legend"]["label"] = style["legend_label"]
         for mark in layer["marks"]:
-            mark["style"].update(_style(mark["type"], style, contract))
+            mark["style"].update(
+                _style(mark["type"], style, contract, auto_error=mark.get("auto_contrast"))
+            )
         for guide in spec["guides"]:
             if layer["id"] in guide.get("labels", {}):
                 guide["labels"][layer["id"]] = style["legend_label"]

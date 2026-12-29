@@ -3,28 +3,37 @@
 from sciplot_core.plot_grammar.house import StyleResolver, series_layers
 from sciplot_core.style_values import error_contrast
 from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.registry import unified
 from . import accessibility_review
 from .print_review import PaletteReview, advice
 from .paper_style import condition_encoding
 
 
-def _source(mark, field, trace, src, profile, shared, publication):
+def _source(mark, field, trace, src, profile, shared, publication, use_v5):
     if field in mark.get("color_overrides", {}):
         return "mark override"
     if trace["source"] != "object override":
         return trace.get("contract_property", trace["source"])
-    if mark.get("auto_contrast") and field == "line_color":
+    link = src.get("link")
+    auto = mark.get("auto_contrast") and field == "line_color"
+    inherited = (
+        use_v5
+        and auto
+        and ("origin" in profile or (publication and link and link.get("form") == "bar"))
+    )
+    if auto and not inherited:
         return "bar.error_color"
-    if "origin" in profile and mark["type"] != "errorbar" and field != "marker_fill_color":
+    kind = mark["type"]
+    if "origin" in profile and (kind != "errorbar" or inherited) and field != "marker_fill_color":
         origin = profile["origin"]
+        if use_v5 and field == "fill_color" and kind == "boxplot":
+            return origin + " + box.fill_tint"
         if field == "fill_color" and mark["type"] in {"bar", "boxplot"}:
             return origin + (".bar_fill" if "bar_fill" in profile else " + bar.single_tint")
         return origin
-    link = src.get("link")
     if not link:
         return "mark override"
-    kind = mark["type"]
-    if kind == "errorbar" and link.get("form") != "point":
+    if kind == "errorbar" and link.get("form") != "point" and not inherited:
         return "mark override"
     appearance = {
         ("bar", "fill_color"): "bar_fill",
@@ -35,11 +44,11 @@ def _source(mark, field, trace, src, profile, shared, publication):
     if kind == "bar" and field == "fill_color":
         if "component" in link:
             return "paper.samples + bar.stack_tint"
-        if not shared:
+        if not shared and not use_v5:
             appearance = None
     if appearance and appearance in profile.get("appearance", {}):
         return "paper.samples.appearance." + appearance
-    if kind == "bar" and field == "fill_color" and shared:
+    if kind == "bar" and field == "fill_color" and (shared or use_v5):
         return "paper.samples + bar.single_tint"
     if src.get("series_role") in {"masked", "flagged", "baseline"}:
         return "series_role"
@@ -49,7 +58,10 @@ def _source(mark, field, trace, src, profile, shared, publication):
         return "paper.group_styles" if link.get("group_styles") else "paper.samples.group"
     if publication and condition_encoding(link) and field in {"line_color", "marker_color"}:
         return "condition_colors"
-    if link.get("condition") is not None and field != "border_color":
+    if link.get("condition") is not None and (
+        field != "border_color"
+        or (use_v5 and kind in {"boxplot", "bar"} and not link.get("stacked"))
+    ):
         return "paper.samples.conditions"
     return "paper.samples"
 
@@ -57,6 +69,7 @@ def _source(mark, field, trace, src, profile, shared, publication):
 def review(fig, doc):
     spec = fig["spec"]
     resolver = StyleResolver(spec)
+    use_v5 = unified(resolver.binding)
     origins = {s["dataset_id"]: s for s in fig["sources"]}
     from .paper_style import shared_condition
     from .themes import profiles
@@ -93,6 +106,7 @@ def review(fig, doc):
                     ],
                     mark["style"],
                     index=idx,
+                    statistical="palette_slot" in layer,
                 )
                 marks[kind] = (mark, style)
                 channels = {
@@ -106,6 +120,7 @@ def review(fig, doc):
                             styles.get(sample, {}),
                             shared,
                             spec.get("publication_spacing"),
+                            use_v5,
                         ),
                     )
                     for field, value in style.items()

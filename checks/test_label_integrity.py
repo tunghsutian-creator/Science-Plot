@@ -142,7 +142,7 @@ def test_default_bar_pdf(tmp_path):
         assert all(
             not s["closePath"]
             and s["width"] == pytest.approx(0.75)
-            and (s["rect"].width + s["width"]) * 25.4 / 72 == pytest.approx(2.70, abs=0.02)
+            and (s["rect"].width + s["width"]) * 25.4 / 72 == pytest.approx(4.15, abs=0.02)
             for s in edges
         )
 

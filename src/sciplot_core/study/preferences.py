@@ -388,6 +388,7 @@ def style(view, fig, key, value):
                 else:
                     mark["style"]["marker_thin_factor"] = value
             elif key == "bar_panel_fraction" and kind == "bar":
+                mark.pop("width_policy", None)
                 mark["panel_fraction"] = value
                 mark["width_data"] = min(
                     catalog()["bar_style"]["max_slot_fraction"],

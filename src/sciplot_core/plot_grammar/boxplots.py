@@ -54,24 +54,41 @@ def jitter(xs, width, ys=None, *, span=None):
 def specimen_positions(ir, layer, values):
     """Pack sampled heights in final millimetres. Only display x may move."""
     from math import hypot
-    from sciplot_core.rendering_contract.registry import render_value
+    from sciplot_core.rendering_contract.registry import render_value, unified
     from .mark_geometry import fraction
     from sciplot_core.plot_layout.decorations import PT_MM
 
-    panel = next(
-        p
-        for v in ir["views"]
-        if layer in v["layers"]
-        for p in ir["layout"]["panels"]
-        if p["view_id"] == v["id"]
-    )
+    view = next(v for v in ir["views"] if layer in v["layers"])
+    panel = next(p for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
     _, _, w, h = panel["plot_mm"]
-    sx, sy = [next(s for s in ir["scales"] if s["id"] == layer[d + "_scale"]) for d in "xy"]
+    horizontal = layer["mappings"]["y"] == "x"
+    if horizontal:
+        w, h = h, w
+    dims = "yx" if horizontal else "xy"
+    sx, sy = [next(s for s in ir["scales"] if s["id"] == layer[d + "_scale"]) for d in dims]
     slot = w / (sx["domain"][1] - sx["domain"][0])
     style = next(m["style"] for m in layer["marks"] if m["type"] == "point")
     diameter = (2 * style["marker_size_pt"] + style["marker_line_width_pt"]) * PT_MM
     boxes = {m["position"]: m for m in layer["marks"] if m["type"] == "boxplot"}
-    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["x"]]["values"]
+    xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"][dims[0]]]["values"]
+    # Only the matching, visible summary can reserve space for its error shaft and caps.
+    clearance = 0
+    if unified(ir.get("rendering_contract")) and layer["binding_id"].endswith(":replicates"):
+        key = layer["binding_id"].removesuffix(":replicates") + ":summary"
+        error = next(
+            (
+                m["style"]
+                for peer in view["layers"]
+                if peer["binding_id"] == key and peer.get("visible", True)
+                for m in peer["marks"]
+                if m["type"] == "errorbar"
+            ),
+            None,
+        )
+        if error:
+            clearance = (
+                diameter + max(error["line_width_pt"], error["cap_width_pt"]) * PT_MM
+            ) / 2 + 0.10
     result = list(xs)
     for x in dict.fromkeys(xs):
         indices = sorted((i for i, v in enumerate(xs) if v == x), key=values.__getitem__)
@@ -85,6 +102,20 @@ def specimen_positions(ir, layer, values):
             )
         else:
             limit = render_value("specimen.offset_fraction", ir.get("rendering_contract")) * slot
+        room = max(0, slot * layer.get("slot_width", 1) / 2 - diameter / 2 - 0.08)
+        if clearance:
+            limit = min(room, max(limit, clearance))
+        # A value equal to a quartile or the median must keep its measured height.
+        # Reserve the full horizontal stroke there, and only the cap at each whisker.
+        protected = []
+        margin = 0
+        if x in boxes and unified(ir.get("rendering_contract")):
+            box = boxes[x]
+            style = box["style"]
+            margin = (diameter + style["line_width_pt"] * PT_MM) / 2 + 0.1
+            for key in ("q1", "median", "q3", "whisker_low", "whisker_high"):
+                reach = half * style["cap_fraction"] if key.startswith("whisker") else half
+                protected.append((h * fraction(box["summary"][key], sy), reach + margin))
         # Use a mirrored set of slots. At each height take the lane furthest
         # from nearby ink, keeping the original row identity and measured y.
         # Bound the search cost for large groups by reusing balanced lanes.
@@ -94,20 +125,42 @@ def specimen_positions(ir, layer, values):
         for j, i in enumerate(indices):
             if not lanes:
                 count = min(n + 1, len(indices) - j)
-                lanes = (
-                    [max(0, limit) * (2 * k / max(1, count - 1) - 1) for k in range(count)]
-                    if count > 1
-                    else [0.0]
-                )
+                if clearance:
+                    # Odd sample counts must not force a point onto the mean.
+                    side = (count + 1) // 2
+                    start = min(clearance, limit)
+                    lanes = [
+                        sign * (start + (limit - start) * k / max(1, side - 1))
+                        for k in range(side)
+                        for sign in (-1, 1)
+                    ]
+                else:
+                    lanes = (
+                        [max(0, limit) * (2 * k / max(1, count - 1) - 1) for k in range(count)]
+                        if count > 1
+                        else [0.0]
+                    )
             y = h * fraction(values[i], sy)
             placed = [(d, v) for d, v in placed if y - v < diameter]
+            reserve = max(
+                (reach for level, reach in protected if abs(level - y) < margin), default=0
+            )
+            choices = lanes
+            if reserve:
+                # Repeated values at a quartile can use both sides of the box.
+                choices = [
+                    sign * min(room, reserve + k * diameter)
+                    for k in range(1 + min(15, len(placed)))
+                    for sign in (-1, 1)
+                ]
 
-            def score(d, y=y, placed=placed):
+            def score(d, y=y, placed=placed, right=reserve and j % 2):
                 gap = min((hypot(d - u, y - v) for u, v in placed), default=diameter)
-                return min(diameter, gap), -abs(d), -d
+                return min(diameter, gap), -abs(d), d if right else -d
 
-            offset = max(lanes, key=score)
-            lanes.remove(offset)
+            offset = max(choices, key=score)
+            if not reserve:
+                lanes.remove(offset)
             placed.append((offset, y))
             result[i] = x + offset / slot
     return result

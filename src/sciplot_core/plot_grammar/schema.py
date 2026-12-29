@@ -190,6 +190,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                 horizontal=BOOL,
                 width_data=POSITIVE,
                 panel_fraction=POSITIVE,
+                width_policy={"enum": ["adaptive_v1", "adaptive_v2"]},
                 stack_rows={
                     "type": "array",
                     "minItems": 1,
@@ -256,6 +257,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "colorbar_visible",
                         "colorbar_location",
                         "panel_fraction",
+                        "width_policy",
                         "stack_rows",
                         "auto_contrast",
                     )

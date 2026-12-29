@@ -190,7 +190,9 @@ def _recolor_panel(fig, policy, name):
         if sid not in samples or "link" in src or "condition_name" in layer:
             continue
         for mark in layer["marks"]:
-            style = view_graph._style(mark["type"], samples[sid], after)
+            style = view_graph._style(
+                mark["type"], samples[sid], after, auto_error=mark.get("auto_contrast")
+            )
             style.update(mark.get("color_overrides", {}))
             mark["style"].update(style)
     if any("link" in src for src in fig["sources"]):

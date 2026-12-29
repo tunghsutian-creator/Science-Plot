@@ -339,6 +339,7 @@ def marks(entry, src, columns, contract):
     if "bin_width" in src:
         for mark in result:
             if mark["type"] == "bar":
+                mark.pop("width_policy", None)
                 mark["width_data"] = src["bin_width"]
     if not result:
         raise ValueError("Supply at least one mark.")

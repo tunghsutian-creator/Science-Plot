@@ -5,7 +5,7 @@ from math import hypot
 from typing import Any
 
 from sciplot_core.plot_document import DocumentError
-from sciplot_core.rendering_contract.registry import render_value
+from sciplot_core.rendering_contract.registry import render_value, unified
 from sciplot_core.plot_grammar.peak_annotations import MARKER_DIAMETER_MM
 from sciplot_core.plot_backends.native_primitives import native_name, number_unit
 from sciplot_core.plot_backends.house_guides import axis_node, axis_label_nodes, legend_nodes
@@ -501,8 +501,12 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             view["layers"], key=lambda item: (item["z_order"], item["id"]), reverse=True
         ):
             marks = layer["marks"]
-            # Box observations sit over the fill, unlike background replicates.
-            for mark in marks if any(m["type"] == "boxplot" for m in marks) else reversed(marks):
+            if not any(m["type"] == "boxplot" for m in marks):
+                marks = reversed(marks)
+            elif unified(ir.get("rendering_contract")):
+                # Put observations above the opaque box without changing the legend key.
+                marks = sorted(marks, key=lambda m: m["type"] != "point")
+            for mark in marks:
                 graph_nodes.extend(mark_nodes(ir, view, layer, mark))
         if {
             "coordinate",

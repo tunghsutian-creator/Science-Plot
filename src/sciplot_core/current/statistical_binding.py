@@ -1,12 +1,13 @@
 """Joint evidence from measured replicates and a separately prepared summary."""
 
+from sciplot_core.rendering_contract.registry import unified
 from itertools import pairwise
 from math import isclose, sqrt
 from statistics import mean, stdev
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .tables import ScopedSource, snapshot, index_for, number
-from .prepare import only_keys
+from .prepare import only_keys, binding_object
 
 KEYS = ("sample_id", "condition", "component", "quantity")
 
@@ -82,6 +83,7 @@ def check_box(record, summary):
 
 
 def join(binding, cache, *, rel_tol=1e-12):
+    binding_object(binding, joint=True)
     only_keys(binding, {"summary", "replicates", "quantity", "unit", "n", "order", "boxes"})
     unit = canonical_unit(binding["unit"])
     summary, replicates = binding["summary"], binding["replicates"]
@@ -217,22 +219,23 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         raise ValueError("Grouped statistics require multiple conditions.")
     quantity = binding["quantity"]
     unit = canonical_unit(binding["unit"])
+    supplied = options.get("projection", {})
+    if not isinstance(supplied, dict):
+        raise ValueError("projection must be a JSON object of statistical marks.")
+    is_box = options.get("marks") == "grouped_boxes" or (unified(contract) and supplied.get("box"))
     projection = {
         "bar": True,
         "errorbar": True,
         "points": False,
         "box": False,
-        **(
-            {"box": True, "bar": False, "errorbar": False}
-            if options.get("marks") == "grouped_boxes"
-            else {}
-        ),
+        **({"box": True, "bar": False, "errorbar": False} if is_box else {}),
         **(
             {"points": True, "bar": False, "errorbar": False}
             if options.get("marks") == "grouped_points"
             else {}
         ),
-        **options.get("projection", {}),
+        **({"points": True} if unified(contract) and is_box else {}),
+        **supplied,
     }
     only_keys(projection, {"bar", "errorbar", "points", "box", "error_color"})
     if any(type(v) is not bool for k, v in projection.items() if k != "error_color") or not any(
@@ -241,6 +244,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         raise ValueError("Select one or more statistical marks.")
     data, sources, layers, records = {}, [], [], {}
     categories = []
+    colors = {}
     for index, r in enumerate(groups, 1):
         sample = r["sample_id"]
         profile = samples.get(sample, {})
@@ -255,6 +259,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         if category not in categories:
             categories.append(category)
         slot = categories.index(category) + 1
+        palette_slot = colors.setdefault(label if grouped else category, len(colors))
         group = f"{binding_id}:g{index}"
         records[group] = r
         for kind, (table, cols), rows, values in [
@@ -283,6 +288,10 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                 symbols = marks(
                     ident, options, "bar", columns, {}, contract=contract, slots=len(groups)
                 )
+                if unified(contract):
+                    for mark in symbols:
+                        if mark["type"] == "errorbar":
+                            mark["style"].pop("line_color", None)
                 enabled = [m for m in symbols if projection[m["type"]]]
                 if not enabled:
                     enabled = [symbols[0]]
@@ -323,6 +332,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     dataset_id=key,
                     sample_id=sample,
                     **({"condition_name": label} if grouped else {}),
+                    **({"palette_slot": palette_slot} if unified(contract) else {}),
                     x_scale="scale:x",
                     y_scale="scale:y",
                     mapping_semantics=dict(x="category", y=quantity),
@@ -333,7 +343,9 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     visible=show,
                     **(
                         {"specimens": True}
-                        if kind == "replicates" and projection["points"] and not projection["box"]
+                        if kind == "replicates"
+                        and (projection["points"] or unified(contract))
+                        and not projection["box"]
                         else {}
                     ),
                     role="measurement",

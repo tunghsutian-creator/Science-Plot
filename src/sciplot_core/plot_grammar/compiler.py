@@ -7,7 +7,7 @@ from typing import Any
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.style_values import luminance
 from sciplot_core.rendering_contract import contract_value, require_binding
-from sciplot_core.rendering_contract.registry import render_value
+from sciplot_core.rendering_contract.registry import render_value, unified
 from sciplot_core.plot_layout import (
     resolve_axis_text,
     resolve_guides,
@@ -407,6 +407,7 @@ def _project_views(spec, scales, scopes, resolver):
                     view_scopes + [layer["style"]],
                     mark["style"],
                     index=series_index,
+                    statistical="palette_slot" in layer,
                 )
             result["layers"].append(resolved)
         if spec.get("publication_spacing"):
@@ -522,15 +523,21 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                     frame
                     and mark["type"] == "bar"
                     and "stack_bars" not in view
-                    and "category_offset" not in layer
+                    and (
+                        "category_offset" not in layer or mark.get("width_policy") == "adaptive_v2"
+                    )
                 ):
                     lo, hi = scales[layer["y_scale" if horizontal else "x_scale"]]["domain"]
-                    cap = (
-                        contract_value("bar.max_width_mm", resolver.binding)
-                        * (hi - lo)
-                        / panel["plot_mm"][3 if horizontal else 2]
-                    )
-                    mark["width_data"] = min(mark["width_data"], cap)
+                    length = panel["plot_mm"][3 if horizontal else 2]
+                    if mark.get("width_policy") == "adaptive_v2":
+                        slot_mm = length * layer.get("slot_width", 1) / (hi - lo)
+                        width_mm = min(0.40 * slot_mm, 0.17 * length, 8.5)
+                        mark["width_data"] = width_mm * (hi - lo) / length
+                    else:
+                        limit = contract_value("bar.max_width_mm", resolver.binding)
+                        if mark.get("width_policy") == "adaptive_v1":
+                            limit *= max(1.0, length / 72)
+                        mark["width_data"] = min(mark["width_data"], limit * (hi - lo) / length)
                 if mark["type"] == "boxplot":
                     lo, hi = scales[layer["x_scale"]]["domain"]
                     stroke = mark["style"]["border_width_pt"] * 25.4 / 72
@@ -539,6 +546,20 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                         * (hi - lo)
                         / panel["plot_mm"][2]
                     )
+                    if unified(resolver.binding):
+                        # Leave space next to the median for a specimen at the same height.
+                        point = next(
+                            (m["style"] for m in layer["marks"] if m["type"] == "point"), None
+                        )
+                        if point:
+                            dot = (
+                                (2 * point["marker_size_pt"] + point["marker_line_width_pt"])
+                                * 25.4
+                                / 72
+                            )
+                            unit = panel["plot_mm"][2] / (hi - lo)
+                            slot = layer.get("slot_width", 1)
+                            cap = min(cap, max(slot / 2, slot - (2 * dot + stroke + 0.4) / unit))
                     mark["width_data"] = min(mark["width_data"], cap)
 
 

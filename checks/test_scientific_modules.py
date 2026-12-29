@@ -311,14 +311,13 @@ def test_physical_bar_and_condition_trends(tmp_path):
     assert ys[0] == 0 and 0.21 <= 1 - 15 / ys[1] <= 0.30
     assert ir["views"][0]["axes"][1]["ticks"][-1] == 20 < ys[1]
     assert all(
-        lay["marks"][0]["width_data"] == pytest.approx(0.13) for lay in ir["views"][0]["layers"]
+        lay["marks"][0]["width_data"] == pytest.approx(0.136) for lay in ir["views"][0]["layers"]
     )
     swatches = [n["settings"] for n in calls(bar) if "swatch" in n["path"]]
+    from sciplot_core.rendering_contract.projection import tint
+
     assert [s["Fill/color"] for s in swatches] == [
-        "#637689",
-        "#c1967b",
-        "#113355",
-        "#773311",
+        tint(c, 0.35) for c in ("#637689", "#c1967b", "#113355", "#773311")
     ]
     assert all(0.7 < s["yPos"][0] < 0.9 for s in swatches)
     for fig, dx in ((aligned, 0), (dots, 0.1)):

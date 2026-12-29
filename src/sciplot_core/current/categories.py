@@ -245,6 +245,7 @@ def component(options, bindings, contract, cache):
             "endpoint_labels",
             "arrow",
             "bar_panel_fraction",
+            "projection",
             "panel_label",
         },
     )
@@ -253,6 +254,10 @@ def component(options, bindings, contract, cache):
     if selected == "bar" and "y" not in bindings[keys[0]] and "low" in bindings[keys[0]]:
         selected = "span_bar"
     kind = GROUPS.get(selected, selected)
+    if "projection" in options:
+        only_keys(options["projection"], {"points"})
+        if kind != "box" or type(options["projection"].get("points")) is not bool:
+            raise ValueError("Use projection.points with grouped boxes.")
     if kind not in {"bar", "box", "point", "span_bar", "dumbbell", "lollipop"}:
         raise ValueError("Use a categorical comparison mark.")
     for label in ("endpoint_labels", "delta_labels"):
@@ -363,8 +368,15 @@ def component(options, bindings, contract, cache):
             )
             if kind == "span_bar":
                 symbols[0]["span"] = True
+            if kind == "box" and not options.get("projection", {}).get("points", True):
+                symbols = [m for m in symbols if m["type"] != "point"]
         if grouped:
             extra["condition_name"] = label
+            if unified(contract):
+                extra["palette_slot"] = i
+                for symbol in symbols:
+                    if symbol.get("auto_contrast"):
+                        symbol["style"].pop("line_color", None)
         if options.get("endpoint_labels") == "auto" and kind == "span_bar":
             extra["comparison_labels"] = "endpoints"
         if options.get("delta_labels") == "auto" and kind == "dumbbell":
@@ -416,6 +428,13 @@ def component(options, bindings, contract, cache):
     return dict(spec=spec, sources=sources, datasets=data, rule_id="categorical")
 
 
+def cluster_width(count):
+    width = (0.72 - 0.04 * (count - 1)) / count
+    if width <= 0:
+        raise ValueError("Too many conditions for the category slot.")
+    return width
+
+
 def cluster(view):
     names = list(
         dict.fromkeys(
@@ -424,9 +443,7 @@ def cluster(view):
     )
     if len(names) < 2:
         return
-    width = (0.72 - 0.04 * (len(names) - 1)) / len(names)
-    if width <= 0:
-        raise ValueError("Too many conditions for the category slot.")
+    width = cluster_width(len(names))
     used = set()
     for layer in view["layers"]:
         name = layer["condition_name"]

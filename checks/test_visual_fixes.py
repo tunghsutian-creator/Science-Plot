@@ -286,7 +286,16 @@ def test_right_key_clearance(worker, tmp_path):
     )
 
 
-def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_boxes_keep_points_and_median_on_top(worker, tmp_path, monkeypatch, legacy):
+    if legacy:
+        from sciplot_core.current import themes
+        from sciplot_core.rendering_contract.registry import contract_binding
+
+        monkeypatch.setattr(
+            themes, "active", lambda doc, cache: contract_binding("sciplot-house-style-v4")
+        )
+    border, dot, median = (0.7, 4, 1) if legacy else (0.75, 2.4, 0.75)
     keys = ["value"] * 5 + ["mean", "whisker_low", "q1", "median", "q3", "whisker_high"]
     rows = "Sample,Statistic,Impact strength (kJ/m2)\n" + "".join(
         f"{s},{k},{v}\n"
@@ -300,7 +309,7 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
     boxes = [
         d
         for d in ds
-        if d["width"] == pytest.approx(0.75) and d["rect"].height > 3 and d["rect"].width > 3
+        if d["width"] == pytest.approx(border) and d["rect"].height > 3 and d["rect"].width > 3
     ]
     assert len(boxes) == 2
     for b in boxes:
@@ -310,18 +319,28 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
             d
             for d in ds
             if d["type"] == "fs"
-            and abs(d["rect"].width + d["width"] - 2.4) < 0.01
-            and abs(d["rect"].x0 - r.x0) < r.width
+            and abs(d["rect"].width + d["width"] - dot) < 0.01
+            and abs(d["rect"].x0 + d["rect"].x1 - r.x0 - r.x1) < 2 * r.width
         ]
         assert len(dots) == 5
-        assert all(
-            r.x0 <= d["rect"].x0 - 0.25 < d["rect"].x1 + 0.25 <= r.x1 and d["seqno"] > b["seqno"]
-            for d in dots
-        )
+        assert all(d["seqno"] > b["seqno"] for d in dots)
         dx = [(d["rect"].x0 + d["rect"].x1 - r.x0 - r.x1) / r.width for d in dots]
-        assert max(map(abs, dx)) <= 0.721 and sum(dx) == pytest.approx(0, abs=0.001)
+        if legacy:
+            assert all(r.x0 <= d["rect"].x0 - 0.125 < d["rect"].x1 + 0.125 <= r.x1 for d in dots)
+            assert max(map(abs, dx)) <= 0.721 and sum(dx) == pytest.approx(0, abs=0.001)
+        else:
+            # All five observations land on a box stroke. Keep the measured heights,
+            # just outside the two caps, two quartiles and median respectively.
+            dots.sort(key=lambda d: d["rect"].y0)
+            for i, d in enumerate(dots):
+                x = (d["rect"].x0 + d["rect"].x1) / 2
+                y = (d["rect"].y0 + d["rect"].y1) / 2
+                assert y == pytest.approx(r.y0 + (i - 1) * r.height / 2, abs=0.01)
+                half = r.width / (6 if i in (0, 4) else 2)
+                gap = abs(x - (r.x0 + r.x1) / 2) - half - (dot + border) / 2
+                assert gap * MM == pytest.approx(0.1, abs=0.005)
         assert any(
-            d["width"] == pytest.approx(0.75)
+            d["width"] == pytest.approx(median)
             and d["rect"].width == pytest.approx(r.width, abs=0.01)
             and d["seqno"] > b["seqno"]
             for d in ds

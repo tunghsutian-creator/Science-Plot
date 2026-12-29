@@ -3,12 +3,12 @@
 from sciplot_core.plot_grammar.views import bound_layers
 from copy import deepcopy
 
-from sciplot_core.rendering_contract.registry import contract_value, render_value
+from sciplot_core.rendering_contract.registry import contract_value, render_value, unified
 from sciplot_core.rendering_contract.projection import specimen_style, tint
 from .panel import render_rules
 
 
-def slots(records, links, columns, cats, kind):
+def slots(records, links, columns, cats, kind, contract=None):
     samples = list(dict.fromkeys(r["sample_id"] for r in records))
     if any("component" in s for s in links):
         parts = [s.get("component") for s in links]
@@ -34,6 +34,8 @@ def slots(records, links, columns, cats, kind):
         if stack and ("y_low" in col or kind != "bar"):
             raise ValueError("Stack components require single bars, or explicit absolute bounds.")
         step = min(0.76 / len(keys), 0.08 * len(samples))
+        if kind == "bar" and not stack and unified(contract):
+            step = 0.76 / len(keys)
         if kind == "point":
             step = 0.10 if link.get("show_values") else 0 if link.get("connect") else 0.055
         link.update(slot=i, part=j, parts=len(keys), stacked=stack)

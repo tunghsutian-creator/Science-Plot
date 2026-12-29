@@ -209,10 +209,11 @@ def mark_geometry(
     if kind == "point" and (
         layer.get("specimens") or any(m["type"] == "boxplot" for m in layer["marks"])
     ):
+        category, value = ("y", "x") if layer["mappings"]["y"] == "x" else ("x", "y")
         return [
             {
-                "xData": coordinates(ir, layer)["x"],
-                "yData": dataset_name(layer["dataset_id"], layer["mappings"]["y"]),
+                category + "Data": coordinates(ir, layer)[category],
+                value + "Data": dataset_name(layer["dataset_id"], layer["mappings"][value]),
             }
         ]
     if kind in {"line", "point"}:

@@ -1,5 +1,6 @@
 """Project shared paper profiles and check them on subsequent edits."""
 
+from sciplot_core.rendering_contract.registry import unified
 import re
 from sciplot_core.plot_grammar.views import ownership, bound_layers
 from sciplot_core.plot_grammar.house import series_layers, StyleResolver
@@ -238,13 +239,21 @@ class _PaperStyle:
         appearance = style.get("appearance", {})
         bar = dict(fill_color=color)
         box = dict(fill_color=color)
-        if binding.get("form") == "bar" and self.shared and "component" not in binding:
+        if (
+            binding.get("form") == "bar"
+            and (self.shared or unified(self.contract))
+            and "component" not in binding
+        ):
             bar["fill_color"] = appearance.get(
                 "bar_fill",
                 tint(color, contract_value("bar.single_tint", self.contract)),
             )
         if binding.get("form") == "bar":
-            bar.update(border_color=style["color"])
+            bar.update(
+                border_color=color
+                if unified(self.contract) and not binding.get("stacked")
+                else style["color"]
+            )
         if binding.get("form") == "box":
             box.update(
                 fill_color=appearance.get(
@@ -253,10 +262,14 @@ class _PaperStyle:
                 ),
                 border_color=appearance.get(
                     "box_border",
-                    tint(color, contract_value("box.edge_tint", self.contract)),
+                    color
+                    if unified(self.contract)
+                    else tint(color, contract_value("box.edge_tint", self.contract)),
                 ),
                 fill_opacity=1.0,
             )
+            if unified(self.contract):
+                box["line_color"] = box["border_color"]
             point.update(
                 marker_color=appearance.get("box_point", color),
                 marker_opacity=contract_value("box.point_opacity", self.contract),
@@ -291,7 +304,15 @@ class _PaperStyle:
                 "bar": bar,
                 "boxplot": box,
                 "errorbar": dict(line_color=color)
-                if self.publication and binding.get("form") == "point"
+                if self.publication
+                and (
+                    binding.get("form") == "point"
+                    or (
+                        binding.get("form") == "bar"
+                        and unified(self.contract)
+                        and mark.get("auto_contrast")
+                    )
+                )
                 else {},
                 "band": {},
             }[mark["type"]]

@@ -147,11 +147,12 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         ]
         style = dict(catalog()["box_style"])
         if unified(contract):
-            del style["border_width_pt"]
+            # The same palette slot must supply the specimen and the box even after recoloring.
+            style = {"fill_opacity": 1.0}
         else:
             style.update(border_width_pt=0.7, line_width_pt=0.55)
         if "cap_fraction" in resolved_style_defaults("boxplot", binding=contract):
-            del style["line_width_pt"]
+            style.pop("line_width_pt", None)
         for i, label in enumerate(options["boxes"], position):
             items.append(
                 {
@@ -178,6 +179,12 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
                 "style": {"border_width_pt": contract_value("bar.border_width_pt", contract)},
                 "baseline": 0.0,
                 "panel_fraction": fraction,
+                **(
+                    {"width_policy": "adaptive_v2"}
+                    if unified(contract)
+                    and not {"bar_panel_fraction", "stack_bars"} & options.keys()
+                    else {}
+                ),
                 "width_data": min(
                     bar["max_slot_fraction"],
                     slots * fraction,
@@ -344,16 +351,22 @@ def summary(fig, *, full=False):
         domains = {s["id"]: s["domain"] for s in ir["scales"]}
         for v in ir["views"]:
             for layer in v["layers"]:
-                lo, hi = domains[layer["x_scale"]]
                 for m in layer["marks"]:
                     if m["type"] == "bar":
-                        widths[m["id"]] = (m["width_data"], frames[v["id"]][2] / (hi - lo))
+                        horizontal = m.get("horizontal")
+                        lo, hi = domains[layer["y_scale" if horizontal else "x_scale"]]
+                        widths[m["id"]] = (
+                            m["width_data"],
+                            frames[v["id"]][3 if horizontal else 2] / (hi - lo),
+                        )
 
     def bar_summary(mark):
         width, factor = widths[mark["id"]]
         result = dict(mark, rendered_width_mm=width * factor)
-        if width < mark["width_data"]:
-            result["width_limit"] = "bar.max_width_mm"
+        if mark.get("width_policy") == "adaptive_v2":
+            result.update(width_data=width, width_limit="adaptive_v2")
+        elif width < mark["width_data"]:
+            result["width_limit"] = mark.get("width_policy", "bar.max_width_mm")
         return result
 
     for layer in all_layers(spec):
@@ -590,8 +603,14 @@ def _linked_mark_geometry(layer, obj, kind, cats, contract):
         layer["model_span"] = obj["model_span"]
     if obj.get("stacked"):
         layer["stack_inner"] = obj["part"] < obj["parts"] - 1
+        layer["marks"][0].pop("width_policy", None)
     if kind == "bar" and "parts" in obj and not obj["stacked"]:
         mark = layer["marks"][0]
+        if mark.get("width_policy") == "adaptive_v2":
+            from .categories import cluster_width
+
+            layer["slot_width"] = cluster_width(obj["parts"])
+            return
         mark["width_data"] = min(
             mark["width_data"],
             len(cats) * catalog()["bar_style"]["panel_fraction"],
@@ -708,7 +727,7 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
     _drawing_options(req, name, kind, coords)
     columns = [dataset["columns"] for dataset in data.values()]
     if link and cats:
-        cats = sample_slots(records, link, columns, cats, kind)
+        cats = sample_slots(records, link, columns, cats, kind, contract)
     if cats:
         rule = dict(rule, zero_y=kind == "bar")
     grid = (

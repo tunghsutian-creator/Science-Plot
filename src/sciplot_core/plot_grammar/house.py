@@ -7,7 +7,6 @@ from typing import Any
 from sciplot_core.rendering_contract import (
     contract_value,
     require_binding,
-    resolved_style_defaults,
     resolved_style_provenance,
 )
 from sciplot_core.rendering_contract.projection import validate_polygon_opacity
@@ -55,17 +54,18 @@ class StyleResolver:
         override: dict[str, Any],
         *,
         index: int = 0,
+        statistical: bool = False,
         scope_names: list[str] | None = None,
     ) -> dict[str, Any]:
         if self.binding is None:
             return resolve_style(kind, scopes, override, index=index)
-        result = deepcopy(resolved_style_defaults(kind, series_index=index, binding=self.binding))
         trace = {
             key: {**record, "source": "RenderingStyleContract"}
             for key, record in resolved_style_provenance(
-                kind, series_index=index, binding=self.binding
+                kind, series_index=index, binding=self.binding, statistical=statistical
             ).items()
         }
+        result = {k: deepcopy(v["value"]) for k, v in trace.items()}
         names = scope_names or [
             "project theme",
             "figure override",

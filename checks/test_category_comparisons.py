@@ -44,7 +44,7 @@ def test_cluster_and_named_bracket(tmp_path, wide):
     assert view["axes"][0]["tick_labels"] == ["A", "B"]
     bars = marks(fig, "bar")
     assert [data["x"][0] for _, _, data in bars] == pytest.approx([0.81, 1.19])
-    assert [bar["width_data"] for _, bar, _ in bars] == pytest.approx([0.34, 0.34])
+    assert [bar["width_data"] for _, bar, _ in bars] == pytest.approx([0.136, 0.136])
     assert [view["decorations"][0][k] for k in ("x1", "x2")] == pytest.approx([0.81, 1.19])
     assert all(ds["columns"]["x"]["values"] == [1, 2] for ds in fig["datasets"].values())
     assert list(public_data.sheet(fig).rows())[-2:] == [["A", 4, 7], ["B", 3, 8]]

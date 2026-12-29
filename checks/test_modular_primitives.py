@@ -114,7 +114,9 @@ def test_plate_native_size(tmp_path, worker, w, h, col, span, tracks):
             assert len(edges) == 4
             assert all(d["width"] == pytest.approx(0.75, abs=0.001) for d in edges)
             assert all(
-                (d["rect"].width + d["width"]) * MM == pytest.approx(2.7, abs=0.001) for d in edges
+                (d["rect"].width + d["width"]) * MM
+                == pytest.approx(min((w - 18.5) / 10, 8.5), abs=0.001)
+                for d in edges
             )
             fonts = {
                 round(s["size"], 2)
@@ -155,7 +157,7 @@ def test_open_bar_and_shortest(tmp_path, worker):
             for p in paths
             if p["type"] == "f"
             and 0 < p["rect"].height * MM < 0.1
-            and 2.69 < p["rect"].width * MM < 2.71
+            and p["rect"].width * MM == pytest.approx(7.15, abs=0.001)
         ]
         height = tiny["rect"].height * MM
         assert height == pytest.approx(0.1 * h / ir["scales"][1]["domain"][1], abs=0.0001)
@@ -270,14 +272,14 @@ def test_multiline_and_independent_visibility(tmp_path, worker):
 def test_contrast_sources_and_explicit_ink(tmp_path):
     from test_ink_geometry import bars as grouped
 
-    file, fig, _, _ = grouped(tmp_path)
+    file, fig, _, _ = grouped(tmp_path, dark=True)
     doc, _ = project.read(file)
     report = linked.preflight(doc)["color_review"][fig["name"]]
     assert {"low_errorbar_contrast", "local_errorbar_reversal"} <= {
         w["code"] for w in report["warnings"]
     }
     sources = {v["source"] for c in report["colors"] for v in c["channels"].values()}
-    assert "bar.error_color" in sources and "paper.samples.conditions" in sources
+    assert {"paper.samples.appearance.bar_fill", "paper.samples.conditions"} <= sources
     target = figure.summary(fig)["series"][1]["target_id"]
     service.edit_target(
         doc["figures"][0], dict(target_id=target, property="style.errorbar.color", value="#202020")

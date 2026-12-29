@@ -81,7 +81,11 @@ def resolved_style_defaults(
 
 
 def style_provenance(
-    kind: str, series_index: int = 0, *, binding: dict[str, Any] | None = None
+    kind: str,
+    series_index: int = 0,
+    *,
+    binding: dict[str, Any] | None = None,
+    statistical: bool = False,
 ) -> dict[str, dict[str, Any]]:
     kind = {"segment": "rule", "stick": "rule"}.get(kind, kind)
     if series_index < 0:
@@ -152,6 +156,13 @@ def style_provenance(
         result["border_color"]["value"] = result["border_color"]["value"][color]
         select("fill_opacity", "bar.fill_transparency")
         result["fill_opacity"]["value"] = (100 - result["fill_opacity"]["value"]) / 100
+    if unified(contract) and (kind == "boxplot" or (kind == "bar" and statistical)):
+        select("border_color", "palette.colors", index=series_index)
+        if kind == "boxplot":
+            select("line_color", "palette.colors", index=series_index)
+            select("fill_color", "box.fill_tint")
+            fill = result["fill_color"]
+            fill["value"] = tint(result["border_color"]["value"], fill["value"])
     if kind == "axis":
         select("tick_direction", "axis.outer_ticks", translate={True: "out", False: "in"})
         if properties["axis.x_tick_label_padding_pt"] != properties["axis.y_tick_label_padding_pt"]:

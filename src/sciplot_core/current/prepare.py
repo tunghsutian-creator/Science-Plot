@@ -103,6 +103,33 @@ _PANEL_PENS = {
 }
 
 
+_STAT_EXAMPLE = (
+    'Example {"quantity":"Strength","unit":"MPa",'
+    '"summary":{"source":"prepared/means.csv","sample_id":0,"mean":1,"sd":2,"n":3},'
+    '"replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}'
+)
+
+
+def binding_object(binding, *, joint=False):
+    """Top-level bindings are named objects. A view references them with a list of IDs."""
+    if not isinstance(binding, dict):
+        raise ValueError("Each binding must be a JSON object. " + _STAT_EXAMPLE)
+    for role in ("summary", "replicates", *intervals.ROLES):
+        if (role in binding or joint and role in ("summary", "replicates")) and not isinstance(
+            binding.get(role), dict
+        ):
+            raise ValueError(f"{role} must be a JSON object mapping column roles. " + _STAT_EXAMPLE)
+    return binding
+
+
+def named_bindings(bindings):
+    if not isinstance(bindings, dict):
+        raise ValueError("bindings must be a JSON object keyed by binding ID. " + _STAT_EXAMPLE)
+    for raw in bindings.values():
+        binding_object(raw)
+    return bindings
+
+
 def validate_strokes(value):
     """Check authored options before normalization adds measured or contractual styles."""
     if isinstance(value, list):

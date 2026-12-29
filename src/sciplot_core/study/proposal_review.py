@@ -71,10 +71,16 @@ def referenced_tables(row):
     for group in row.get("groups", []):
         if isinstance(group, dict):
             yield group.get("table")
-    for binding in row.get("bindings", {}).values():
+    # Malformed rows are reported per panel before source resolution.
+    bindings = row.get("bindings", {})
+    if not isinstance(bindings, dict):
+        return
+    for binding in bindings.values():
+        if not isinstance(binding, dict):
+            continue
         yield binding.get("table")
         for role in ("summary", "replicates", *ROLES):
-            if role in binding:
+            if isinstance(binding.get(role), dict):
                 yield binding[role].get("table")
 
 

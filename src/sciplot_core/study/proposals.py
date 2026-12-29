@@ -227,7 +227,7 @@ def draw(
             body.setdefault("paper", {})["journal"] = body.pop("journal")
         from . import recipes
 
-        from sciplot_core.current.prepare import validate_strokes
+        from sciplot_core.current.prepare import validate_strokes, named_bindings
 
         validate_strokes(body.get("figures"))
         clones = recipes.expand(study, doc, body)
@@ -260,6 +260,7 @@ def draw(
         report = review or proposal_review.Report(body["figures"])
         for row in body["figures"]:
             try:
+                named_bindings(row.get("bindings", {}))
                 inputs(study, row)
                 rows.append(row)
             except proposal_review.INVALID as exc:

@@ -49,6 +49,7 @@ def style(layer, key, value, binding=None):
             raise ValueError("Use a positive fractional bar width below 1.")
         for mark in layer["marks"]:
             if mark["type"] == "bar":
+                mark.pop("width_policy", None)
                 slots = max(1, round(mark["width_data"] / mark["panel_fraction"]))
                 mark.update(
                     panel_fraction=value,
