@@ -260,3 +260,19 @@ def test_scoped_listing_explains_pending_reviewer_ownership(tmp_path):
 
     assert "wait for the reviewer" in description(listing["result"]["tools"])
     assert "wait for the reviewer" not in description(bench.mcp.TOOLS)
+
+
+def test_ready_preflight_does_not_release_a_draft_for_revision(tmp_path):
+    trial = bench.Trial(tmp_path / "Study", None, "axes")
+    listing = trial.dispatch(
+        dict(id=1, jsonrpc="2.0", method="tools/list"), lambda m: bench.mcp.reply(None, None, m)
+    )
+    public = {spec["name"]: spec for spec in bench.mcp.TOOLS}
+    scoped = {spec["name"]: spec for spec in listing["result"]["tools"]}
+    for name in ("sciplot_study_preflight", "sciplot_study_propose"):
+        field = scoped[name]["inputSchema"]["properties"]["proposal_id"]
+        original = public[name]["inputSchema"]["properties"]["proposal_id"]
+        assert "ready preflight" in field["description"]
+        assert "wait for the reviewer" in field["description"]
+        assert "wait for the reviewer" not in original["description"]
+        assert dict(field, description=original["description"]) == original
