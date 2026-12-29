@@ -231,7 +231,10 @@ def check_queue(before, panels):
             targets["view:bar"]["placement"]["box_mm"][0] -= 2
         elif name == "Fig1b":
             for key, color in [("alpha", "#125DA3"), ("beta", "#A34512")]:
-                targets["layer:main:" + key]["marks"][0]["style"]["line_color"] = color
+                mark = targets["layer:main:" + key]["marks"][0]
+                mark["style"]["line_color"] = color
+                if "Film" in old["sample_contract"]:
+                    mark.setdefault("color_overrides", {})["line_color"] = color
         else:
             targets["decoration:bar:sig"]["text"] = "**"
             scale = next(s for s in expected["scales"] if s["id"] == "scale:main:x")

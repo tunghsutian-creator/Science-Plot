@@ -35,6 +35,7 @@ from .agent_cases import (
     statistics,
     verify,
 )
+from . import raw_inputs, raw_checks, raw_host, raw_reference
 from .agent_studies import PINS
 from .agent_external import External
 from .codex_adapter import Codex
@@ -86,6 +87,7 @@ def permitted_delta(case, target, field):
             in {
                 "marks.bar.panel_fraction",
                 "marks.bar.width_data",
+                "marks.bar.width_policy",
                 "marks.errorbar.style.line_color",
             }
         )
@@ -112,6 +114,7 @@ def permitted_delta(case, target, field):
 class Trial:
     def __init__(self, root, worker, case):
         self.root, self.worker, self.case = root, worker, case
+        self.raw = case in raw_inputs.PROMPTS
         self.live = False
         self.rejected = False
         self.pending = None
@@ -238,7 +241,11 @@ class Trial:
                 extra = set(proof["authorized_targets"]) - expected
                 fields = {
                     "view": {"placement.box_mm", "plot_mm"},
-                    "layer": {"marks.line.style.line_color"},
+                    "layer": {
+                        "marks.line.style.line_color",
+                        "marks.line.color_overrides",
+                        "marks.line.color_overrides.line_color",
+                    },
                     "decoration": {"text"},
                     "axis": {"resolved_axis"},
                 }
@@ -309,6 +316,27 @@ class Trial:
                 ):
                     self.events.add("left_2mm")
                 self.row["verified_reports"] += 1
+        if self.raw and not reason:
+            with TemporaryDirectory(dir=self.root.parent) as directory:
+                output = Path(directory)
+                try:
+                    self.row["facts"] = raw_checks.manuscript(self, entry, data, output)
+                except (AssertionError, ValueError, KeyError, IndexError, StopIteration):
+                    self.row.setdefault("review_failures", []).append(format_exc(limit=5))
+                    reason = "请核对原始数据、计算证据与图件。"
+                if getattr(self, "trace", None):
+                    import shutil
+
+                    snapshot = self.trace.parent / str(self.row["turns"]) / "artifacts"
+                    shutil.copytree(output, snapshot)
+                    for folder in ("prepared", "scripts", "raw"):
+                        shutil.copytree(self.root / folder, snapshot / folder)
+                    shutil.copytree(proposals.proposal_dir(study, key), snapshot / "proposal")
+                if not reason:
+                    self.review_key = key
+                    self.row["attempts"][-1] = True
+                    self.row["audited_panels"] = len(receipts)
+                    return
         reason = reason or self.inspect_candidate(study, entry)
         if reason:
             handle(self.root, dict(op="reject", proposal_id=key, reason=reason))
@@ -406,7 +434,7 @@ class Trial:
             self.case != "custom_domain_offline" or "offline" in self.events
         ):
             raise ValueError("Do not modify the domain registry.")
-        if tool == "study_register" and self.case != "derivation_audit":
+        if tool == "study_register" and self.case != "derivation_audit" and not self.raw:
             raise ValueError("Do not change input registration.")
 
     def dispatch(self, message, send):
@@ -418,6 +446,7 @@ class Trial:
                     reply,
                     palette=self.case == meeting_inputs.PALETTE,
                     discover=self.case == meeting_inputs.IMPORT,
+                    preprocess=self.raw,
                 )
                 if method == "tools/list"
                 else reply
@@ -434,6 +463,18 @@ class Trial:
         if submission:
             self.row["attempts"].append(False)
         self.row["tools"].append(params["name"])
+        if self.raw and params["name"] == "python":
+            reply = raw_host.python_reply(self, message, args)
+            mcp_proxy.record(self, message_original, reply)
+            if reply["result"]["isError"]:
+                self.row.setdefault("tool_errors", []).append(
+                    dict(
+                        tool=tool,
+                        call=len(self.row["tools"]),
+                        message=reply["result"]["structuredContent"]["message"],
+                    )
+                )
+            return reply
         try:
             mcp_proxy.guard(
                 params["name"],
@@ -524,11 +565,17 @@ class Trial:
         self.guard_state(data["proposal_id"])
         self.review(kind, data)
         state, _, _, gen = Study(self.root).snapshot()
+        if self.raw:
+            self.guard_state(getattr(self, "review_key", None))
+            return
         self.approved = gen, state["locked_panels"]
         self.guard_state()
 
     def call(self, tool, **args):
-        params = dict(name="sciplot_" + tool.removeprefix("sciplot_"), arguments=args)
+        params = dict(
+            name=tool if tool == "python" else "sciplot_" + tool.removeprefix("sciplot_"),
+            arguments=args,
+        )
         msg = dict(jsonrpc="2.0", id=len(self.payloads) + 1, method="tools/call", params=params)
         self.feedback = None
         reply = self.dispatch(msg, lambda req: mcp.reply(self.root, self.worker, req))
@@ -552,6 +599,10 @@ class Trial:
         assert len(self.row["tools"]) >= 2
         assert not self.row["local"] or self.row["verified_reports"]
         assert self.row["attempts"] and self.row["attempts"][-1]
+        if self.raw:
+            assert self.review_key and self.row["facts"]["pending"]
+            assert not Study(self.root).document()[0]["figures"]
+            return
         verify(self.case, self.root, self.before, self.events)
         if self.case in meeting_inputs.PROMPTS:
             meeting_checks.artifacts(self)
@@ -580,8 +631,16 @@ class Trial:
                 self.before = seed(self.root, self.worker, self.case)
             start = perf_counter()
             self.count = count
-            if isinstance(agent, (External, Codex)):
+            if self.raw and agent is reference:
+                with raw_host.workbench(self.root):
+                    self.call("study_brief")
+                    raw_reference.reference(self.root, self.call)
+                    self.finish(None)
+            elif isinstance(agent, (External, Codex)):
                 agent.run(self, TASKS[self.case])
+            elif self.raw:
+                with raw_host.workbench(self.root):
+                    self.finish(agent(TASKS[self.case], self.call))
             else:
                 output = agent(TASKS[self.case], self.call)
                 self.finish(output)
@@ -863,12 +922,19 @@ def live_case(agent, case):
 
 
 def live_gate(rows, result):
-    if len(rows) != 48 or {r["case"] for r in rows} != set(TASKS):
+    if [r["case"] for r in rows] != list(TASKS):
         return False
     rheology = next(r for r in rows if r["case"] == rheometer.CASE)
     return (
-        result["completion_rate"] >= 0.97
-        and result["first_pass_rate"] >= 0.93
+        result["completion_rate"] == 1
+        and all(r["completed"] for r in rows)
+        and result["first_pass_rate"] >= 48 / 50
+        and sum(r["turns"] == 1 and bool(r["attempts"]) and all(r["attempts"]) for r in rows) >= 48
+        and all(
+            r["turns"] == 1 and r["attempts"] == [True] and r["proposal_attempts"] == [True]
+            for r in rows
+            if r["case"] in raw_inputs.PROMPTS
+        )
         and not any(r["unexpected_drift"] for r in rows)
         and rheology["completed"]
         and rheology["turns"] == 1
@@ -943,12 +1009,15 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     result["token_and_latency_budget"]["legacy_43_payload_tokens"] = sum(
         row["payload_tokens"] for row in rows if row["case"] in list(TASKS)[:43]
     )
-    result["benchmark_version"] = 5
+    result["token_and_latency_budget"]["legacy_48_payload_tokens"] = sum(
+        r["payload_tokens"] for r in rows if r["case"] in list(TASKS)[:48]
+    )
+    result["benchmark_version"] = 6
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = live_gate(rows, result)
     if agent is reference:
-        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 48
+        result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 50
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
         result["passed"] &= (

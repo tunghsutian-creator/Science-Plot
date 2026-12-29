@@ -360,6 +360,13 @@ def enroll(doc, fig, definition):
         raw = definition["bindings"].get(src["binding_id"], {})
         if "marker" in raw:
             profile["marker"] = raw["marker"]
+        if layer["role"] == "geometry":
+            for view in definition.get("views", []):
+                for spec in view.get("layers", []):
+                    if spec.get("binding_id") == src["binding_id"]:
+                        for mark in spec.get("marks", []):
+                            if isinstance(mark, dict) and "marker" in mark.get("style", {}):
+                                profile["marker"] = mark["style"]["marker"]
         label = raw.get("label")
         if label and profile["legend_label"] == sid and "specimen_id" not in src:
             profile["legend_label"] = label

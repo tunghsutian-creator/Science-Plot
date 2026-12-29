@@ -1,6 +1,7 @@
 """Copy-on-write PanelDeclaration transforms. Only new bindings may open a table."""
 
 from sciplot_core.rendering_contract.projection import marker_radius
+from sciplot_core.rendering_contract.registry import unified
 from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from fnmatch import fnmatchcase
@@ -92,6 +93,15 @@ def style(layer, key, value, binding=None):
             if value == "auto":
                 mark["style"].update(marker_density="physical", marker_thin_factor=1)
                 return
+        if (
+            binding
+            and unified(binding)
+            and layer.get("sample_id")
+            and prop.endswith("_color")
+            and kind != "errorbar"
+        ):
+            # Keep the user’s explicit highlight distinct from inherited sample ink.
+            mark.setdefault("color_overrides", {})[prop] = value
         mark["style"][prop] = value
         return
     raise ValueError(f"No matching mark property {key} on {layer['id']}.")

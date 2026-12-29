@@ -7,6 +7,7 @@ reviewer owns acceptance. A command is trusted local code, not an OS sandbox.
 import os
 from pathlib import Path
 import shlex
+import sys
 from signal import SIGKILL
 from subprocess import PIPE, Popen, TimeoutExpired
 from threading import Timer
@@ -42,7 +43,12 @@ def run_turn(trial, command, prompt, timeout):
     )
     cli = Path(os.environ.get("SCIPLOT_TEST_COMMAND", "skill/scripts/sciplot")).resolve()
     options = dict(stdin=PIPE, stdout=PIPE, start_new_session=True)
-    with Popen([cli, "mcp", root], **options) as server:
+    server_args = (
+        [sys.executable, "-B", "-m", "benchmarks.sciplot_bench.raw_host", root]
+        if trial.raw
+        else [cli, "mcp", root]
+    )
+    with Popen(server_args, **options) as server:
         try:
             with Popen(command, cwd=root, env=env, **options) as client:
                 expired = []

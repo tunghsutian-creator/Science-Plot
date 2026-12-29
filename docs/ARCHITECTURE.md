@@ -221,7 +221,9 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 ## 代理评测与故障回执
 
-`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。48 道离线 reference 任务校验接口、落盘结果与载荷预算。负对照须由真实校验器拒收错误表且不落提案，其他失败调用单独记录。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、外部工具和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
+`benchmarks/sciplot_bench/agent_bench.py` 将合成输入、通用 MCP 调用和审阅者分开。50 道离线 reference 任务校验接口、落盘结果与载荷预算。负对照须由真实校验器拒收错误表且不落提案，其他失败调用单独记录。独立的 `codex_adapter.py` 每轮启动只读 Codex CLI，关闭 shell、联网搜索、应用和记忆。宿主启动的 `mcp_proxy.py` 经私有 Unix 套接字交给评测器，后者连接所选构建的 stdio MCP。协议清单和调用端分别限制权限。工作台只开放试样溯源，封存只开放查询。
+
+原始多文件任务只附合成原件及公开手册，外部 Python 在单独的 macOS 沙箱中运行。脚本只能写临时 prepared/。评测器按原件独立重算，用成品物理坐标复核候选 PDF/SVG，在临时 HOME 自动打开无头工作台。原始多文件任务保持待审，未采纳的快照只在隔离目录内核对工作簿。
 
 评测器核对待审身份、工程代次、锁、原生回执和题意。依赖前次采纳的步骤在同一轮中分别审阅。驳回意见随下一轮传回。工具参数与完整结果按 o200k_base 计数，独立保存宿主用量。原始 JSONL 和宿主日志含临时路径，只在隔离目录复核。公开的[真机记录](../benchmarks/sciplot_bench/live_codex_report.json)保留逐题结果与轨迹摘要。
 

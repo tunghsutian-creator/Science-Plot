@@ -155,7 +155,9 @@ def _panel(fig, stage, mapping, doc, contract, harmonize):
             if layer["id"] in guide.get("labels", {}):
                 guide["labels"][layer["id"]] = title
         for mark in layer["marks"]:
-            ink = view_graph._style(mark["type"], profile, contract)
+            ink = view_graph._style(
+                mark["type"], profile, contract, auto_error=mark.get("auto_contrast")
+            )
             ink.update(mark.get("color_overrides", {}))
             mark["style"].update(ink)
     if any("link" in src for src in fig["sources"]):

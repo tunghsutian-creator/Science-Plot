@@ -40,7 +40,7 @@ def ashby():
                     dict(
                         binding_id="lab",
                         mappings=dict(x=0, y=1, text=2, reference=3),
-                        marks=[dict(type="point", style=dict(marker="hexagon", marker_size_pt=2))],
+                        marks=[dict(type="point", style=dict(marker="hexagon"))],
                         point_labels=dict(mode="leader", font_size_pt=6),
                     ),
                     dict(

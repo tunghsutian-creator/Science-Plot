@@ -69,6 +69,8 @@ _MODULUS = re.compile(r"(?<!\w)[GE](?:[′'‘’]{1,2}|[″“”])(?!\w)", re.
 
 def _display_title(key, title):
     config = catalog()
+    if key == "time" and title in {"Δt", "Δ t", "Time, Δt", "Relaxation time, Δt"}:
+        return True
     return title in config["axis_titles"].get(key, ()) or (
         key in config["axes"] and title == config["axes"][key][0]
     )

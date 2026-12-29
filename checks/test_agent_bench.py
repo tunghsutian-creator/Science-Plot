@@ -37,7 +37,7 @@ def test_report_counts_retries_and_blocks_drift():
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
     result = agent_bench.run(tmp_path, counter=len)
-    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 48
+    assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 50
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
         assert len(task["tools"]) >= 2 and task["payload_tokens"] > 0 and task["latency_ms"] > 0
@@ -225,12 +225,12 @@ def test_live_gate_requires_complete_cohort_and_one_clean_records_submission():
         )
         for k in agent_bench.TASKS
     ]
-    result = dict(completion_rate=47 / 48, first_pass_rate=45 / 48)
+    result = dict(completion_rate=1, first_pass_rate=48 / 50)
     gate = agent_bench.live_gate
     assert gate(rows, result)
     assert not gate(rows[:-1], result)
-    assert not gate(rows, dict(result, first_pass_rate=44 / 48)) and not gate(
-        rows, dict(result, completion_rate=46 / 48)
+    assert not gate(rows, dict(result, first_pass_rate=47 / 50)) and not gate(
+        rows, dict(result, completion_rate=49 / 50)
     )
     for change in (
         dict(turns=2),
@@ -285,10 +285,10 @@ def test_synthetic_records_retain_source_crossings_and_status(tmp_path):
     assert lab.inputs(tmp_path) == manifest
 
 
-def test_v5_requires_whole_cohort():
-    assert len(agent_bench.TASKS) == 48
+def test_v6_requires_whole_cohort():
+    assert len(agent_bench.TASKS) == 50
     assert list(agent_bench.TASKS)[42] == agent_bench.rheometer.CASE
-    assert list(agent_bench.TASKS)[-5:] == [
+    assert list(agent_bench.TASKS)[43:48] == [
         "raw_utf16_multiblock_rheometer",
         "six_curve_ordered_palette_compact_legend",
         "group_meeting_png_and_onboarding",

@@ -16,6 +16,7 @@ from threading import Timer
 
 ALLOWED = {
     "study_brief",
+    "study_preflight",
     "study_discover",
     "table_inspect",
     "raw_inspect",
@@ -39,7 +40,7 @@ CARD_FIELDS = {"action", "paper", "panel", "target", "view_cursor"}
 PALETTE_FIELDS = {"action", "paper", "palette", "base_generation"}
 
 
-def advertised(reply, *, palette=False, discover=False):
+def advertised(reply, *, palette=False, discover=False, preprocess=False):
     result = deepcopy(reply)
     specs = result["result"]["tools"]
     specs[:] = [t for t in specs if t["name"] in {"sciplot_" + k for k in ALLOWED}]
@@ -65,6 +66,10 @@ def advertised(reply, *, palette=False, discover=False):
         elif spec["name"] == "sciplot_study_milestone":
             props["action"]["enum"] = ["list", "inspect"]
             spec["description"] = "List or inspect sealed submissions."
+    if preprocess:
+        from .raw_host import PYTHON
+
+        specs.append(deepcopy(PYTHON))
     return result
 
 
@@ -126,7 +131,11 @@ def record(trial, request, response):
             request_tokens=trial.count(compact(params)),
             response_tokens=trial.count(compact(result)),
         )
-        with trial.trace.open("a", encoding="utf-8") as out:
+        with os.fdopen(
+            os.open(trial.trace, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600),
+            "a",
+            encoding="utf-8",
+        ) as out:
             out.write(compact(row) + "\n")
 
 
@@ -189,7 +198,9 @@ def run_host(trial, cli, argv, env, folder, timeout):
                 (folder / "events.jsonl").open("wb") as out,
                 (folder / "host.log").open("wb") as err,
                 Popen(
-                    [cli, "mcp", trial.root],
+                    [sys.executable, "-B", "-m", "benchmarks.sciplot_bench.raw_host", trial.root]
+                    if trial.raw
+                    else [cli, "mcp", trial.root],
                     stdin=PIPE,
                     stdout=PIPE,
                     stderr=err,
@@ -226,6 +237,12 @@ def run_host(trial, cli, argv, env, folder, timeout):
                     stop(server)
         finally:
             path.unlink(missing_ok=True)
+            if trial.raw:
+                from sciplot_core.study import daemon
+
+                assert Path.home() == trial.root.parent
+                daemon.stop()
+                assert not daemon.status()["running"]
 
 
 def stdio(root):

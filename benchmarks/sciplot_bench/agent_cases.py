@@ -20,6 +20,7 @@ from . import (
     rheometer,
     meeting_inputs,
     meeting_checks,
+    raw_inputs,
 )
 
 PANEL = "Fig1a"
@@ -65,7 +66,9 @@ TASKS.update(SPATIAL_CASES)
 TASKS.update(atlas_data.PROMPTS)
 TASKS[rheometer.CASE] = rheometer.PROMPT
 TASKS.update(meeting_inputs.PROMPTS)
+TASKS.update(raw_inputs.PROMPTS)
 NONLOCAL = {
+    *raw_inputs.PROMPTS,
     *meeting_inputs.PROMPTS,
     rheometer.CASE,
     *(atlas_data.PROMPTS.keys() - {atlas_data.BATCH}),
@@ -207,6 +210,8 @@ def linked(folder):
 def seed(root, worker, case):
     root.mkdir()
     handle(root, dict(op="init", title="Synthetic"))
+    if case in raw_inputs.PROMPTS:
+        return raw_inputs.seed(root, case)
     if case in meeting_inputs.PROMPTS:
         return meeting_inputs.seed(root, worker, case)
     if case == rheometer.CASE:
@@ -299,6 +304,7 @@ def verify(case, root, before, events, panels=None):
         assert {"pin", "left_2mm"} <= events
         assert views[1]["placement"]["box_mm"] == [79, 40, 48, 26]
         marks = [m for layer in views[1]["layers"] for m in layer["marks"]]
+        assert all("width_policy" not in m for m in marks if m["type"] == "bar")
         assert [m["panel_fraction"] for m in marks if m["type"] == "bar"] == [0.055, 0.055]
         assert [m["style"]["line_color"] for m in marks if m["type"] == "errorbar"] == [
             "#000000"
