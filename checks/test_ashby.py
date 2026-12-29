@@ -47,7 +47,7 @@ def ashby(root, *, crowded=False):
                     dict(
                         binding_id=k,
                         mappings=dict(x=0, y=1, text=2, **({"reference": 3} if k == "lab" else {})),
-                        marks=[dict(type="point", style=dict(marker=m, marker_size_pt=1.8))],
+                        marks=[dict(type="point", style=dict(marker=m))],
                     )
                     for k, m in [("lab", "hexagon"), ("ours", "star")]
                 ],

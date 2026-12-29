@@ -285,7 +285,7 @@ def test_dense_scatter_keeps_size_without_dropping_observations(tmp_path):
     (mark,) = fig["spec"]["views"][0]["layers"][0]["marks"]
     assert mark["type"] == "point" and mark["style"]["marker_thin_factor"] == 1
     style = compile_plot(fig)["views"][0]["layers"][0]["marks"][0]["style"]
-    assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(4)
+    assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(3.8)
     assert len(fig["datasets"]["source:0"]["columns"]["y"]["values"]) == 151
 
 

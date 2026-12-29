@@ -85,7 +85,17 @@ def test_review_levels_and_replay(tmp_path):
                 tmp_path,
                 "propose",
                 kind="create",
-                figures=[plot(), plot("Fig1b", line_width_pt=1.4)],
+                figures=[plot(), plot("Fig1b")],
+            ),
+        )
+        docs = accept(
+            tmp_path,
+            run(
+                tmp_path,
+                "propose",
+                kind="adjust",
+                panel="Fig1b",
+                patch={"layer:main:*.line_width_pt": 1.4},
             ),
         )
         a, b = docs["figures"]
@@ -290,8 +300,16 @@ def test_recipe_across_studies(tmp_path, persistent_papers):
 
 def test_local_clone_recomputes_extents_and_checks_roles(tmp_path):
     new_project(tmp_path)
+    accept(tmp_path, run(tmp_path, "propose", kind="create", figures=[plot()]))
     saved = accept(
-        tmp_path, run(tmp_path, "propose", kind="create", figures=[plot(line_width_pt=1.3)])
+        tmp_path,
+        run(
+            tmp_path,
+            "propose",
+            kind="adjust",
+            panel="Fig1a",
+            patch={"layer:main:*.line_width_pt": 1.3},
+        ),
     )["figures"][0]
     recipe = call(tmp_path, "panel_recipe", panel="Fig1a")
     (key,) = recipe["binding_slots"]
@@ -307,12 +325,15 @@ def test_local_clone_recomputes_extents_and_checks_roles(tmp_path):
     target = dict(
         clone, overrides={"panel_size": "120x55", "views": {"main": {"line_width_pt": 1.6}}}
     )
+    with pytest.raises(ValueError, match="Stroke weights"):
+        run(tmp_path, "propose", kind="replace", figures=[target])
+    target["overrides"].pop("views")
     replacement = accept(tmp_path, run(tmp_path, "propose", kind="replace", figures=[target]))[
         "figures"
     ][-1]
     assert replacement["plot_id"] == panel["plot_id"] and replacement["revision"] == 1
     assert replacement["spec"]["layout"]["width_mm"] == 120
-    assert replacement["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["line_width_pt"] == 1.6
+    assert replacement["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["line_width_pt"] == 1.3
     source.write_text(source.read_text().replace("MPa", "Pa"))
     with pytest.raises(ValueError, match="unit|slot"):
         run(tmp_path, "propose", kind="replace", figures=[target])
@@ -469,6 +490,7 @@ ALL_DEFAULTS = {
     "line_width_pt": 0.9,
     "line.opacity": 0.84,
     "marker.size_pt": 1.6,
+    "marker_diameter_pt": 3.95,
     "marker.thin_factor": 2,
     "projection.points": True,
     "bar_panel_fraction": 0.11,
@@ -495,7 +517,7 @@ def test_all_preference_contracts():
         "errorbar.color",
         "marker.thin_factor",
     }
-    assert len(ALL_DEFAULTS) == 23
+    assert len(ALL_DEFAULTS) == 24
     prefs.validate(ALL_DEFAULTS)
     prefs.validate({"bar.fill_opacity": 0, "marker.thin_factor": "auto"})
     for k, limit in prefs.BOUNDS.items():
@@ -551,9 +573,19 @@ def test_new_curve_defaults_and_explicit_exceptions(tmp_path):
             figures=[
                 plot(legend=True, panel_size="120x55"),
                 plot("Fig1b", marks="line", axis_layout=axes),
-                plot("Fig1c", marks="point_line", marker_size_pt=1.2, marker_every=1),
+                plot("Fig1c", marks="point_line", marker_every=1),
                 plot("Fig1d", marks="point"),
             ],
+        ),
+    )
+    docs = accept(
+        tmp_path,
+        run(
+            tmp_path,
+            "propose",
+            kind="adjust",
+            panel="Fig1c",
+            patch={"layer:main:*.marker_diameter_pt": 3.15},
         ),
     )
     assert docs["paper"]["theme"] == "composition"

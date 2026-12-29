@@ -35,7 +35,7 @@ SOURCE = {
 CHANNELS = {"x", "y", "z", "color", "size"}
 
 
-def normalize(req):
+def normalize(req, contract=None):
     if "views" not in req:
         panel = {"name", "script", "panel_size", "min_width_mm", "bindings", "samples"}
         req["views"] = [dict(id="main", **{k: req.pop(k) for k in list(req) if k not in panel})]
@@ -171,7 +171,7 @@ def normalize(req):
         if "surface_binding" in coord or SURFACE_OPTIONS & coord.keys() or rule == "surface_3d":
             from .surface import normalize_surface
 
-            normalize_surface(view, bindings)
+            normalize_surface(view, bindings, contract)
         if SOLID_OPTIONS & coord.keys():
             from .spatial_factors import normalize_solid
 

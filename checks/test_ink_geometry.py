@@ -87,18 +87,18 @@ def test_dark_cap_native_geometry_and_user_override(tmp_path, renderer):
         d["rect"].y0
         for d in drawings
         if d["type"] == "s"
-        and abs(d["width"] - 1) < 0.001
+        and abs(d["width"] - 0.75) < 0.001
         and abs(d["rect"].width - 4) < 0.001
         and abs(d["rect"].x0 + 2 - cx) < 0.01
     ]
-    assert len(caps) == 2 and sum(caps) / 2 == pytest.approx(bar.y0 - 0.35, abs=0.001)
+    assert len(caps) == 2 and sum(caps) / 2 == pytest.approx(bar.y0 - 0.375, abs=0.001)
     pix = page.get_pixmap(matrix=pymupdf.Matrix(16, 16))
 
     def pixel(dx, y):
         return pix.pixel(round(16 * (cx + dx)), round(16 * y))
 
     assert pixel(1, max(caps)) == (255, 255, 255)
-    assert pixel(3, max(caps)) == pixel(1, min(caps)) == (34, 34, 34)
+    assert pixel(2.5, max(caps)) == pixel(1, min(caps)) == (34, 34, 34)
     plan = service.intent(
         file,
         dict(

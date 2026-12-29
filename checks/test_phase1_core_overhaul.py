@@ -260,7 +260,9 @@ def test_scientific_symbols(label, expected):
 
 
 def test_native_cache_verifies_seal_and_isolates_receipts(tmp_path):
-    ir = compile_plot(build(tensile(tmp_path, line_width_pt=1.003), project.new(), {}))
+    fig = build(tensile(tmp_path), project.new(), {})
+    fig["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["line_width_pt"] = 1.003
+    ir = compile_plot(fig)
     with Renderer() as renderer:
 
         def render(name, drawing, **opts):

@@ -1,9 +1,11 @@
 """Project context guides only after the physical domains are fixed."""
 
+from sciplot_core.rendering_contract.registry import ink, unified
 from copy import deepcopy
 
 
-def context(views):
+def context(views, binding=None):
+    width = ink(binding, "guide.line_width_pt", 0.55)
     sources = [
         layer
         for v in views
@@ -24,13 +26,17 @@ def context(views):
             for j, mark in enumerate(guide["marks"]):
                 mark["id"] = f"{key}:{j}"
                 if mark["type"] == "line":
-                    mark["style"].update(line_color="#D5D8DE", line_width_pt=0.55)
+                    mark["style"].update(line_color="#D5D8DE", line_width_pt=width)
                 elif mark["type"] == "point":
                     mark["style"].update(
                         marker_color="#D5D8DE",
                         marker_fill_color="#D5D8DE",
-                        marker_line_width_pt=0.55,
+                        marker_line_width_pt=width,
                     )
+                    if unified(binding):
+                        mark["style"]["marker_size_pt"] = (
+                            ink(binding, "marker.diameter_pt", 0) - width
+                        ) / 2
                 else:
                     raise ValueError("Only line and point facets support context traces.")
             view["layers"].append(guide)

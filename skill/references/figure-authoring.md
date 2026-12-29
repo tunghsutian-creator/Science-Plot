@@ -75,7 +75,7 @@ ordinary_xy 权衡图用 marks=point，或给 errorbar 图层的 mappings 绑定
 
 ## 二维图元与视图装饰
 - line、point、text 绑定 x、y，逐行文字再绑 text。bar、box 用明确的类别位置。band 需有 y_low 与 y_high。z_order 从低到高绘制，overlay_of 指向同视图下方可见层。
-- 样式放在单个 mark 内，如 `{"binding_id":"points","mappings":{"x":0,"y":1},"marks":[{"type":"point","style":{"marker":"circle","marker_color":"#3568C0","marker_size_pt":3}}]}`。线条用 line_color，多边形用 fill_color、border_color。Ashby 对比用 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
+- 样式放在单个 mark 内，如 `{"binding_id":"points","mappings":{"x":0,"y":1},"marks":[{"type":"point","style":{"marker":"circle","marker_color":"#3568C0"}}]}`。新建图时线宽和点外径沿用整篇论文的样式。线条用 line_color，多边形用 fill_color、border_color。Ashby 对比用 star 或 hexagon，绑定设 series_role=literature 可附 reference 列，文献对照单列且不计入实验 n。包络顶点和性能比值均由外部脚本提供，polygon 绑定附 derived。绑定 text 列自动排点标，图层可用 `"point_labels":{"mode":"leader","font_size_pt":6}` 强制引线。Pin 的 label_row 从 0 起，调整 layer:main:lab.label_offsets.0 为 [右移,上移] 毫米。
 - 线性或双对数等值辅助线用 `{"type":"iso_line","through":[1,10],"slope":1,"text":"E/ρ = 10 GPa cm³ g⁻¹","text_position":0.68}`。也可用 p1、p2 两点取代 through 与 slope。
 - polygon 的 group_id 区分多边形，ring_id 区分外环和孔，order 排顶点。每组首环为外边界，余环为孔。单环和单组可省对应列，省略 order 时沿用行序。默认描边与填充同色，style.fill_opacity 默认 0.34，范围 0 至 0.45。
 - segment 映射 x0、y0、x1、y1。arrow 可为 none、start、end、both，head_length_mm 和 head_width_mm 是毫米。布局坐标 space=layout 无量纲。

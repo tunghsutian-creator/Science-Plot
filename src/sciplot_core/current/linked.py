@@ -91,7 +91,7 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None):
                 key not in prior
                 and inherit
                 and "palette" not in config
-                and contract["contract_id"] != themes.HOUSE_ID
+                and contract["contract_id"] not in (themes.HOUSE_ID, themes.LEGACY_HOUSE_ID)
             ):
                 # Non-house themes normally remap authored colors in sorted
                 # order. Preserve the measured order on the originating theme.

@@ -81,7 +81,7 @@ STYLE_FIELDS: dict[str, dict[str, Any]] = {
 _BASE_FONT = {"font_family": "Arial", "font_size_pt": 8.0, "color": "#000000"}
 _BASE_LINE = {
     "line_color": "#000000",
-    "line_width_pt": 0.7,
+    "line_width_pt": 0.75,
     "line_style": "solid",
     "line_join": "round",
 }
@@ -89,26 +89,29 @@ _BASE_FILL = {
     "fill_color": "#4477aa",
     "fill_opacity": 1.0,
     "border_color": "#000000",
-    "border_width_pt": 0.7,
+    "border_width_pt": 0.75,
 }
 DEFAULTS: dict[str, dict[str, Any]] = {
-    "line": _BASE_LINE,
+    "line": {**_BASE_LINE, "line_width_pt": 1.0},
     "point": {
         "marker": "circle",
-        "marker_size_pt": 3.0,
+        "marker_size_pt": 1.525,
         "marker_color": "#000000",
-        "marker_line_width_pt": 0.5,
+        "marker_line_width_pt": 0.75,
     },
     "bar": _BASE_FILL,
     "stick": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "segment": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
     "band": {**_BASE_FILL, "fill_opacity": 0.25},
     "scalar_grid": {},
-    "boxplot": {**_BASE_FILL, "fill_opacity": 0.28, "line_color": "#000000", "line_width_pt": 0.7},
-    "errorbar": {"line_color": "#000000", "line_width_pt": 0.7, "cap_width_pt": 4.0},
-    "rule": {key: value for key, value in _BASE_LINE.items() if key != "line_join"},
+    "boxplot": {**_BASE_FILL, "fill_opacity": 0.28, "line_color": "#000000", "line_width_pt": 0.75},
+    "errorbar": {"line_color": "#000000", "line_width_pt": 0.75, "cap_width_pt": 4.0},
+    "rule": {
+        **{key: value for key, value in _BASE_LINE.items() if key != "line_join"},
+        "line_width_pt": 0.5,
+    },
     "text": {**_BASE_FONT, "align_h": "center", "align_v": "center"},
-    "axis": {**_BASE_FONT, "line_width_pt": 0.7, "tick_length_pt": 3.0, "tick_direction": "out"},
+    "axis": {**_BASE_FONT, "line_width_pt": 0.75, "tick_length_pt": 3.0, "tick_direction": "out"},
     "legend": _BASE_FONT,
     "annotation": {**_BASE_FONT, "align_h": "left", "align_v": "center"},
 }

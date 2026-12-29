@@ -2,7 +2,8 @@
 
 from sciplot_core.rendering_contract.registry import (
     HOUSE_ID,
-    CUSTOM_ID,
+    CUSTOM_IDS,
+    LEGACY_HOUSE_ID,
     contract_binding,
     contract_value,
 )
@@ -22,6 +23,8 @@ def binding(name):
 def active(doc, cache):
     paper = doc.get("paper", {})
     name = canonical(paper.get("theme", "default"))
+    if "replaced_contract" in cache:
+        return cache["replaced_contract"]
     if "palette" in paper:
         from sciplot_core.rendering_contract.palettes import bind_palette
 
@@ -34,6 +37,10 @@ def active(doc, cache):
             cache["paper_palette"] = bind_palette(binding(name), paper["palette"])
         return cache["paper_palette"]
     if name in BUILTINS:
+        for fig in doc["figures"]:
+            frozen = fig["spec"]["rendering_contract"]
+            if label(frozen) == name:
+                return frozen
         return binding(name)
     if doc["figures"]:
         return doc["figures"][0]["spec"]["rendering_contract"]
@@ -45,15 +52,15 @@ def active(doc, cache):
 
 def label(contract):
     cid = contract["contract_id"]
-    if cid == CUSTOM_ID:
+    if cid in CUSTOM_IDS:
         return contract_value("palette.id", contract)
-    return next(k for k, v in BUILTINS.items() if v == cid)
+    return next(k for k, v in BUILTINS.items() if v == cid.replace("-v4", "-v5"))
 
 
 def profiles(styles, contract):
-    if not contract or contract["contract_id"] == HOUSE_ID:
+    if not contract or contract["contract_id"] in (HOUSE_ID, LEGACY_HOUSE_ID):
         return styles
-    if contract["contract_id"] == CUSTOM_ID:
+    if contract["contract_id"] in CUSTOM_IDS:
         from sciplot_core.rendering_contract.palettes import SWATCHES, LEGACY
 
         if label(contract) in {*SWATCHES, *LEGACY, "paper_palette"}:

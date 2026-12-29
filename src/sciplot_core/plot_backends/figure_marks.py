@@ -1,5 +1,6 @@
 """Generic resolved mark lowering; scientific names never select native behavior."""
 
+from sciplot_core.rendering_contract.registry import unified
 from math import cos, pi, sin
 from typing import Any
 from sciplot_core.rendering_contract.registry import render_value
@@ -21,13 +22,15 @@ from sciplot_core.plot_grammar.mark_geometry import (
 )
 
 
-def marker_settings(style):
-    """One equal-area glyph for measured points and both kinds of key."""
+def marker_settings(style, binding=None):
+    """Use the same physical geometry for measured points and both kinds of key."""
+    from .physical_markers import native_radius
+
     transparency = marker_transparency(style.get("marker_opacity", 1))
     return {
         "marker": style["marker"],
-        "MarkerFill/newMarkerSizes": True,
-        "markerSize": number_unit(style["marker_size_pt"], "pt"),
+        "MarkerFill/newMarkerSizes": not unified(binding),
+        "markerSize": number_unit(native_radius(style, binding), "pt"),
         "MarkerLine/hide": False,
         "MarkerFill/hide": False,
         "MarkerLine/color": style["marker_color"],
@@ -459,7 +462,7 @@ def mark_nodes(
         if kind == "line":
             base.update(line_settings(style, "PlotLine"))
         else:
-            base.update(marker_settings(style))
+            base.update(marker_settings(style, ir.get("rendering_contract")))
             base["thinfactor"] = (
                 1
                 if style.get("marker_density") == "physical"

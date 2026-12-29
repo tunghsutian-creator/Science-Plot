@@ -141,7 +141,7 @@ def test_default_bar_pdf(tmp_path):
         assert len(edges) == len(fills) == 4
         assert all(
             not s["closePath"]
-            and s["width"] == pytest.approx(0.7)
+            and s["width"] == pytest.approx(0.75)
             and (s["rect"].width + s["width"]) * 25.4 / 72 == pytest.approx(2.70, abs=0.02)
             for s in edges
         )
@@ -172,4 +172,4 @@ def test_dense_categories_retain_gaps(tmp_path):
     src.write_text("Sample,Value\n" + "".join(f"{i},{i + 1}\n" for i in range(10)))
     path, _ = make(tmp_path, source=str(src), rule_id="categorical", x="Sample", y="Value")
     bar = service.inspect(path)["series"][0]["marks"][0]
-    assert bar["width_data"] <= 0.4 and bar["style"]["border_width_pt"] == 0.7
+    assert bar["width_data"] <= 0.4 and bar["style"]["border_width_pt"] == 0.75

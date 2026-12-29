@@ -1,5 +1,6 @@
 """Lower shorthand and explicit polar layers onto the same frozen measurement graph."""
 
+from sciplot_core.rendering_contract.registry import ink
 from math import isfinite
 from sciplot_core.rendering_contract.quantities import header
 from .prepare import only_keys
@@ -34,7 +35,7 @@ def requested(view):
     )
 
 
-def normalize(req):
+def normalize(req, contract=None):
     if "views" not in req:
         panel = {"name", "panel_size", "min_width_mm", "script", "bindings", "samples"}
         req["views"] = [dict(id="main", **{k: req.pop(k) for k in list(req) if k not in panel})]
@@ -163,7 +164,9 @@ def normalize(req):
             amount = style.pop("fill_opacity", entry.get("fill_opacity", opacity))
             if not (type(amount) in (int, float) and 0 < amount <= 0.45):
                 raise ValueError("Sector opacity must be positive and at most 0.45.")
-            style.update(line_width_pt=0.45, line_opacity=amount)
+            style.update(
+                line_width_pt=ink(contract, "guide.line_width_pt", 0.45), line_opacity=amount
+            )
             layer["marks"] = [dict(type="line", style=style)]
         coord["sector_legend"] = view.pop("legend", len(view["layers"]) > 1)
 

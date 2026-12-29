@@ -112,7 +112,7 @@ def test_plate_native_size(tmp_path, worker, w, h, col, span, tracks):
         def readout(page):
             edges = [s for s in page.get_drawings() if s["type"] == "s" and len(s["items"]) == 13]
             assert len(edges) == 4
-            assert all(d["width"] == pytest.approx(0.7, abs=0.001) for d in edges)
+            assert all(d["width"] == pytest.approx(0.75, abs=0.001) for d in edges)
             assert all(
                 (d["rect"].width + d["width"]) * MM == pytest.approx(2.7, abs=0.001) for d in edges
             )
@@ -130,7 +130,7 @@ def test_plate_native_size(tmp_path, worker, w, h, col, span, tracks):
             assert [page.rect.width * MM, page.rect.height * MM] == pytest.approx(
                 [width, h], abs=0.0001
             )
-        print("plate", w, h, "mm", slot, "page", sheet[0].rect.width * MM, "mm", "0.7pt 7pt")
+        print("plate", w, h, "mm", slot, "page", sheet[0].rect.width * MM, "mm", "0.75pt 7pt")
 
 
 def test_open_bar_and_shortest(tmp_path, worker):
@@ -217,7 +217,8 @@ def test_stack_seam(tmp_path, worker):
             s
             for s in paths
             if s["type"] == "s"
-            and abs(s["width"] - 0.7) < 0.001
+            and s["color"] in {t["color"] for t in tops}
+            and abs(s["width"] - 0.75) < 0.001
             and not s["rect"].width
             and s["rect"].height > 10
         ]
@@ -233,13 +234,14 @@ def test_stack_seam(tmp_path, worker):
         )
         assert not any(
             s["type"] == "s"
-            and abs(s["width"] - 0.7) < 0.001
+            and s["color"] in {t["color"] for t in tops}
+            and abs(s["width"] - 0.75) < 0.001
             and s["rect"].height == 0
             and 5 < s["rect"].width < 10
             for s in paths
         )
         print("stack", len(tops), "seams", len(sides), "sides")
-    assert len(ET.fromstring(svg).findall(".//{*}polyline[@stroke-width='0.7']")) == 4
+    assert len(ET.fromstring(svg).findall(".//{*}polyline[@stroke-width='0.75']")) == 4
 
 
 def test_multiline_and_independent_visibility(tmp_path, worker):

@@ -61,7 +61,7 @@ def test_grid(tmp_path):
         for ghost in ghosts:
             assert ghost["z_order"] < main["z_order"]
             style = ghost["marks"][0]["style"]
-            assert style["line_width_pt"] == 0.55 and style["line_color"] == "#D5D8DE"
+            assert style["line_width_pt"] == 0.5 and style["line_color"] == "#D5D8DE"
     assert len(list(panel_facts(f))) == len(list(observations.views(f))) == 6
     assert sorted(
         i for d in f["datasets"].values() for i in d["provenance"]["sources"][0]["rows"]

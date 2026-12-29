@@ -108,7 +108,7 @@ class Ink(Clearance):
                             )
                     continue
                 radius = (
-                    physical_marker_radius_mm(mark)
+                    physical_marker_radius_mm(mark, binding=ir.get("rendering_contract"))
                     if kind == "point"
                     else 0
                     if kind == "bar"

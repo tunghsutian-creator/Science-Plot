@@ -1,5 +1,6 @@
 """Freeze ordered category rows, including the original positions in long tables."""
 
+from sciplot_core.rendering_contract.registry import ink
 from sciplot_core.rendering_contract.quantities import canonical_unit, header
 from .tables import index_for, number, snapshot
 from .prepare import only_keys
@@ -12,7 +13,7 @@ def _text(value):
     return str(value).strip()
 
 
-def normalize(req, cache):
+def normalize(req, cache, contract=None):
     if "views" not in req:
         panel = {"name", "panel_size", "min_width_mm", "script", "bindings", "samples"}
         req["views"] = [dict(id="main", **{k: req.pop(k) for k in list(req) if k not in panel})]
@@ -104,7 +105,13 @@ def normalize(req, cache):
             )
             layers.append(
                 dict(
-                    binding_id=key, marks=[dict(type="line", style={"line_width_pt": 1.6, **style})]
+                    binding_id=key,
+                    marks=[
+                        dict(
+                            type="line",
+                            style={"line_width_pt": ink(contract, "line.width_pt", 1.6), **style},
+                        )
+                    ],
                 )
             )
         view.setdefault("legend", len(labels) > 1)

@@ -1,5 +1,6 @@
 """Bind external distribution evidence. Density is never estimated by the renderer."""
 
+from sciplot_core.rendering_contract.registry import ink
 from copy import deepcopy
 from itertools import pairwise
 from math import isclose
@@ -236,7 +237,13 @@ def component(options, bindings, profiles, contract, cache):
                 mapping_semantics=layer["mapping_semantics"],
                 mappings=dict(x="x", y="y"),
                 marks=[
-                    dict(type="polygon", style=dict(fill_opacity=opacity, border_width_pt=0.45))
+                    dict(
+                        type="polygon",
+                        style=dict(
+                            fill_opacity=opacity,
+                            border_width_pt=ink(contract, "guide.line_width_pt", 0.45),
+                        ),
+                    )
                 ],
                 half_density=True,
                 style={},

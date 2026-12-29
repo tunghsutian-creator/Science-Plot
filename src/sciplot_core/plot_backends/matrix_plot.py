@@ -1,5 +1,6 @@
 """Place vector matrix cells and legible labels in physical square bounds."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import pi, sqrt
 from sciplot_core.plot_grammar.continuous import color
 from sciplot_core.plot_grammar.matrix_plot import validate
@@ -61,7 +62,9 @@ def draw(ir, view, panel):
                 row,
                 rectangle,
                 ink="#BCC4CE",
-                width=0 if variable else 0.28,
+                width=0
+                if variable
+                else pen_width(ir.get("rendering_contract"), "guide.line_width_pt", 0.28),
                 fill=background,
             )
         )

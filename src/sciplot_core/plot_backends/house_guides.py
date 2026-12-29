@@ -4,6 +4,7 @@ This module consumes PlotIR only. House values, inheritance, membership and
 ordering are resolved upstream; no policy or template is loaded here.
 """
 
+from sciplot_core.rendering_contract.registry import contract_value, unified
 from importlib import import_module
 from typing import Any
 
@@ -223,7 +224,7 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
     scope = next(v for v in ir["views"] if v["id"] == view_id)
     anchor_layer = next(iter(scope["layers"]))
     providers = [
-        _symbol_provider(guide, entry, anchor_layer, index, parent)
+        _symbol_provider(guide, entry, anchor_layer, index, parent, ir.get("rendering_contract"))
         for index, entry in enumerate(entries)
     ]
     settings: dict[str, Any] = {
@@ -282,7 +283,12 @@ def legend_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
 
 
 def _symbol_provider(
-    guide: dict[str, Any], entry: dict[str, Any], layer: dict[str, Any], index: int, parent: str
+    guide: dict[str, Any],
+    entry: dict[str, Any],
+    layer: dict[str, Any],
+    index: int,
+    parent: str,
+    binding=None,
 ) -> dict[str, Any]:
     settings: dict[str, Any] = {
         "hide": False,
@@ -313,12 +319,18 @@ def _symbol_provider(
                         marker_color=style["border_color"],
                         marker_fill_color=style["fill_color"],
                         marker_line_width_pt=style["border_width_pt"],
-                        marker_size_pt=guide["style"]["font_size_pt"] * 0.28,
-                    )
+                        marker_size_pt=(
+                            contract_value("marker.diameter_pt", binding) - style["border_width_pt"]
+                        )
+                        / 2
+                        if unified(binding)
+                        else guide["style"]["font_size_pt"] * 0.28,
+                    ),
+                    binding,
                 )
             )
         elif mark["type"] == "point" and style["marker_opacity"] != 0:
-            settings.update(marker_settings(style))
+            settings.update(marker_settings(style, binding))
     return {
         "type": "xy",
         "path": f"{parent}/{native_name('legend-symbol', guide['id'] + ':' + str(index))}",

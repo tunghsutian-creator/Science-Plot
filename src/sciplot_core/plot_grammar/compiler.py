@@ -415,7 +415,7 @@ def _project_views(spec, scales, scopes, resolver):
     if any(v.get("facet_strip", {}).get("context_traces") for v in views):
         from .facets import context
 
-        context(views)
+        context(views, resolver.binding)
     return views, flat_axes
 
 

@@ -144,8 +144,6 @@ def expand(req, cache):
             "y_scale",
             "limits",
             "ticks",
-            "line_width_pt",
-            "marker_size_pt",
             "container",
         )
         if k in req

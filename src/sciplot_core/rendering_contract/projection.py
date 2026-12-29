@@ -3,7 +3,7 @@
 from copy import deepcopy
 from typing import Any
 
-from .registry import _style_source, contract_value
+from .registry import _style_source, contract_value, unified
 
 STYLE_PROPERTIES: dict[str, dict[str, str]] = {
     "line": {
@@ -93,10 +93,20 @@ def style_provenance(
         **(_FONT if kind in {"axis", "legend", "text", "annotation"} else {}),
         **STYLE_PROPERTIES[kind],
     }
+    if unified(contract):
+        if kind == "rule":
+            keys["line_width_pt"] = "guide.line_width_pt"
+        elif kind == "polygon":
+            keys["border_width_pt"] = "guide.line_width_pt"
+        elif kind == "boxplot":
+            keys["border_width_pt"] = "box.border_width_pt"
     if kind == "point":
         keys["marker_size_pt"] = "marker.diameter_pt"
     if kind == "boxplot":
-        keys.update(line_width_pt="errorbar.line_width_pt", cap_fraction="box.cap_fraction")
+        keys.update(
+            line_width_pt="box.median_width_pt" if unified(contract) else "errorbar.line_width_pt",
+            cap_fraction="box.cap_fraction",
+        )
     result = {
         key: {
             "value": deepcopy(properties[path]),
@@ -154,12 +164,22 @@ def style_provenance(
 resolved_style_provenance = style_provenance
 
 
+def marker_radius(diameter, style, binding):
+    """Measure the native radius to the center of the pen."""
+    from math import isfinite
+
+    stroke = style.get("marker_line_width_pt", contract_value("marker.line_width_pt", binding))
+    if type(diameter) not in (int, float) or not isfinite(diameter) or diameter <= stroke:
+        raise ValueError("marker_diameter_pt must be finite and exceed the marker stroke.")
+    return (diameter - stroke) / 2
+
+
 def specimen_style(binding):
     """MarkerSize is the radius inside the centered edge."""
     from .registry import render_value
 
     stroke = render_value("specimen.stroke_pt", binding)
-    key = "marker.diameter_pt"
+    key = "specimen.diameter_pt" if unified(binding) else "marker.diameter_pt"
     return dict(
         marker="circle",
         marker_line_width_pt=stroke,

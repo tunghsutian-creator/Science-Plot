@@ -98,7 +98,7 @@ def test_embedded_grid_matches_original_centers(tmp_path, matrix):
     for role, data in [("x_", X), ("y_", Y), ("", Z)]:
         assert grid[role + "value_sha256"] == numeric_digest(data)
     mesh = svg.findall(".//*[@data-kind='mesh']/{*}path")
-    assert len(mesh) >= 17 and all(float(p.get("stroke-width")) == 0.35 for p in mesh)
+    assert len(mesh) >= 17 and all(float(p.get("stroke-width")) == 0.5 for p in mesh)
     assert 6 <= len(isolines(svg, field)) <= 8
     fills = {p.get("fill").lower() for p in svg.findall(".//*[@data-kind='surface']/{*}polygon")}
     assert len(fills) > 32 and {color(field, v).lower() for v in (1, 8)} <= fills
@@ -114,9 +114,12 @@ def test_surface_overlay(tmp_path, drop):
         z_scale="log",
         color_scale="log",
         x_direction="descending",
-        mesh_width_pt=0,
     )
+    with pytest.raises(ValueError, match="Stroke weights"):
+        build(dict(req, mesh_width_pt=0))
     fig = build(req)
+    # Imported geometry may still have a deliberately hidden mesh.
+    fig["spec"]["views"][0]["coordinate"]["mesh_width_pt"] = 0
     svg = render(fig, tmp_path)
     vector(tmp_path / "figure.pdf", svg)
     assert not svg.findall(".//*[@data-kind='mesh']")

@@ -1,11 +1,12 @@
 """Bind measured rectangular fields without reconstructing or filling grid nodes."""
 
+from sciplot_core.rendering_contract.registry import ink
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .prepare import only_keys
 from .tables import number
 
 
-def normalize_surface(view, bindings):
+def normalize_surface(view, bindings, contract=None):
     from .spatial import SOLID_OPTIONS
 
     coord = view["coordinate"]
@@ -23,7 +24,7 @@ def normalize_surface(view, bindings):
             raise ValueError(
                 "Bind XYZ to a surface or its measured points. Z defines the color scale."
             )
-    coord.setdefault("mesh_width_pt", 0.35)
+    coord.setdefault("mesh_width_pt", ink(contract, "surface.mesh_width_pt", 0.35))
     floor = coord.setdefault("floor_contour", dict(enabled=False))
     if isinstance(floor, bool):
         floor = coord["floor_contour"] = dict(enabled=floor)

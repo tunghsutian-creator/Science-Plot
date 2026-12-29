@@ -120,6 +120,10 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
     from .categories import normalize
 
+    from .prepare import validate_strokes
+
+    validate_strokes(raw_req)
+    contract = paper_context.get("contract")
     req = expand_columns(deepcopy(raw_req))
     if isinstance(req.get("facet"), dict) or req.keys() & {"facet_grid", "facet_wrap"}:
         from .facets import expand as expand_facets
@@ -169,7 +173,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     ):
         from .pathway import normalize as normalize_pathway
 
-        normalize_pathway(req, {} if cache is None else cache)
+        normalize_pathway(req, {} if cache is None else cache, contract)
     if "schema_version" not in req:
         from . import rose
 
@@ -177,7 +181,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
             rose.requested(v)
             for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
         ):
-            rose.normalize(req)
+            rose.normalize(req, contract)
     req = normalize(req)
     from .continuous import normalize_fields
 
@@ -189,7 +193,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     ):
         from .spatial import normalize as normalize_spatial
 
-        normalize_spatial(req)
+        normalize_spatial(req, contract)
     for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
         if isinstance(item, dict) and (
             "y_right" in item

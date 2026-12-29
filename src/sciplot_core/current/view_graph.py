@@ -635,7 +635,7 @@ def bind_views(req, doc, cache):
                 if "style" in entry:
                     raise ValueError(
                         "Place style inside each marks item, e.g. "
-                        '{"type":"point","style":{"marker":"circle","marker_size_pt":3}}. '
+                        '{"type":"point","style":{"marker":"circle"}}. '
                         "Use marker_color for points, fill_color for polygons and line_color for lines."
                     )
                 only_keys(

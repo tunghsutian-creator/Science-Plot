@@ -61,7 +61,14 @@ class SpatialPlotter(GenericPlotter3D):
                 )
                 pens.series(shadow, values, wall)
                 if walls.get("drop_lines"):
-                    pens.lines(points, shadow, "#B6BDC5", 0.32, "drop-" + wall, True)
+                    pens.lines(
+                        points,
+                        shadow,
+                        "#B6BDC5",
+                        spec.get("guide_width_pt", 0.32),
+                        "drop-" + wall,
+                        True,
+                    )
         return root
 
 
@@ -88,8 +95,16 @@ class Primitives:
             threed.LineSegments(threed.ValVector(np.ravel(a)), threed.ValVector(np.ravel(b)), prop)
         )
 
+    def face(self, ink, part, opacity=1):
+        # Veusz outlines exactly opaque facets with a fixed seam pen. Request
+        # fill-only facets with transparency below Qt's 16-bit alpha resolution.
+        trans = 1 - opacity
+        if not trans and "guide_width_pt" in self.spec:
+            trans = 1e-9
+        return threed.SurfaceProp(*self.rgb(ink, part), trans=trans, refl=0)
+
     def triangle(self, a, b, c, ink, part, opacity=1):
-        prop = threed.SurfaceProp(*self.rgb(ink, part), trans=1 - opacity, refl=0)
+        prop = self.face(ink, part, opacity)
         self.root.addObject(threed.Triangle(*(threed.Vec3(*p) for p in (a, b, c)), prop))
 
     def solids(self, points, values, base):
@@ -106,8 +121,12 @@ class Primitives:
                 dark = "#" + "".join(
                     f"{round(int(ink[i : i + 2], 16) * 0.64):02x}" for i in (1, 3, 5)
                 )
-                pen = threed.LineProp(*self.rgb(dark, "bar-edge"), width=0.36 * self.factor, refl=0)
-                face = threed.SurfaceProp(*self.rgb(ink, "bar-face"), refl=0)
+                pen = threed.LineProp(
+                    *self.rgb(dark, "bar-edge"),
+                    width=s.get("axis_width_pt", 0.36) * self.factor,
+                    refl=0,
+                )
+                face = self.face(ink, "bar-face")
                 extents = (x - dx, x + dx, y - dy, y + dy, min(z, base), max(z, base))
                 self.root.addObject(
                     threed.MultiCuboid(
@@ -161,7 +180,7 @@ class Primitives:
                     p,
                     q,
                     "#BAC2CA" if wall else ink,
-                    0.5 if wall else width,
+                    s.get("guide_width_pt", 0.5) if wall else width,
                     wall or "trajectory",
                     not wall and style.get("line_style") == "dashed",
                 )
@@ -178,9 +197,21 @@ class Primitives:
                     else style["marker_size_pt"]
                 )
                 radius = (min(1.6, size / 2) if wall else size / 2) * self.factor
+                if "point_radius_pt" in s:
+                    radius = s["point_radius_pt"] * self.factor
                 path, filled = utils.getPointPainterPath(style["marker"], radius, 0.0)
                 rgb = self.rgb("#BFC6CD" if wall else ink, wall or "point")
-                pen = None if filled else threed.LineProp(*rgb, refl=0, width=0.6 * self.factor)
+                pen = (
+                    None
+                    if filled
+                    else threed.LineProp(
+                        *rgb, refl=0, width=s.get("axis_width_pt", 0.6) * self.factor
+                    )
+                )
+                if "point_radius_pt" in s:
+                    pen = threed.LineProp(
+                        *rgb, refl=0, width=style["marker_line_width_pt"] * self.factor
+                    )
                 fill = (
                     threed.SurfaceProp(*rgb, refl=0, trans=1 - style.get("marker_opacity", 1))
                     if filled

@@ -1,5 +1,6 @@
 """Physical coordinates for native paths and individually measured editable text."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import ceil
 
 from sciplot_core.plot_grammar.record_plot import validate
@@ -19,6 +20,7 @@ class Canvas:
         self.layout = ir["layout"]
         self.shapes = []
         self.labels = []
+        self.binding = ir["rendering_contract"]
         self.palette = contract_value("palette.colors", ir["rendering_contract"])
 
     def swatch(self, index):
@@ -39,7 +41,13 @@ class Canvas:
             count = min(per_row, len(colors) - row * per_row)
             x = left + width / 2 + (col - (count - 1) / 2) * key_width - text_width_mm(s, 7) / 2
             y = top + available + 3 + row * 5.5
-            self.trace(kind + "-key", i, [(x - 4.7, y), (x - 0.8, y)], ink=color, width=1.35)
+            self.trace(
+                kind + "-key",
+                i,
+                [(x - 4.7, y), (x - 0.8, y)],
+                ink=color,
+                width=pen_width(self.binding, "line.width_pt", 1.35),
+            )
             self.caption(kind, i, s, x + 0.5, y, align="left", role="legend")
         return available
 

@@ -1,6 +1,7 @@
 """Materialise declared quantities and the house style into a self-contained figure."""
 
 from __future__ import annotations
+from sciplot_core.rendering_contract.registry import unified
 from sciplot_core.rendering_contract import domains
 from sciplot_core.plot_grammar.views import layers as all_layers, sole_view
 
@@ -145,6 +146,10 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             }
         ]
         style = dict(catalog()["box_style"])
+        if unified(contract):
+            del style["border_width_pt"]
+        else:
+            style.update(border_width_pt=0.7, line_width_pt=0.55)
         if "cap_fraction" in resolved_style_defaults("boxplot", binding=contract):
             del style["line_width_pt"]
         for i, label in enumerate(options["boxes"], position):
@@ -192,8 +197,6 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             if kind == "point":
                 raise ValueError("area_fill and interpolation require a line.")
             configure(items[0], options, contract)
-        if "marker_size_pt" in options and len(items) > 1:
-            items[1]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if kind == "point":
             # Unlike paired marks, point-only measurements cannot be thinned.
             items = items[1:]
@@ -666,10 +669,14 @@ def _match_fits(spec, layers, records):
 @domains.scoped("doc", local=True)
 def build(req, doc, cache, *, link=None, before_fit=None):
     from .declaration import normalize_panel
+    from .themes import active
     from .view_graph import assemble_views
 
     fig = assemble_views(
-        normalize_panel(req, dict(links=link), cache=cache), doc, cache, before_fit=before_fit
+        normalize_panel(req, dict(links=link, contract=active(doc, cache)), cache=cache),
+        doc,
+        cache,
+        before_fit=before_fit,
     )
     domains.freeze(doc, fig)
     return fig
@@ -736,10 +743,6 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
             if link:
                 layer.pop("condition_key", None)
                 layer["legend"].update(visible=link[i]["slot"] == 1, label=layer["stack_component"])
-    if kind == "point" and "line_width_pt" in req:
-        if name != "performance_radar" and not (link and link[0].get("connect")):
-            raise ValueError("A line width requires a connected trend or a radar outline.")
-        spec["theme"]["figure"]["line"] = {"line_width_pt": req["line_width_pt"]}
     spec["publication_spacing"] = True
     spec["axis_layout_policy"] = "decorated_secondary_sides_v1"
     if link is None:

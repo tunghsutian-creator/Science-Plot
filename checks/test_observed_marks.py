@@ -60,11 +60,11 @@ def test_square_bounds_against_actual_pdf(tmp_path, renderer, manual):
     assert rows["5"] == {"status": "clipped"}
     with pymupdf.open(receipt["pdf"]) as pdf:
         squares = [
-            d["rect"] + (-0.4, -0.4, 0.4, 0.4)
+            d["rect"] + (-0.375, -0.375, 0.375, 0.375)
             for d in pdf[0].get_drawings()
             if d["type"] == "s"
-            and d["width"] == pytest.approx(0.8)
-            and 2.8 < d["rect"].width < 2.9
+            and d["width"] == pytest.approx(0.75)
+            and abs(d["rect"].width - 3.05) < 0.02
             and abs(d["rect"].width - d["rect"].height) < 0.01
         ]
     assert len(squares) == (3 if manual else 5)

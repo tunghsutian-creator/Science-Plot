@@ -452,8 +452,6 @@ def overlay(fig, recipe, source, origin, overrides):
                 if mark["type"] == "errorbar" and "error_color" in patch.get("projection", {}):
                     continue
                 mark["style"].update(template["style"])
-                if mark["type"] == "line" and "line_width_pt" in patch:
-                    mark["style"]["line_width_pt"] = patch["line_width_pt"]
                 if "panel_fraction" in template and "bar_panel_fraction" not in patch:
                     fraction = mark["panel_fraction"] = template["panel_fraction"]
                     mark["width_data"] = min(
@@ -551,7 +549,6 @@ def expand(study, doc, body):
                     "decorations",
                     "annotations",
                     "container",
-                    "line_width_pt",
                     "waterfall",
                     "ticks",
                     "limits",

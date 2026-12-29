@@ -1,5 +1,6 @@
 """Native Veusz ornaments in data or physical coordinates."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import hypot
 from .figure_marks import graph_path, fraction, line_settings
 from .native_primitives import native_name
@@ -27,7 +28,9 @@ def ornaments(ir, view, panel, graphs, foreground):
     def stroke(name, a, b, *, dash=False, arrow=False, pen=0.85, override=None):
         style = dict(
             line_color="#56565A" if dash else "#161616",
-            line_width_pt=0.6 if dash or arrow else pen,
+            line_width_pt=pen_width(
+                ir.get("rendering_contract"), "guide.line_width_pt", 0.6 if dash or arrow else pen
+            ),
             line_style="dashed" if dash else "solid",
         )
         if override:
@@ -66,7 +69,7 @@ def ornaments(ir, view, panel, graphs, foreground):
             "Border/hide": not outline,
             "Border/color": "#555555",
             "Border/style": "dashed",
-            "Border/width": "0.6pt",
+            "Border/width": f"{pen_width(ir.get('rendering_contract'), 'guide.line_width_pt', 0.6):g}pt",
         }
         graphs.append(
             dict(
@@ -203,7 +206,14 @@ def ornaments(ir, view, panel, graphs, foreground):
                 name,
                 a,
                 b,
-                override=dict(line_style="dashed", line_color="#7a7f87", line_width_pt=0.5) | d,
+                override=dict(
+                    line_style="dashed",
+                    line_color="#7a7f87",
+                    line_width_pt=pen_width(
+                        ir.get("rendering_contract"), "guide.line_width_pt", 0.5
+                    ),
+                )
+                | d,
             )
             foreground[-1]["iso_segment"] = (a, b)
             if "text" in d:

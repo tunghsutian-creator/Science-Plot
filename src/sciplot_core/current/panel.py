@@ -1,5 +1,6 @@
 """Physical panel choices and data-coordinate guides, independent of measurements."""
 
+from sciplot_core.rendering_contract.registry import ink
 from sciplot_core.plot_grammar.views import sole_view
 from math import isfinite
 
@@ -154,7 +155,13 @@ def set_references(fig, lines):
             or not isfinite(value)
         ):
             raise ValueError("Each reference needs axis x or y and a finite coordinate.")
-        other.append(dict(_LINE, type="rule", **line))
+        defaults = dict(
+            _LINE,
+            line_width_pt=ink(
+                fig["spec"].get("rendering_contract"), "guide.line_width_pt", _LINE["line_width_pt"]
+            ),
+        )
+        other.append(dict(defaults, type="rule", **line))
     if other:
         from .addresses import decorations
 

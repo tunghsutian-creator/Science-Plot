@@ -87,8 +87,6 @@ def curve_marks(identifier: str, display: dict[str, Any], *, raw: bool) -> list[
     """Project an already admitted curve display onto its native line and point marks."""
     style: dict[str, Any] = {}
     line: dict[str, Any] = {"id": identifier + ":line", "type": "line", "style": style}
-    if "line_width_pt" in display:
-        style["line_width_pt"] = display["line_width_pt"]
     if raw or display.get("line_only"):
         return [line]
     marker = {"marker_thin_factor": display.get("marker_every", 1)}

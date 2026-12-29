@@ -50,13 +50,13 @@ def test_stack_outline_is_inside(worker, tmp_path):
         )
         a, b = sides
         (top,) = [d for d in paths if rgb(d["color"]) == color and d["type"] == "fs"]
-        assert a["width"] == top["width"] == pytest.approx(0.70)
+        assert a["width"] == top["width"] == pytest.approx(0.75)
         assert len(top["items"]) >= 12
         assert (top["rect"].x0, top["rect"].x1) == pytest.approx((body.x0, body.x1), abs=0.01)
         assert (
             a["rect"].x0 - a["width"] / 2,
             b["rect"].x1 + b["width"] / 2,
-        ) == pytest.approx((body.x0 - 0.35, body.x1 + 0.35), abs=0.01)
+        ) == pytest.approx((body.x0 - 0.375, body.x1 + 0.375), abs=0.01)
         assert a["rect"].y0 == pytest.approx(top["rect"].y1, abs=0.01)
 
 
@@ -213,14 +213,14 @@ def test_compact_means_and_replicates(worker, tmp_path):
                 d
                 for d in ds
                 if rgb(d["color"]) == color
-                and d["width"] == pytest.approx(0.8)
+                and d["width"] == pytest.approx(0.75)
                 and 2.8 < d["rect"].width < 3.3
                 and d["rect"].height > 2.8
             ],
             key=lambda d: d["rect"].x0,
         )
         assert len(means) == 2 and means[0]["rect"].width + means[0]["width"] == pytest.approx(
-            4, abs=0.01
+            3.8, abs=0.01
         )
         assert means[0]["items"][0][0] != means[1]["items"][0][0]
         dots = [d for d in ds if rgb(d["fill"]) == tint and len(d["items"]) <= 4]
@@ -297,7 +297,11 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
         tmp_path, {"p": rows}, [dict(name="Boxes", table="p", rule_id="impact_metric")]
     )
     ds = paint(worker, tmp_path, fig).get_drawings()
-    boxes = [d for d in ds if d["width"] == pytest.approx(0.7) and d["rect"].height > 3]
+    boxes = [
+        d
+        for d in ds
+        if d["width"] == pytest.approx(0.75) and d["rect"].height > 3 and d["rect"].width > 3
+    ]
     assert len(boxes) == 2
     for b in boxes:
         r = b["rect"]
@@ -306,18 +310,18 @@ def test_boxes_keep_points_and_median_on_top(worker, tmp_path):
             d
             for d in ds
             if d["type"] == "fs"
-            and abs(d["rect"].width + d["width"] - 4) < 0.01
+            and abs(d["rect"].width + d["width"] - 2.4) < 0.01
             and abs(d["rect"].x0 - r.x0) < r.width
         ]
         assert len(dots) == 5
         assert all(
-            r.x0 <= d["rect"].x0 - 0.125 < d["rect"].x1 + 0.125 <= r.x1 and d["seqno"] > b["seqno"]
+            r.x0 <= d["rect"].x0 - 0.25 < d["rect"].x1 + 0.25 <= r.x1 and d["seqno"] > b["seqno"]
             for d in dots
         )
         dx = [(d["rect"].x0 + d["rect"].x1 - r.x0 - r.x1) / r.width for d in dots]
         assert max(map(abs, dx)) <= 0.721 and sum(dx) == pytest.approx(0, abs=0.001)
         assert any(
-            d["width"] == pytest.approx(1)
+            d["width"] == pytest.approx(0.75)
             and d["rect"].width == pytest.approx(r.width, abs=0.01)
             and d["seqno"] > b["seqno"]
             for d in ds
@@ -357,7 +361,10 @@ def test_paper_appearance_roles(worker, tmp_path):
     )
     paths = paint(worker, tmp_path, radar).get_drawings()
     assert (
-        sum(rgb(d["color"]) == "c24753" and 3.6 < d["rect"].width + d["width"] < 3.7 for d in paths)
+        sum(
+            rgb(d["color"]) == "c24753" and abs(d["rect"].width + d["width"] - 3.8) < 0.02
+            for d in paths
+        )
         == 4
     )
     assert any(rgb(d["color"]) == "c24753" and d["rect"].width > 10 for d in paths)

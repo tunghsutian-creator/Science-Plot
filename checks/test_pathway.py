@@ -51,7 +51,7 @@ def test_energy_geometry_and_freeze(tmp_path):
     for item in plateaus:
         a, b = item["points"]
         assert b[0] - a[0] == pytest.approx(0.48 * ir["layout"]["panels"][0]["plot_mm"][2] / 5)
-        assert a[1] == b[1] and item["width"] == 1.6
+        assert a[1] == b[1] and item["width"] == 1.0
     svg = render(fig, tmp_path)
     assert len(svg.findall(".//*[@data-kind='transition']/{*}path")) == 2
     assert len(svg.findall(".//*[@data-kind='connector']/{*}path[@stroke-dasharray]")) == 4

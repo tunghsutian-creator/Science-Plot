@@ -1,5 +1,6 @@
 """Closed preference vocabulary, human review and one-time materialization."""
 
+from sciplot_core.rendering_contract.projection import marker_radius
 from contextlib import contextmanager
 from copy import deepcopy
 import math
@@ -19,6 +20,7 @@ BOUNDS = {
     "line_width_pt": 8,
     "line.opacity": 1,
     "marker.size_pt": 12,
+    "marker_diameter_pt": 24,
     "bar_panel_fraction": 0.4,
     "bar.fill_opacity": 0.45,
     "box.cap_fraction": 1,
@@ -49,6 +51,7 @@ MARK_STYLE = {
     "line_width_pt": ({"line", "stick"}, "line_width_pt"),
     "line.opacity": ({"line"}, "line_opacity"),
     "marker.size_pt": ({"point"}, "marker_size_pt"),
+    "marker_diameter_pt": ({"point"}, "marker_size_pt"),
     "bar.fill_opacity": ({"bar", "polygon"}, "fill_opacity"),
     "box.cap_fraction": ({"boxplot"}, "cap_fraction"),
     "errorbar.width_pt": ({"errorbar"}, "line_width_pt"),
@@ -189,7 +192,12 @@ def merge(stores, rule):
     ):
         for level, store in stores.items():
             entries = store[group] if group == "defaults" else store[group].get(name, {})
+            # Legacy radius and current outer diameter govern the same channel.
+            if "marker.size_pt" in entries:
+                out.pop("marker_diameter_pt", None)
             out.update({k: (v, level + suffix) for k, v in entries.items()})
+            if "marker_diameter_pt" in entries:
+                out.pop("marker.size_pt", None)
     return out
 
 
@@ -368,7 +376,11 @@ def style(view, fig, key, value):
             if key in MARK_STYLE and kind in MARK_STYLE[key][0]:
                 if key == "errorbar.color":
                     mark.pop("auto_contrast", None)
-                mark["style"][MARK_STYLE[key][1]] = value
+                mark["style"][MARK_STYLE[key][1]] = (
+                    marker_radius(value, mark["style"], fig["spec"]["rendering_contract"])
+                    if key == "marker_diameter_pt"
+                    else value
+                )
             elif key == "marker.thin_factor" and kind == "point" and "line" in types:
                 mark["style"].pop("marker_density", None)
                 if value == "auto":
@@ -409,6 +421,11 @@ def materialize(fig, stores, definition=None, *, request=None):
                 continue
             value, owner = choices[key]
             if request and key not in request["set"]:
+                continue
+            if key in {"marker.size_pt", "marker_diameter_pt"} and (
+                applied.get("marker.size_pt") == "panel"
+                or applied.get("marker_diameter_pt") == "panel"
+            ):
                 continue
             if applied.get(key) == "panel" or key in PAPER:
                 continue

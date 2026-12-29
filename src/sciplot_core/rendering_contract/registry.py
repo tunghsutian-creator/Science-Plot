@@ -11,7 +11,8 @@ from typing import Any
 
 from .schema import binding_schema, rendering_contract_schema
 
-HOUSE_ID = "sciplot-house-style-v4"
+HOUSE_ID = "sciplot-house-style-v5"
+LEGACY_HOUSE_ID = "sciplot-house-style-v4"
 COMPOSITION_CONTRACT_ID = "sciplot-figure-composition-v4"
 
 
@@ -24,15 +25,23 @@ def content_hash(value: dict[str, Any]) -> str:
     ).hexdigest()
 
 
-CUSTOM_ID = "sciplot-custom-v4"
+CUSTOM_ID = "sciplot-custom-v5"
+CUSTOM_IDS = (CUSTOM_ID, "sciplot-custom-v4")
 PRESETS = {
+    "sciplot-composition-v5": "567c24bf19ad24eb54c509595cd5109a4e8f4c964c2c418490c6b3b4672c2a88",
+    "sciplot-enclosed-v5": "dbcce4db9d7fa021ba063a7008a8ed8b4f8b3c1ae2fb4c53a5ac6bd7fc389826",
+    "sciplot-minimal-v5": "4b7a98a502ca4c4da2dff9dc239907bab62064232f0dddb2f860f344e46bc1da",
+}
+LEGACY_PRESETS = {
     "sciplot-composition-v4": "18cf161528a488716436a34fb49cec62527937c398583f4f0b77a60bba12cabe",
     "sciplot-enclosed-v4": "dfffca5a24d848b0ecbcbabc8b546d158289b2d00dc70d4a7d41b41228f032a9",
     "sciplot-minimal-v4": "cd67c643e4b505f8ddb0f3e8b31b77e136483e7a1b7f5550ed4f433309a98f97",
 }
-HOUSE_CONTRACT_IDS = (HOUSE_ID, *PRESETS, CUSTOM_ID)
+HOUSE_CONTRACT_IDS = (HOUSE_ID, *PRESETS, LEGACY_HOUSE_ID, *LEGACY_PRESETS, *CUSTOM_IDS)
 _DIGESTS = {
-    HOUSE_ID: "6d59a852c71b57cdefc9d9938fb84c9f778e64bec62d9444a54b672e7f99c3c3",
+    HOUSE_ID: "2362d1d74fbb5991b0295d4130c08ea2b56fc8e159fd84dd25482c68ed3a52e9",
+    **LEGACY_PRESETS,
+    LEGACY_HOUSE_ID: "6d59a852c71b57cdefc9d9938fb84c9f778e64bec62d9444a54b672e7f99c3c3",
     **PRESETS,
     COMPOSITION_CONTRACT_ID: "b9ae370f7ddef6f2e3cc45be00c4beff712088042e0f358cb512be5cf1866550",
 }
@@ -97,10 +106,13 @@ def _validate_binding(binding):
     from jsonschema import Draft202012Validator
 
     Draft202012Validator(binding_schema()).validate(binding)
-    if binding["contract_id"] == CUSTOM_ID:
+    if binding["contract_id"] in CUSTOM_IDS:
         from .profiles import embedded
 
-        if "snapshot" not in binding:
+        if (
+            "snapshot" not in binding
+            or binding["snapshot"].get("contract_id") != binding["contract_id"]
+        ):
             raise ValueError("A named style needs its embedded contract.")
         data = json.dumps(
             binding["snapshot"],
@@ -133,3 +145,13 @@ def contract_value(key: str, binding: dict[str, Any] | None = None) -> Any:
 
 
 render_value = contract_value
+
+
+def unified(binding):
+    """Style generation belongs to the bound theme, independently of the v4 container."""
+    return binding is not None and binding["contract_id"].endswith("-v5")
+
+
+def ink(binding, key, legacy):
+    """Read a semantic v5 pen, preserving geometry absent from the frozen v4 vocabulary."""
+    return contract_value(key, binding) if unified(binding) else legacy

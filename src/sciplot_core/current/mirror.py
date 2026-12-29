@@ -25,7 +25,6 @@ def expand(req):
             "y_label",
             "limits",
             "ticks",
-            "line_width_pt",
             "bar_panel_fraction",
         )
         if k in req
@@ -52,7 +51,7 @@ def expand(req):
             if not isinstance(item, dict):
                 raise ValueError(f"Supply a binding for mirror {side}.")
             raw = {**defaults, **item}
-            for k in ("marks", "y_label", "x_label", "line_width_pt"):
+            for k in ("marks", "y_label", "x_label"):
                 if k in raw:
                     style[k] = raw.pop(k)
             key = raw.pop("binding_id", side + str(j + 1))

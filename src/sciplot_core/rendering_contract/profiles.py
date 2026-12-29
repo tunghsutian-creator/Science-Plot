@@ -8,7 +8,7 @@ import re
 from jsonschema import Draft202012Validator
 from sciplot_core.foundation.strict_json import decode_json
 from .projection import tint
-from .registry import CUSTOM_ID, HOUSE_ID, PRESETS, content_hash, load_contract
+from .registry import CUSTOM_ID, CUSTOM_IDS, HOUSE_ID, PRESETS, content_hash, load_contract, unified
 from .schema import rendering_contract_schema
 
 BUILTINS = {"default": HOUSE_ID, **{cid.split("-")[1]: cid for cid in PRESETS}}
@@ -72,7 +72,7 @@ def freeze(name):
 
 
 def freeze_properties(data, name, profile):
-    data["contract_id"] = CUSTOM_ID
+    data["contract_id"] = CUSTOM_ID if unified(data) else "sciplot-custom-v4"
     props = data["properties"]
     profile["palette.id"] = name
     colors = profile.get("palette.colors", props["palette.colors"])
@@ -84,7 +84,7 @@ def freeze_properties(data, name, profile):
     props.update(profile)
     data["content_hash"] = content_hash(data)
     Draft202012Validator(rendering_contract_schema()).validate(data)
-    return dict(contract_id=CUSTOM_ID, content_hash=data["content_hash"], snapshot=data)
+    return dict(contract_id=data["contract_id"], content_hash=data["content_hash"], snapshot=data)
 
 
 @lru_cache(maxsize=24)
@@ -92,7 +92,7 @@ def embedded(data, digest):
     snap = json.loads(data)
     Draft202012Validator(rendering_contract_schema()).validate(snap)
     if (
-        snap["contract_id"] != CUSTOM_ID
+        snap["contract_id"] not in CUSTOM_IDS
         or content_hash(snap) != digest
         or snap["content_hash"] != digest
     ):

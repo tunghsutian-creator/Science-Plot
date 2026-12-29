@@ -86,11 +86,18 @@ def test_ordered_branches(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "cid", [registry.HOUSE_ID, *registry.PRESETS, registry.COMPOSITION_CONTRACT_ID]
+    "cid",
+    [
+        registry.HOUSE_ID,
+        *registry.PRESETS,
+        registry.LEGACY_HOUSE_ID,
+        *registry.LEGACY_PRESETS,
+        registry.COMPOSITION_CONTRACT_ID,
+    ],
 )
-def test_clean_v4(cid):
+def test_clean_style_in_v4_container(cid):
     data = registry.load_contract(cid)
-    assert data["kind"] == "sciplot_visual_theme_v4" and cid.endswith("-v4")
+    assert data["kind"] == "sciplot_visual_theme_v4" and data["schema_version"] == 4
     assert not any(
         k in json.dumps(data) for k in ("source_file", "source_symbol", "adapter_baseline", "notes")
     )
@@ -114,7 +121,7 @@ def test_journal(tmp_path, name, width, letter):
     )
     fig = doc["figures"][0]
     assert fig["spec"]["layout"]["width_mm"] == width
-    assert fig["spec"]["rendering_contract"]["contract_id"] == "sciplot-minimal-v4"
+    assert fig["spec"]["rendering_contract"]["contract_id"] == "sciplot-minimal-v5"
     assert not print_review.canvas(fig)
     style = plate_labels.style(doc)
     assert plate_labels.format_label("a", style) == letter
@@ -148,7 +155,8 @@ def test_no_invalid_aspect_or_hidden_rows(tmp_path, fields):
 def test_journal_advice_and_toc(tmp_path):
     from sciplot_core.rendering_contract.journals import apply
 
-    fig = build(tmp_path, "x,y\n1,2\n2,3\n", marks="line", line_width_pt=0.2)
+    fig = build(tmp_path, "x,y\n1,2\n2,3\n", marks="line")
+    fig["spec"]["views"][0]["layers"][0]["marks"][0]["style"]["line_width_pt"] = 0.2
     apply(fig["spec"], "nature")
     fig["spec"]["views"][0]["axes"][0]["style"]["font_size_pt"] = 8
     assert {v["code"] for v in print_review.canvas(fig)} == {

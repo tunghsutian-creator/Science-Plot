@@ -135,7 +135,7 @@ def test_published_atlas(tmp_path, study_home):
     doc, _ = Study(tmp_path).view_document()
     assert (tmp_path / "Paper.sciplot").read_bytes().startswith(b"SciPlot\x00v4\n")
     assert {f["spec"]["rendering_contract"]["contract_id"] for f in doc["figures"]} == {
-        "sciplot-house-style-v4"
+        "sciplot-house-style-v5"
     }
     report = handle(tmp_path, dict(op="manuscript_ledger", baseline_sample="A"))
     assert not report["drift"]

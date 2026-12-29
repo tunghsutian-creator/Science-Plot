@@ -227,6 +227,9 @@ def draw(
             body.setdefault("paper", {})["journal"] = body.pop("journal")
         from . import recipes
 
+        from sciplot_core.current.prepare import validate_strokes
+
+        validate_strokes(body.get("figures"))
         clones = recipes.expand(study, doc, body)
         config = body.get("paper", {})
         defaults = preferences.creation(doc, config) if len(clones) < len(body["figures"]) else None
@@ -662,7 +665,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         if "figures" in req or "figures" in body:
             raise ValueError(
                 "kind=adjust rejects figures. Use panel with ops/patch or edits. "
-                'Example {"kind":"adjust","panel":"Fig1a","patch":{"layer:main:*.line_width_pt":1.2}}'
+                'Example {"kind":"adjust","panel":"Fig1a","patch":{"axis:main:y.limits":[0,100]}}'
             )
         if body.keys() & {"panel", "ops", "patch"}:
             if "edits" in body or "panel" not in body or len(body.keys() & {"ops", "patch"}) != 1:

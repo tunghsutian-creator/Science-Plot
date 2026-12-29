@@ -1,5 +1,6 @@
 """Circular vector sectors and true-value tick rings on a common physical radius."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import ceil, cos, pi, sin, tan
 from sciplot_core.plot_grammar.coordinates import direction
 from sciplot_core.plot_grammar.domain_values import linear_ticks
@@ -87,7 +88,7 @@ def draw(ir, view, panel):
             i,
             pts,
             ink="#51565E" if width > 0.4 else "#BDC3CC",
-            width=width,
+            width=pen_width(ir.get("rendering_contract"), "guide.line_width_pt", width),
             cubic=cubic,
         )
         node["axis_target"] = axes[int(kind == "radial-grid")]

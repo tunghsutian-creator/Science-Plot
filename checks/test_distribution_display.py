@@ -43,7 +43,6 @@ def test_actual_dodge(tmp_path, mode):
         marks="point",
         point_dodge=mode,
         y=1,
-        marker_size_pt=2.5,
     )
     fig = build(req)
     frozen = deepcopy(fig["datasets"])

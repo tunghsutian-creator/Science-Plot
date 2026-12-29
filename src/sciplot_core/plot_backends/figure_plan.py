@@ -1,5 +1,6 @@
 """Veusz capability contract and generic Figure/View/Scale drawing plan."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import hypot
 from typing import Any
 
@@ -118,8 +119,9 @@ def page_label(
 
 
 def _peak_nodes(
-    annotation: dict[str, Any], layout: dict[str, Any], bounds: list[float]
+    annotation: dict[str, Any], layout: dict[str, Any], bounds: list[float], binding=None
 ) -> list[dict[str, Any]]:
+    diameter = pen_width(binding, "marker.diameter_pt", MARKER_DIAMETER_MM * 72 / 25.4) * 25.4 / 72
     identity, view = annotation["id"], annotation["view_id"]
     anchor_x, anchor_y = annotation["anchor_mm"]
     text_x, text_y = annotation["position_mm"]
@@ -150,8 +152,8 @@ def _peak_nodes(
         "path": "/page1/" + native_name("peak_point", identity),
         "settings": {
             **base,
-            "width": [MARKER_DIAMETER_MM / width],
-            "height": [MARKER_DIAMETER_MM / height],
+            "width": [diameter / width],
+            "height": [diameter / height],
             "Fill/color": style["color"],
             "Fill/hide": False,
             "Border/hide": True,
@@ -167,7 +169,12 @@ def _peak_nodes(
             "yPos2": [1 - (text_y - gap * dy) / height],
             "arrowleft": "none",
             "arrowright": "none",
-            **line_settings({"line_color": style["color"], "line_width_pt": 0.55}),
+            **line_settings(
+                {
+                    "line_color": style["color"],
+                    "line_width_pt": pen_width(binding, "guide.line_width_pt", 0.55),
+                }
+            ),
         },
     }
     # Page children paint in reverse; the marker is drawn over the leader.
@@ -290,7 +297,9 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
                 )
             if "observed_peak" in annotation:
                 assert allowed is not None
-                page_foreground.extend(_peak_nodes(annotation, layout, allowed))
+                page_foreground.extend(
+                    _peak_nodes(annotation, layout, allowed, ir.get("rendering_contract"))
+                )
             else:
                 page_foreground.append(
                     page_label(
@@ -345,7 +354,7 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
         if "facet_strip" in view:
             from .strips import headers
 
-            page_foreground.extend(headers(view, panel, layout))
+            page_foreground.extend(headers(view, panel, layout, ir.get("rendering_contract")))
         if view.get("panel_label"):
             page_foreground.append(
                 page_label(
@@ -587,7 +596,13 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
             if kind == "point":
                 if values.get("marker_opacity") != 0:
                     nodes.extend(
-                        _legend_point(identity + mark["id"], values, entry["symbol_mm"], layout)
+                        _legend_point(
+                            identity + mark["id"],
+                            values,
+                            entry["symbol_mm"],
+                            layout,
+                            ir.get("rendering_contract"),
+                        )
                     )
                 continue
             if kind in {"polygon", "bar", "band"}:
@@ -627,7 +642,11 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
 
 
 def _legend_point(
-    identity: str, style: dict[str, Any], rectangle: list[float], layout: dict[str, Any]
+    identity: str,
+    style: dict[str, Any],
+    rectangle: list[float],
+    layout: dict[str, Any],
+    binding=None,
 ) -> list[dict[str, Any]]:
     """Use the same native marker glyph/physical size as the layer, not an ellipse proxy."""
     x, y, width, height = rectangle
@@ -674,7 +693,7 @@ def _legend_point(
                 "ErrorBarLine/hide": True,
                 "FillAbove/hide": True,
                 "FillBelow/hide": True,
-                **marker_settings(style),
+                **marker_settings(style, binding),
             },
         }
     )

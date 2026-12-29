@@ -1,5 +1,6 @@
 """Copy-on-write PanelDeclaration transforms. Only new bindings may open a table."""
 
+from sciplot_core.rendering_contract.projection import marker_radius
 from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from fnmatch import fnmatchcase
@@ -36,7 +37,7 @@ def operations(edits):
     return edits
 
 
-def style(layer, key, value):
+def style(layer, key, value, binding=None):
     if key in {"visible", "z_order"}:
         layer[key] = value
         return
@@ -56,6 +57,8 @@ def style(layer, key, value):
                 return
     key = key.removeprefix("marks.").removeprefix("style.")
     kind, prop = STYLES_BY_NAME.get(key, (None, None))
+    if key == "marker_diameter_pt":
+        kind, prop = "point", "marker_size_pt"
     if key in {"fill_opacity", "fill_color", "border_width_pt", "border_color"}:
         kind = next(
             (
@@ -79,6 +82,8 @@ def style(layer, key, value):
             return
         if mark["type"] != kind:
             continue
+        if key == "marker_diameter_pt":
+            value = marker_radius(value, mark["style"], binding)
         if kind == "errorbar" and prop == "line_color":
             mark.pop("auto_contrast", None)
         if prop == "marker_thin_factor":
@@ -142,7 +147,7 @@ def axis_change(ast, axis, key, value):
         raise ValueError(f"Unsupported axis property {key}.")
 
 
-def assign(ast, target, obj, fields):
+def assign(ast, target, obj, fields, binding=None):
     if not isinstance(fields, dict) or not fields:
         raise ValueError("Supply nonempty properties in set.")
     for key, value in fields.items():
@@ -187,7 +192,7 @@ def assign(ast, target, obj, fields):
             view = ast["views"][0]
             if len(ast["views"]) != 1:
                 raise ValueError("Address the decoration inside its view.")
-            panel.set_references({"spec": {"views": [view]}}, value)
+            panel.set_references({"spec": {"views": [view], "rendering_contract": binding}}, value)
             view.setdefault("decorations", [])
         elif target == "panel" and key == "grid":
             only_keys(value, {"row_weights", "column_weights", "gap_x_mm", "gap_y_mm"})
@@ -219,12 +224,13 @@ def assign(ast, target, obj, fields):
                 else:
                     obj[first] = value
                 continue
-            style(obj, key, value)
+            style(obj, key, value, binding)
             field = {
                 "line_width_pt": "line_width_pt",
                 "line.width_pt": "line_width_pt",
                 "line_opacity": "line.opacity",
                 "marker_size_pt": "marker.size_pt",
+                "marker_diameter_pt": "marker_diameter_pt",
                 "point.size_pt": "marker.size_pt",
                 "marker_thin_factor": "marker.thin_factor",
                 "point.every": "marker.thin_factor",
@@ -409,7 +415,11 @@ def component(study, doc, fig, raw, pending, cache):
     name = view.get("rule_id")
     fetch = name and name not in catalog()["rules"] and name != "geometry"
     with domains.using(doc, local=fetch):
-        bound, _ = view_graph.bind_views(declaration.normalize_panel(req, {}), doc, cache)
+        bound, _ = view_graph.bind_views(
+            declaration.normalize_panel(req, {"contract": fig["spec"]["rendering_contract"]}),
+            doc,
+            cache,
+        )
         domains.freeze(doc, bound)
         if "domain_contracts" in bound:
             fig.setdefault("domain_contracts", {}).update(bound["domain_contracts"])
@@ -595,7 +605,7 @@ def apply(study, doc, base, edits, cache):
                 for index, mark in enumerate(layer["marks"]):
                     mark["id"] = f"{ident}:{mark['type']}:{index}"
                 for field, value in item.get("set", {}).items():
-                    style(layer, field, value)
+                    style(layer, field, value, fig["spec"]["rendering_contract"])
                 view["layers"].append(layer)
                 authorized.add(ident)
                 structural = True
@@ -620,7 +630,7 @@ def apply(study, doc, base, edits, cache):
                     f'Example {{"target":"{example}"}}'
                 )
             for key in matches:
-                assign(ast, key, objects[key], op["set"])
+                assign(ast, key, objects[key], op["set"], fig["spec"]["rendering_contract"])
                 authorized.add(key)
                 structural |= key.startswith("layer:") and "visible" in op["set"]
         else:

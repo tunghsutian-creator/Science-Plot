@@ -1,5 +1,6 @@
 """Prepared row-level primitives and evidence dependencies. No chart-name dispatcher."""
 
+from sciplot_core.rendering_contract.registry import ink
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
@@ -252,7 +253,11 @@ def marks(entry, src, columns, contract):
                     dict(type="polygon", style=dict(border_width_pt=0)),
                     dict(
                         type="line",
-                        style=dict(line_color="#25252b", line_width_pt=0.4, line_style="solid"),
+                        style=dict(
+                            line_color="#25252b",
+                            line_width_pt=ink(contract, "guide.line_width_pt", 0.4),
+                            line_style="solid",
+                        ),
                     ),
                 ]
             )

@@ -741,9 +741,7 @@ def schema_example(name):
         "study_milestone": dict(action="list"),
         "study_impact": dict(panel="Fig1a"),
         "study_register": dict(raw=[dict(id="a", path="raw/a.csv")]),
-        "study_propose": dict(
-            kind="adjust", panel="Fig1a", patch={"layer:main:*.line_width_pt": 1.2}
-        ),
+        "study_propose": dict(kind="adjust", panel="Fig1a", patch={"axis:main:y.limits": [0, 100]}),
         "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),
         "panel_recipe": dict(panel="Fig1a"),
         "proposal_preview": dict(proposal_id="0" * 32, panels=["Fig1a"]),

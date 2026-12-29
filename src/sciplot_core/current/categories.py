@@ -1,5 +1,6 @@
 """Bind conditional observations and two-endpoint comparisons before projection."""
 
+from sciplot_core.rendering_contract.registry import ink, unified
 from math import isfinite
 
 from sciplot_core.plot_grammar.authoring import single_view_figure
@@ -239,7 +240,6 @@ def component(options, bindings, contract, cache):
             "x_label",
             "y_label",
             "boxes",
-            "marker_size_pt",
             "base",
             "delta_labels",
             "endpoint_labels",
@@ -325,7 +325,10 @@ def component(options, bindings, contract, cache):
                 dict(
                     type="segment",
                     paired=True,
-                    style=dict(line_color="#777777", line_width_pt=0.7),
+                    style=dict(
+                        line_color="#777777",
+                        line_width_pt=ink(contract, "guide.line_width_pt", 0.7),
+                    ),
                     arrow="end" if options.get("arrow") else "none",
                 )
             ]
@@ -360,8 +363,6 @@ def component(options, bindings, contract, cache):
             )
             if kind == "span_bar":
                 symbols[0]["span"] = True
-            if kind == "point" and "marker_size_pt" in options:
-                symbols[0]["style"]["marker_size_pt"] = options["marker_size_pt"]
         if grouped:
             extra["condition_name"] = label
         if options.get("endpoint_labels") == "auto" and kind == "span_bar":
@@ -483,7 +484,7 @@ def paired_points(spec):
                     style=dict(
                         marker=["circle", "square"][i],
                         marker_color=palette[i % len(palette)],
-                        marker_size_pt=3.3,
+                        **({} if unified(spec["rendering_contract"]) else {"marker_size_pt": 3.3}),
                     ),
                 )
                 endpoint = dict(

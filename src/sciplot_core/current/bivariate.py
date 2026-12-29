@@ -125,7 +125,6 @@ def component(key, raw, options, contract, cache, profiles):
             "ticks",
             "axis_layout",
             "container",
-            "marker_size_pt",
         },
     )
     if options.get("marks", "point") != "point":

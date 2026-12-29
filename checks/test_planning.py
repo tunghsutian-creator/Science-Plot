@@ -87,7 +87,7 @@ def test_stateless_plan_is_bound_to_inputs(tmp_path, sweep, change):
     first = handle(path, dict(op="plan", **request))["plan"]
     assert handle(path, dict(op="plan", **request))["plan"] == first
     if change == "request":
-        sweep["marker_size_pt"] = 2.2
+        sweep["panel_size"] = "90x55"
     elif change == "script":
         script.write_text("raise ValueError()")
     elif change == "reference":

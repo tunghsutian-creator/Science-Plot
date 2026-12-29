@@ -1,5 +1,6 @@
 """Measured step levels and zero-slope cubic Hermite transitions in print space."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from itertools import pairwise
 import json
 
@@ -83,7 +84,9 @@ def draw(ir, view, frame):
                             i,
                             [(left + half, m), (a - half, b)],
                             ink=ink,
-                            width=0.75,
+                            width=pen_width(
+                                ir.get("rendering_contract"), "guide.line_width_pt", 0.75
+                            ),
                             dash=True,
                         )
                     )
@@ -107,11 +110,21 @@ def draw(ir, view, frame):
                     row * 2 + n,
                     [pt, (mid, pt[1])],
                     ink=ink,
-                    width=0.5,
+                    width=pen_width(ir.get("rendering_contract"), "guide.line_width_pt", 0.5),
                     dash=True,
                 )
             )
-        paths.append(path(view, layer, "barrier", row, [(mid, b), (mid, v)], ink=ink, width=0.58))
+        paths.append(
+            path(
+                view,
+                layer,
+                "barrier",
+                row,
+                [(mid, b), (mid, v)],
+                ink=ink,
+                width=pen_width(ir.get("rendering_contract"), "guide.line_width_pt", 0.58),
+            )
+        )
         size = min(1.15, abs(v - b) * 0.35)
         for n, (p, q) in enumerate(((b, v), (v, b))):
             z = p + (size if q > p else -size)

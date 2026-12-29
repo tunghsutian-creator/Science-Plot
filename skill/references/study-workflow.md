@@ -38,9 +38,9 @@
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-**adjust 局部编辑**。从 inspect 的拓扑、筛选后的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，线宽可用 `layer:main:*.line_width_pt`。新增绑定先用 add_binding 给 id、binding。插图接 add_view 和 view，叠线接同一 ops 中的 `{"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}`。普通视图沿用线型或指定 `marks="line"`。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
+**adjust 局部编辑**。从 inspect 的拓扑、筛选后的 targets 或 brief 的 resolved_target 原样取地址。可用 panel 加 ops 或 patch，也可按图名传 edits。属性操作为 `{"target":"axis:main:x","set":{"limits":[0,120]}}`，用户明确指定点外径时可用 `layer:main:*.marker_diameter_pt`，单位 pt，包含描边。新增绑定先用 add_binding 给 id、binding。插图接 add_view 和 view，叠线接同一 ops 中的 `{"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}`。普通视图沿用线型或指定 `marks="line"`。换表或换测量列走 revise 或 replace。逐图核对 invariance_report 的未变项、联动告警和改动区域。
 ```json
-{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","layer:main:A.line_width_pt":1.2,"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
+{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 跨独立分图共用标度可在 create 或 revise 传 `paper_config={"scale_groups":{"signal":{"targets":[{"panel":"Fig1a","view":"main","axis":"y"},{"panel":"Fig1b","view":"main","axis":"y"}],"limits":"auto"}}}`。同步标量场和等值线用 `color_groups`，目标省略 axis，改用 `color_range` 与 `field_palette`。只合并同量同单位的轴，方向与变换须一致。范围可指定递增数对。传入的组表整体替换，空表解除。核对所有 `linked_scale_sync` 对比图。遇 `locked_scale_group_conflict` 保留定稿并报告锁图名。
 **revise 改数据或全稿样品**。刷新先查影响。直接绑定用 panel 加 prepared={source,x,y,label}。具名表用 refresh，同一工作簿有关的表一起提供。保留样品身份和单位。profiles 会更新继承论文样式的分图，图内显式指定的颜色保持不变。
@@ -95,7 +95,7 @@
 {"op":"propose","kind":"preference","preference":{"level":"paper","scope":{"rule_id":"categorical"},"set":{"projection.points":false,"errorbar.color":"#222222","bar_panel_fraction":0.055}}}
 ```
 
-23 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker.size_pt、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）、palette（内置色板 ID）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，只改期刊风格或主题用 revise，同步换栏宽和拼版用 retarget。隐藏散点仍交付全部复测值。
+24 项词表含上述三项。另有 marks（line、point_line、point）、line_width_pt、line.opacity、marker_diameter_pt（含描边的外径，pt）、marker.size_pt（旧半径字段）、marker.thin_factor（auto 或正整数）、bar.fill_opacity（0–0.45）、box.cap_fraction、errorbar.width_pt、frame_closed、offset_fraction、y_axis.ticks_visible、y_axis.label_visible、axis.minor_ticks_visible、legend.frame_visible、legend.location（inside-best 或四角）、inset.frame_closed、inset.background（transparent、white）。仅 defaults 可设 journal（house、nature、wiley、acs、elsevier）、palette（内置色板 ID）和 theme（default、enclosed、minimal、composition）。bar_panel_fraction 上限 0.4。已有图保持原样，明确要求同步时用 apply_to 指定分图名，只改期刊风格或主题用 revise，同步换栏宽和拼版用 retarget。隐藏散点仍交付全部复测值。
 用 `sciplot_panel_recipe` 只读查看已采纳的 panel。source_paper 可省略或给其他课题的绝对目录、最近课题名。按 binding_slots 逐个供应新数据，统计槽联合提供 summary 和 replicates，样品颜色取自当前课题。create 与 replace 都支持 clone_from。改投期刊需在克隆图的 overrides 同时设置 journal 和 panel_size。其余布局默认继承，仅在必要时用 overrides.views 按视图 ID 覆盖。数据相关标注需重新提供 decorations 或 annotations，避免沿用旧测量结论。
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","clone_from":{"panel":"Fig1a"},"bindings":{"source:0":{"source":"prepared/curves.csv","x":1,"y":2,"sample_id":"A"}},"overrides":{"panel_size":"90x55"}}]}

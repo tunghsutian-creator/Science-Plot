@@ -233,13 +233,17 @@ def unpack(blob):
         raise ValueError("Duplicate figure identity.")
     styles = project.get("paper", {}).pop("embedded_styles", {})
     if styles:
-        from sciplot_core.rendering_contract.registry import CUSTOM_ID, require_binding
+        from sciplot_core.rendering_contract.registry import CUSTOM_IDS, require_binding
 
         for key, snapshot in styles.items():
-            require_binding(dict(contract_id=CUSTOM_ID, content_hash=key, snapshot=snapshot))
+            if not isinstance(snapshot, dict) or snapshot.get("contract_id") not in CUSTOM_IDS:
+                raise ValueError("Invalid embedded style.")
+            require_binding(
+                dict(contract_id=snapshot["contract_id"], content_hash=key, snapshot=snapshot)
+            )
         for fig in project["figures"]:
             binding = fig["spec"]["rendering_contract"]
-            if binding["contract_id"] == CUSTOM_ID:
+            if binding["contract_id"] in CUSTOM_IDS:
                 binding["snapshot"] = styles[binding["content_hash"]]
     from sciplot_core.rendering_contract import domains
 

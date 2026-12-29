@@ -1,5 +1,6 @@
 """Build exact VSZ scene, chart overlays and physical scale labels from sealed XYZ views."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from itertools import combinations
 import json
 from math import ceil, floor, log10
@@ -133,7 +134,7 @@ def labels(ir, view, panel, cam, limits):
                     "xPos2": [c / w],
                     "yPos2": [1 - e / h],
                     "Line/color": style["color"],
-                    "Line/width": "0.5pt",
+                    "Line/width": f"{pen_width(ir.get('rendering_contract'), 'axis.major_tick_width_pt', 0.5):g}pt",
                 },
             )
 
@@ -204,7 +205,8 @@ def nodes(ir, view, panel):
         settings={
             **{d + "Size": v for d, v in zip("xyz", cam.aspect, strict=True)},
             "Border/color": "#949DA6",
-            "Border/width": 0.36 * factor,
+            "Border/width": pen_width(ir.get("rendering_contract"), "axis.line_width_pt", 0.36)
+            * factor,
             "Border/reflectivity": 0,
             "Back/hide": True,
             "Back/reflectivity": 0,
@@ -270,6 +272,18 @@ def nodes(ir, view, panel):
                 bubble=view.get("bubble"),
                 **extra,
             )
+            from sciplot_core.rendering_contract.registry import unified, contract_value
+
+            binding = ir.get("rendering_contract")
+            if unified(binding):
+                from .physical_markers import native_radius
+
+                if mark["type"] == "point" and "size" not in columns:
+                    spec["point_radius_pt"] = native_radius(mark["style"], binding)
+                spec.update(
+                    guide_width_pt=contract_value("guide.line_width_pt", binding),
+                    axis_width_pt=contract_value("axis.line_width_pt", binding),
+                )
             native = "sciplot3d"
             options = {}
             if key == coord.get("surface_binding"):

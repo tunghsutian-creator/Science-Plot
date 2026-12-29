@@ -90,6 +90,8 @@ def assemble(
 
     validator = review or Review(figures, discover=False)
     cache, added = {}, []
+    if replacing and not doc["figures"]:
+        cache["replaced_contract"] = next(iter(replacing.values()))["spec"]["rendering_contract"]
     tables = {}
     if "paper" in request and "journal" in request["paper"]:
         from sciplot_core.rendering_contract.journals import profile
@@ -166,7 +168,10 @@ def assemble(
         ):
             continue
         try:
+            from .prepare import validate_strokes
+
             item = definition
+            validate_strokes(item)
             if not isinstance(item, dict):
                 raise ValueError("Each figure must be an object.")
             link = None

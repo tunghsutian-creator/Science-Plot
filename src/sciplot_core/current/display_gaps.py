@@ -1,5 +1,6 @@
 """Temporary XY channels for display only. The signed observations remain immutable."""
 
+from sciplot_core.rendering_contract.registry import ink
 from copy import deepcopy
 
 from sciplot_core.plot_grammar.house import series_layers
@@ -194,7 +195,7 @@ def project(fig, spec, data):
         line = styles.get("line", {})
         point = styles.get("point", {})
         color = line.get("line_color", point.get("marker_color"))
-        stroke = 0.5
+        stroke = ink(spec["rendering_contract"], "guide.line_width_pt", 0.5)
         diameter = contract_value("marker.diameter_pt", spec["rendering_contract"])
         weak["marks"] = []
         if "line" in styles and any(k + 1 in flags for k in flags):

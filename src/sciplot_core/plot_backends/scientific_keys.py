@@ -169,7 +169,13 @@ class _PanelKeys:
         )
         if show_shape and style.get("marker_opacity", 1):
             self.page.extend(
-                _legend_point(layer["id"], style, [x - 1.5, y - 1.5, 3, 3], self.layout)
+                _legend_point(
+                    layer["id"],
+                    style,
+                    [x - 1.5, y - 1.5, 3, 3],
+                    self.layout,
+                    self.ir.get("rendering_contract"),
+                )
             )
         if layer.get("connected"):
             line = next(

@@ -49,7 +49,7 @@ def drops(pens, points, values, axes, grid, mode):
                     else d + (c - d) * (1 - u) + (b - d) * (1 - v)
                 )
             end[k, 2] = h
-    pens.lines(points, end, "#485363", 0.42, "drop-" + mode, True)
+    pens.lines(points, end, "#485363", pens.spec.get("guide_width_pt", 0.42), "drop-" + mode, True)
 
 
 def split_polygon(face, plane):
@@ -130,6 +130,6 @@ class MeasuredSurface(Surface3D):
                     [(*a, low) for a in start],
                     [(*b, low) for b in end],
                     color(spec["field"], value),
-                    0.57,
+                    spec.get("guide_width_pt", 0.57),
                     "floor-contour:" + str(value),
                 )

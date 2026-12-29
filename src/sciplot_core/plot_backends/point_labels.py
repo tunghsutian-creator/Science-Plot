@@ -1,5 +1,6 @@
 """Lower point captions to native page labels and independently audit their ink."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from sciplot_core.plot_layout import point_labels as placement
 from sciplot_core.plot_layout.decorations import PT_MM
 from sciplot_core.plot_grammar.mark_geometry import coordinates, fraction, visible_mark
@@ -38,7 +39,7 @@ def _points(ir, view, frame):
             or point["style"].get("marker_density") == "physical"
         ):
             raise ValueError("Use unthinned point marks with point_labels.")
-        radius = physical_marker_radius_mm(point)
+        radius = physical_marker_radius_mm(point, binding=ir.get("rendering_contract"))
         data = coordinates(ir, layer)
         sx, sy = [scales[layer[d + "_scale"]] for d in "xy"]
         style = dict(
@@ -126,7 +127,13 @@ def captions(ir, view, panel, page):
                 xPos2=[u / width],
                 yPos2=[1 - v / height],
                 **line_settings(
-                    dict(line_color="#555555", line_width_pt=placement.PEN, line_style="solid")
+                    dict(
+                        line_color="#555555",
+                        line_width_pt=pen_width(
+                            ir.get("rendering_contract"), "guide.line_width_pt", placement.PEN
+                        ),
+                        line_style="solid",
+                    )
                 ),
             )
             page.append(

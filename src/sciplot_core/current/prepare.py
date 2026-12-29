@@ -61,7 +61,6 @@ FIGURE = COLUMNS | {
     "legend_columns",
     "line_only",
     "marker_every",
-    "marker_size_pt",
     "min_width_mm",
     "panel_size",
     "container",
@@ -72,7 +71,6 @@ FIGURE = COLUMNS | {
     "y_padding",
     "phase_range_deg",
     "bar_panel_fraction",
-    "line_width_pt",
     "interpolation",
     "area_fill",
     "color_range",
@@ -85,6 +83,40 @@ FIGURE = COLUMNS | {
     "boxes",
     "category_ids",
 }
+
+
+_PANEL_PENS = {
+    "line_width_pt",
+    "marker_size_pt",
+    "marker_diameter_pt",
+    "marker_line_width_pt",
+    "mesh_width_pt",
+    "border_width_pt",
+    "major_tick_width_pt",
+    "minor_tick_width_pt",
+    "median_width_pt",
+    "stroke_pt",
+    "marker.size_pt",
+    "line.width_pt",
+    "point.size_pt",
+    "errorbar.width_pt",
+}
+
+
+def validate_strokes(value):
+    """Check authored options before normalization adds measured or contractual styles."""
+    if isinstance(value, list):
+        for item in value:
+            validate_strokes(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in _PANEL_PENS and not isinstance(item, dict):
+                raise ValueError(
+                    "Stroke weights and marker diameters are unified across the paper by the style "
+                    "contract; omit per-panel overrides unless applying an explicit user revision via adjust."
+                )
+            if key not in {"parameters", "derived", "samples", "mappings", "columns"}:
+                validate_strokes(item)
 
 
 def only_keys(mapping, allowed):

@@ -1,9 +1,10 @@
 """Page-space strip and spine titles with their print clearance boxes."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from .native_primitives import native_name
 
 
-def headers(view, panel, layout):
+def headers(view, panel, layout, binding=None):
     from .figure_plan import page_label
 
     info = view["facet_strip"]
@@ -52,7 +53,7 @@ def headers(view, panel, layout):
                     "Fill/color": "#F0F2F5",
                     "Border/hide": False,
                     "Border/color": "#D5D8DE",
-                    "Border/width": "0.35pt",
+                    "Border/width": f"{pen_width(binding, 'guide.line_width_pt', 0.35):g}pt",
                 },
             )
 

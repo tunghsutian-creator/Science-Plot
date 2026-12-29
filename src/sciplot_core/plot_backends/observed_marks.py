@@ -99,7 +99,9 @@ def watched_points(
                 radius = (
                     glyphs[0].radius_mm
                     if equalarea
-                    else physical_marker_radius_mm(mark, equalarea=False)
+                    else physical_marker_radius_mm(
+                        mark, equalarea=False, binding=ir.get("rendering_contract")
+                    )
                 )
                 for g, (x, y) in zip(glyphs, actual, strict=True):
                     measured[g.representative] = (

@@ -1,5 +1,6 @@
 """Independent physical rulers. Paths and tick positions use the very same transform."""
 
+from sciplot_core.rendering_contract.registry import ink as pen_width
 from math import ceil, log10
 
 from sciplot_core.plot_grammar.continuous import color
@@ -70,13 +71,22 @@ def draw_profiles(canvas, raw, domains):
             row,
             points,
             ink=ink.get(s, "#D1D6DE"),
-            width=(1.3 if highlights else 0.92) if s in ink else 0.48,
+            width=pen_width(canvas.binding, "line.width_pt", 1.3 if highlights else 0.92)
+            if s in ink
+            else pen_width(canvas.binding, "guide.line_width_pt", 0.48),
         )
     axis_ink = "#485361"
     reserved = []
     index = -1
     for j, (x, axis) in enumerate(zip(xs, axes, strict=True)):
-        canvas.trace("ruler", j, [(x, y0), (x, y1)], ink=axis_ink, width=0.65, axis=True)
+        canvas.trace(
+            "ruler",
+            j,
+            [(x, y0), (x, y1)],
+            ink=axis_ink,
+            width=pen_width(canvas.binding, "axis.line_width_pt", 0.65),
+            axis=True,
+        )
         title = top + 1.8 if j % 2 == 0 else y1 + 4.5
         canvas.caption("quantity", j, axis["name"], x, title, role="axis_label", bold=True)
         canvas.caption(
@@ -108,7 +118,12 @@ def draw_profiles(canvas, raw, domains):
                 axis=True,
             )
             canvas.trace(
-                "tick", index, [(x, y), (x + side * 0.9, y)], ink=axis_ink, width=0.6, axis=True
+                "tick",
+                index,
+                [(x, y), (x + side * 0.9, y)],
+                ink=axis_ink,
+                width=pen_width(canvas.binding, "axis.major_tick_width_pt", 0.6),
+                axis=True,
             )
             canvas.caption(
                 "tick-value",
