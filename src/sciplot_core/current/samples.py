@@ -269,3 +269,119 @@ def rebind(edit, request):
                 raise ValueError("Distinct categories in the same table require distinct IDs.")
         edit.touch(fig)
     return {"changes": edits, "plots": [token(f) for f in changed.values()]}
+
+
+def identity(value):
+    """Collapse spacing in declared identity only. Preserve case, labels and measured cells."""
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+def normalized_profiles(styles):
+    if not isinstance(styles, dict):
+        return styles
+    result = {identity(k): v for k, v in styles.items()}
+    if len(result) != len(styles):
+        raise ValueError("Sample IDs must be distinct after whitespace normalization.")
+    return result
+
+
+def normalize_request(req):
+    """Do not interpret column selectors on a summary or a records table as sample names."""
+    if "samples" in req and isinstance(req["samples"], dict):
+        req["samples"] = normalized_profiles(req["samples"])
+    series = req.get("series")
+    for item in [
+        req,
+        *(series if isinstance(series, list) else []),
+        *req.get("bindings", {}).values(),
+    ]:
+        if not isinstance(item, dict) or "sample_id" not in item or "replicates" in item:
+            continue
+        item["sample_id"] = identity(item["sample_id"])
+
+
+def binding_order(panels, tables):
+    """Interleave direct bindings and named records before linked tables allocate slots."""
+    for panel in panels:
+        if not isinstance(panel, dict):
+            continue
+        for group in panel.get("groups", [panel]):
+            if not isinstance(group, dict) or "table" not in group:
+                continue
+            settings = tables.get(group["table"], {})
+            for sid in group.get("samples", settings.get("samples", [])):
+                yield identity(sid)
+        for raw in [panel, *panel.get("series", []), *panel.get("bindings", {}).values()]:
+            if not isinstance(raw, dict) or raw.get("series_role", "data") != "data":
+                continue
+            if "replicates" in raw:
+                yield from map(identity, raw.get("order", []))
+            elif isinstance(raw.get("sample_id"), str) and raw.get("space") != "layout":
+                yield identity(raw["sample_id"])
+
+
+def enroll(doc, fig, definition):
+    """Capture confirmed identities on this candidate only, in measured binding order."""
+    from sciplot_core.rendering_contract.registry import unified, contract_value
+    from . import themes, view_graph
+
+    contract = fig["spec"]["rendering_contract"]
+    if not unified(contract):
+        return
+    keys = dict.fromkeys(
+        s["sample_id"]
+        for s in fig["sources"]
+        if s.get("sample_id") and "series_role" not in s and s.get("space") != "layout"
+    )
+    if not keys:
+        return
+    styles = doc.setdefault("paper", dict(samples={}, units={}))["samples"]
+    colors = contract_value("palette.colors", contract)
+    markers = contract_value("marker.sequence", contract)
+    provided = definition.get("samples", {})
+    for sid in keys:
+        key = identity(sid)
+        if key in styles:
+            continue
+        i = len(styles)
+        style = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+        if contract["contract_id"] != themes.HOUSE_ID and "palette" not in doc["paper"]:
+            style["palette_source"] = contract["content_hash"]
+        styles[key] = style
+    # Summary rows may keep a verbatim spelling for provenance.
+    profiles = view_graph._contract({"samples": provided}, doc, contract)
+    for sid in keys:
+        fig["sample_contract"][sid] = profiles[identity(sid)]
+    for layer, src in view_graph.bound_layers(fig):
+        sid = src.get("sample_id")
+        if sid not in keys or "link" in src or "condition_name" in layer:
+            continue
+        profile = fig["sample_contract"][sid]
+        raw = definition["bindings"].get(src["binding_id"], {})
+        if "marker" in raw:
+            profile["marker"] = raw["marker"]
+        label = raw.get("label")
+        if label and profile["legend_label"] == sid and "specimen_id" not in src:
+            profile["legend_label"] = label
+        elif (
+            not label
+            and "specimen_id" not in src
+            and "statistic_id" not in src
+            and "series_role" not in src
+            and layer["role"] == "measurement"
+        ):
+            layer["label"] = layer["legend"]["label"] = profile["legend_label"]
+        for mark in layer["marks"]:
+            inherited = view_graph._style(
+                mark["type"], profile, contract, auto_error=mark.get("auto_contrast")
+            )
+            if layer["role"] == "geometry":
+                overrides = {
+                    k: v
+                    for k, v in mark["style"].items()
+                    if k.endswith("_color") and k in inherited and v != inherited[k]
+                }
+                if overrides:
+                    mark.setdefault("color_overrides", {}).update(overrides)
+            mark["style"].update(inherited)
+            mark["style"].update(mark.get("color_overrides", {}))

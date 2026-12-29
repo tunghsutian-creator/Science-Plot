@@ -142,7 +142,14 @@ def assemble(
         styles = (
             prior
             if review and review.issues and not tables and not config.get("samples")
-            else profiles(config, tables, cache, existing=prior, contract=contract)
+            else profiles(
+                config,
+                tables,
+                cache,
+                existing=prior,
+                contract=contract,
+                panels=figures if author else (),
+            )
         )
         if (
             any(styles.get(k) != v for k, v in prior.items())

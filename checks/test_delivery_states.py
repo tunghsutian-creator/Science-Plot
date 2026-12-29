@@ -148,9 +148,10 @@ def test_external_decay_exact_endpoint_and_trace(tmp_path):
         (i, s, float(g), flag) for i, (s, _, g, flag) in enumerate(csv.reader(src.splitlines()), 2)
     ]
     key = "G(t)/G(t₀) (1)"
-    assert [float(x[key]) for x in records("quantitative")] == [1, 0.6, 0.2, 0.1, -0.2, 1, 8 / 11]
+    assert [float(x[key]) for x in records("quantitative")] == [0.6, 0.2, 0.1, -0.2, 8 / 11]
     show = records("display")
-    assert [float(x[key]) for x in show] == pytest.approx([1, 0.6, 0.275, 0.1, 0, 1, 8 / 11])
+    assert [float(x["Time (s)"]) for x in show] == [1, 3, 7, 15, 1]
+    assert [float(x[key]) for x in show] == pytest.approx([0.6, 0.2, 0.1, 0, 8 / 11])
     assert [x["Role"] for x in show].count("zero_endpoint") == 1
     report = op(
         tmp_path,
@@ -161,7 +162,7 @@ def test_external_decay_exact_endpoint_and_trace(tmp_path):
         y=2,
     )
     assert (
-        report["row_counts"] == {"A": 5, "B": 2}
+        report["row_counts"] == {"A": 4, "B": 1}
         and not report.get("warnings")
         and not report["diagnostics"]
     )
@@ -173,7 +174,7 @@ def test_external_decay_exact_endpoint_and_trace(tmp_path):
         "A,1,-1,ok\n",
         "A,1,10,ok\nA,1,9,ok\n",
         "A,1,10,ok\nA,2,nan,ok\n",
-        "A,1,10,ok\nA,2,8,ok\nA,3,7,ok\n",
+        "A,1,10,ok\nA,2,8,ok\nA,0,7,ok\n",
         "B,1,1,ok\n",
     ],
 )

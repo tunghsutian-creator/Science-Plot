@@ -99,14 +99,17 @@ def _style(kind, profile, contract, *, auto_error=False):
     return {}
 
 
-def _source_options(raw, profiles, cache):
+def _source_options(raw, profiles, cache, contract):
     if "facet_filter" in raw:
         from .facets import selected
 
         raw = selected(raw, cache)
     only_keys(raw, COLUMNS | {"specimen_id", "derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
-    if raw.get("sample_id") in profiles and "series_role" not in raw:
+    if unified(contract) and raw.get("sample_id") and "series_role" not in raw:
+        label = profiles.get(raw["sample_id"], {}).get("legend_label", raw["sample_id"])
+        result.setdefault("label", raw.get("specimen_id", label))
+    elif raw.get("sample_id") in profiles and "series_role" not in raw:
         result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
     return result
 
@@ -228,7 +231,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
                 (
                     bindings[k]
                     if "links" in options
-                    else _source_options(bindings[k], profiles, cache)
+                    else _source_options(bindings[k], profiles, cache, contract)
                 ),
                 binding_id=k,
             )
@@ -300,6 +303,11 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             and "link" not in source
             and "series_role" not in source
             and source.get("sample_id") in profiles
+            and not (
+                unified(contract)
+                and layer["role"] == "measurement"
+                and profiles[source["sample_id"]]["legend_label"] == source["sample_id"]
+            )
         ):
             layer["label"] = layer["legend"]["label"] = profiles[source["sample_id"]][
                 "legend_label"
@@ -560,6 +568,7 @@ def bind_views(req, doc, cache):
     if not isinstance(req.get("views"), list) or not isinstance(req.get("bindings", {}), dict):
         raise ValueError("Declare a view list and named bindings.")
     contract = themes.active(doc, cache)
+    cache["normalize_sample_ids"] = unified(contract)
     bindings, named = resolve_tables(req.get("bindings", {}), doc, cache)
     from .media import freeze
 
@@ -1055,6 +1064,9 @@ def assemble_views(req, doc, cache, *, before_fit=None):
     fig, groups = bind_views(req, doc, cache)
     if before_fit:
         before_fit(fig, req)
+    from .authoring import encode_curves
+
+    encode_curves(fig, req, doc)
     spec = fig["spec"]
     from sciplot_core.plot_layout.placements import candidates, resolve
 
@@ -1335,6 +1347,7 @@ def series_bindings(fig):
 @domains.scoped("doc")
 def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
     """Re-read each changed binding once and keep its references in every view."""
+    cache["normalize_sample_ids"] = unified(fig["spec"]["rendering_contract"])
     if selection:
         from .revision import replace_selected
 

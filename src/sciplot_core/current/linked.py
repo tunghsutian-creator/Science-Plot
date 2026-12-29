@@ -52,7 +52,7 @@ def _sample_order(tables, cache):
     return order
 
 
-def profiles(config, tables=None, cache=None, *, existing=None, contract=None):
+def profiles(config, tables=None, cache=None, *, existing=None, contract=None, panels=()):
     from . import themes
     from sciplot_core.rendering_contract.palettes import swatches
 
@@ -61,6 +61,10 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None):
     if not isinstance(styles, dict):
         raise ValueError("Declare paper sample IDs and styles.")
     order = _sample_order(tables, cache if cache is not None else {}) if tables else {}
+    if order and panels and cache.get("normalize_sample_ids"):
+        from .samples import binding_order
+
+        order = {key: order.get(key, {}) for key in (*binding_order(panels, tables), *order)}
     if order:
         prior = existing or {}
         contract = contract or themes.binding(config.get("theme", "default"))
@@ -251,6 +255,13 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
     )
     if refreshing and not supplied.keys() <= existing.keys():
         raise ValueError(f"Unknown paper tables: {sorted(supplied.keys() - existing.keys())}")
+    from sciplot_core.rendering_contract.registry import unified
+    from .samples import identity
+
+    contract = cache.get("replaced_contract")
+    if doc["figures"]:
+        contract = doc["figures"][0]["spec"]["rendering_contract"]
+    cache["normalize_sample_ids"] = not contract or unified(contract)
     saved = doc["paper"].setdefault("tables", {})
     tables, by_path = {}, {}
     for name, item in supplied.items():
@@ -262,6 +273,12 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
             before = saved.get(name, existing.get(name, {}))
             defaults = {k: v for k, v in before.items() if k in TABLE_FIELDS}
             config = {"layout": "paired", **defaults, **config}
+            if (
+                cache["normalize_sample_ids"]
+                and config["layout"] == "records"
+                and isinstance(config.get("samples"), list)
+            ):
+                config["samples"] = [identity(sid) for sid in config["samples"]]
             path = Path(config["source"]).expanduser().resolve(strict=True)
             data = snapshot(path, config.get("sheet"), cache)
             if data.sheet is not None:
@@ -333,7 +350,7 @@ def pair(table, rule, sample, link, cache):
     return dict(source=table, sample_row=2, unit_row=1, **cols, **link.get("units", {}))
 
 
-def _groups(req, tables, styles, *, is_grid, records):
+def _groups(req, tables, styles, *, is_grid, records, normalize_ids):
     if "groups" in req and GROUP_FIELDS.intersection(req):
         raise ValueError("Put the table and samples in each group.")
     groups = req.get("groups", [{k: req[k] for k in GROUP_FIELDS if k in req}])
@@ -352,6 +369,10 @@ def _groups(req, tables, styles, *, is_grid, records):
                 "Use layout=records for summaries, categories, maps and row masks. Complete curves can also use paired tables."
             )
         samples = group.get("samples", config.get("samples"))
+        if normalize_ids and config["layout"] == "records" and isinstance(samples, list):
+            from .samples import identity
+
+            samples = [identity(s) for s in samples]
         if "condition" in group and "conditions" in group:
             raise ValueError("Use condition or conditions once.")
         conditions = (
@@ -478,6 +499,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         tables,
         styles,
         is_grid=is_grid,
+        normalize_ids=cache.get("normalize_sample_ids", False),
         records=categorical
         or is_grid
         or "axes" in base

@@ -750,6 +750,7 @@ def schema_example(name):
         "study_milestone": dict(action="list"),
         "study_impact": dict(panel="Fig1a"),
         "study_register": dict(raw=[dict(id="a", path="raw/a.csv")]),
+        "study_preflight": dict(kind="adjust", panel="Fig1a", patch={"view:main.legend": True}),
         "study_propose": dict(kind="adjust", panel="Fig1a", patch={"axis:main:y.limits": [0, 100]}),
         "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),
         "panel_recipe": dict(panel="Fig1a"),

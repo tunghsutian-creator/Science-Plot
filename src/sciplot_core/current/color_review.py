@@ -66,6 +66,25 @@ def _source(mark, field, trace, src, profile, shared, publication, use_v5):
     return "paper.samples"
 
 
+def resolved_marks(resolver, spec, view, idx, layer):
+    for mark in layer["marks"]:
+        kind = mark["type"]
+        style = resolver.resolve(
+            mark["id"],
+            kind,
+            [
+                spec["theme"]["project"],
+                spec["theme"]["figure"],
+                view["style"],
+                layer["style"],
+            ],
+            mark["style"],
+            index=idx,
+            statistical="palette_slot" in layer,
+        )
+        yield kind, (mark, style)
+
+
 def review(fig, doc):
     spec = fig["spec"]
     resolver = StyleResolver(spec)
@@ -93,21 +112,7 @@ def review(fig, doc):
             # Linked colors depend on the full condition and appearance records.
             styles = samples if "link" in src else fig.get("sample_contract", samples)
             marks = {}
-            for mark in layer["marks"]:
-                kind = mark["type"]
-                style = resolver.resolve(
-                    mark["id"],
-                    kind,
-                    [
-                        spec["theme"]["project"],
-                        spec["theme"]["figure"],
-                        view["style"],
-                        layer["style"],
-                    ],
-                    mark["style"],
-                    index=idx,
-                    statistical="palette_slot" in layer,
-                )
+            for kind, (mark, style) in resolved_marks(resolver, spec, view, idx, layer):
                 marks[kind] = (mark, style)
                 channels = {
                     field: dict(

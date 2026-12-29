@@ -20,7 +20,9 @@ def _field(names, key, *, required=False):
     return matches[0]
 
 
-def _index(table):
+def _index(table, normalize_ids):
+    from .samples import identity
+
     names = table.headers
     sample = _field(names, "Sample", required=True)
     condition = _field(names, "Condition")
@@ -31,7 +33,7 @@ def _index(table):
         condition = component
     rows = defaultdict(list)
     for n, row in enumerate(table.rows[1:], 1):
-        sid = row[sample]
+        sid = identity(row[sample]) if normalize_ids else row[sample]
         group = row[condition] if condition is not None else None
         if not isinstance(sid, str) or not sid.strip() or sid.strip() != sid:
             raise ValueError(f"{table.name} row {n + 1}: a Sample ID is required.")
@@ -47,7 +49,7 @@ def index(table, cache):
     """Share the exact validated row groups with sample discovery and selection."""
     key = ("records", table.sha256, table.sheet)
     if key not in cache:
-        cache[key] = _index(table)
+        cache[key] = _index(table, cache.get("normalize_sample_ids", False))
     return key
 
 

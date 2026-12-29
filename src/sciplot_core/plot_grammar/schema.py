@@ -173,6 +173,8 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                     )
                 ),
             )
+        if kind == "point":
+            fields["sparse"] = BOOL
         if kind == "stick":
             fields["base"] = NUMBER
             fields["horizontal"] = BOOL
@@ -260,6 +262,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "width_policy",
                         "stack_rows",
                         "auto_contrast",
+                        "sparse",
                     )
                 ],
             )

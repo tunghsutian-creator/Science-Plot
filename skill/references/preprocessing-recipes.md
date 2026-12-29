@@ -1,14 +1,13 @@
 # 外部预处理与计算证据
 在独立课题内把公共段和所需的一段顺序保存为 `scripts/process.py`，从课题根目录用 Python 和 NumPy 2 运行。SciPlot 只核验文件。按实测单位、仪器符号、窗口与试样尺寸修改示例参数。保留原件，输出到空的 prepared/，拒绝猜值或静默删点。
-每个 raw/S*.csv 对应 Batch 的一根独立试样，首行必须与下列字段一致。辅助文件用同一试样编号。多样品各自分组计算，至少两个有效试样。用 [register](study-workflow.md#外部计算证据) 登记实际 inputs 和 outputs，原件 ID 取文件名去后缀，脚本 ID 取 process。每项汇总与同名 -values.csv 分别绑定 summary 和 replicates。
+先扫描全课题建 paper.samples 配方及顺序。默认 60 × 55 mm，至少六簇分组柱或全景确需才用 85–120 mm。每个 raw/S*.csv 对应 Batch 的一根独立试样，首行按示例，辅助文件同号。多配方分别计算，至少两根才报 mean ± SD，证据用同名 .derivation.json。用 [register](study-workflow.md#外部计算证据) 登记实际 inputs 和 outputs，原件 ID 取文件名去后缀，脚本 ID 取 process。每项汇总与同名 -values.csv 分别绑定 summary 和 replicates。
 ```python
 import csv, json, hashlib
 from pathlib import Path
 import numpy as np
 script, out = Path(__file__), Path("prepared")
 specimens, inputs, excluded = sorted(Path("raw").glob("S*.csv")), {}, []
-def sha(p):
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def require(ok):
     if not ok: raise ValueError("复核列、窗口、单位、采集顺序与试样")
 def read(p, header):
@@ -21,13 +20,11 @@ def read(p, header):
     return a.T
 def table(name, header, rows):
     path = out / (name + ".csv")
-    with path.open("x", newline="") as f:
-        csv.writer(f).writerows([header.split(","), *rows])
+    with path.open("x", newline="") as f: csv.writer(f).writerows([header.split(","), *rows])
     return path
 def write_derivation(name, unit, values, title, window=None, **parameters):
-    n = len(values)
-    require(n >= 2 and np.isfinite(list(values.values())).all())
-    v = list(values.values())
+    n, v = len(values), list(values.values())
+    require(n >= 2 and np.isfinite(v).all())
     mean, sd = float(np.mean(v)), float(np.std(v, ddof=1))
     stats = dict(sample_id="Batch", n=n, mean=mean, sd=sd, sem=sd/n**0.5, error_definition="SD")
     path = table(name, f"Sample,Mean ({unit}),SD ({unit}),n", [["Batch", mean, sd, n]])
@@ -41,11 +38,11 @@ def write_derivation(name, unit, values, title, window=None, **parameters):
     with path.with_suffix(".derivation.json").open("x") as f: json.dump(data, f, allow_nan=False)
 ```
 ## 拉伸或压缩
-单调加载，位移和力已调零。slip 为 0 或 1，1 表示夹具打滑。压缩若两通道均负，令 sign 为 −1。工程应变用无量纲值积分，MPa 相当于 J/cm³。线性段拟合须另验线性。
+单调加载至断裂，已调零且末点为断裂点。按实际量程选线性段并核验。原表若已是应力应变，直接令 x=strain_pct/100、y=stress_MPa。压缩两通道均负用 sign=−1。无实测密度令 rho=None。每组按中位韧性选最近实测曲线，标明试样号，各配方共轴对比，全部试样及排除理由进入统计证据，勿逐根拆图。
 ```python
 L, A, rho, sign = 10., 2., 1., 1
-require(min(L,A,rho)>0 and sign in (-1,1))
-work, modulus = {}, {}
+require(min(L,A)>0 and (rho is None or rho>0) and sign in (-1,1))
+work, modulus, strength, end = {}, {}, {}, {}
 for p in specimens:
     d, force, slip = read(p, "mm,N,slip")
     require(np.isin(slip, [0,1]).all())
@@ -56,14 +53,19 @@ for p in specimens:
     linear = (x >= 0) & (x <= .01)
     require(np.all(np.diff(x)>0) and linear.sum() >= 3 and x[0] == 0)
     table(p.stem+"-curve", "Strain (%),Stress (MPa)", zip(x*100, y))
-    work[p.stem] = np.trapezoid(y, x)/rho
+    work[p.stem], strength[p.stem], end[p.stem] = np.trapezoid(y,x), max(y), 100*x[-1]
     modulus[p.stem] = np.polyfit(x[linear], y[linear], 1)[0]
-params = dict(length_mm=L, area_mm2=A, density_g_cm3=rho, sign=sign)
-write_derivation("Specific toughness", "J/g", work, "Integral of engineering stress over strain / density", **params)
-write_derivation("Modulus", "MPa", modulus, "Linear slope", (0, 1, "%"), **params)
+require(len(work)>=2)
+median = np.median(list(work.values()))
+params = dict(length_mm=L,area_mm2=A,sign=sign,representative=min(work,key=lambda s:abs(work[s]-median)))
+write_derivation("Toughness","MJ m⁻³",work,"Trapezoids, MPa × (%/100) = MJ m⁻³",**params)
+if rho: write_derivation("Specific toughness","J/g",{s:u/rho for s,u in work.items()},"MJ m⁻³ / (g cm⁻³) = J g⁻¹",density_g_cm3=rho,**params)
+write_derivation("Strength","MPa",strength,"Maximum stress",**params)
+write_derivation("Break strain","%",end,"Strain at rupture × 100",**params)
+write_derivation("Modulus","MPa",modulus,"Linear slope",(0,1,"%"),**params)
 ```
 ## DSC
-段号 −1 是首降温，2 为二次升温。吸热向上，恒速扫描，示例积分区间两端须有实测点。熔融焓按总样品质量计，无冷结晶时按聚合物质量分数 w 折算。
+先看 domain_window_hint 分离平衡与折返段，limits.x 聚焦相变。示例 −1 为首降温，2 为二次升温。仪器确认放热向下，图上注明 Exo down。恒速扫描，积分区间两端须有实测点。熔融焓按总样品质量计，无冷结晶时按聚合物质量分数 w 折算。
 ```python
 rate, w, h0 = 10., .8, 200.
 require(rate>0 and 0<w<=1 and h0>0)
@@ -83,7 +85,7 @@ for p in specimens:
             heat[p.stem] = np.trapezoid(y,x)*60/rate
             xc[p.stem] = 100*heat[p.stem]/(w*h0)
 for name, unit, values in [("Tc","°C",tc),("Tm","°C",tm),("Fusion enthalpy","J/g",heat),("Crystallinity","%",xc)]:
-    write_derivation(name, unit, values, "Linear baseline, peak or integral", (100,140,"°C"), stage=-1 if name=="Tc" else 2, rate_K_min=rate, w=w, H0_J_g=h0)
+    write_derivation(name, unit, values, "Linear baseline, peak or integral", (100,140,"°C"), stage=-1 if name=="Tc" else 2, exotherm='down', rate_K_min=rate, w=w, H0_J_g=h0)
 ```
 ## 流变与 DMA
 每根配一份频扫 raw/freq-S1.csv。温扫中用实测损耗角正切最大值对应温度报告 Tg，峰在边界或不唯一须复核。
@@ -106,8 +108,8 @@ write_derivation("Tg", "°C", tg, "Temperature at max(Epp/Ep)")
 fraction, second = {}, {}
 for p in specimens:
     x, y, base, fit, a, b = read(p, "eV,data,baseline,fit,A,B")
-    require((np.all(np.diff(x)>0) or np.all(np.diff(x)<0)) and np.allclose(fit,base+a+b))
-    require(min(a)>=0 and min(b)>=0)
+    require(np.all(np.diff(x)>0) or np.all(np.diff(x)<0))
+    require(np.allclose(fit,base+a+b) and min(a)>=0 and min(b)>=0)
     aa, ab = (abs(np.trapezoid(v,x)) for v in (a,b))
     require(aa+ab>0)
     fraction[p.stem], second[p.stem] = 100*aa/(aa+ab), 100*ab/(aa+ab)
@@ -136,44 +138,68 @@ for p in specimens:
     table(p.stem+"-eis", "Frequency (Hz),Z' (ohm),-Z'' (ohm)", zip(f,re,-im))
 write_derivation("Specific capacity", "mAh/g", capacity, "Discharge integral", cycle=selected, mass_g=mass)
 ```
-
-## 弛豫与衰减曲线的过零截止和分表
-以下独立脚本只适用于已确认过零源于噪声底、且已人工核实有效段和参考时刻的实验。真实平台、反向载荷或未决状态不得套用。每行保留原始秒数、模量和状态码。review.csv 按样品给出 t0_s 和选择依据，例如阶跃结束后的首个稳定读数。WMa 等状态含义须核实并披露，不能据此自动删点。
-在空 prepared/ 下运行外部 scripts/decay.py。trace 保留原始尾段。quantitative 保留未平滑比值（含首个非正实测值）。display 只在首个有效非正点给一个标记零端点，随后截止。三点轻平滑只适用于等距对数时间，保留首末实测正点。需披露权重、参考起点和有无平滑对结论的影响，展示线不能标成原始测点。
+## 显微泡孔或颗粒
+每个独立试样用一张有标定且计数完整的视场，逐孔记录面积 A (µm²)。多个视场先按试样合并计数和视场面积，勿把孔数当 n。仅有 A 也须换算等效圆直径。示例视场面积和实心、发泡密度改用实测值，未知项填 None。三维估算仅用于适用该模型的泡孔。
 ```python
-import csv, math
-from pathlib import Path
-def rows(name, header):
-    with Path("raw", name + ".csv").open(encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        if next(reader) != header.split(","): raise ValueError(name)
-        return list(reader)
-refs = rows("review", "Sample,t0_s,Basis")
-ref = {s:(float(t), basis) for s,t,basis in refs if s.strip() and basis.strip()}
-data = rows("decay", "Sample,s,Pa,Status")
-if not data or len(ref)!=len(refs) or set(ref)!={r[0] for r in data}: raise ValueError("review")
-trace, quant, display = [], [], []
-for sample, (t0, basis) in ref.items():
-    a = [(float(t),float(g),flag,i) for i,(s,t,g,flag) in enumerate(data,2) if s==sample]
-    if not all(math.isfinite(t) and math.isfinite(g) for t,g,_,_ in a) or any(u[0]>=v[0] for u,v in zip(a,a[1:])): raise ValueError(sample)
-    g0, = [g for t,g,_,_ in a if t==t0 and t>0 and g>0]
-    cut, series = False, []
-    for t,g,flag,i in a:
-        why = "before_reference" if t<t0 else "after_zero_cutoff" if cut else "zero_endpoint" if g<=0 else "measured"
-        trace.append([sample,i,t,g,flag,t0,basis,why])
-        if cut or t<t0: continue
-        y = g/g0
-        if not math.isfinite(y): raise ValueError(sample)
-        quant.append([sample,t,y,i])
-        cut = g<=0
-        series.append([sample,t,0 if cut else y,why])
-    for j, point in enumerate(series):
-        if 0<j<len(series)-1-int(cut):
-            l,m,r = series[j-1:j+2]
-            if not math.isclose(math.log(m[1]/l[1]),math.log(r[1]/m[1]),rel_tol=0.01): raise ValueError("log spacing")
-            point = [sample,m[1],l[2]/4+m[2]/2+r[2]/4,"smoothed"]
-        display.append(point)
-for name, extra, values in [("trace","RawRow,s,Pa,Status,t0_s,Basis,Reason",trace),("quantitative","Time (s),G(t)/G(t₀) (1),RawRow",quant),("display","Time (s),G(t)/G(t₀) (1),Role",display)]:
-    with Path("prepared", name+".csv").open("x",newline="") as f: csv.writer(f).writerows([["Sample",*extra.split(",")],*values])
+frame, solid, foam = 1e6, 1., .25
+diam, areal, volume = {}, {}, {}
+for p in specimens:
+    a, = read(p,"Area_um2")
+    require(min(a)>0)
+    d = 2*np.sqrt(a/np.pi)
+    table(p.stem+"-diameters","Area (µm²),Diameter (µm)",zip(a,d))
+    diam[p.stem] = d.mean()
+    if frame is not None:
+        require(frame>0)
+        areal[p.stem] = len(a)/(frame*1e-8)
+        if None not in (solid,foam):
+            require(min(solid,foam)>0)
+            volume[p.stem] = areal[p.stem]**1.5*solid/foam
+write_derivation("Cell diameter","µm",diam,"Mean of 2 sqrt(A/π), A in µm²")
+if areal: write_derivation("Area density","cells cm⁻²",areal,"n/(frame_um2 × 1e-8)",frame_um2=frame)
+if volume: write_derivation("Cell density","cells cm⁻³",volume,"(n/A_cm2)^1.5 × ρs/ρf",frame_um2=frame,rho_s=solid,rho_f=foam)
 ```
-登记两份原件、脚本及全部三张输出表与摘要。按样品核对行号、端点和不等长序列。定量比较用 quantitative，展示图只用 display 的线并在图注明示零端点为处理标记。
+## 阶跃应变松弛
+单阶跃，目标应变示例 1%，容差 0.02 个百分点。valid 按仪器说明映射为 1 有效、0 无效。取首次连续三点达平台中的模量峰值为 t₀、G₀，核对加载及过冲。应力输入同步替换量名。若无应变通道，仅可用已逐行确认状态有效的 decay.csv 及 review.csv 给出参考实测时刻和依据。
+```python
+series, ref, initial, trace, quant, display = {}, {}, {}, [], [], []
+target, tol = 1., .02
+for p in specimens:
+    t,e,g,valid = read(p,"s,strain_pct,Pa,valid")
+    require(np.isin(valid,[0,1]).all() and e[0]<target-tol)
+    plateau = (abs(e-target)<=tol) & (valid==1)
+    k = next((i for i in range(len(t)-2) if plateau[i:i+3].all()),None)
+    require(k is not None)
+    j = k+int(np.argmax(g[k:k+3]))
+    ref[p.stem] = (t[j],"plateau peak")
+    series[p.stem] = [(a,b,v,i,v==1) for i,(a,b,v) in enumerate(zip(t,g,valid),2)]
+if not specimens:
+    def rows(name, header):
+        with Path("raw",name+".csv").open(encoding="utf-8-sig",newline="") as f:
+            reader=csv.reader(f)
+            require(next(reader)==header.split(","))
+            return list(reader)
+    refs = rows("review","Sample,t0_s,Basis")
+    ref = {s:(float(t),b) for s,t,b in refs if s.strip() and b.strip()}
+    for i,(s,t,g,status) in enumerate(rows("decay","Sample,s,Pa,Status"),2):
+        series.setdefault(s,[]).append((float(t),float(g),status,i,True))
+    require(series and len(ref)==len(refs) and ref.keys()==series.keys())
+for s, a in series.items():
+    t0,basis = ref[s]
+    require(np.isfinite([r[:2] for r in a]).all() and all(u[0]<v[0] for u,v in zip(a,a[1:])))
+    g0, = [g for t,g,_,_,ok in a if ok and t==t0 and g>0]
+    initial[s], cut = g0, False
+    require(any(t>t0 and ok for t,_,_,_,ok in a))
+    for t,g,status,i,ok in a:
+        why = "after_zero_cutoff" if cut else "invalid" if not ok else "loading" if t<t0 else "reference" if t==t0 else "zero_endpoint" if g<=0 else "measured"
+        trace.append([s,i,t,g,status,t0,g0,basis,why])
+        if cut or not ok or t<=t0: continue
+        cut = g<=0
+        quant.append([s,t-t0,g/g0,i])
+        display.append([s,t-t0,0 if cut else g/g0,why])
+table("trace","Sample,RawRow,s,Pa,Status,t0_s,G0_Pa,Basis,Reason",trace)
+table("quantitative","Sample,Time (s),G(t)/G(t₀) (1),RawRow",quant)
+table("display","Sample,Time (s),G(t)/G(t₀) (1),Role",display)
+if len(specimens)>=2: write_derivation("Initial modulus","Pa",initial,"G0 at plateau peak. Δt=t−t0>0, G/G0. Stop at first valid G≤0.",reference=ref,target_pct=target,tolerance_pct=tol)
+```
+登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。quantitative 保留首个有效非正比值。仅确认过零源于噪声底时才用 display，它在该实测时刻标一个零点后截止，纵轴须容纳零。trace 中 after_zero_cutoff 保留后续原始正负值。真实平台、反向载荷或未决状态另行核实。

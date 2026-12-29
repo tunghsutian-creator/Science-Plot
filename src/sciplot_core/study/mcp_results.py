@@ -351,6 +351,20 @@ def review_answer(data):
         body["soft_warnings"] = {
             k: sorted({h["code"] for h in v}) for k, v in data["soft_warnings"].items()
         }
+        from .consistency import DRIFT, SCALE
+
+        comparisons = [
+            {
+                k: r[k]
+                for k in ("code", "panels", "sample_id", "colors", "upper_limits", "unit")
+                if k in r
+            }
+            for rows in data["soft_warnings"].values()
+            for r in rows
+            if r["code"] in {DRIFT, SCALE}
+        ]
+        if comparisons:
+            body["cross_panel_consistency"] = comparisons
     if data.get("invariance_report"):
         body["invariance_report"] = {}
         for panel, proof in data["invariance_report"].items():

@@ -77,13 +77,19 @@ def test_guide_contract():
         for term in (
             "workbench_url",
             "first_review_guide",
-            "3–4",
+            "三行中文",
+            "sciplot_open_workbench",
+            "workbench_opened",
+            "卷帘",
             "采纳",
             "Box-Pin",
             "复制 AI 返修指令",
-            "Shift",
             "1:1",
-            "色卡",
             "投稿",
         ):
             assert term in text
+        assert "chat_first" not in text and "return_preview=true" not in text
+    assert all(word in text for word in ("Shift", "色卡"))
+    root = (skill / "SKILL.md").read_text()
+    guide = root.split("三行中文介绍工作台。")[1].split("5.")[0].strip().splitlines()
+    assert len(guide) == 3 and all(len(line) < 50 for line in guide)

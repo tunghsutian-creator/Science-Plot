@@ -164,7 +164,7 @@ def _candidates(
                 or centers[i + 1].run_index != c.run_index
             }
             # Stable scientific identity, independent of the order-derived layer IDs.
-            adaptive = not manual and len(centers) > 25
+            adaptive = not manual and (mark.get("sparse") or len(centers) > 25)
             if not adaptive:
                 required = set(range(len(centers)))
             key = (
@@ -188,9 +188,13 @@ def _candidates(
             while end + 1 < len(centers) and centers[end + 1].run_index == centers[start].run_index:
                 c, d = centers[end], centers[end + 1]
                 dx = abs(c.x_mm - d.x_mm)
-                arc.append(arc[-1] + 0.55 * dx + 0.45 * hypot(dx, c.y_mm - d.y_mm))
+                length = hypot(dx, c.y_mm - d.y_mm)
+                arc.append(
+                    arc[-1] + length if mark.get("sparse") else arc[-1] + 0.55 * dx + 0.45 * length
+                )
                 end += 1
-            intervals = max(1, round(arc[-1] / max(3.55, plot_mm[2] / 21)))
+            spacing = 6.0 if mark.get("sparse") else max(3.55, plot_mm[2] / 21)
+            intervals = max(1, round(arc[-1] / spacing))
             step = arc[-1] / intervals
             for j in range(1, intervals):
                 target = (j + 0.7 * ((rank + 0.5) / len(dense) - 0.5)) * step

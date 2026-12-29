@@ -93,6 +93,7 @@ class Report(Review):
         self.capacity = None
         self.measured = []
         self.ready = {}
+        self.consistency = {}
 
     def record(self, fig, item, doc):
         self.ready[fig["name"]] = fig
@@ -170,6 +171,8 @@ class Report(Review):
         soft = {
             name: rows for name, fig in self.ready.items() if (rows := list(thermal.warnings(fig)))
         }
+        for name, rows in self.consistency.items():
+            soft.setdefault(name, []).extend(rows)
         return dict(
             status="blocked" if self.issues else "ready",
             **({"soft_warnings": soft} if soft else {}),

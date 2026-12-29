@@ -128,6 +128,12 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         binding_object(raw_req)
     contract = paper_context.get("contract")
     req = expand_columns(deepcopy(raw_req))
+    from sciplot_core.rendering_contract.registry import unified
+
+    if contract and unified(contract) and "schema_version" not in req:
+        from .samples import normalize_request
+
+        normalize_request(req)
     if isinstance(req.get("facet"), dict) or req.keys() & {"facet_grid", "facet_wrap"}:
         from .facets import expand as expand_facets
 
@@ -237,7 +243,8 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         opts = {
             k: v
             for k, v in req.items()
-            if k not in COLUMNS | {"name", "series", "panel_size", "min_width_mm", "script"}
+            if k
+            not in COLUMNS | {"name", "series", "panel_size", "min_width_mm", "script", "samples"}
         }
         defaults = {k: v for k, v in req.items() if k in COLUMNS}
         items = req.get("series", [{}])
@@ -261,15 +268,15 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
             view["links"] = paper_context["links"]
         if "series" not in req:
             view["implicit_series"] = True
-        from sciplot_core.rendering_contract.registry import unified
-
         direct = "waterfall" in req and unified(contract)
         view.setdefault(
             "legend",
             len(bindings) > 1 and not direct and not req.get("stack", rule.get("stack", False)),
         )
         req = {
-            k: v for k, v in req.items() if k in {"name", "panel_size", "min_width_mm", "script"}
+            k: v
+            for k, v in req.items()
+            if k in {"name", "panel_size", "min_width_mm", "script", "samples"}
         }
         req.setdefault("name", name)
         if name == "performance_radar":

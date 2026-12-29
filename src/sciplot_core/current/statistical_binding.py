@@ -34,6 +34,10 @@ def _rows(options, fields, unit, cache):
                 if row[j] is None or not str(row[j]).strip():
                     raise ValueError(f"Missing {field} in row {n + 1}.")
                 values[field] = str(row[j]).strip()
+                if field == "sample_id" and cache.get("normalize_sample_ids"):
+                    from .samples import identity
+
+                    values[field] = identity(values[field])
             else:
                 values[field] = number(row[j], n, j)
         yield table, cols, n, values

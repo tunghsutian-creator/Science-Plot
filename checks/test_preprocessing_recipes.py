@@ -20,10 +20,18 @@ from sciplot_core.study.derivation import groups
 
 DOC = Path(__file__).resolve().parents[1] / "skill/references/preprocessing-recipes.md"
 CLI = os.environ.get("SCIPLOT_TEST_COMMAND", DOC.parents[1] / "scripts/sciplot")
-COMMON, *RECIPES, DECAY = re.findall(r"```python\n(.*?)\n```", DOC.read_text(), re.S)
-CASES = ["mechanics", "dsc", "dma", "spectra", "electrochemistry"]
+COMMON, *RECIPES = re.findall(r"```python\n(.*?)\n```", DOC.read_text(), re.S)
+DECAY = COMMON + "\n" + RECIPES[-1]
+CASES = ["mechanics", "dsc", "dma", "spectra", "electrochemistry", "cells", "step"]
 UNITS = {
     "Modulus": "MPa",
+    "Toughness": "MJ m⁻³",
+    "Strength": "MPa",
+    "Break strain": "%",
+    "Cell diameter": "µm",
+    "Area density": "cells cm⁻²",
+    "Cell density": "cells cm⁻³",
+    "Initial modulus": "Pa",
     "Specific toughness": "J/g",
     "Tc": "°C",
     "Tm": "°C",
@@ -48,6 +56,23 @@ def raw_files(root, case):
                 key,
                 "mm,N,slip",
                 [(d, 2 * (80 + 20 * i) * d / 10, 0) for d in (0, 0.05, 0.1, 0.5, 1)],
+            )
+        elif case == "cells":
+            put(key, "Area_um2", [(pi * i * i,)] * i)
+        elif case == "step":
+            put(
+                key,
+                "s,strain_pct,Pa,valid",
+                [
+                    (8, 0, 1, 1),
+                    (10, 1, 8 * i, 1),
+                    (11, 1, 10 * i, 1),
+                    (12, 1, 6 * i, 1),
+                    (13, 1, -2, 0),
+                    (15, 1, 4 * i, 1),
+                    (18, 1, -i, 1),
+                    (20, 1, -2 * i, 1),
+                ],
             )
         elif case == "dsc":
             rows = []
@@ -96,7 +121,21 @@ def raw_files(root, case):
             put("eis-" + key, "Hz,Re_ohm,Im_ohm", [(1000, 1, -2), (100, 3, -4), (10, 5, 1)])
     if case == "mechanics":
         put("S4", "mm,N,slip", [(0, 0, 0), (0.05, 90, 1), (0.1, 160, 1)])
-        return {"Modulus": [100, 120, 140], "Specific toughness": [0.5, 0.6, 0.7]}
+        return {
+            "Modulus": [100, 120, 140],
+            "Specific toughness": [0.5, 0.6, 0.7],
+            "Toughness": [0.5, 0.6, 0.7],
+            "Strength": [10, 12, 14],
+            "Break strain": [10, 10, 10],
+        }
+    if case == "cells":
+        return {
+            "Cell diameter": [2, 4, 6],
+            "Area density": [100, 200, 300],
+            "Cell density": [x**1.5 * 4 for x in (100, 200, 300)],
+        }
+    if case == "step":
+        return {"Initial modulus": [10, 20, 30]}
     if case == "dsc":
         return {
             "Tc": [130, 120, 110],
@@ -132,6 +171,22 @@ def check_tables(root, case):
 
     if case == "mechanics":
         assert data("curve")[-1] == [10, 10] and not (root / "prepared/S4-curve.csv").exists()
+        evidence = json.loads((root / "prepared/Toughness.derivation.json").read_text())
+        assert evidence["method"]["parameters"]["representative"] == "S2"
+    elif case == "step":
+        with (root / "prepared/display.csv").open() as stream:
+            shown = list(csv.DictReader(stream))
+        assert len(shown) == 9
+        for i, row in enumerate(shown):
+            assert float(row["Time (s)"]) == [1, 4, 7][i % 3]
+            assert float(row["G(t)/G(t₀) (1)"]) == [0.6, 0.4, 0][i % 3]
+        with (root / "prepared/trace.csv").open() as stream:
+            trace = list(csv.DictReader(stream))
+        assert len(trace) == 24 and {float(r["t0_s"]) for r in trace} == {11}
+        assert [float(r["Pa"]) for r in trace if r["Reason"] == "after_zero_cutoff"] == [-2, -4, -6]
+        assert sum(r["Reason"] == "invalid" for r in trace) == 3
+    elif case == "cells":
+        assert data("diameters")[0] == pytest.approx([pi, 2])
     elif case == "dsc":
         assert data("cool")[1] == pytest.approx([130, -0.2])
         assert data("heat")[1] == pytest.approx([110, 0.2])
@@ -277,6 +332,8 @@ def test_preprocessing_recipe(tmp_path, case):
 @pytest.mark.parametrize(
     "case,invalid",
     [
+        ("cells", "Area_um2\n-12\n"),
+        ("step", "s,strain_pct,Pa,valid\n0,0,1,1\n1,0,2,1\n2,0,3,1\n"),
         ("mechanics", "mm,N,slip\n0,0,0\n0.1,2,0\n0.05,1,0\n"),
         ("dsc", "stage,degC,W_g\n-1,140,0\n-1,120,-1\n-1,110,0\n"),
         ("dma", "degC,Ep_MPa,Epp_MPa\n20,10,9\n30,10,2\n40,10,1\n"),

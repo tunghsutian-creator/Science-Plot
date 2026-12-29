@@ -228,13 +228,20 @@ def draw(
         from . import recipes
 
         from sciplot_core.current.prepare import validate_strokes, named_bindings
+        from sciplot_core.current import samples
+        from sciplot_core.rendering_contract.registry import unified
 
         validate_strokes(body.get("figures"))
         clones = recipes.expand(study, doc, body)
         config = body.get("paper", {})
+        if "samples" in config and (
+            not doc["figures"] or unified(doc["figures"][0]["spec"]["rendering_contract"])
+        ):
+            config["samples"] = samples.normalized_profiles(config["samples"])
         defaults = preferences.creation(doc, config) if len(clones) < len(body["figures"]) else None
 
         def author(fig, definition):
+            samples.enroll(doc, fig, definition)
             if fig["name"] in clones:
                 recipes.overlay(fig, *clones[fig["name"]])
             else:
@@ -740,7 +747,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         for src in f["sources"]
     }
     changed_figures = [f for f in doc["figures"] if f["name"] in affected]
+    from . import consistency
+
     if review:
+        review.consistency = consistency.by_panel(doc, affected)
         review.ready.update({f["name"]: f for f in changed_figures})
         review.check_capacity(doc, base)
         return
@@ -966,6 +976,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             raw, record["generation"] = project.pack(doc)
             project.unpack(raw)
             (folder / "candidate.sciplot").write_bytes(raw)
+        comparisons = consistency.by_panel(doc, affected)
         for (name, kinds), (old_image, output) in zip(affected.items(), painted, strict=True):
             prev, f = old.get(name), new.get(name)
             slug = previews.pdf_path(study, doc if f else base, f or prev).stem
@@ -985,6 +996,14 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
                 )
                 continue
             pdf, image, receipt = output
+            # A reused preview may have been compared with a different set of peers.
+            soft = [
+                w
+                for w in receipt.get("soft_warnings", [])
+                if w["code"] not in {consistency.DRIFT, consistency.SCALE}
+            ]
+            if soft or name in comparisons or "soft_warnings" in receipt:
+                receipt = dict(receipt, soft_warnings=soft + comparisons.get(name, []))
             (folder / after).write_bytes(image)
             (folder / "figures" / (slug + ".pdf")).write_bytes(pdf)
             record["warnings"].extend(receipt["warnings"])
