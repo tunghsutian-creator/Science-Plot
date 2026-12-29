@@ -350,11 +350,12 @@ def verify(case, root, before, events, panels=None):
         ]
         assert all(current["datasets"][k] == before["datasets"][k] for k in ("a", "b"))
         calibration = views[0]["layers"][-1]
-        assert current["datasets"][calibration["binding_id"]]["columns"]["y"]["values"] == [
-            15,
-            17,
-            20,
-        ]
+        assert calibration.get("visible", True) and any(
+            mark["type"] == "line" and mark.get("visible", True) for mark in calibration["marks"]
+        )
+        columns = current["datasets"][calibration["binding_id"]]["columns"]
+        assert columns["x"]["values"] == [0, 4, 10]
+        assert columns["y"]["values"] == [15, 17, 20]
     elif case == "remove":
         assert len(views) == 1 and "stats" not in current["bindings"]
         expected = deepcopy(before["declaration"]["guides"])

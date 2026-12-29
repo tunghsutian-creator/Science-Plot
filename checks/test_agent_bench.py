@@ -300,3 +300,28 @@ def test_v6_requires_whole_cohort():
         "consolidate_three_group_meetings_to_paper",
         "workbench_palette_switch_roundtrip",
     ]
+
+
+@pytest.mark.parametrize("defect", ["stick", "hidden", "wrong_x"])
+def test_calibration_requires_a_visible_trace_on_the_supplied_abscissa(tmp_path, defect):
+    from benchmarks.sciplot_bench import agent_cases
+
+    layers = [dict(id="layer:main:" + key) for key in ("a", "b", "calibration")]
+    line = layers[-1]
+    line.update(binding_id="aux", marks=[dict(type="line")])
+    cols = dict(x=dict(values=[0, 4, 10]), y=dict(values=[15, 17, 20]))
+    source = dict(datasets=dict(a={}, b={}))
+    panel = dict(
+        name="Fig1a",
+        datasets=dict(source["datasets"], aux=dict(columns=cols)),
+        declaration=dict(views=[dict(layers=layers)]),
+    )
+    agent_cases.verify("calibration", tmp_path, source, set(), [panel])
+    if defect == "stick":
+        line["marks"][0]["type"] = "stick"
+    elif defect == "hidden":
+        line["visible"] = False
+    else:
+        cols["x"]["values"][1] = 6
+    with pytest.raises(AssertionError):
+        agent_cases.verify("calibration", tmp_path, source, set(), [panel])
