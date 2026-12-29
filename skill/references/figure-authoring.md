@@ -18,7 +18,7 @@
 ```json
 {"op":"propose","kind":"create","paper":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},"figures":[{"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","marks":"point_line","panel_size":"90x55","legend":{"columns":2}},{"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","marks":"point_line","panel_size":"90x55","legend":false}]}
 ```
-多指标只对所选列检验单位，无量纲列用 (1) 或显式 y_unit="1"，轴标题不印 (1)。保留 G(t)/G(t₀) 等函数参数。顶层可给 limits、x_label、y_label 和 legend 对象（visible、location、columns、frame_visible）。优先用内置色板。soft_warnings 分列色觉模拟和灰度印刷建议，供作者审图。不要为消除提示自行加点或改线型。平滑展示线不能冒充实测点。
+多指标只对所选列检验单位，无量纲列用 (1) 或显式 y_unit="1"，轴标题不印 (1)。保留 G(t)/G(t₀) 等函数参数。顶层可给 limits、x_label、y_label 和 legend 对象（visible、location、columns、frame_visible）。优先用内置色板。实测曲线默认实线，切换色板不改变实测线型。只有作者明确要求时才通过图层 line_style 指定虚线。拟合、基线和异常段保留各自线型。soft_warnings 分列色觉模拟和灰度印刷建议，供作者审图。不要为消除提示自行加点或改线型。平滑展示线不能冒充实测点。
 记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 ## 规格、领域与局部操作
 paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏宽选规格，再选 v5 样式。投稿前核对目标期刊当前指南。内置领域为 general、mechanics、rheology_dma、thermal、spectroscopy_scattering、cellular_spatial、electrochemistry_porosity。实验室包按摘要随工程冻结。

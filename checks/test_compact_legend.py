@@ -41,12 +41,10 @@ def make(root, labels, columns=None, *, size="120x55", extent=5, ceiling=48):
             "off_palette_color",
         }
     ]
-    # Eleven line traces exceed the palette's documented ten distinct
-    # encodings. The reused encoding must still trigger a warning.
-    if len(labels) > 10:
+    assert not any(w["code"] == "off_palette_color" for w in conflicts)
+    # Control + Cobalt has seven swatches. Close or repeated inks are advisory.
+    if len(labels) > 7:
         assert any(w["code"] == "cvd_indistinguishable_series" for w in conflicts)
-    else:
-        assert not conflicts
     return doc, figure.compile_plot(fig)
 
 

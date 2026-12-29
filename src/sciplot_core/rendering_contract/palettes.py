@@ -49,15 +49,18 @@ ORDERED = {
     "viridis_discrete_7": ("紫青黄七阶", "Viridis Discrete 7"),
 }
 
-# The second channel distinguishes swatches close in simulated color vision
-# or neutral print, including the first repeat when drawing up to ten traces.
-PATTERNS = {
-    "refined_bright_8": "solid solid dashed solid dashed dash-dot dash-dot dotted dashed dash-dot-dot",
-    "control_plus_cobalt": "solid dashed solid solid dashed solid dashed dash-dot dotted dashed",
-    "control_plus_crimson": "solid solid dashed solid solid solid dashed dash-dot dash-dot dotted",
-    "macromolecules_ordered": "solid solid solid dashed solid dash-dot dashed dashed dash-dot dotted",
-    "viridis_discrete_7": "solid solid solid solid solid solid solid dashed dashed dashed",
-}
+# Additional point shapes distinguish repeated swatches without changing line semantics.
+EXTENDED_MARKERS = {"refined_bright_8", *ORDERED}
+
+
+def for_new_panel(binding):
+    """Never propagate an archived palette's dash cycle to a newly authored panel."""
+    snap = binding.get("snapshot", {}).get("properties", {})
+    if snap.get("palette.id") in EXTENDED_MARKERS and len(snap["line.style_sequence"]) > 1:
+        return freeze_properties(
+            require_binding(binding), snap["palette.id"], {"line.style_sequence": ["solid"]}
+        )
+    return binding
 
 
 def catalog():
@@ -98,16 +101,11 @@ def swatches(value):
 def bind_palette(binding, value):
     name = value if isinstance(value, str) else "paper_palette"
     profile = {"palette.colors": swatches(value)}
-    if name in PATTERNS:
-        profile["line.style_sequence"] = PATTERNS[name].split()
+    data = require_binding(for_new_panel(binding))
+    if name in EXTENDED_MARKERS:
         profile["marker.sequence"] = (
             "circle square diamond triangle cross plus triangledown star hexagon".split()
         )
-    data = require_binding(binding)
-    # Remove only the redundant channels supplied by a previous series
-    # palette. A switch back to an original palette restores its own cues.
-    if data["properties"]["palette.id"] in PATTERNS and name not in PATTERNS:
-        base = load_contract()["properties"]
-        for key in ("line.style_sequence", "marker.sequence"):
-            profile[key] = base[key]
+    elif data["properties"]["palette.id"] in EXTENDED_MARKERS:
+        profile["marker.sequence"] = load_contract()["properties"]["marker.sequence"]
     return freeze_properties(data, name, profile)

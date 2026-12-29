@@ -75,9 +75,10 @@ class _PaperStyle:
         self.write = links is not None or restyle
         self.used = {}
         self.patterns = {}
-        if self.contract and len(contract_value("line.style_sequence", self.contract)) > 1:
-            # On the first repeat, only a visible, different native stroke can
-            # disambiguate two same-colour curves without point symbols.
+        self.swatches = set()
+        if self.contract:
+            self.swatches = {c.lower() for c in contract_value("palette.colors", self.contract)}
+            # Explicit strokes and frozen legacy patterns remain visible cues.
             spec = fig["spec"]
             resolver = StyleResolver(spec)
             for view in spec["views"]:
@@ -211,7 +212,17 @@ class _PaperStyle:
             and "categories" not in src
             and self.used[identity] != owner
         ):
-            raise ValueError("Two samples have indistinguishable paper styles in one panel.")
+            # A line palette can be exhausted. Keep the actual measurement stroke
+            # and let the visibility review identify the conflicting sample pair.
+            repeated = (
+                role == "data"
+                and identity[1] is None
+                and identity[2] == "solid"
+                and color.lower() in self.swatches
+                and self.swatches <= {key[0] for key in self.used}
+            )
+            if not repeated:
+                raise ValueError("Two samples have indistinguishable paper styles in one panel.")
         if role not in ("masked", "flagged", "baseline"):
             self.used[identity] = owner
 

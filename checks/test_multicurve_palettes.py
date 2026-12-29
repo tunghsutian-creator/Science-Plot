@@ -85,18 +85,16 @@ def test_freeze_visible_encodings_and_reopen(tmp_path, palette, marks):
     colors = palettes.swatches(palette)
     key, cue = ("line_color", "line_style") if marks == "line" else ("marker_color", "marker")
     assert [st[key].upper() for st in styles] == (colors * 2)[:10]
-    assert len({(st[key], st[cue]) for st in styles}) == 10
-    assert not [
-        w
-        for w in color_review.review(fig, doc)["soft_warnings"]
-        if w["code"]
-        in {
-            "cvd_indistinguishable_series",
-            "grayscale_indistinguishable_series",
-            "off_palette_color",
-        }
-    ]
-    # A real conflict must still be reported if the author removes the second cue.
+    codes = {w["code"] for w in color_review.review(fig, doc)["soft_warnings"]}
+    assert "off_palette_color" not in codes
+    if marks == "line":
+        assert {st[cue] for st in styles} == {"solid"}
+        assert "cvd_indistinguishable_series" in codes
+    else:
+        assert len({(st[key], st[cue]) for st in styles}) == 10
+        assert not codes.intersection(
+            {"cvd_indistinguishable_series", "grayscale_indistinguishable_series"}
+        )
     path = tmp_path / "paper.sciplot"
     project.save(path, doc, None)
     (tmp_path / "series.csv").unlink()
@@ -148,7 +146,7 @@ def test_palette_defaults_require_review_and_freeze_once(tmp_path, study_home):
 
 
 @pytest.mark.parametrize("palette", NEW)
-def test_ten_linked_curves_require_distinct_visible_patterns(tmp_path, palette):
+def test_ten_linked_measurements_report_reused_swatches(tmp_path, palette):
     from sciplot_core.current import linked
 
     source = tmp_path / "samples.csv"
@@ -166,13 +164,19 @@ def test_ten_linked_curves_require_distinct_visible_patterns(tmp_path, palette):
         dict(paper=paper),
         [dict(name="Fig1a", rule_id="tensile_curve", table="t", legend=False)],
     )
-    assert not [
-        w
-        for w in color_review.review(fig, doc)["soft_warnings"]
-        if w["code"] in {"cvd_indistinguishable_series", "grayscale_indistinguishable_series"}
-    ]
     linked.preflight(doc)
-    for layer in fig["spec"]["views"][0]["layers"]:
-        layer["marks"][0]["style"]["line_style"] = "solid"
+    layers = figure.compile_plot(fig)["views"][0]["layers"]
+    assert len(layers) == 10
+    assert {layer["marks"][0]["style"]["line_style"] for layer in layers} == {"solid"}
+    assert any(
+        w["code"] == "cvd_indistinguishable_series"
+        for w in color_review.review(fig, doc)["soft_warnings"]
+    )
+    # Distinct samples still cannot be assigned the same ink before the palette is exhausted.
+    paper["samples"] = {sid: dict(color="#335577", marker="circle") for sid in ids[:2]}
     with pytest.raises(ValueError, match="indistinguishable"):
-        linked.preflight(doc)
+        service.assemble(
+            project.new(),
+            dict(paper=paper),
+            [dict(name="Two", rule_id="tensile_curve", table="t", legend=False)],
+        )

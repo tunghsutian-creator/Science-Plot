@@ -21,18 +21,18 @@ def binding(name):
 
 
 def active(doc, cache):
+    from sciplot_core.rendering_contract.palettes import bind_palette, for_new_panel
+
     paper = doc.get("paper", {})
     name = canonical(paper.get("theme", "default"))
     if "replaced_contract" in cache:
-        return cache["replaced_contract"]
+        return for_new_panel(cache["replaced_contract"])
     if "palette" in paper:
-        from sciplot_core.rendering_contract.palettes import bind_palette
-
         expected = paper["palette"] if isinstance(paper["palette"], str) else "paper_palette"
         for fig in doc["figures"]:
             frozen = fig["spec"]["rendering_contract"]
             if contract_value("palette.id", frozen) == expected:
-                return frozen
+                return for_new_panel(frozen)
         if "paper_palette" not in cache:
             cache["paper_palette"] = bind_palette(binding(name), paper["palette"])
         return cache["paper_palette"]

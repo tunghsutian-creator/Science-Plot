@@ -146,6 +146,13 @@ def layers(fig, ir, palette):
                 if kind == "point":
                     markers.add(style["marker"])
                 if kind == "line" and not layer["id"].startswith("aux:"):
+                    if layer["role"] == "measurement" and src.get("series_role", "data") == "data":
+                        assert style["line_style"] == "solid", (
+                            fig["name"],
+                            sid,
+                            "line_style",
+                            style["line_style"],
+                        )
                     cols = fig["datasets"][src["dataset_id"]]["columns"]
                     assert sid not in observed
                     observed[sid] = (

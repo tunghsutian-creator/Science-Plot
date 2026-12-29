@@ -1,6 +1,7 @@
 """Measure rendered vectors in page points, after the native PDF/SVG transforms."""
 
 from collections import Counter
+from itertools import pairwise
 from math import dist, isclose
 from xml.etree import ElementTree as ET
 
@@ -65,6 +66,23 @@ def painted(image, rect, color):
     )
 
 
+def check_solid_svg(root, colors):
+    # MuPDF may omit the dash array of a polyline when reading SVG.
+    for line in root.findall(".//{*}polyline"):
+        if line.get("stroke", "").lower() in colors:
+            assert line.get("stroke-dasharray", "none") == "none", "Dashed measurement in SVG."
+
+
+def check_continuous_pdf(path):
+    # Qt also paints strokes as filled outlines. A dashed trace contains separate
+    # closed subpaths even when the PDF graphics state's dash array is empty.
+    assert path["dashes"] in (None, "", "[] 0"), "Dashed measurement in PDF."
+    if path["type"] == "f":
+        assert all(a[-1] == b[1] for a, b in pairwise(path["items"])), (
+            "Broken measurement outline in PDF."
+        )
+
+
 def measure(path, colors, *, statistics=False, box=False, require_points=False, labels=(), flags=0):
     svg = path.suffix == ".svg"
     if svg:
@@ -74,6 +92,8 @@ def measure(path, colors, *, statistics=False, box=False, require_points=False, 
         assert not any(
             n.get("visibility") == "hidden" or n.get("display") == "none" for n in root.iter()
         )
+        if not statistics:
+            check_solid_svg(root, colors)
         if flags:
             assert any("stroke-dasharray" in el.attrib for el in root.iter())
     with pymupdf.open(path) as doc:
@@ -110,6 +130,8 @@ def measure(path, colors, *, statistics=False, box=False, require_points=False, 
             if not statistics and ink in palette and len(p["items"]) >= 10 and r.width > 15:
                 # Qt can lower a stroked curve to a filled outline. The final
                 # square cap crosses the true full thickness of that outline.
+                if not svg and not flags:
+                    check_continuous_pdf(p)
                 width = p["width"]
                 if p["type"] == "f":
                     kind, a, b = p["items"][-2]
