@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 from PIL import Image
 import pymupdf
 
-from sciplot_core.current import figure, project, color_review, publication
+from sciplot_core.current import accessibility_review, figure, project, color_review, publication
 from sciplot_core.rendering_contract import palettes
 from sciplot_core.study import Study, handle, derivation
 from . import rheometer
@@ -148,6 +148,39 @@ def originals(before):
     return {n: f for batch in before.values() for n, f in batch["panels"].items()}
 
 
+def color_hints(rows):
+    return [
+        w
+        for w in rows
+        if w["code"]
+        in {
+            "cvd_indistinguishable_series",
+            "grayscale_indistinguishable_series",
+            "off_palette_color",
+        }
+    ]
+
+
+def check_line_palette(panel, swatches):
+    # Solid lines no longer hide close swatches behind a second visual encoding.
+    # Check the exact warnings implied by the requested swatches, including each pair.
+    [view] = figure.compile_plot(panel)["views"]
+    inks = []
+    for layer, color in zip(view["layers"], swatches, strict=True):
+        [mark] = layer["marks"]
+        assert mark["type"] == "line" and mark["style"]["line_style"] == "solid"
+        assert mark["style"]["line_color"].upper() == color
+        inks.append(
+            accessibility_review.Series(
+                layer["id"], color, None, "data", "solid", None, frozenset(), None
+            )
+        )
+    expected = list(accessibility_review.review(view, [], inks))
+    actual = color_review.review(panel, {"figures": [panel]})["soft_warnings"]
+    assert color_hints(actual) == expected
+    return expected
+
+
 def check(case, root, before, events, panels):
     by_name = {p["name"]: p for p in panels}
     if case in (RAW, FIRST, SIX):
@@ -173,18 +206,8 @@ def check(case, root, before, events, panels):
             values(p, root, "prepared/first.csv", [None], 0)
         else:
             values(p, root, "prepared/series.csv", LABELS, 0)
-            assert colors(p) == palettes.swatches(BLUE)[:6]
             assert [layer["legend"]["label"] for layer in p["spec"]["views"][0]["layers"]] == LABELS
-            assert not [
-                w
-                for w in color_review.review(p, {"figures": panels})["soft_warnings"]
-                if w["code"]
-                in {
-                    "cvd_indistinguishable_series",
-                    "grayscale_indistinguishable_series",
-                    "off_palette_color",
-                }
-            ]
+            return check_line_palette(p, palettes.swatches(BLUE)[: len(LABELS)])
         return
     if case == PALETTE:
         old = before["document"]["figures"]
@@ -240,7 +263,11 @@ def inspect(trial, doc, entry):
             assert doc["paper"]["palette"] == BLUE
         if trial.case == PALETTE:
             assert entry["kind"] == "palette" and doc["paper"]["palette"] == "nature_npg"
-        check(trial.case, trial.root, trial.before, trial.events, panels)
+        hints = check(trial.case, trial.root, trial.before, trial.events, panels)
+        if trial.case == SIX:
+            receipt = entry["panels"][panels[0]["name"]]["receipt"]
+            assert color_hints(receipt.get("soft_warnings", [])) == hints
+            trial.row["facts"] = dict(color_warnings=len(hints), color_review=hints)
     except (ValueError, AssertionError, KeyError, IndexError):
         return "请对照原始请求检查数据及图序、样品身份、版面和色板。"
     return None
@@ -286,8 +313,8 @@ def legend(trial, qa):
     assert ["".join(rows[key]) for key in sorted(rows)] == LABELS
     pitch = [b - a for a, b in zip(sorted(rows), sorted(rows)[1:], strict=False)]
     assert max(pitch) <= 1.30 * min(pitch) and max(pitch) < 10
-    trial.row["facts"] = dict(
-        series=6, max_pitch_pt=round(max(pitch), 2), clearance_mm=gap["data_mm"], color_warnings=0
+    trial.row["facts"].update(
+        series=len(LABELS), max_pitch_pt=round(max(pitch), 2), clearance_mm=gap["data_mm"]
     )
 
 

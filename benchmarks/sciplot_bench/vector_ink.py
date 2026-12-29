@@ -66,11 +66,19 @@ def painted(image, rect, color):
     )
 
 
-def check_solid_svg(root, colors):
+def check_solid_svg(root, colors, *, flags=False):
     # MuPDF may omit the dash array of a polyline when reading SVG.
+    weak = False
     for line in root.findall(".//{*}polyline"):
-        if line.get("stroke", "").lower() in colors:
-            assert line.get("stroke-dasharray", "none") == "none", "Dashed measurement in SVG."
+        if line.get("stroke", "").lower() not in colors:
+            continue
+        dashed = line.get("stroke-dasharray", "none") != "none"
+        if flags and close(float(line.get("stroke-opacity", 1)), 0.45):
+            assert dashed and close(float(line.get("stroke-width", 1)), 0.5)
+            weak = True
+        else:
+            assert not dashed, "Dashed measurement in SVG."
+    assert weak == bool(flags), "Missing flagged segment in SVG."
 
 
 def check_continuous_pdf(path):
@@ -93,9 +101,7 @@ def measure(path, colors, *, statistics=False, box=False, require_points=False, 
             n.get("visibility") == "hidden" or n.get("display") == "none" for n in root.iter()
         )
         if not statistics:
-            check_solid_svg(root, colors)
-        if flags:
-            assert any("stroke-dasharray" in el.attrib for el in root.iter())
+            check_solid_svg(root, colors, flags=flags)
     with pymupdf.open(path) as doc:
         assert len(doc) == 1
         page = doc[0]
@@ -130,13 +136,16 @@ def measure(path, colors, *, statistics=False, box=False, require_points=False, 
             if not statistics and ink in palette and len(p["items"]) >= 10 and r.width > 15:
                 # Qt can lower a stroked curve to a filled outline. The final
                 # square cap crosses the true full thickness of that outline.
-                if not svg and not flags:
-                    check_continuous_pdf(p)
                 width = p["width"]
                 if p["type"] == "f":
                     kind, a, b = p["items"][-2]
                     assert kind == "l"
                     width = dist(a, b)
+                if flags and close(p["stroke_opacity"] or p["fill_opacity"], 0.45):
+                    assert close(width, 0.5)
+                    continue
+                if not svg:
+                    check_continuous_pdf(p)
                 assert close(width, 1), (path, ink, width)
                 pens.add(round(width, 3))
                 counts[ink] += 1

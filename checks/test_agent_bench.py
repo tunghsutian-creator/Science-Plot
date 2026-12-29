@@ -87,7 +87,12 @@ def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     assert final["facts"]["relaxation_points"] == 797 and final["facts"]["verified_subscript"]
     assert {"tail_detected", "cutoff_checked", "svg_audited"} <= set(final["events"])
     assert rows["raw_utf16_multiblock_rheometer"]["facts"]["headers"] == [26, 34, 42, 50]
-    assert rows["six_curve_ordered_palette_compact_legend"]["facts"]["series"] == 6
+    legend = rows["six_curve_ordered_palette_compact_legend"]["facts"]
+    assert legend["series"] == 6 and legend["color_warnings"] == len(legend["color_review"])
+    assert {mode for w in legend["color_review"] for mode in w["vision_modes"]} == {
+        "tritanopia",
+        "grayscale",
+    }
     assert rows["group_meeting_png_and_onboarding"]["facts"]["dpi"] == 300
     meeting = rows["consolidate_three_group_meetings_to_paper"]
     assert meeting["facts"]["verified_cards"] == 3 and meeting["facts"]["data_drift"] == 0

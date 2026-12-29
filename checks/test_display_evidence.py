@@ -214,5 +214,14 @@ def test_quality_real_export(tmp_path):
     study(tmp_path, op="export", formats=["pdf", "svg"])
     svg = next((tmp_path / "exports/submission/figures").glob("*.svg"))
     markup = ElementTree.parse(svg)
-    assert any("stroke-dasharray" in node.attrib for node in markup.iter())
-    assert "0.45" in svg.read_text()
+    from benchmarks.sciplot_bench.vector_ink import check_solid_svg
+
+    weak, steady = markup.findall(".//{*}polyline")
+    colors = {steady.get("stroke")}
+    assert weak.get("stroke") in colors
+    check_solid_svg(markup, colors, flags=True)
+    with pytest.raises(AssertionError, match="Dashed measurement"):
+        check_solid_svg(markup, colors)
+    steady.set("stroke-dasharray", weak.get("stroke-dasharray"))
+    with pytest.raises(AssertionError, match="Dashed measurement"):
+        check_solid_svg(markup, colors, flags=True)
