@@ -336,7 +336,9 @@ def preview(study, renderer, name, expected=None):
 
 
 def vector_path(study, receipt):
-    return study.path(f".sciplot/cache/{receipt['pdf_sha256']}.svg", ".sciplot", exists=False)
+    # Distinct semantic layers can paint byte-identical PDFs. Keep their seals separate.
+    key = project.digest([receipt["pdf_sha256"], receipt["ir_hash"]])
+    return study.path(f".sciplot/cache/{key}.svg", ".sciplot", exists=False)
 
 
 def vector_seal(receipt, digest):
@@ -347,7 +349,10 @@ def vector_seal(receipt, digest):
 
 def read_vector(study, path, receipt, *, persist=True, legacy=False):
     if not path.exists():
-        return None
+        # Historical caches were indexed only by the PDF. Validate their full seal too.
+        path = study.path(f".sciplot/cache/{receipt['pdf_sha256']}.svg", ".sciplot", exists=False)
+        if not path.exists():
+            return None
     raw = path.read_bytes()
     content, marker, proof = raw.rpartition(SEAL_PREFIX)
     if not marker:

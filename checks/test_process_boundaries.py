@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 
-@pytest.mark.parametrize("mode", ["serve", "mcp"])
+@pytest.mark.parametrize("mode", ["serve", "mcp", "cli"])
 def test_control_process_has_no_qt(tmp_path, study_home, mode):
     from test_workbench_3_0 import op, seed
 
@@ -36,7 +36,12 @@ def exercise(mode, path):
     from test_study_workbench import request, running
 
     assert "PyQt6" not in sys.modules
-    if mode == "serve":
+    if mode == "cli":
+        from sciplot_core.cli import main
+
+        job = dict(op="propose", kind="adjust", panel="Fig1a", patch={"panel.size": "90x55"})
+        assert main(["study", str(path), "--request", json.dumps(job), "--json"]) == 0
+    elif mode == "serve":
         from sciplot_core.study.server import Sidecar
         from sciplot_core.study import daemon
 
@@ -130,7 +135,7 @@ def exercise(mode, path):
                 ),
             )
             assert not spatial["isError"] and spatial["content"][-1]["type"] == "image", spatial
-    assert "PyQt6" not in sys.modules and "veusz" not in sys.modules
+    assert not {m.split(".")[0] for m in sys.modules} & {"PyQt6", "veusz"}
 
 
 if __name__ == "__main__":

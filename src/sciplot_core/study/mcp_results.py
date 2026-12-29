@@ -217,6 +217,28 @@ def summarized(data, body):
     )
 
 
+def discovery_answer(data):
+    """List importable panels without mirroring plot IDs and the full sample registry."""
+    studies = [
+        dict(
+            study_path=row["study_path"],
+            title=row["title"],
+            generation=row["generation"],
+            samples=list(row["samples"]),
+            panels={p["name"]: p["rule_id"] for p in row["panels"]},
+        )
+        for row in data["studies"]
+    ]
+    return summarized(data, dict(studies=studies))
+
+
+def registration_answer(data):
+    """Acknowledge the registered paths. Every digest stays in the structured receipt."""
+    return summarized(
+        data, {name: {k: v["path"] for k, v in records.items()} for name, records in data.items()}
+    )
+
+
 def panel_answer(data):
     body = {
         k: data[k]
@@ -262,7 +284,7 @@ def table_answer(data):
                     "invalid_count",
                     "per_group_max_turns",
                 )
-                if c.get(k) or k in ("raw_header", "turns") or k == "per_group_max_turns" and k in c
+                if c.get(k) or k == "raw_header" or k == "per_group_max_turns" and k in c
             }
             for c in data["columns"]
         ]
@@ -365,6 +387,28 @@ def review_answer(data):
         ]
         if comparisons:
             body["cross_panel_consistency"] = comparisons
+    if gaps := data.get("display_gaps"):
+        # Keep the distinction between unstable readings and nonpositive data.
+        # The structured receipt also identifies individual layers and source rows.
+        body["display_gaps"] = {
+            panel: {
+                key: sum(item.get(key, 0) for item in records)
+                for key in sorted({k for item in records for k in item if k.endswith("_count")})
+            }
+            for panel, records in gaps.items()
+        }
+    if imported := data.get("import_summary"):
+        body["import_summary"] = dict(
+            imported,
+            batches=[
+                {
+                    k: v
+                    for k, v in row.items()
+                    if v and k not in {"batch_slug", "generation", "project_id"}
+                }
+                for row in imported["batches"]
+            ],
+        )
     if data.get("invariance_report"):
         body["invariance_report"] = {}
         for panel, proof in data["invariance_report"].items():

@@ -1020,13 +1020,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             )
             # Preserve native warnings. Only a deliberately cropped trace in
             # an explicit zoom is expected to have vertices outside its window.
-            zoom_layers = [
-                layer["id"]
-                for view in f["spec"]["views"]
-                if view.get("zoom_of")
-                for layer in view["layers"]
-                if {mark["type"] for mark in layer["marks"]} <= {"line", "point"}
-            ]
+            zoom_layers = feedback.zoom_layers(f)
             if zoom_layers:
                 record["panels"][name]["zoom_layers"] = zoom_layers
             from sciplot_core.current.clearance import resolution as resolved

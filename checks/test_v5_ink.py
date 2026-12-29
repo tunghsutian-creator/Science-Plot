@@ -1,11 +1,14 @@
 """Audit the actual print and the outer diameter contract, independently of style names."""
 
+import json
+from pathlib import Path
 from xml.etree import ElementTree
 
 import pymupdf
 import pytest
 
-from sciplot_core.current import figure, project, service, themes
+from benchmarks.sciplot_bench.vector_ink import close, dots, geometry, outer
+from sciplot_core.current import figure, project, publication, service, themes
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.rendering_contract import registry
 from sciplot_core.study import handle
@@ -178,8 +181,6 @@ def renderer():
     ["tensile", "sweep", "bar", "box", "path", "paired", "radar", "rose", "cloud", "surface"],
 )
 def test_vector_ink(tmp_path, kind, renderer):
-    from sciplot_core.current import publication
-
     fig = standard(tmp_path, kind)
     ir = figure.compile_plot(fig)
     publication.render(fig, tmp_path, False, renderer, svg=True)
@@ -191,8 +192,10 @@ def test_vector_ink(tmp_path, kind, renderer):
         and node.get("stroke") != "none"
         and float(node.get("stroke-width")) > 0
     }
-    with pymupdf.open(tmp_path / "figure.pdf") as doc:
-        pen = {round(d["width"], 4) for d in doc[0].get_drawings() if d["width"] and d["color"]}
+    pen = set()
+    for ext in ("svg", "pdf"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            pen.update(round(d["width"], 4) for d in geometry(doc[0]) if d["color"])
     assert widths and pen
     assert {v for v in widths | pen if min(abs(v - w) for w in (0.5, 0.75, 1)) > 0.02} == set(), (
         widths,
@@ -216,19 +219,16 @@ def test_native_marker_spans(tmp_path, renderer):
         point["style"].update(marker=marker, marker_color="#B52461")
         out = tmp_path / marker
         out.mkdir()
-        rendered = renderer.paint(figure.compile_plot(fig), out, False)
-        with pymupdf.open(rendered["pdf"]) as doc:
-            glyphs = [
-                d
-                for d in doc[0].get_drawings()
-                if d["color"] == pytest.approx((181 / 255, 36 / 255, 97 / 255))
-            ]
-        assert len(glyphs) == 3, marker
-        for glyph in glyphs:
-            rect = glyph["rect"]
-            assert max(rect.width, rect.height) + glyph["width"] == pytest.approx(3.8, abs=0.02), (
-                marker
-            )
+        publication.render(fig, out, False, renderer, svg=True)
+        for ext in ("svg", "pdf"):
+            with pymupdf.open(out / f"figure.{ext}") as doc:
+                glyphs = [
+                    d
+                    for d in geometry(doc[0])
+                    if d["color"] == pytest.approx((181 / 255, 36 / 255, 97 / 255))
+                ]
+            assert len(glyphs) == 3, marker
+            assert [outer(g) for g in glyphs] == pytest.approx([3.8] * 3, abs=0.02), marker
 
 
 def test_specimen_outer_diameter_uses_its_own_pen(tmp_path):
@@ -242,3 +242,53 @@ def test_specimen_outer_diameter_uses_its_own_pen(tmp_path):
     for m in marks:
         assert m["style"]["marker_line_width_pt"] == 0.5
         assert m["style"]["marker_size_pt"] == pytest.approx(1.35)
+
+
+DATA = Path(__file__).resolve().parent / "data"
+RELEASE = json.loads((DATA / "cases.json").read_bytes())
+
+
+@pytest.mark.parametrize("case", RELEASE, ids=lambda c: c["id"])
+def test_all_rule_exports(tmp_path, renderer, case):
+    """Inspect both native page streams after transforms, including marker outlines."""
+    request = dict(case["figure"], name="Plot")
+    config = {}
+    if "paper" in request:
+        from copy import deepcopy
+
+        config["paper"] = deepcopy(request.pop("paper"))
+        for table in config["paper"]["tables"].values():
+            table["source"] = str(DATA / "prepared" / table["source"])
+    else:
+        request["source"] = str(DATA / "prepared" / request["source"])
+    doc = project.new()
+    service.assemble(doc, config, [request])
+    (panel,) = doc["figures"]
+    publication.render(panel, tmp_path, False, renderer, svg=True)
+    counts = {}
+    for ext in ("pdf", "svg"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as export:
+            paths = geometry(export[0])
+            markers = [outer(m) for m in dots(paths)]
+            assert all(close(d, 3.8) or close(d, 2.4) for d in markers), (ext, markers)
+            if "point" in case["marks"]:
+                assert markers, ext
+            counts[ext] = len(markers)
+    assert counts["pdf"] == counts["svg"]
+
+
+def test_legacy_writer_requires_a_frozen_theme(tmp_path, renderer, monkeypatch):
+    req = dict(line(tmp_path), marks="line")
+    with pytest.raises(ValueError, match="archived v4"):
+        publication.render(build(req), tmp_path, False, renderer, svg=True, archive_svg_format="2")
+    v4 = registry.contract_binding("sciplot-house-style-v4")
+    monkeypatch.setattr(themes, "active", lambda doc, cache: v4)
+    panel = build(req)
+    for version in ("2", None):
+        out = tmp_path / str(version)
+        out.mkdir()
+        publication.render(panel, out, False, renderer, svg=True, archive_svg_format=version)
+        root = ElementTree.parse(out / "figure.svg").getroot()
+        assert root.get("data-sciplot-svg") == (version or "5")
+        assert any("textLength" in n.attrib for n in root.iter()) == bool(version)
+    assert (tmp_path / "2/figure.pdf").read_bytes() == (tmp_path / "None/figure.pdf").read_bytes()

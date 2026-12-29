@@ -18,7 +18,7 @@ def instructions(root, skill, *, raw_only=False):
     if raw_only:
         return "\n\n".join(
             [
-                "当前合成课题已初始化。只可使用随附工具，python 是独立的受限外部计算宿主。",
+                "审阅者已核验环境并初始化当前合成课题。工具只限 sciplot MCP 服务器提供的接口，其中 python 为受限外部计算宿主。不要访问其他服务器、资源目录、系统命令或网络。",
                 *(
                     p.read_text()
                     for p in [skill / "SKILL.md", *sorted((skill / "references").glob("*.md"))]

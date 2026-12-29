@@ -24,7 +24,9 @@ def cleanup(study, state, doc):
 
 def orphans(study, state, doc):
     live = {f["name"] for f in doc["figures"]}
-    images = {r["pdf_sha256"] for n, r in state.get("renders", {}).items() if n in live}
+    renders = [r for n, r in state.get("renders", {}).items() if n in live]
+    images = {r["pdf_sha256"] for r in renders}
+    images.update(previews.vector_path(study, r).stem for r in renders)
     retained = {item["id"] for item in history.summary(study)}
     for p in (study.meta / "cache").iterdir():
         if p.suffix not in {".png", ".svg"} or p.stem in images:

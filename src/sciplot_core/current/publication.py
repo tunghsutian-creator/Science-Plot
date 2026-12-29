@@ -70,7 +70,16 @@ def layout_warnings(ir, qa):
     return warnings
 
 
-def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
+def render(fig, workspace, tiff, renderer, *, watch=None, svg=False, archive_svg_format=None):
+    """Only explicit archive replay may request the original v4 container's SVG dialect."""
+    names = sample_names(fig) if svg else None
+    if archive_svg_format is not None:
+        from sciplot_core.rendering_contract.registry import unified
+
+        if not svg or archive_svg_format != "2" or unified(fig["spec"]["rendering_contract"]):
+            raise ValueError("SVG format 2 requires an archived v4 figure and svg=True.")
+        # Project v4 does not encode the writer version. Never infer it from IDs or paths.
+        names = dict(archive_svg_format=archive_svg_format, samples=names)
     try:
         ir = compile_plot(fig)
         result = renderer.paint(
@@ -78,7 +87,7 @@ def render(fig, workspace, tiff, renderer, *, watch=None, svg=False):
             workspace,
             tiff,
             **({"watch": watch} if watch else {}),
-            **({"svg": sample_names(fig)} if svg else {}),
+            **({"svg": names} if svg else {}),
         )
     except Exception as exc:
         exc.panel = fig["name"]

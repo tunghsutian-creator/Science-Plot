@@ -139,7 +139,7 @@ for p in specimens:
 write_derivation("Specific capacity", "mAh/g", capacity, "Discharge integral", cycle=selected, mass_g=mass)
 ```
 ## 显微泡孔或颗粒
-每个独立试样用一张有标定且计数完整的视场，逐孔记录面积 A (µm²)。多个视场先按试样合并计数和视场面积，勿把孔数当 n。仅有 A 也须换算等效圆直径。示例视场面积和实心、发泡密度改用实测值，未知项填 None。三维估算仅用于适用该模型的泡孔。
+每个独立试样用一张有标定且计数完整的视场，逐孔记录面积 A (µm²)。多个视场先按试样合并计数和视场面积，勿把孔数当 n。直径分布用箱线与试样点表示，按每个独立试样的平均直径计算箱线摘要，保留逐孔明细。仅有 A 也须换算等效圆直径。示例视场面积和实心、发泡密度改用实测值，未知项填 None。三维估算仅用于适用该模型的泡孔。
 ```python
 frame, solid, foam = 1e6, 1., .25
 diam, areal, volume = {}, {}, {}
@@ -202,4 +202,4 @@ table("quantitative","Sample,Time (s),G(t)/G(t₀) (1),RawRow",quant)
 table("display","Sample,Time (s),G(t)/G(t₀) (1),Role",display)
 if len(specimens)>=2: write_derivation("Initial modulus","Pa",initial,"G0 at plateau peak. Δt=t−t0>0, G/G0. Stop at first valid G≤0.",reference=ref,target_pct=target,tolerance_pct=tol)
 ```
-登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。quantitative 保留首个有效非正比值。仅确认过零源于噪声底时才用 display，它在该实测时刻标一个零点后截止，纵轴须容纳零。trace 中 after_zero_cutoff 保留后续原始正负值。真实平台、反向载荷或未决状态另行核实。
+登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。归一化衰减对比图用 display，在线性纵轴上于首个有效非正值的实测时刻记一个零点并截止。注明这是显示截止，不能据此推断过零原因。quantitative 单独保留带符号的端点用于定量核查，trace 中 after_zero_cutoff 保留后续原始正负值。真实平台或反向载荷另行分析，不能人为截断。

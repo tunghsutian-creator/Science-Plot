@@ -6,7 +6,7 @@ from .figure import compile_plot
 from .print_review import dpi_warnings
 
 
-def probe(fig, worker):
+def probe(fig, worker, *, include_soft=False):
     choices = candidates(fig["spec"])
     attempts = []
     measurements = 0
@@ -21,6 +21,8 @@ def probe(fig, worker):
             qa = worker.measure(ir)
             result = dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"])
             errors = qa["hard"]
+            if include_soft:
+                result["soft"] = qa.get("soft", [])
             if qa["status"] != "passed" and not errors:
                 raise ValueError("Missing native layout certificate.")
         except (ValueError, OSError) as exc:
@@ -45,7 +47,7 @@ def probe(fig, worker):
     if result and (failures := attempts[index]["failures"]):
         from .clearance import repair, resolution
 
-        if fixed := repair(fig, worker, compile_plot(fig), failures):
+        if fixed := repair(fig, worker, compile_plot(fig), failures, include_soft=include_soft):
             result, steps = fixed
             result.update(resolution(fig["spec"]))
             measurements += steps

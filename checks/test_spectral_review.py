@@ -5,7 +5,8 @@ import math
 import pymupdf
 import pytest
 
-from sciplot_core.current import figure, themes
+from benchmarks.sciplot_bench.vector_ink import bounds, geometry
+from sciplot_core.current import figure, publication, themes
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.rendering_contract.registry import contract_binding
 from sciplot_core.study import handle, Study
@@ -46,6 +47,7 @@ def test_baseline_geometry(tmp_path, rule, peak, right):
     assert [w, h] == [41.5, 38.5]
     if rule == "dsc_curve":
         assert ir["views"][0]["waterfall"]["labels"] == "inside_baseline"
+        assert ir["scales"][0]["domain"] == [0, 100]
     assert not any(g["visible"] for g in ir["guides"])
     assert len(ir["annotations"]) == 3
     assert len(ir["display_curves"]) == 3
@@ -65,8 +67,14 @@ def test_baseline_geometry(tmp_path, rule, peak, right):
             1.1, abs=0.04
         )
     with Renderer() as worker:
-        result = worker.paint(ir, tmp_path, False)
-    with pymupdf.open(result["pdf"]) as doc:
+        publication.render(fig, tmp_path, False, worker, svg=True)
+    for ext in ("svg", "pdf"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            box = bounds(geometry(doc[0]))
+            assert [box.width * 25.4 / 72, box.height * 25.4 / 72] == pytest.approx(
+                [41.5, 38.5], abs=0.01
+            )
+    with pymupdf.open(tmp_path / "figure.pdf") as doc:
         assert doc[0].rect.width * 25.4 / 72 == pytest.approx(60, abs=0.02)
         for name in ("A1", "B2", "C3"):
             found = doc[0].search_for(name)
@@ -220,3 +228,30 @@ def test_explicit_spectral_legend_and_no_duplicate_label(tmp_path):
     ir = figure.compile_plot(build(req))
     assert sum(g["visible"] for g in ir["guides"]) == 1 and not ir["annotations"]
     assert "display_stack" not in ir["views"][0]
+
+
+def test_measured_preflight_reports_same_window_clipping_as_proposal(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    graph = curves(tmp_path / "prepared", "dsc_curve")
+    for s in graph["series"]:
+        s["source"] = "prepared/scan.csv"
+    graph.pop("waterfall")
+    graph.update(marks="point_line", limits={"x": [30, 75]})
+    request = dict(kind="create", figures=[graph])
+    preflight = handle(tmp_path, dict(op="preflight", measure=True, **request))
+    draft = handle(tmp_path, dict(op="propose", **request))
+    assert not draft["layout_ok"]
+    assert preflight["status"] == "blocked"
+    assert any(i["code"] == "geometry_outside_current_domain" for i in preflight["issues"])
+
+
+def test_thermal_stack_window_follows_measured_ramp_and_respects_padding(tmp_path):
+    req = curves(tmp_path, "dsc_curve")
+    src = next(tmp_path.glob("*.csv"))
+    rows = src.read_text().splitlines()
+    src.write_text("\n".join([rows[0], *reversed(rows[6:-3])]) + "\n")
+    ir = figure.compile_plot(build(req))
+    assert ir["scales"][0]["domain"] == [5, 97]
+    req.update(x_padding=[0.1, 0.2])
+    ir = figure.compile_plot(build(req))
+    assert ir["scales"][0]["domain"] == pytest.approx([-4.2, 115.4])

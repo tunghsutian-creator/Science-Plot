@@ -326,7 +326,7 @@ def _colorbar(item, definitions, key):
     item.set("fill", f"url(#{key})")
 
 
-def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
+def _document(raw, layers, mm, *, metadata, fields=(), inks=None, archival=False):
     source = ET.fromstring(raw)
     root = ET.Element(
         "svg",
@@ -357,6 +357,15 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
     drawing = source.find("g")
     targets = {}
     rectangles = {f"url(#{el.get('id')})": svg_clips.rectangle(el) for el in defs}
+    full_page = (
+        {
+            f"url(#{el.get('id')})"
+            for el in defs
+            if len(el) and el[0].get("d", "").startswith("m0,0l")
+        }
+        if archival
+        else set()
+    )
     used = set()
     definitions = ET.Element("defs")
     reserved = {el.get("id") for el in defs}
@@ -374,9 +383,14 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
     for record in drawing:
         group, address, owner, subgroup, title_lines = layers[int(record.attrib.pop("data-record"))]
         target = None
-        axis = address.startswith("axis:")
+        axis = not archival and address.startswith("axis:")
         original = (group, address, subgroup)
-        for primitive in _labels(_flatten(record, {}), axis, title_lines):
+        elements = _flatten(record, {})
+        for primitive in elements if archival else _labels(elements, axis, title_lines):
+            if archival and "data-advance" in primitive.attrib:
+                primitive.attrib = {
+                    ("textLength" if k == "data-advance" else k): v for k, v in primitive.items()
+                }
             group, address, subgroup = original
             item = primitive
             if (
@@ -429,15 +443,15 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                 )
                 previous = identity
             parent = targets[group]
-            if group.split("__")[-1] in ("grid", "zoom_callout"):
+            if not archival and group.split("__")[-1] in ("grid", "zoom_callout"):
                 parent.set("data-kind", group.split("__")[-1])
             if axis:
                 parent.set(
                     "data-title-count", "1" if title_lines else parent.get("data-title-count", "0")
                 )
-            if address in fields:
+            if not archival and address in fields:
                 parent.set("data-layer-type", "scalar_grid")
-            if item.tag == "image":
+            if not archival and item.tag == "image":
                 if address.startswith("guide:colorbar-"):
                     _colorbar(item, definitions, unique("color-ramp"))
                 elif metadata.get(owner, {}).get("data-view-type") == "media_view":
@@ -466,7 +480,11 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
                     )
                 parent = target
             clip = item.attrib.pop("clip-path", None)
-            if clip and not svg_clips.contained(item, rectangles.get(clip)):
+            if clip and (
+                clip not in full_page
+                if archival
+                else not svg_clips.contained(item, rectangles.get(clip))
+            ):
                 used.add(clip)
                 # Never move a clipped shape across an intervening painted sibling.
                 attrs = {"clip-path": clip}
@@ -486,7 +504,7 @@ def _document(raw, layers, mm, *, metadata, fields=(), inks=None):
             definitions.append(el)
     if len(definitions):
         root.insert(0, definitions)
-    return serialize(root)
+    return serialize(root, version="2") if archival else serialize(root)
 
 
 def export(document, ir, names, path):
@@ -508,7 +526,8 @@ def export(document, ir, names, path):
     device = svg_export.SVGPaintDevice(
         output, mm[0] / 25.4, mm[1] / 25.4, writetextastext=True, dpi=72, scale=72 / EXPORT_DPI
     )
-    mapping = groups(ir, names)
+    archival = names.get("archive_svg_format") == "2"
+    mapping = groups(ir, names["samples"] if archival else names)
     layers = []
     painter = QPainter(device)
     engine = device.engine
@@ -544,4 +563,8 @@ def export(document, ir, names, path):
         inks={v: k for k, v in inks.items()},
     )
     audit(vector)
+    if archival:
+        # Preserve historical text lengths and native clips only when comparing original
+        # archive bytes. The audited Illustrator representation remains the default.
+        vector = _document(output.getvalue(), layers, mm, metadata=view_metadata(ir), archival=True)
     path.write_bytes(vector)

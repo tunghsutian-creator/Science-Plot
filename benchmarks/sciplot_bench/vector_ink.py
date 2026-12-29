@@ -48,7 +48,7 @@ def dots(paths):
             p["color"]
             and min(r.width, r.height) > 1
             and max(r.width, r.height) < 6
-            and (p["type"] == "fs" or len(p["items"]) >= 3 or p["items"][0][0] in {"re", "qu"})
+            and (len(p["items"]) >= 3 or p["items"][0][0] in {"re", "qu"})
         ):
             yield p
 

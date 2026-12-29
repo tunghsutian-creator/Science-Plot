@@ -65,6 +65,9 @@ def _audited_candidate(
         audited_hash = file_sha256(candidate)
         loaded = document.Document()
         loaded._sciplot_exact_scalar_grid = True
+        from sciplot_core.rendering_contract.registry import unified
+
+        loaded._sciplot_solid_tiles = unified(ir.get("rendering_contract"))
         loaded.load(
             str(candidate),
             callbackunsafe=lambda: False,

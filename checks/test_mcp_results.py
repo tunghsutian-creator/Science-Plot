@@ -177,3 +177,38 @@ def test_app_oversize_context_recovers_without_repeating_the_write(tmp_path, mon
             arguments=dict(paper=str(tmp_path), action="view", view_cursor=first["next_cursor"]),
         ),
     )["isError"]
+
+
+@pytest.mark.usefixtures("study_home")
+def test_compact_receipts_keep_evidence_and_counts(tmp_path):
+    from hashlib import sha256
+    from sciplot_core.study import mcp_results
+
+    study = Study(tmp_path)
+    study.init("test")
+    raw = tmp_path / "raw/input.txt"
+    raw.write_text("observations")
+    receipt = mcp.call(
+        tmp_path,
+        None,
+        dict(
+            name="sciplot_study_register",
+            arguments=dict(raw=[dict(id="source", path="raw/input.txt")]),
+        ),
+    )
+    assert parsed(receipt)["raw_files"] == {"source": "raw/input.txt"}
+    assert (
+        receipt["structuredContent"]["raw_files"]["source"]["sha256"]
+        == sha256(raw.read_bytes()).hexdigest()
+    )
+    columns = [dict(raw_header="x", turns=0), dict(raw_header="y", turns=4, per_group_max_turns=0)]
+    table = mcp_results.table_answer(dict(columns=columns))
+    assert table["structuredContent"]["columns"] == columns
+    assert parsed(table)["columns"] == [dict(raw_header="x"), columns[1]]
+    details = [
+        dict(layer="a", unstable_count=2),
+        dict(layer="b", unstable_count=1, nonpositive_count=2),
+    ]
+    result = mcp_results.review_answer(dict(display_gaps=dict(Fig1a=details)))
+    assert parsed(result)["display_gaps"]["Fig1a"] == dict(unstable_count=3, nonpositive_count=2)
+    assert result["structuredContent"]["display_gaps"]["Fig1a"] == details

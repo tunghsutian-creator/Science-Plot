@@ -4,7 +4,8 @@ import json
 
 import pymupdf
 import pytest
-from sciplot_core.current import color_review, figure, project, service
+from benchmarks.sciplot_bench.vector_ink import geometry
+from sciplot_core.current import color_review, figure, project, publication, service
 from sciplot_core.current.statistical_binding import join
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.plot_grammar.mark_geometry import coordinates
@@ -42,17 +43,17 @@ def bars(root, n, size):
 )
 def test_finished_bar_width(tmp_path, renderer, size, n, expected):
     fig = build(bars(tmp_path, n, size))
-    ir = figure.compile_plot(fig)
     mark = figure.summary(fig)["series"][0]["marks"][0]
     assert mark.get("width_policy") == "adaptive_v2"
     assert mark["rendered_width_mm"] == pytest.approx(expected, abs=0.001)
-    result = renderer.paint(ir, tmp_path, False)
-    with pymupdf.open(result["pdf"]) as doc:
-        edges = [s for s in doc[0].get_drawings() if s["type"] == "s" and len(s["items"]) == 13]
-        assert len(edges) == n
-        assert [(s["rect"].width + s["width"]) * MM for s in edges] == pytest.approx(
-            [expected] * n, abs=0.01
-        )
+    publication.render(fig, tmp_path, False, renderer, svg=True)
+    for ext in ("svg", "pdf"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            edges = [s for s in geometry(doc[0]) if s["type"] == "s" and len(s["items"]) == 13]
+            assert len(edges) == n
+            assert [(s["rect"].width + s["width"]) * MM for s in edges] == pytest.approx(
+                [expected] * n, abs=0.01
+            )
 
 
 def test_legacy_width_and_adaptive_v1_are_distinct(tmp_path, monkeypatch):

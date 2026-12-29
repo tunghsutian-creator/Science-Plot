@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 13.0.0</h1>
+<h1 align="center">SciPlot 14.0.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
@@ -126,9 +126,10 @@
 
 ## 核对图上每个数字
 
-SciPlot 13.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 规格与 VisualTheme v4 分开设置。投稿前请另行核对目标期刊的最新要求。
+SciPlot 14.0.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 的版面规格与绘图样式分开设置。v5 样式快照沿用 VisualTheme v4 文件格式。投稿前请另行核对目标期刊的最新要求。
 
-- **组会交付。** 用 `sciplot_raw_inspect` 先读仪器原件的编码、表头、单位与数据行范围。首提后通过链接或 `sciplot serve <目录>` 打开工作台，比较后采纳，`figures/` 同步更新 PDF、分层 SVG 和白底 300 dpi PNG。
+- **默认绘图样式。** 新图使用 v5 契约，曲线、坐标框与辅助线分别为 1、0.75、0.5 pt。统计图试样点外径 2.4 pt，曲线标记外径 3.8 pt。v4 工程沿用各自的冻结样式。
+- **组会交付。** 用 `sciplot_raw_inspect` 先读仪器原件的编码、表头、单位与数据行范围。提案默认打开工作台。也可通过链接或 `sciplot serve <目录>` 打开工作台，比较后采纳，`figures/` 同步更新 PDF、分层 SVG 和白底 300 dpi PNG。
 - **多批次合稿。** 用 `sciplot_study_discover` 指定绝对目录和 `include_recent=false`，只盘点选定组会。在新课题按来源列出旧图名到新图名、旧样品 ID 到论文 ID 的映射，身份不明时请作者确认。提交一次 [import 提案](skill/references/study-workflow.md)，用 `harmonize_style`、`retarget_widths` 统一色板和期刊栏宽。需要拼版时在 batch 里接 grid 和 compose。检查缺表标志 `frozen_only`、试样卡、整稿账本和导出工作簿。色卡抽屉可预览全稿换色，保留图层显式高亮。
 - **按样品预检长表。** 给 `sciplot_table_inspect` 传 `x` 和 `y` 试绑列。重复的 Sample 自动分组，也可用 `group_by` 指定其他样品列。连续常值可能是真实平台，先回看原件。确需处理时，在[外部脚本](skill/references/preprocessing-recipes.md)里保留原始轨迹和判断依据。
 - **确认交稿版本。** 账本里的 `has_accepted_figures` 为假时，请先在工作台审阅提案。已有定稿也可能有更新的提案待审。导出只取已采纳分图，并分别提示上游变更与待复核统计。
@@ -150,10 +151,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-13.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-14.0.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-13.0.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-14.0.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。

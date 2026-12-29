@@ -15,6 +15,10 @@ ignore_generated = shutil.ignore_patterns(*GENERATED)
 STYLE_DIR = Path("sciplot_core/rendering_contract/styles")
 STYLE_FILES = frozenset(
     {
+        "sciplot-house-style-v5.json",
+        "sciplot-enclosed-v5.json",
+        "sciplot-minimal-v5.json",
+        "sciplot-composition-v5.json",
         "sciplot-house-style-v4.json",
         "sciplot-enclosed-v4.json",
         "sciplot-minimal-v4.json",
@@ -24,9 +28,9 @@ STYLE_FILES = frozenset(
 )
 
 
-def build():
-    output = ROOT / "dist"
-    output.mkdir(exist_ok=True)
+def build(output=None):
+    output = Path(output).resolve() if output else ROOT / "dist"
+    output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as tmp:
         scratch = Path(tmp)
         shutil.copytree(ROOT / "src", scratch / "src", ignore=ignore_generated)

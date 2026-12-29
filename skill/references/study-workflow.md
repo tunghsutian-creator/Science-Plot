@@ -19,7 +19,7 @@
 ```
 遇到 selection_required，从 sheets 选择工作表，再传 sheet。列索引和元数据行号从 0 开始，表头下一行是 unit_row=1，其后可有 sample_row=2。核对原始表头、单位、取值范围、空值和 turns。折返数据应保留采集顺序。只有 diagnostics 为空时才使用 mapping，并保留输入 sha256，不通过改标签换算单位。
 多指标表传 rule_id、x、y（网格加 z），用表头或零基列号试绑，mapping 仅作输出。重复 Sample 自动分组，其他列用 group_by。看 groups 内的 turns 与 row_counts。clamped_constant_tail 仅提示核对原始记录、真实平台和处理限值，不得自动截断。
-原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。
+原件放在 raw/，清洗、换算和统计脚本放在 scripts/，核验后的 CSV、XLSX 或媒体放在 prepared/。请求中的数据路径相对课题根目录。保留原值、表头单位、样品和试样 ID。SciPlot 登记脚本，不执行附件。用户指定使用现成表时，核对采集顺序与行数，保留每个测点。若原始元数据未随表转入，应在提案备注中说明可核验范围。状态不明时可用实测散点避免跨缺口连线，不猜测标记，也不擅自改表。
 ```json
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
 ```
@@ -67,7 +67,7 @@
 分图自动定跨度，外部素材用 placeholder 和 col_span、row_span、note。空位省略，cells 传空数组清除该组拼版。整页按阅读顺序编号，包括中间空位。末尾全空行会裁除。
 **import 合拢组会图**。在目标课题一次提交 `{"op":"propose","kind":"import","imports":[{"source_paper":"/path/to/meeting","panels":{"A":"Fig1a"},"sample_map":{"S0":"Control"}}],"journal":"nature","paper_config":{"palette":"control_plus_cobalt","samples":{"Control":{"label":"Reference"}}},"harmonize_style":true,"retarget_widths":true}`。每个来源写一项，可带 generation。映射均从旧到新，同图样品不能合并。核对 import_summary、frozen_only 及试样卡。需一并拼版时 batch 首步用 import，其后限 grid 或 compose。
 ## 复合提案和换刊
-要求先后独立审阅的步骤按顺序分次提交，每次采纳后先刷新 brief，再提交下一步。只有需要合并审阅、同时回退的操作才用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
+正文改稿和审稿回复分组独立审阅。要求先后独立审阅的步骤按顺序分次提交，每次采纳后先刷新 brief，再提交下一步。只有需要合并审阅、同时回退的操作才用一个 batch，steps 含 2–12 个按顺序执行的子提案。每步用 kind 指明 create、adjust、revise、replace、remove、rename、grid 或 compose。后续步骤可直接使用前面建好或改过名的分图。一次审定，整批回退。
 ```json
 {"op":"propose","kind":"batch","steps":[{"kind":"rename","renames":{"Fig1a":"Fig2a"}},{"kind":"compose","group":"Fig2","cells":[{"kind":"panel","panel":"Fig2a","row":0,"col":0}]}]}
 ```
@@ -89,7 +89,7 @@
 - 检查数据、单位、版面、layout_issues 与 soft_warnings。交给用户在 `sciplot_open_workbench` 或 `sciplot serve <目录>` 查看并排或同尺寸卷帘。用 `sciplot serve --status` 查看后台服务，用户要求时用 `sciplot serve --stop` 关闭。设置 SCIPLOT_NO_BROWSER=1 禁止自动打开浏览器，SCIPLOT_NO_DAEMON=1 禁用自动守护。保留原 PDF、VSZ 和已编辑输出。不要代用户解锁、采纳、驳回或覆盖改稿。
 - 遇到 project_conflict 重新读取 brief 和 impact。历史用 `{"op":"history"}`，以 history_id 提交 rollback 生成整份工程回退提案。历史保留最近 15 个采纳前的快照，不回写原始表。
 ## 外部计算证据
-峰值提取、积分、单位换算等交给课题外部脚本。为 prepared/summary.csv 同时写出 prepared/summary.derivation.json。先在 raw/ 保留原件，在 scripts/ 保存实际执行的脚本，再用 register 一并登记原件、脚本、inputs 和汇总表 outputs。脚本不由 SciPlot 运行。
+峰值提取、积分、单位换算等交给课题外部脚本。.derivation.json 专用于有 specimens 和 summaries 的统计结果。连续曲线、单条轨迹与逐点质控明细列为普通 CSV 输出，不编造重复试样或统计旁证。为 prepared/summary.csv 同时写出 prepared/summary.derivation.json。先在 raw/ 保留原件，在 scripts/ 保存实际执行的脚本，再用 register 一并登记原件、脚本、inputs 和汇总表 outputs。脚本不由 SciPlot 运行。
 - 证据给 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs（每项含 raw_id、path、sha256）、method（title、formula、parameters）、specimens、excluded、summaries。摘要取文件实际字节的 SHA-256，推荐再给 output_sha256。可参考公开复现包的 scripts/summarize.py。
 - 每条试样含 sample_id、唯一 specimen_id、value、布尔 included。可附 window 的 x_min、x_max、x_unit 和 trace_ref 的 panel、source。剔除须给 reason。每组 summaries 提供 sample_id、n、mean、sd、sem。只计纳入试样，至少两条，SD 使用 n−1，SEM 使用 SD/√n。直接绑定上下界时默认 SD，其他口径显式给 error_definition 为 SEM 或 min_max。
 - 在灯箱点击柱子查看试样、剔除和哈希，Pin 模式另作批注。CLI 可发 `{"op":"derivation","panel":"Fig1a","target":"layer:bar:bars-A"}`。见 derivation_stale 时检查文件、重跑外部脚本、重新登记并提案复核，数据不变而仅证据变化也要 replace。证据自洽不能证明方法正确。

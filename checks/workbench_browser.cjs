@@ -1909,6 +1909,43 @@ async function derivationReview(){
   }finally{await p.close();await stop()}
 }
 
+async function legendReview(){
+  const root=path.join(tmp,'Legend')
+  study(root,'init',{title:'Legend visibility'})
+  fs.writeFileSync(root+'/prepared/in.csv','Time (s),Signal (V),Signal (V)\n0,1,2\n1,2,3\n2,3,4\n')
+  const fig={name:'Fig1a',panel_size:'90x55',rule_id:'ordinary_xy',source:'prepared/in.csv',
+    x:0,series:[{y:1,label:'Upper'},{y:2,label:'Lower'}],legend:false}
+  const first=study(root,'propose',{kind:'create',figures:[fig]})
+  study(root,'accept',{proposal_id:first.proposal_id})
+  const p=await page()
+  await start(root)
+  try{
+    for(const visible of [true,false]){
+      const patch=visible?{'view:main.legend':true}:{'guide:legend.visible':false}
+      const proposal=(await call('study_propose',{paper:root,kind:'adjust',panel:'Fig1a',patch})).structuredContent
+      assert(proposal.layout_ok)
+      const proof=proposal.invariance_report.Fig1a
+      assert(proof.preserved.data_unchanged)
+      assert.deepEqual(proof.unexpected_drift||[],[])
+      await p.goto(url)
+      await p.click('[data-tab=reviews]')
+      await p.locator('.proof .compare img').first().waitFor()
+      assert.equal(await p.locator('.proof .compare img').count(),2)
+      await p.click('[data-action=accept]')
+      await p.locator('.tile').first().click()
+      await p.waitForSelector('#photo svg')
+      const key=p.locator('#photo [data-target="guide:legend"]')
+      assert.equal((await key.count())>0,visible)
+      if(visible){
+        const body=(await key.allTextContents()).join(' ')
+        assert(body.includes('Upper')&&body.includes('Lower'))
+      }
+      await p.keyboard.press('Escape')
+    }
+    console.log('PASS: add and hide a missing legend through adjust and inspect both SVG states')
+  }finally{await p.close();await stop()}
+}
+
 async function quickGuide(){
   await start(A)
   const p=await page()
@@ -1997,6 +2034,7 @@ async function check(){
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await quickGuide()
+  await legendReview()
   await localPalette()
   await daemonFocus()
   await boxReview()

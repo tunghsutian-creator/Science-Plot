@@ -50,6 +50,18 @@ def paintProfileRuns(painter, image, xs, ys):
             start = end
 
 
+def paintSolidTiles(painter, image, xs, ys, reverse=False):
+    """Paint native scalar cells without device-dependent cosmetic seam pens."""
+    for row in range(image.height()):
+        yindex = image.height()-row-1 if reverse else row
+        y = ys[row]
+        for col in range(image.width()):
+            ink = image.pixelColor(col, yindex)
+            if ink.alpha():
+                painter.fillRect(qt.QRectF(xs[col], y, xs[col+1]-xs[col],
+                                          ys[row+1]-y).normalized(), ink)
+
+
 def cropLinearImageToBox(image, pltx, plty, posn):
     """Given a plotting range pltx[0]->pltx[1], plty[0]->plty[1] and
     plotting bounds posn, return an image which is cropped to posn.
@@ -323,9 +335,12 @@ class Image(plotters.GenericPlotter):
             if image.height() == 1 and drawmode == 'rectangles':
                 paintProfileRuns(painter, image, xedgep, yedgep)
                 return
-            qtloops.plotNonlinearImageAsBoxes(
-                painter, image,
-                xedgep, yedgep)
+            if getattr(self.document, '_sciplot_solid_tiles', False):
+                paintSolidTiles(painter, image, xedgep, yedgep, reverse=True)
+            else:
+                qtloops.plotNonlinearImageAsBoxes(
+                    painter, image,
+                    xedgep, yedgep)
         else:
             # map image to a linear QImage
             # crop any pixels completely outside posn
@@ -448,6 +463,10 @@ class Image(plotters.GenericPlotter):
             if image.height() == 1 and drawmode == 'rectangles':
                 xs = N.linspace(imgposn.left(), imgposn.right(), image.width()+1)
                 paintProfileRuns(painter, image, xs, (imgposn.top(), imgposn.bottom()))
+            elif getattr(self.document, '_sciplot_solid_tiles', False):
+                xs = N.linspace(imgposn.left(), imgposn.right(), image.width()+1)
+                ys = N.linspace(imgposn.top(), imgposn.bottom(), image.height()+1)
+                paintSolidTiles(painter, image, xs, ys)
             else:
                 qtloops.plotImageAsRects(painter, imgposn, image)
 

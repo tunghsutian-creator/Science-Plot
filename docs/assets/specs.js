@@ -145,8 +145,7 @@ const requests = [
                 30
               ]
             },
-            "marker_every": 110,
-            "marker_size_pt": 1.45
+            "marker_every": 110
           },
           {
             "id": "bar",
@@ -828,7 +827,6 @@ const requests = [
                     "type": "point",
                     "style": {
                       "marker": "circle",
-                      "marker_size_pt": 0.63,
                       "marker_opacity": 0.45
                     }
                   }
@@ -900,7 +898,6 @@ const requests = [
                     "type": "point",
                     "style": {
                       "marker": "circle",
-                      "marker_size_pt": 0.63,
                       "marker_opacity": 0.45
                     }
                   }
@@ -972,7 +969,6 @@ const requests = [
                     "type": "point",
                     "style": {
                       "marker": "circle",
-                      "marker_size_pt": 0.63,
                       "marker_opacity": 0.45
                     }
                   }
@@ -1044,7 +1040,6 @@ const requests = [
                     "type": "point",
                     "style": {
                       "marker": "circle",
-                      "marker_size_pt": 0.63,
                       "marker_opacity": 0.45
                     }
                   }
@@ -1104,8 +1099,7 @@ const requests = [
             ],
             "legend": true,
             "marks": "point_line",
-            "marker_every": 27,
-            "marker_size_pt": 1.45
+            "marker_every": 27
           }
         ],
         "samples": {
@@ -1814,7 +1808,6 @@ const requests = [
                   {
                     "type": "point",
                     "style": {
-                      "marker_size_pt": 0.99,
                       "marker_fill_color": "#ffffff"
                     }
                   }
@@ -1832,7 +1825,6 @@ const requests = [
                   {
                     "type": "point",
                     "style": {
-                      "marker_size_pt": 0.99,
                       "marker_fill_color": "#ffffff"
                     }
                   }
@@ -1850,7 +1842,6 @@ const requests = [
                   {
                     "type": "point",
                     "style": {
-                      "marker_size_pt": 0.99,
                       "marker_fill_color": "#ffffff"
                     }
                   }
@@ -2198,7 +2189,27 @@ const requests = [
         }
       }
     ],
-    "title": "Composite Films · Nine synthetic panels"
+    "title": "Composite Films · Nine synthetic panels",
+    "paper": {
+      "samples": {
+        "A": {
+          "color": "#222222",
+          "marker": "circle"
+        },
+        "B": {
+          "color": "#3568C0",
+          "marker": "square"
+        },
+        "C": {
+          "color": "#2A9D8F",
+          "marker": "triangle"
+        },
+        "D": {
+          "color": "#D99A24",
+          "marker": "diamond"
+        }
+      }
+    }
   },
   {
     "op": "propose",

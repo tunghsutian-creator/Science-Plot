@@ -988,7 +988,7 @@ def test_vector_cache_and_retirement(paper, monkeypatch):
     name = "Fig1b"
     receipt = study.snapshot()[0]["renders"][name]
     cache = study.meta / "cache"
-    path = cache / (receipt["pdf_sha256"] + ".svg")
+    path = previews.vector_path(study, receipt)
     # Accepted proposals include SVG. Exercise older studies and explicit cold exports too.
     assert previews.svg(study, None, name, viewer=True) == path.read_bytes()
     path.unlink()
@@ -1019,7 +1019,7 @@ def test_vector_cache_and_retirement(paper, monkeypatch):
     key = op(paper, "propose", **ADJUST)["proposal_id"]
     op(paper, "accept", proposal_id=key)
     assert path.exists() == any(
-        r["pdf_sha256"] == path.stem for r in study.snapshot()[0]["renders"].values()
+        previews.vector_path(study, r) == path for r in study.snapshot()[0]["renders"].values()
     )
     key = op(paper, "propose", kind="adjust", edits={"Fig1a": {"panel.size": "120x55"}})[
         "proposal_id"

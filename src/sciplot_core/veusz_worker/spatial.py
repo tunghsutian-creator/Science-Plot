@@ -97,10 +97,11 @@ class Primitives:
 
     def face(self, ink, part, opacity=1):
         # Veusz outlines exactly opaque facets with a fixed seam pen. Request
-        # fill-only facets with transparency below Qt's 16-bit alpha resolution.
+        # fill-only facets. The renderer truncates 255 * (1 - trans), so keep
+        # a nonzero flag whose subtraction rounds back to exactly one.
         trans = 1 - opacity
         if not trans and "guide_width_pt" in self.spec:
-            trans = 1e-9
+            trans = 1e-20
         return threed.SurfaceProp(*self.rgb(ink, part), trans=trans, refl=0)
 
     def triangle(self, a, b, c, ink, part, opacity=1):

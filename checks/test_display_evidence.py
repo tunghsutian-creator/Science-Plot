@@ -180,7 +180,9 @@ def test_pending_unit_all_receipts(tmp_path):
     panels = [
         dict(name=n, rule_id="ordinary_xy", source="prepared/raw.csv", x=0, y=1) for n in ("A", "B")
     ]
-    req = dict(kind="create", figures=panels)
+    req = dict(
+        kind="create", figures=panels, title="Review units", note="Unresolved", agent="Editor"
+    )
     check, result = stdio(tmp_path, [("study_preflight", req), ("study_propose", req)])
     result = result["structuredContent"]
     pending = result["unresolved_units"]

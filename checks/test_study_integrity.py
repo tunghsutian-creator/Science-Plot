@@ -975,3 +975,23 @@ def test_reverified_named_table_can_add_panel(paper):
     accept(paper, handle(paper.root, request))
     assert not run(paper, "brief")["drift"]
     assert run(paper, "export")["panels"] == 2
+
+
+def test_vector_cache_distinguishes_semantic_identity_and_reads_old_seals(paper):
+    from sciplot_core.study import previews
+
+    accept(paper, create(paper, panel()))
+    receipt = paper.snapshot()[0]["renders"]["Fig1a"]
+    first = previews.vector_path(paper, receipt)
+    other = dict(receipt, ir_hash="1" * 64)
+    second = previews.vector_path(paper, other)
+    assert first != second
+    content = first.read_bytes().rpartition(previews.SEAL_PREFIX)[0]
+    second.write_bytes(content + previews.vector_seal(other, previews.sha(content)))
+    assert previews.read_vector(paper, second, other)
+    assert not previews.read_vector(paper, second, receipt)
+    assert previews.svg(paper, None, "Fig1a", viewer=True) == first.read_bytes()
+    old = first.parent / (receipt["pdf_sha256"] + ".svg")
+    first.rename(old)
+    assert previews.svg(paper, None, "Fig1a", viewer=True) == old.read_bytes()
+    assert not first.exists()

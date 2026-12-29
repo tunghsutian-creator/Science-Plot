@@ -199,6 +199,17 @@ def origin_key(src, ref):
 def _name(fig, src, layer):
     sid = src.get("sample_id")
     profile = fig.get("sample_contract", {}).get(sid, {})
+    # One material can have several explicitly named measurements, for example
+    # temperatures. The paper-level color identity is not a series identifier.
+    if sid and not ({"specimen_id", "statistic_id", "link"} & src.keys()):
+        from sciplot_core.rendering_contract.registry import unified
+
+        if (
+            unified(fig["spec"].get("rendering_contract"))
+            and layer.get("label")
+            and sum(s.get("sample_id") == sid for s in fig["sources"]) > 1
+        ):
+            return layer["label"]
     label = (
         profile.get("legend_label")
         or layer.get("legend", {}).get("label")

@@ -198,6 +198,17 @@ def preview(scene, pdf, report, watch, view):
     return dict(preview=image.name)
 
 
+def zoom_layers(fig):
+    """Only explicit inset traces can intentionally leave their viewport."""
+    return [
+        layer["id"]
+        for view in fig["spec"]["views"]
+        if view.get("zoom_of")
+        for layer in view["layers"]
+        if {mark["type"] for mark in layer["marks"]} <= {"line", "point"}
+    ]
+
+
 def layout_issues(report):
     """Only frame crossings and measured layout faults need an agent response."""
     return sorted(

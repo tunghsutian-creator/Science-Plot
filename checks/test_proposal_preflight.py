@@ -175,3 +175,27 @@ def test_unrelated_table_errors_and_blocked_links(tmp_path):
     }
     assert response["panels"]["Fig5"]["status"] == "ready"
     assert snapshot(tmp_path) == before
+
+
+def test_measured_preflight_includes_native_legend_collision(tmp_path):
+    from benchmarks.sciplot_bench import spatial_cases
+    from benchmarks.sciplot_bench.agent_cases import seed
+
+    root = tmp_path / "study"
+    with Renderer() as worker:
+        seed(root, worker, spatial_cases.GROUPED)
+        options = spatial_cases.reference(spatial_cases.GROUPED, {}, lambda _, **kw: kw)
+        options["paper"] = options.pop("paper_config")
+        graph = options["figures"][0]
+        graph["panel_size"] = "60x55"
+        view = graph["views"][0]
+        view.pop("limits")
+        view["decorations"][0]["y"] = 41
+        view.update(legend=True, projection=dict(bar=True, errorbar=True, points=True))
+        before = snapshot(root)
+        report = handle(root, dict(op="preflight", measure=True, **options), renderer=worker)
+        assert snapshot(root) == before
+        draft = handle(root, dict(op="propose", **options), renderer=worker)
+        assert "Fig1a · text_data_collision" in draft["layout_issues"]
+        assert report["status"] == "blocked"
+        assert any(i["code"] == "text_data_collision" for i in report["issues"])

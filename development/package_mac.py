@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+import argparse
 import ctypes
 import json
 import subprocess
@@ -173,13 +174,13 @@ def archive(stage, path, sources):
             raise ValueError("Corrupt Mac archive.")
 
 
-def package():
+def package(output=None):
     sys.path.insert(0, str(ROOT / "src"))
     from sciplot_core.foundation.file_hashing import package_sha256
 
     check_build()
     sources = source_snapshot(ROOT)
-    wheel = build()
+    wheel = build(output)
     with TemporaryDirectory(dir=wheel.parent) as scratch:
         stage = Path(scratch)
         with ZipFile(wheel) as z:
@@ -210,4 +211,6 @@ def package():
 
 
 if __name__ == "__main__":
-    package()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="Stage the wheel, runtime and ZIP together.")
+    package(parser.parse_args().output)

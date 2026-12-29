@@ -27,8 +27,8 @@ def closed_marker(path):
     return path + "Z"
 
 
-def serialize(root):
-    root.set("data-sciplot-svg", FORMAT)
+def serialize(root, *, version=FORMAT):
+    root.set("data-sciplot-svg", version)
     for node in root.iter():
         if node.get("stroke-linejoin") == "miter" and "d" in node.attrib:
             node.set("d", closed_marker(node.get("d")))

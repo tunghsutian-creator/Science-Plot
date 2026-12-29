@@ -125,7 +125,7 @@ def advance(fig, ir, failures):
     return True
 
 
-def repair(fig, worker, ir, failures):
+def repair(fig, worker, ir, failures, *, include_soft=False):
     """Commit only a fully remeasured candidate. Failed attempts never change the drawing."""
     trial = deepcopy(fig)
     for n in range(1, 4):
@@ -140,5 +140,8 @@ def repair(fig, worker, ir, failures):
         if qa["status"] == "passed" and not failures and qa["dpi"] == 720:
             declaration.refresh(trial)
             fig.update(trial)
-            return dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"]), n
+            result = dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"])
+            if include_soft:
+                result["soft"] = qa.get("soft", [])
+            return result, n
     return None

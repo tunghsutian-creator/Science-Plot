@@ -328,10 +328,7 @@ class Trial:
                     import shutil
 
                     snapshot = self.trace.parent / str(self.row["turns"]) / "artifacts"
-                    shutil.copytree(output, snapshot)
-                    for folder in ("prepared", "scripts", "raw"):
-                        shutil.copytree(self.root / folder, snapshot / folder)
-                    shutil.copytree(proposals.proposal_dir(study, key), snapshot / "proposal")
+                    shutil.copytree(output, snapshot, dirs_exist_ok=True)
                 if not reason:
                     self.review_key = key
                     self.row["attempts"][-1] = True
@@ -410,6 +407,18 @@ class Trial:
                 expected = "replace"
             if self.case == "rebuttal_milestone_diff":
                 expected = "create" if "main_replaced" in self.events else "replace"
+            if self.raw and args.get("kind") == "batch":
+                # The same creation may be submitted in a single transaction. A batch
+                # is not permission to change settings, accept or compose a plate.
+                steps = args.get("steps")
+                if (
+                    isinstance(steps, list)
+                    and steps
+                    and all(
+                        isinstance(step, dict) and step.get("kind") == "create" for step in steps
+                    )
+                ):
+                    expected = "batch"
             if self.case == atlas_data.BATCH:
                 expected = "retarget" if "batch" in self.events else "batch"
             if self.case == rheometer.CASE:
@@ -547,6 +556,18 @@ class Trial:
 
     def review_submission(self, kind, data):
         self.guard_state(data["proposal_id"])
+        if self.raw and getattr(self, "trace", None):
+            # Archive even if the subsequent review rejects layout or the host exits early.
+            # The read-only guest has no tool for listing or reading evaluator files.
+            import shutil
+
+            snapshot = self.trace.parent / str(self.row["turns"]) / "artifacts"
+            snapshot.mkdir()
+            for folder in ("prepared", "scripts", "raw"):
+                shutil.copytree(self.root / folder, snapshot / folder)
+            shutil.copytree(
+                proposals.proposal_dir(Study(self.root), data["proposal_id"]), snapshot / "proposal"
+            )
         # An approved intermediate step is needed to observe the next state
         # (offline edit, specimen card, linked revision or sealed ledger).
         if self.case in {

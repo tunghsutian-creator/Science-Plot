@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from sciplot_core.plot_document.errors import fail
+from sciplot_core.rendering_contract.registry import unified
 
 from .display import resolve_display_curves
 from .domain_values import nonnegative_minimum, numeric_axis
@@ -195,6 +196,24 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
                 and min(values) <= 1 <= max(values) * 1.12
             ):
                 values.append(1.0)
+        padding = rule.get("padding")
+        # A selected thermal ramp ends at measured temperatures. Do not extend a
+        # continuous stacked trace into adjacent holds by rounding its frame out.
+        if (
+            dimension == "x"
+            and scale["quantity"] == "temperature"
+            and scale["transform"] == "linear"
+            and marks == {"line"}
+            and padding is None
+            and automatic
+            and min(values) < max(values)
+            and unified(spec.get("rendering_contract"))
+            and any(
+                "waterfall" in v and any(layer in layers for layer in v["layers"])
+                for v in spec["views"]
+            )
+        ):
+            padding = [0.0, 0.0]
         try:
             domain, ticks = numeric_axis(
                 values or [endpoints["minimum"], endpoints["maximum"]],
@@ -211,7 +230,7 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
                 ),
                 transform=scale["transform"],
                 dimension=dimension,
-                padding=rule.get("padding"),
+                padding=padding,
                 **endpoints,
             )
             if (

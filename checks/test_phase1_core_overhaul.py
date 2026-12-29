@@ -159,10 +159,12 @@ def test_stack_uses_clear_right_side_or_legend(tmp_path, legend):
     if legend:
         assert not ir["annotations"] and len(ir["guides"][0]["entries"]) == 2
     else:
-        assert [item["style"]["align_h"] for item in ir["annotations"]] == [
-            "right",
-            "right",
-        ]
+        x, y, w, h = ir["layout"]["panels"][0]["plot_mm"]
+        assert len(ir["annotations"]) == 2
+        for item in ir["annotations"]:
+            xp, yp = item["position_mm"]
+            assert item["style"]["align_h"] == "center"
+            assert 0.78 <= (xp - x) / w <= 0.95 and y < yp < y + h
     with Renderer() as renderer:
         result = renderer.paint(ir, tmp_path, False)
     assert result["publication_qa"]["status"] == "passed"

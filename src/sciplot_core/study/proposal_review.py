@@ -2,6 +2,7 @@
 
 from sciplot_core.current import (
     display_gaps,
+    feedback,
     figure,
     measurement,
     project,
@@ -141,8 +142,24 @@ class Report(Review):
                 for name, fig in self.ready.items():
                     try:
                         self.measured.append(name)
-                        info = measurement.probe(fig, worker)
-                        for item in info["attempts"][info["selected"]]["failures"]:
+                        info = measurement.probe(fig, worker, include_soft=True)
+                        failures = info["attempts"][info["selected"]]["failures"]
+                        if not failures:
+                            # Include native text/mark intersections as well as structural
+                            # clipping. Use the selected placement, including any repairs.
+                            ir = figure.compile_plot(fig)
+                            for code in feedback.layout_issues(
+                                dict(
+                                    warnings=publication.layout_warnings(ir, info),
+                                    zoom_layers=feedback.zoom_layers(fig),
+                                )
+                            ):
+                                self.add(
+                                    name,
+                                    code,
+                                    "Check axis limits, legend placement and displayed geometry.",
+                                )
+                        for item in failures:
                             self.issues.append(
                                 problem(
                                     name,

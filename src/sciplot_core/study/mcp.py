@@ -10,6 +10,8 @@ from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
 from .mcp_results import (
     ledger_answer,
+    discovery_answer,
+    registration_answer,
     answer,
     bounded,
     review_answer,
@@ -112,6 +114,10 @@ TOOLS = [
         "Check proposal bindings, units, layout and embedded media without saving. Set measure=true for native clearance.",
         dict(
             kind=dict(enum=["create", "replace", "adjust", "revise"]),
+            # Match the review metadata accepted by propose. These fields never alter the layout.
+            title=STRING,
+            agent=STRING,
+            note=STRING,
             figures=ROWS,
             request=OBJECT,
             paper_config=OBJECT,
@@ -281,7 +287,7 @@ TOOLS = [
         tool(
             "table_inspect",
             "Read a relative prepared/ table without changing the study. Choose a workbook sheet, "
-            "check units and turns. Test x/y[/z] by header or zero-based column with rule_id. "
+            "check units and turns (zero turns omitted in compact text). Test x/y[/z] by header or zero-based column with rule_id. "
             "Use group_by for series (defaults to repeated Sample). Rows are zero-based.",
             dict(
                 source=STRING,
@@ -600,7 +606,7 @@ def invoke(study, worker, op, args, server):
     if op == "discover":
         from .consolidate import discover
 
-        return answer(discover(**args))
+        return discovery_answer(discover(**args))
     if op == "raw_inspect":
         from . import raw_inspect
 
@@ -732,6 +738,8 @@ def invoke(study, worker, op, args, server):
         result = review_answer(data)
         result["content"].append(image)
         return result
+    if op == "register":
+        return registration_answer(data)
     if op == "inspect":
         return panel_answer(data)
     if op == "table_inspect":
