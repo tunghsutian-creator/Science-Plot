@@ -33,7 +33,12 @@ def test_box_identity(tmp_path):
         layers=[dict(type="box", boxes={"2": stats(18), "1": stats(4)})],
     )
     boxes = sorted(
-        (d["rect"] for d in page.get_drawings() if d["fill"] and len(set(d["fill"])) > 1),
+        # The first v5 sample can be neutral. Identify filled boxes independently of hue.
+        (
+            d["rect"]
+            for d in page.get_drawings()
+            if d["type"] == "f" and len(d["items"]) == 4 and min(d["fill"]) < 1
+        ),
         key=lambda b: b.x0,
     )
     assert len(boxes) == 2 and boxes[0].y0 > boxes[1].y1

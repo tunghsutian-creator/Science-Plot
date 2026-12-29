@@ -726,6 +726,10 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
     kind = _mark_kind(req, rule, link, cats)
     _drawing_options(req, name, kind, coords)
     columns = [dataset["columns"] for dataset in data.values()]
+    if "exotherm" in req or name in {"dsc_curve", "dsc_offset_curve"}:
+        from .thermal import set_exotherm
+
+        set_exotherm(req, name, coords, columns)
     if link and cats:
         cats = sample_slots(records, link, columns, cats, kind, contract)
     if cats:

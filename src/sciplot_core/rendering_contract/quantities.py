@@ -47,7 +47,7 @@ def builtin_catalog():
         stack_bars="Categorical bars. Set enabled, optional ribbons and composition_100 booleans, segment_labels auto or none. Use one binding per component (same x, one y each). y=[columns] is only for a top-level wide source without views. Or use series or records with Component and optional components order. Supply external absolute total low/high on the final series. Percentages must already sum to 99.85–100.15% per category.",
         orientation="Set vertical on a Cartesian curve to plot independent x on paper y, response y and low/high on paper x. Configure axes.x.direction on paper. Share y and align with an operando heatmap.",
         coupled_x="Top x only. Use transform arrhenius_celsius, arrhenius_kelvin (1000/T or 1/T), scattering_d_spacing, photon_energy_ev, wavenumber_wavelength_um or affine (scale, offset, label). Optional ticks in top units. Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.",
-        waterfall="View with two or more lines. offset_fraction, labels inline/right, reverse. Offset DSC requires raw_y for export.",
+        waterfall="View with two or more lines. offset_fraction, labels inside_baseline (default)/inline/right, reverse. Offset DSC requires raw_y for export.",
         contour="Geometry mark. Bind x,y,z or a,b,c,z and triangles, supply levels, color_range and z_label. Per-view colorbar.",
         reference_tracks="Card binding IDs or {source,x,y,label} on a spectrum. series_role=reference excludes card data from measured samples. Use stick marks with base=0.",
         point_labels="Bind text on point layers or set point_labels={mode:auto|leader,font_size_pt:6}. Adjust label_offsets by zero-based row [right,up] mm. Use star or hexagon, series_role=literature and optional reference column for benchmarks outside sample n.",
@@ -81,8 +81,19 @@ def allowed_units(key):
     return definition.get("units", data["dimensions"][definition["dimension"]]["units"])
 
 
+_EXO = re.compile(r"\bExo\s*(up\b|down\b|↑|↓|←|→)", re.I)
+
+
+def exo_direction(text):
+    if match := _EXO.search(text):
+        return {"↑": "up", "↓": "down"}.get(match[1], match[1].lower())
+    return None
+
+
 def header(value):
     """Split only a unit suffix. Attached unknown arguments belong to the title."""
+    if "exo" in value.lower() and _EXO.search(value):
+        value = re.sub(r"[\s,;]+([\]\)])", r"\1", _EXO.sub("", value)).strip(" ,;")
     match = re.fullmatch(r"(.+)(?:\(([^()]*)\)|\[([^\[\]]*)\])", value)
     if match:
         prefix, token, bracket = match.groups()
@@ -144,7 +155,7 @@ def normalize_label(label, *, unit=None):
             label = title
         return label + unit_suffix(unit)
     # Preserve the author's deliberate slash typography on editable axes.
-    if given is not None and label.endswith((")", "]")):
+    if given is not None and label.endswith((")", "]")) and not exo_direction(label):
         known = canonical_unit(given)
         if known in catalog()["units"]:
             return title + unit_suffix(known)

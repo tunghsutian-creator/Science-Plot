@@ -6,6 +6,7 @@ from sciplot_core.plot_document.errors import fail
 from sciplot_core.plot_layout import resolve_guides
 from sciplot_core.plot_layout.decorations import guide_metrics
 from sciplot_core.rendering_contract import contract_value
+from sciplot_core.rendering_contract.registry import unified
 from sciplot_core.style_values import marker_transparency
 
 from .house import StyleResolver
@@ -36,6 +37,7 @@ def resolve_house_legends(
 
     views = {view["id"]: view for view in resolved_views}
     scales = {scale["id"]: scale for scale in spec["scales"]}
+    footprints = _FOOTPRINT_MARKS | {"boxplot"} if unified(resolver.binding) else _FOOTPRINT_MARKS
     for guide in guides:
         if guide["scope"] != "view":
             continue
@@ -60,12 +62,14 @@ def resolve_house_legends(
                 for layer in view["layers"]
                 if layer.get("visible", True)
                 for mark in layer["marks"]
-                if mark["type"] in _FOOTPRINT_MARKS and visible_mark(mark["type"], mark["style"])
+                if mark["type"] in footprints and visible_mark(mark["type"], mark["style"])
             }
             if footprint_types:
                 # A drawn area stays an obstacle even when omitted from the
                 # key. Use the active guide's own corner budget.
-                guide["location"] = _occupied_corner(guide, view, scales, layout, geometry)
+                guide["location"] = _occupied_corner(
+                    guide, view, scales, layout, geometry, footprints
+                )
                 resolver.trace[f"{guide['id']}:inside_best"] = {
                     "geometry_policy": "mark_footprints_v1"
                     if "bar" in footprint_types
@@ -154,6 +158,7 @@ def _occupied_corner(
     scales: dict[str, Any],
     layout: dict[str, Any],
     geometry: dict[str, list[Geometry]],
+    footprints: set[str],
 ) -> str:
     px, py, width, height = next(
         panel["plot_mm"] for panel in layout["panels"] if panel["view_id"] == view["id"]
@@ -165,7 +170,7 @@ def _occupied_corner(
         marks = {
             mark["id"]: mark
             for mark in layer["marks"]
-            if mark["type"] in _FOOTPRINT_MARKS | {"line", "point"}
+            if mark["type"] in footprints | {"line", "point"}
             and visible_mark(mark["type"], mark["style"])
         }
         x_scale, y_scale = scales[layer["x_scale"]], scales[layer["y_scale"]]
@@ -186,20 +191,28 @@ def _occupied_corner(
                     for cap in error_caps(points, mark["style"]["cap_width_pt"], width)
                 )
 
+    boxes = "boxplot" in footprints and any(
+        m["type"] == "boxplot" for e in guide["entries"] for m in e["marks"]
+    )
+    pad = 1.1 if boxes else 0
+
     def overlap(location: str) -> int:
         (candidate,) = resolve_guides(
             layout, [{**guide, "location": location}], native_key_corner_budget=True
         )
         x, y, w, h = candidate["rect_mm"]
         box = [
-            (x - px) / width,
-            1 - (y + h - py) / height,
-            (x + w - px) / width,
-            1 - (y - py) / height,
+            (x - px - pad) / width,
+            1 - (y + h - py + pad) / height,
+            (x + w - px + pad) / width,
+            1 - (y - py - pad) / height,
         ]
         return sum(geometry_intersects_box(item, box) for item in occupied)
 
-    return min(("top-right", "bottom-right", "top-left", "bottom-left"), key=overlap)
+    corners = ("top-right", "bottom-right", "top-left", "bottom-left")
+    if boxes:
+        corners = ("top-right", "top-left", "bottom-right", "bottom-left")
+    return min(corners, key=overlap)
 
 
 def _legend_paths(entry: dict[str, Any], geometry: list[Geometry]) -> list[tuple[Point, ...]]:

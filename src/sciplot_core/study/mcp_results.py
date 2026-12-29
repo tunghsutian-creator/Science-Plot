@@ -242,6 +242,9 @@ def table_answer(data):
             "diagnostics",
             "mapping",
             "warnings",
+            "domain_window_hint",
+            "advice",
+            "exotherm",
             "grouped_by",
             "row_counts",
         )

@@ -135,7 +135,7 @@ def ornaments(ir, view, panel, graphs, foreground):
         from .coordinate_axes import grid
 
         grid(ir, view, frame, graphs, label)
-    if "waterfall" in view:
+    if "waterfall" in view and view["waterfall"].get("labels") != "inside_baseline":
         right = view["waterfall"].get("labels", "inline") == "right"
         for i, layer in enumerate(view["layers"]):
             if not layer.get("visible", True) or layer["role"] == "guide":

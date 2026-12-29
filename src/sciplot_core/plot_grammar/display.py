@@ -229,3 +229,44 @@ def stack_labels(
                 }
             )
     return result
+
+
+def baseline_labels(view, scales, panel, geometry):
+    from sciplot_core.plot_layout.baseline import anchors, FONT_PT, PT_MM
+    from .mark_geometry import fraction
+    from itertools import pairwise
+
+    _, _, w, h = panel["plot_mm"]
+    layers = [
+        layer for layer in view["layers"] if layer["role"] != "guide" and layer.get("visible", True)
+    ]
+    traces = []
+    for layer in layers:
+        sx, sy = (scales[layer[d + "_scale"]] for d in ("x", "y"))
+        style = layer["marks"][0]["style"]
+        segments = []
+        for path in geometry[layer["id"]]:
+            points = ((w * fraction(x, sx), h * (1 - fraction(y, sy))) for x, y in path.points)
+            segments.extend(pairwise(points))
+        traces.append((layer["label"], style["line_width_pt"] * PT_MM / 2, segments))
+    positions = anchors(traces, w, h)
+    if positions is None:
+        return None
+    return [
+        dict(
+            id=layer["id"] + ":stack-label",
+            text=layer["label"],
+            visible=True,
+            space="view",
+            view_id=view["id"],
+            x=x / w,
+            y=y / h,
+            style=dict(
+                font_size_pt=FONT_PT,
+                color=layer["marks"][0]["style"]["line_color"],
+                align_h="center",
+                align_v="bottom",
+            ),
+        )
+        for layer, (x, y) in zip(layers, positions, strict=True)
+    ]

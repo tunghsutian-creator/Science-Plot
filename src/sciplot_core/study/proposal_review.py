@@ -6,6 +6,7 @@ from sciplot_core.current import (
     measurement,
     project,
     publication,
+    thermal,
     unit_review,
 )
 from sciplot_core.current.planning import Review
@@ -166,8 +167,12 @@ class Report(Review):
         }
         for name in blocked - {None}:
             panels[name] = dict(status="blocked")
+        soft = {
+            name: rows for name, fig in self.ready.items() if (rows := list(thermal.warnings(fig)))
+        }
         return dict(
             status="blocked" if self.issues else "ready",
+            **({"soft_warnings": soft} if soft else {}),
             issues=self.issues,
             panels=panels,
             measured=self.measured,

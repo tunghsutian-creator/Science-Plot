@@ -291,6 +291,9 @@ TOOLS = [
                 y=COLUMN,
                 z=COLUMN,
                 group_by=COLUMN,
+                y_label=STRING,
+                exotherm=dict(enum=["up", "down"]),
+                endotherm=dict(enum=["up", "down"]),
                 unit_row=dict(type=["integer", "null"], minimum=1),
                 sample_row=dict(type=["integer", "null"], minimum=1),
             ),
@@ -483,10 +486,16 @@ def rules(args):
         owners = {rule: name for name, ids in groups.items() for rule in ids}
         owners["multi_view"] = "general"
         requested = data["rule_aliases"].get(args.get("rule_id"), args.get("rule_id"))
-        for name, contract in {**data["rules"], "multi_view": data["multi_view"]}.items():
+        for name, rule in {**data["rules"], "multi_view": data["multi_view"]}.items():
+            contract = rule
             domain = owners[name]
             if args.get("domain", domain) != domain or requested not in (None, name):
                 continue
+            if name in {"dsc_curve", "dsc_offset_curve"}:
+                contract = dict(
+                    contract,
+                    description="Check domain_window_hint. Declare exotherm up or down (Exo 放热方向) from instrument evidence.",
+                )
             category = contract.get("marks", "line")
             summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
             key = " ".join(

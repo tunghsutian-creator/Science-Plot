@@ -602,7 +602,44 @@ def _final_guides(spec, views, layout, flat_axes, guides, composite, resolver):
     return guides
 
 
-def _stack_annotations(spec, views, scales, layout, display, scopes, resolver, datasets, guides):
+def _direct_labels(spec, views, scales, layout, geometry, scopes, resolver, guides):
+    from .display import baseline_labels
+    from .authoring import view_legend
+
+    labels = []
+    handled = set()
+    for view in views:
+        if not (
+            view.get("waterfall", {}).get("labels") == "inside_baseline"
+            or "display_stack" in view
+            and unified(resolver.binding)
+        ):
+            continue
+        owner = view["id"]
+        handled.add(owner)
+        if any(g["visible"] and g.get("view_id", owner) == owner for g in guides):
+            continue
+        panel = next(p for p in layout["panels"] if p["view_id"] == owner)
+        positions = baseline_labels(view, scales, panel, geometry)
+        if positions is not None:
+            labels.extend(positions)
+            continue
+        # Derive a visible fallback in the resolved plan only, like the labels it replaces.
+        key = next((g for g in guides if g.get("view_id") == owner), None)
+        if key is None:
+            raw = view_legend(view_id=owner)
+            raw["id"] += "-" + owner.removeprefix("view:")
+            (key,) = _guides(dict(spec, guides=[raw]), views, scopes, resolver)
+            guides.append(key)
+        key.update(visible=True, native_layout="compact")
+    if labels:
+        spec = dict(spec, annotations=[*spec["annotations"], *labels])
+    return spec, handled
+
+
+def _stack_annotations(
+    spec, views, scales, layout, display, scopes, resolver, datasets, guides, handled
+):
     if resolver.binding is None:
         # Historical unbound stacks may use z-order rather than source order.
         # Preserve their rendered stack without replaying unaffected curves.
@@ -616,10 +653,11 @@ def _stack_annotations(spec, views, scales, layout, display, scopes, resolver, d
         if reordered:
             display = {**display, **resolve_display_curves(reordered, datasets)}
     annotation_spec = spec
-    if any("display_stack" in view for view in views):
+    legacy = [v for v in views if "display_stack" in v and v["id"] not in handled]
+    if legacy:
         label_style = resolver.resolve("display-stack:label-size", "annotation", scopes, {})
         labels = stack_labels(
-            views,
+            legacy,
             scales,
             layout,
             display,
@@ -770,11 +808,12 @@ def _compile_projected(
         scalar_grids,
         layout,
     ) = _project_layout(spec, datasets)
+    spec, handled = _direct_labels(spec, views, scales, layout, geometry, scopes, resolver, guides)
     if resolver.binding is not None:
         resolve_house_legends(spec, guides, datasets, layout, resolver, geometry, views)
     guides = _final_guides(spec, views, layout, flat_axes, guides, composite, resolver)
     display, annotations = _stack_annotations(
-        spec, views, scales, layout, display, scopes, resolver, datasets, guides
+        spec, views, scales, layout, display, scopes, resolver, datasets, guides, handled
     )
     qa = structural_publication_qa(layout, annotations=annotations)
     qa["soft"].extend(data_warnings)

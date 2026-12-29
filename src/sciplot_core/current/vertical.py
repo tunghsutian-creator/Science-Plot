@@ -94,10 +94,14 @@ def project(view, scales, settings):
     for d, axis, scale in zip("xy", view["axes"], scales, strict=True):
         scale.update(id="scale:" + d, dimension=d, direction=directions.get(d, scale["direction"]))
         axis.update(id="axis:" + d, side="bottom" if d == "x" else "left", scale_id=scale["id"])
-        if d == "x" and "Endo " in axis["label"]:
+        if d == "x" and ("Endo " in axis["label"] or "Exo " in axis["label"]):
             up, down = ("←", "→") if scale["direction"] == "descending" else ("→", "←")
             axis["label"] = (
-                axis["label"].replace("Endo ↑", "Endo " + up).replace("Endo ↓", "Endo " + down)
+                axis["label"]
+                .replace("Endo ↑", "Endo " + up)
+                .replace("Endo ↓", "Endo " + down)
+                .replace("Exo up", "Exo " + up)
+                .replace("Exo down", "Exo " + down)
             )
     for layer in view["layers"]:
         for field in ("mappings", "mapping_semantics"):

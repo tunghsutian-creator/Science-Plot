@@ -715,6 +715,14 @@ def bind_views(req, doc, cache):
                 )
                 if k in item
             }
+            if "waterfall" in extensions and unified(contract):
+                if not isinstance(extensions["waterfall"], dict):
+                    raise ValueError(
+                        "Use a waterfall object with optional labels and offset_fraction."
+                    )
+                extensions["waterfall"].setdefault("labels", "inside_baseline")
+                if "layers" not in item and "zoom" not in item:
+                    item.setdefault("stack", False)
             if "zoom" in item:
                 only_keys(item, {"id", "zoom", "placement", "axis_layout", "container", "ticks"})
                 zoom = item["zoom"]
@@ -883,6 +891,15 @@ def bind_views(req, doc, cache):
                     line["style"].update(
                         {k: v for k, v in style.items() if k not in ("interpolation", "area_fill")}
                     )
+            if unified(contract) and (
+                "display_stack" in view
+                or view.get("waterfall", {}).get("labels") == "inside_baseline"
+            ):
+                # Leave enough physical headroom for one baseline label above the top trace.
+                scale = next(s for s in local if s["dimension"] == "y")
+                scale["domain_rule"].setdefault(
+                    "padding", [0.05, 0.14] if scale["direction"] == "ascending" else [0.14, 0.05]
+                )
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
             for axis in view["axes"]:
                 dim = axis["id"].split(":")[-1]

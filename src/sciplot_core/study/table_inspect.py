@@ -262,7 +262,21 @@ def inspect_table(study, request):
 def _inspect(study, request):
     prepare.only_keys(
         request,
-        {"op", "source", "sheet", "rule_id", "unit_row", "sample_row", "x", "y", "z", "group_by"},
+        {
+            "op",
+            "source",
+            "sheet",
+            "rule_id",
+            "unit_row",
+            "sample_row",
+            "x",
+            "y",
+            "z",
+            "group_by",
+            "endotherm",
+            "exotherm",
+            "y_label",
+        },
     )
     source = request.get("source")
     if not isinstance(source, str) or Path(source).is_absolute():
@@ -364,6 +378,9 @@ def _inspect(study, request):
         and (rule is None or rule.get("marks", "line") in {"line", "point", "point_line"})
         and not any(a.get("quantity") == "category" for a in result.get("axes", {}).values())
     ):
+        from sciplot_core.current import thermal
+
+        thermal.inspect(result, request, table, groups, **pair)
         if warnings := list(_warnings(table, groups, **pair)):
             result["warnings"] = warnings
     return result

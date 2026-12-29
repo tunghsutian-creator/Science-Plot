@@ -124,6 +124,9 @@ def test_default_box_points(tmp_path, grouped, points, renderer):
         req["views"][0]["projection"]["points"] = points
     fig = build(req)
     ir = figure.compile_plot(fig)
+    if grouped:
+        # Water's upper whisker is at the right of the taller second group.
+        assert ir["guides"][0]["location"] == "top-left"
     boxes = [l0 for l0 in ir["views"][0]["layers"] if l0.get("visible", True)]
     assert len(boxes) == (4 if grouped else 2)
     for layer in boxes:
@@ -136,6 +139,17 @@ def test_default_box_points(tmp_path, grouped, points, renderer):
     result = renderer.paint(ir, tmp_path, False)
     with pymupdf.open(result["pdf"]) as pdf:
         paths = pdf[0].get_drawings()
+        if grouped:
+            (water,) = pdf[0].search_for("Water")
+            caps = [
+                p["rect"]
+                for p in paths
+                if p.get("width") == pytest.approx(0.75)
+                and p["rect"].width > 3
+                and not p["rect"].height
+            ]
+            highest = min(caps, key=lambda cap: cap.y0)
+            assert (highest.x0 - water.x1) * MM > 1.1
         for layer in boxes:
             color = next(
                 m["style"]["border_color"] for m in layer["marks"] if m["type"] == "boxplot"

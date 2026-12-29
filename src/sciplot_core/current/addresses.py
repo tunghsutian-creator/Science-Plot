@@ -77,3 +77,12 @@ def catalog(ast):
     for guide in ast["guides"].values():
         result[guide["id"]] = guide
     return result
+
+
+def local_legend(ast, view_id):
+    """Find a local key by owner, even if created through the long-form syntax."""
+    owner = "view:" + view_id
+    for guide in ast["guides"].values():
+        if guide["type"] == "legend" and guide.get("view_id") == owner:
+            return guide
+    return None

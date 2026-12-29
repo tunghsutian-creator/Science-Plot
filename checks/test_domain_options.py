@@ -181,7 +181,7 @@ def test_normalized_spectra(tmp_path, rule, x):
         (RELAX, "Time (s)", "Normalized stress (Pa)", {}),
         (RELAX, "Time (s)", "G(t) (1)", {}),
         (RELAX, "Time (s)", "G(t)/G₀ (1)", {"y_label": "σ/σ₀"}),
-        (RELAX, "Time (s)", "Stress (Pa)", {"y_scale": "log", "values": "1,2\n2,0\n"}),
+        (RELAX, "Time (s)", "Stress (Pa)", {"y_scale": "log", "values": "1,-2\n2,0\n"}),
         ("rheology_creep", "Time (s)", "J(t) (Pa)", {}),
         ("dsc_curve", "Temperature (K)", "Heat flow (W/g)", {"x_unit": "°C"}),
         ("tensile_curve", "Displacement (mm)", "Force (MPa)", {}),
@@ -195,6 +195,18 @@ def test_normalized_spectra(tmp_path, rule, x):
 def test_dimensions_and_log_safety(tmp_path, rule, x, y, options):
     with pytest.raises(ValueError, match="unit|Axis|positive|impedance"):
         build(tmp_path, rule, x, y, **options)
+
+
+def test_log_single_positive_pair_and_zero_remain_observations(tmp_path):
+    from sciplot_core.current import figure
+    from sciplot_core.plot_grammar.mark_geometry import coordinates
+
+    fig = build(tmp_path, RELAX, "Time (s)", "Stress (Pa)", y_scale="log", values="1,2\n2,0\n")
+    ir = figure.compile_plot(fig)
+    (layer,) = ir["views"][0]["layers"]
+    assert [m["type"] for m in layer["marks"]] == ["point"]
+    assert coordinates(ir, layer)["y"] == [2, None]
+    assert fig["datasets"]["source:0"]["columns"]["y"]["values"] == [2, 0]
 
 
 def test_nyquist_explicit_zoom_and_raw_points(tmp_path):

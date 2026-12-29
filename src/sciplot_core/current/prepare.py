@@ -78,6 +78,7 @@ FIGURE = COLUMNS | {
     "marks",
     "script",
     "endotherm",
+    "exotherm",
     "stack",
     "stack_bars",
     "boxes",
@@ -142,6 +143,16 @@ def validate_strokes(value):
                     "Stroke weights and marker diameters are unified across the paper by the style "
                     "contract; omit per-panel overrides unless applying an explicit user revision via adjust."
                 )
+            # For filled regions zero means no outline, not a custom pen weight.
+            if (
+                key == "style"
+                and value.get("type") in ("polygon", "band")
+                and isinstance(item, dict)
+                and item.get("border_width_pt") == 0
+                and item.get("border_width_pt") is not False
+            ):
+                validate_strokes({k: v for k, v in item.items() if k != "border_width_pt"})
+                continue
             if key not in {"parameters", "derived", "samples", "mappings", "columns"}:
                 validate_strokes(item)
 

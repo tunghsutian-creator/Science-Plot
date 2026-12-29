@@ -343,7 +343,9 @@ def check_appearance(case, doc, fig, ir, page, svg):
         )
         if style["border_width_pt"]:
             assert path.get("stroke") == colors[index]
-            assert float(path.get("stroke-width")) == contract_value("line.width_pt", contract)
+            assert float(path.get("stroke-width")) == contract_value(
+                "guide.line_width_pt", contract
+            )
         else:
             assert case == "G2-flows" and path.get("stroke") == "none"
     if areas:

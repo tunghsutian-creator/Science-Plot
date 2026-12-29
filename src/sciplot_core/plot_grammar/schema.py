@@ -886,7 +886,12 @@ def primitives():
             ]
         },
         waterfall=closed(
-            dict(labels={"enum": ["right", "inline"]}, offset_fraction=POSITIVE, reverse=BOOL), []
+            dict(
+                labels={"enum": ["right", "inline", "inside_baseline"]},
+                offset_fraction=POSITIVE,
+                reverse=BOOL,
+            ),
+            [],
         ),
         vector_key=closed(
             dict(

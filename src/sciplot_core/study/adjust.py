@@ -148,6 +148,45 @@ def axis_change(ast, axis, key, value):
         raise ValueError(f"Unsupported axis property {key}.")
 
 
+def _legend(ast, view, visible):
+    from sciplot_core.plot_grammar.authoring import view_legend
+    from sciplot_core.rendering_contract.native_key_budget import configure_key
+
+    if type(visible) is not bool:
+        raise ValueError("Use a boolean legend.")
+    name = view["id"]
+    guide = addresses.local_legend(ast, name)
+    if guide is None:
+        if not visible:
+            return None
+        if any(g.get("scope") == "figure" and g["visible"] for g in ast["guides"].values()):
+            raise ValueError("Adjust the existing shared legend first.")
+        entries = [
+            layer
+            for layer in view["layers"]
+            if layer["role"] == "measurement"
+            and layer.get("visible", True)
+            and layer["label"].strip()
+        ]
+        if not entries:
+            raise ValueError("A view legend needs a visible named measurement.")
+        key = (
+            "legend"
+            if (name == "main" or len(ast["views"]) == 1) and "legend" not in ast["guides"]
+            else "legend-" + name
+        )
+        guide = view_legend(view_id="view:" + name)
+        guide["id"] = "guide:" + key
+        if not any(layer["legend"]["visible"] for layer in entries):
+            guide["layer_ids"] = [layer["id"] for layer in entries]
+            guide["labels"] = {layer["id"]: layer["label"] for layer in entries}
+        ast["guides"][key] = guide
+        ast["guide_order"].append(key)
+        configure_key(guide, view["layers"], None, len(ast["views"]) == 1)
+    guide["visible"] = visible
+    return guide
+
+
 def assign(ast, target, obj, fields, binding=None):
     if not isinstance(fields, dict) or not fields:
         raise ValueError("Supply nonempty properties in set.")
@@ -245,6 +284,8 @@ def assign(ast, target, obj, fields, binding=None):
                 ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
                     field
                 ] = "panel"
+        elif target.startswith("view:") and key == "legend":
+            _legend(ast, obj, value)
         elif target.startswith("view:") and first in {
             "axes",
             "axis_layout",
@@ -291,6 +332,9 @@ def assign(ast, target, obj, fields, binding=None):
                 ast.setdefault("preference_origin", {}).setdefault(view_id, {})[
                     "legend.location"
                 ] = "panel"
+                if isinstance(value, str) and value.startswith(("inside-top-", "inside-bottom-")):
+                    obj[key] = value.removeprefix("inside-")
+                    continue
             if key == "order" and "members" in obj and set(value) == obj["members"].keys():
                 labels = {
                     layer["sample_id"]: layer["id"]
@@ -613,6 +657,22 @@ def apply(study, doc, base, edits, cache):
         elif action in ("set", "update_decoration"):
             if target.startswith(("binding:", "dataset:")):
                 raise ValueError(FROZEN)
+            if (
+                target == "guide:legend"
+                and target not in objects
+                and isinstance(op.get("set"), dict)
+                and ({"visible", "location"} & op["set"].keys())
+            ):
+                view = objects.get("view:main") or (
+                    ast["views"][0] if len(ast["views"]) == 1 else None
+                )
+                if view is None:
+                    raise ValueError("Specify view:<id>.legend for the desired view.")
+                guide = _legend(ast, view, op["set"].get("visible", True))
+                if guide is None:
+                    continue
+                target = guide["id"]
+                objects[target] = guide
             matches = [
                 k
                 for k in objects

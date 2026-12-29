@@ -261,8 +261,12 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
             view["links"] = paper_context["links"]
         if "series" not in req:
             view["implicit_series"] = True
+        from sciplot_core.rendering_contract.registry import unified
+
+        direct = "waterfall" in req and unified(contract)
         view.setdefault(
-            "legend", len(bindings) > 1 and not req.get("stack", rule.get("stack", False))
+            "legend",
+            len(bindings) > 1 and not direct and not req.get("stack", rule.get("stack", False)),
         )
         req = {
             k: v for k, v in req.items() if k in {"name", "panel_size", "min_width_mm", "script"}

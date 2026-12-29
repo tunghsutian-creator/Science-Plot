@@ -140,11 +140,12 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None):
                 return hit
     identity = project.digest(fig)
     ir = figure.compile_plot(fig)
-    from sciplot_core.current import color_review, media, print_review
+    from sciplot_core.current import color_review, media, print_review, thermal
 
     advice = color_review.review(fig, doc)["soft_warnings"] + print_review.dpi_warnings(
         media.manifest(ir)
     )
+    advice.extend(thermal.warnings(fig))
     with TemporaryDirectory(dir=study.meta) as tmp:
         root = Path(tmp)
         target = root / "figures"
