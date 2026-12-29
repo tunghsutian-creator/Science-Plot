@@ -119,7 +119,7 @@ Layered SVG keeps scientific labels in editable text runs. Plate panels are tran
 
 ## Review the evidence on the page
 
-- **Inspect the proof.** Request `return_preview=true` on a proposal or use `sciplot_proposal_preview` before acceptance. Check the returned scale. If peaks obscure a weak signal, retain the full trace and add a zoom. Use distinct markers or line patterns when color or grayscale checks flag a pair.
+- **Inspect the proof.** Request `return_preview=true` on a proposal or use `sciplot_proposal_preview` before acceptance. Check the returned scale. If peaks obscure a weak signal, retain the full trace and add a zoom. Start with a built-in palette. Color vision and grayscale checks give separate suggestions. Neither changes the marks on a curve.
 - **Compare with published data.** Mark external points with `series_role="literature"`. Keep the reference column, supply any envelope as an externally computed polygon and use `point_labels` for leaders. An `iso_line` can show a constant ratio on log scales.
 - **Align experiments.** Use `orientation="vertical"` to place a voltage profile alongside a map with a shared time axis. For compositions, `stack_bars` can link categories with ribbons. With `composition_100` enabled, each total must be 99.85–100.15%. SciPlot leaves the measured values unchanged.
 

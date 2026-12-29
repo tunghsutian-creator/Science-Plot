@@ -153,30 +153,100 @@ def test_comparable_upper_limits(tmp_path, ids, upper, expected):
         )
 
 
-@pytest.mark.parametrize("kind", ["intersection", "grayscale", "dense", "default_points"])
-def test_automatic_sparse_dual_encoding(tmp_path, kind):
-    rule = "ordinary_xy" if kind == "default_points" else "tensile_curve"
-    n = 211 if kind == "dense" else 23
-    req = curves(tmp_path, "Paths", ["K", "M", "Z"], cross=kind != "grayscale", n=n, rule=rule)
-    if kind in {"intersection", "dense"}:
-        req = explicit(req, "M", "#777777")
-        req["samples"].update(K=dict(color="#111111"), Z=dict(color="#BBBBBB"))
+CONTINUOUS = {
+    "tensile_curve": ("Strain (%)", "Tensile stress (MPa)"),
+    "flexural_curve": ("Strain (%)", "Flexural stress (MPa)"),
+    "compression_curve": ("Strain (%)", "Compressive stress (MPa)"),
+    "dsc_curve": ("Temperature (°C)", "Heat flow (W/g)"),
+    "xrd_pattern": ("Diffraction angle (°)", "Intensity (a.u.)"),
+    "ftir_spectrum": ("Wavenumber (cm⁻¹)", "Transmittance (%)"),
+    "gpc_sec_chromatogram": ("Time (s)", "Intensity (a.u.)"),
+    "rheology_stress_relaxation": ("Time (s)", "Relaxation modulus (Pa)"),
+}
+SCANS = {
+    "rheology_frequency_sweep": ("Angular frequency (rad/s)", "G′ (Pa)"),
+    "rheology_temperature_sweep": ("Temperature (°C)", "G′ (Pa)"),
+    "dma_frequency_sweep": ("Angular frequency (rad/s)", "E′ (MPa)"),
+    "dma_temperature_sweep": ("Temperature (°C)", "E′ (MPa)"),
+}
+
+
+def crossing(root, rule, count, n=211, **options):
+    sample_ids = [f"M{i}" for i in range(count)]
+    x, y = (CONTINUOUS | SCANS)[rule]
+    p = root / "crossing.csv"
+    p.write_text(
+        ",".join([x] + [y] * count)
+        + "\n"
+        + "".join(
+            str(i + 1)
+            + ","
+            + ",".join(str(15 + (k - count / 2) * (2 * i / (n - 1) - 1)) for k in range(count))
+            + "\n"
+            for i in range(n)
+        )
+    )
+    return dict(
+        name="Paths",
+        rule_id=rule,
+        legend=False,
+        series=[
+            dict(source=str(p), x=0, y=i, sample_id=s, label=s) for i, s in enumerate(sample_ids, 1)
+        ],
+        **options,
+    )
+
+
+@pytest.mark.parametrize("rule", CONTINUOUS)
+@pytest.mark.parametrize("count", range(3, 9))
+def test_crossing_traces_keep_domain_lines(tmp_path, rule, count):
+    req = crossing(tmp_path, rule, count)
     fig = build(req)
     ir = figure.compile_plot(fig)
+    layers = ir["views"][0]["layers"]
+    assert len(layers) == count
+    for layer in layers:
+        [line] = layer["marks"]
+        assert line["type"] == "line" and line["style"]["line_style"] == "solid"
+        assert len(ir["datasets"][layer["dataset_id"]]["columns"]["x"]["values"]) == 211
+
+
+@pytest.mark.parametrize("rule", SCANS)
+@pytest.mark.parametrize("n", [23, 211])
+def test_scans_keep_sparse_physical_points(tmp_path, rule, n):
+    ir = figure.compile_plot(build(crossing(tmp_path, rule, 3, n=n)))
     view = ir["views"][0]
-    assert not any(
-        w["code"] == "cvd_indistinguishable_series"
-        for w in color_review.review(fig, {})["soft_warnings"]
-    )
     selected = marker_occurrence(ir, view, footprint=lambda m: 3.8 * 25.4 / 144)
     for layer, shape in zip(view["layers"], ["circle", "square", "diamond"], strict=True):
         line, point = layer["marks"]
         style = point["style"]
+        assert style["marker_density"] == "physical"
         assert style["marker"] == shape and line["style"]["line_color"] == style["marker_color"]
         assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(3.8)
         indices = selected.indices(point["id"])
         assert indices[0] == 0 and indices[-1] == n - 1 and 3 <= len(indices) <= 13
         assert len(ir["datasets"][layer["dataset_id"]]["columns"]["x"]["values"]) == n
+
+
+def test_author_choice_wins_over_domain_and_ink(tmp_path):
+    line = build(crossing(tmp_path, "dma_temperature_sweep", 3, marks="line"))
+    for layer in line["spec"]["views"][0]["layers"]:
+        assert [m["type"] for m in layer["marks"]] == ["line"]
+    explicit = build(crossing(tmp_path, "tensile_curve", 3, marks="point_line", marker_every=4))
+    for layer in explicit["spec"]["views"][0]["layers"]:
+        line, point = layer["marks"]
+        assert point["style"]["marker_thin_factor"] == 4
+        assert point["style"].get("marker_density") != "physical"
+
+
+def test_advice_does_not_change_nonintersecting_lines(tmp_path):
+    fig = build(curves(tmp_path, "Paths", ["K", "M", "Z"], cross=False))
+    review = color_review.review(fig, {})["soft_warnings"]
+    assert any(w["code"] == "grayscale_indistinguishable_series" for w in review)
+    assert all(
+        [m["type"] for m in layer["marks"]] == ["line"]
+        for layer in fig["spec"]["views"][0]["layers"]
+    )
 
 
 @pytest.mark.parametrize("case", ["explicit", "line_only", "two", "legacy", "separated"])
@@ -269,7 +339,7 @@ def test_do_not_promote_display_name_or_legacy(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("gap", [False, True])
-def test_uneven_grid_log_crossing_and_excluded_gap(tmp_path, gap):
+def test_uneven_grid_log_crossing_respects_explicit_line(tmp_path, gap):
     ids = ["A", "B", "C"]
     req = curves(
         tmp_path,
@@ -277,6 +347,7 @@ def test_uneven_grid_log_crossing_and_excluded_gap(tmp_path, gap):
         ids,
         rule="ordinary_xy",
         x_scale="log",
+        marks="line",
         samples={
             k: dict(color=c) for k, c in zip(ids, ["#111111", "#777777", "#bbbbbb"], strict=True)
         },
@@ -295,7 +366,7 @@ def test_uneven_grid_log_crossing_and_excluded_gap(tmp_path, gap):
         row.update(source=str(path), y=1)
     view = build(req)["spec"]["views"][0]
     for layer in view["layers"]:
-        assert any(m.get("sparse") for m in layer["marks"]) is not gap
+        assert [m["type"] for m in layer["marks"]] == ["line"]
 
 
 @pytest.mark.parametrize("linked_first", [False, True])
@@ -363,11 +434,14 @@ def test_explicit_marker_stays_local_and_precedes_default(tmp_path):
     ] == ["triangle", "circle"]
 
 
-def test_published_curves_keep_each_vertex_and_outline(tmp_path):
+@pytest.mark.parametrize("rule", ["tensile_curve", "dma_temperature_sweep"])
+def test_published_curves_keep_each_vertex_and_outline(tmp_path, rule):
     import pymupdf
     from test_paper_ink import render
 
-    fig = build(curves(tmp_path, "Drawn", ["K", "M", "Z"], n=211))
+    req = crossing(tmp_path, rule, 3)
+    req["legend"] = True
+    fig = build(req)
     svg = render(fig, tmp_path)
     with pymupdf.open(tmp_path / "figure.pdf") as doc:
         drawings = doc[0].get_drawings()
@@ -376,7 +450,12 @@ def test_published_curves_keep_each_vertex_and_outline(tmp_path):
         line = group.find("{*}polyline")
         assert len(line.get("points").split()) == 211
         glyphs = group.findall("{*}path")
-        assert 4 <= len(glyphs) <= 12 and all(g.get("fill") == line.get("stroke") for g in glyphs)
+        if rule == "tensile_curve":
+            assert not glyphs
+        else:
+            assert 4 <= len(glyphs) <= 12 and all(
+                g.get("fill") == line.get("stroke") for g in glyphs
+            )
         rgb = tuple(bytes.fromhex(line.get("stroke")[1:]))
         strokes = [
             d
@@ -385,5 +464,5 @@ def test_published_curves_keep_each_vertex_and_outline(tmp_path):
             and d["type"] in ("s", "fs")
             and tuple(round(v * 255) for v in d["color"]) == rgb
         ]
-        assert len(strokes) == len(glyphs) + 1  # one legend key
+        assert len(strokes) == (len(glyphs) + 1 if glyphs else 0)  # includes legend markers
         assert all(d["rect"].width + d["width"] == pytest.approx(3.8, abs=0.02) for d in strokes)

@@ -113,7 +113,7 @@
 
 ## 在图面上核对证据
 
-- **检查校样。** 提案传 `return_preview=true`，或在审定前调用 `sciplot_proposal_preview`。核对返回比例。强峰压扁弱信号时，保留全谱并添加局部放大图。遇到色觉或灰度提示，用点形或线型区分曲线。
+- **检查校样。** 提案传 `return_preview=true`，或在审定前调用 `sciplot_proposal_preview`。核对返回比例。强峰压扁弱信号时，保留全谱并添加局部放大图。优先使用内置色板。色觉与灰度提示分列，供作者审图，均不会改变曲线图元。
 - **比较文献。** 用 `series_role="literature"` 标记文献点并保留出处列。包络多边形由外部脚本提供，用 `point_labels` 安排引线，用 `iso_line` 在双对数轴上标注等比线。
 - **对齐实验。** 用 `orientation="vertical"` 让电压曲线与热图共用时间纵轴。组分演变可用 `stack_bars` 配连接带。开启 `composition_100` 后逐柱核对总和是否在 99.85–100.15% 内，保持各组分实测值。
 

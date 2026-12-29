@@ -273,6 +273,8 @@ def test_all_rule_exports(tmp_path, renderer, case):
             assert all(close(d, 3.8) or close(d, 2.4) for d in markers), (ext, markers)
             if "point" in case["marks"]:
                 assert markers, ext
+            elif case["marks"] == ["line"]:
+                assert not markers, (ext, markers)
             counts[ext] = len(markers)
     assert counts["pdf"] == counts["svg"]
 

@@ -132,3 +132,26 @@ def test_post_cutoff_and_loading_are_not_plateaus(tmp_path):
         raw_checks.check_tail(tmp_path, "R0", tail)
     assert not raw_checks.paired(points, [(t + 0.15, v) for t, v in points])
     assert not raw_checks.paired(points, points + [(t, 0) for t, g in tail])
+
+
+@pytest.mark.parametrize(
+    "key,kinds,expected_points",
+    [
+        ("tensile", {"line"}, 0),
+        ("normalized_modulus", {"line"}, 0),
+        ("heat_flow", {"line"}, 0),
+        ("toughness", {"bar", "errorbar"}, 0),
+        ("diameter", {"boxplot", "point"}, 5),
+    ],
+)
+def test_blind_grader_checks_marks_and_actual_vectors(key, kinds, expected_points):
+    stats = {"group": {"n": 5}} if "line" not in kinds else {}
+    points = {"#222222": expected_points} if expected_points else {}
+    raw_checks.default_marks(key, kinds, stats, points)
+    with pytest.raises(AssertionError):
+        raw_checks.default_marks(key, kinds ^ {"point"}, stats, points)
+    with pytest.raises(AssertionError):
+        raw_checks.default_marks(key, kinds, stats, {} if points else {"#222222": 5})
+    if "bar" in kinds:
+        with pytest.raises(AssertionError):
+            raw_checks.default_marks(key, {"bar"}, stats, {})

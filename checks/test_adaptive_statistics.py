@@ -4,7 +4,7 @@ import json
 
 import pymupdf
 import pytest
-from benchmarks.sciplot_bench.vector_ink import geometry
+from benchmarks.sciplot_bench.vector_ink import bounds, geometry, outer, rgb
 from sciplot_core.current import color_review, figure, project, publication, service
 from sciplot_core.current.statistical_binding import join
 from sciplot_core.plot_backends.managed import Renderer
@@ -362,3 +362,154 @@ def test_cluster_points_opt_out(tmp_path):
             assert ("point" in types) == (choice is None)
             if choice is None:
                 assert types["point"]["marker_color"] == types["boxplot"]["border_color"]
+
+
+@pytest.mark.parametrize("overlay", [None, True, False])
+def test_bar_projection_and_source_workbook(tmp_path, renderer, overlay):
+    from openpyxl import load_workbook
+    from sciplot_core.study import source_data
+
+    req = independent(tmp_path)
+    view = req["views"][0]
+    if overlay is None:
+        del view["projection"]
+    else:
+        view["projection"] = dict(bar=True, errorbar=True, points=overlay)
+    fig = build(req)
+    ir = figure.compile_plot(fig)
+    visible = [
+        m["type"]
+        for layer in ir["views"][0]["layers"]
+        if layer.get("visible", True)
+        for m in layer["marks"]
+    ]
+    assert visible == (["bar", "errorbar", "point"] if overlay else ["bar", "errorbar"]) * 2
+    publication.render(fig, tmp_path, False, renderer, svg=True)
+    for ext in ("pdf", "svg"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            assert len(specimens(geometry(doc[0]))) == (6 if overlay else 0)
+    path = tmp_path / "Source Data.xlsx"
+    source_data.write(path, source_data.sheets({"Stats": fig}, {"Stats": "Stats"}))
+    book = load_workbook(path, read_only=True)
+    try:
+        assert list(book["Stats"].values)[1:] == [("A", "B"), (3, 5), (4, 7), (5, 9)]
+    finally:
+        book.close()
+
+
+def dense_boxes(root, *, count=200):
+    from statistics import mean, stdev
+
+    req = independent(root, {"box": True})
+    stats = req["bindings"]["stats"]
+    samples = ["A", "B", "C", "D"]
+    stats["order"] = samples
+    # A group includes repeated heights and two extreme values, in acquisition order.
+    values = [1.0, 9.0] + [4.0 + (13 * i % 21) / 10 for i in range(count - 2)]
+    (root / "raw.csv").write_text(
+        "Sample,ID,Value (MPa)\n"
+        + "".join(f"{s},{s}{i},{v}\n" for s in samples for i, v in enumerate(values))
+    )
+    (root / "wide.csv").write_text(
+        "Sample,Mean (MPa),SD (MPa),n\n"
+        + "".join(f"{s},{mean(values)},{stdev(values)},{count}\n" for s in samples)
+    )
+    stats["boxes"] = {
+        s: dict(mean=mean(values), whisker_low=1, q1=4.5, median=5, q3=5.5, whisker_high=9)
+        for s in samples
+    }
+    return req, values
+
+
+def test_dense_box_points_remain_in_slot_and_keep_every_measurement(tmp_path, renderer):
+    from sciplot_core.current import public_data
+
+    req, values = dense_boxes(tmp_path)
+    req["samples"] = {
+        s: dict(marker=m)
+        for s, m in zip("ABCD", ["circle", "square", "diamond", "triangle"], strict=True)
+    }
+    fig = build(req)
+    ir = figure.compile_plot(fig)
+    visible = [layer for layer in ir["views"][0]["layers"] if layer.get("visible", True)]
+    assert len(visible) == 4
+    for i, layer in enumerate(visible, 1):
+        box, point = layer["marks"]
+        style = point["style"]
+        assert 0 < style["marker_opacity"] <= 0.45
+        assert style["marker_color"] == box["style"]["border_color"]
+        assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(2.4)
+        data = coordinates(ir, layer)
+        assert data == coordinates(ir, layer) and data["y"] == values
+        assert ir["datasets"][layer["dataset_id"]]["columns"]["x"]["values"] == [i] * len(values)
+        assert i - 0.46 < min(data["x"]) < i - 0.25 and i + 0.25 < max(data["x"]) < i + 0.46
+    assert list(public_data.sheet(fig).rows())[2:] == [[v] * 4 for v in values]
+    publication.render(fig, tmp_path, False, renderer, svg=True)
+    for ext in ("pdf", "svg"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            paths = geometry(doc[0])
+            frame = bounds(paths)
+            slot = frame.width / 4
+            for i, layer in enumerate(visible):
+                color = layer["marks"][0]["style"]["border_color"]
+                # Qt expands translucent PDF pens to filled outlines. Count
+                # only the outer path there, not the second, smaller fill.
+                if ext == "pdf":
+                    points = [
+                        p
+                        for p in paths
+                        if rgb(p["fill"]) == color and 0 < p["fill_opacity"] < 1 and outer(p) > 2.35
+                    ]
+                else:
+                    points = [
+                        p
+                        for p in paths
+                        if rgb(p["color"]) == color and p["width"] == pytest.approx(0.5, abs=0.01)
+                    ]
+                assert len(points) == len(values)
+                for p in points:
+                    opacity = p["fill_opacity"] if ext == "pdf" else p["stroke_opacity"]
+                    assert opacity == pytest.approx(0.34, abs=0.005)
+                    half = (p["width"] or 0) / 2
+                    assert frame.x0 + i * slot < p["rect"].x0 - half
+                    assert p["rect"].x1 + half < frame.x0 + (i + 1) * slot
+
+
+def test_explicit_dense_dodge_is_respected(tmp_path):
+    req, _ = dense_boxes(tmp_path, count=96)
+    req["views"][0]["projection"]["point_dodge"] = "none"
+    ir = figure.compile_plot(build(req))
+    for i, layer in enumerate(ir["views"][0]["layers"][1::2], 1):
+        assert coordinates(ir, layer)["x"] == [i] * 96
+
+
+def test_dense_linked_boxes_keep_swatch_and_opacity_on_reopen(tmp_path):
+    from test_paper_study import PROFILES, study, table
+
+    raw = "Sample,Statistic,Flexural modulus (GPa)\n"
+    for sid in PROFILES:
+        raw += "".join(
+            f"{sid},{k},{v}\n"
+            for k, v in [
+                ("whisker_low", 1),
+                ("q1", 1.5),
+                ("median", 2),
+                ("q3", 2.5),
+                ("whisker_high", 3),
+                ("mean", 2),
+            ]
+        )
+        raw += "".join(f"{sid},value,{1 + i / 32}\n" for i in range(65))
+    req = study(
+        tmp_path,
+        dict(beam=table(tmp_path / "linked.csv", raw)),
+        [dict(name="Box", rule_id="flexural_modulus", table="beam")],
+    )
+    service.create(req)
+    doc, _ = project.read(req["project_file"])
+    ir = figure.compile_plot(doc["figures"][0])
+    for layer in ir["views"][0]["layers"]:
+        point, box = layer["marks"]
+        assert layer.get("point_dodge") == "beeswarm"
+        assert point["style"]["marker_color"] == box["style"]["border_color"]
+        assert 0 < point["style"]["marker_opacity"] <= 0.45

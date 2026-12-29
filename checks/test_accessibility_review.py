@@ -34,11 +34,11 @@ def pair(root, a="#ff0000", b="#00a000"):
     return req
 
 
-def collisions(doc, fig):
+def collisions(doc, fig, *, code="cvd_indistinguishable_series"):
     original = deepcopy(fig)
     rows = color_review.review(fig, doc)["soft_warnings"]
     assert fig == original
-    return [row for row in rows if row["code"] == "cvd_indistinguishable_series"]
+    return [row for row in rows if row["code"] == code]
 
 
 @pytest.mark.parametrize(
@@ -51,16 +51,27 @@ def collisions(doc, fig):
     ],
 )
 def test_distinct_modes_and_safe_black_white(tmp_path, a, b, mode):
-    [warning] = collisions(*make(pair(tmp_path, a, b)))
+    doc, fig = make(pair(tmp_path, a, b))
+    color = collisions(doc, fig)
+    gray = collisions(doc, fig, code="grayscale_indistinguishable_series")
+    if mode == "grayscale":
+        assert not color
+        [warning] = gray
+    else:
+        [warning] = color
+        assert mode in warning["vision_modes"] and "grayscale" not in warning["vision_modes"]
+        assert warning["min_delta_e00"] < 9.5
     assert warning["view_id"] == "view:main"
     assert warning["layers"] == ["layer:main:a", "layer:main:b"]
-    assert mode in warning["vision_modes"]
-    assert warning["min_delta_e00"] >= 0 and "marker" in warning["suggestion"]
-    if mode == "grayscale":
-        assert warning["vision_modes"] == [mode]
-    else:
-        assert warning["min_delta_e00"] < 9.5
-    assert not collisions(*make(pair(tmp_path, "#000000", "#ffffff")))
+    assert bool(gray) is (mode != "protanopia")
+    if gray:
+        [hint] = gray
+        assert hint["vision_modes"] == ["grayscale"] and hint["delta_l_star"] < 10
+        assert hint["layers"] == warning["layers"]
+    safe = make(pair(tmp_path, "#000000", "#ffffff"))
+    assert not collisions(*safe) and not collisions(
+        *safe, code="grayscale_indistinguishable_series"
+    )
 
 
 @pytest.mark.parametrize("encoding", ["line", "point", "mixed", "fit", "band", "hidden", "guide"])
@@ -139,8 +150,12 @@ def test_study_advisory_does_not_block_proposal(tmp_path, study_home):
     req = pair(tmp_path / "prepared")
     for binding in req["bindings"].values():
         binding["source"] = "prepared/curve.csv"
-    result = handle(tmp_path, dict(op="propose", kind="create", figures=[req]))
-    assert result["layout_ok"]
-    assert any(
-        "deuteranopia" in w.get("vision_modes", []) for w in result["soft_warnings"]["Fig1a"]
-    )
+    for op in ["preflight", "propose"]:
+        result = handle(tmp_path, dict(op=op, kind="create", figures=[req]))
+        if op == "preflight":
+            assert result["status"] == "ready"
+        else:
+            assert result["layout_ok"]
+        hints = result["soft_warnings"]["Fig1a"]
+        assert any("deuteranopia" in w.get("vision_modes", []) for w in hints)
+        assert any(w["code"] == "grayscale_indistinguishable_series" for w in hints)

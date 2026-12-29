@@ -518,6 +518,38 @@ async function printAdvice(){
     assert.match(await advice.innerText(),/7 pt/)
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
     assert.deepEqual((await call('study_brief',{paper:root})).structuredContent.soft_warnings,q.soft_warnings)
+
+    const source='prepared/traces.csv'
+    fs.writeFileSync(root+'/'+source,'Strain (%),Tensile stress (MPa),Tensile stress (MPa)\n0,1,4\n1,3,3\n2,4,1\n')
+    const traces={name:'Traces',rule_id:'tensile_curve',legend:false,
+      series:['A','B'].map((sample_id,i)=>({source,x:0,y:i+1,sample_id,label:sample_id})),
+      samples:{A:{color:'#ff0000'},B:{color:'#00a000'}}}
+    const request={paper:root,kind:'create',figures:[traces]}
+    const ready=(await call('study_preflight',{...request,measure:true})).structuredContent
+    assert.equal(ready.status,'ready')
+    const pending=(await call('study_propose',request)).structuredContent
+    assert(pending.layout_ok)
+    const hints=pending.soft_warnings.Traces.filter(w=>w.vision_modes)
+    assert.deepEqual(hints,ready.soft_warnings.Traces)
+    assert.deepEqual(hints.map(w=>w.code),['cvd_indistinguishable_series','grayscale_indistinguishable_series'])
+    await p.reload()
+    await p.click('[data-tab=reviews]')
+    const review=p.locator('[data-review-panel=Traces] .print-advice')
+    for(const lang of ['zh','en']){
+      if(lang==='en')await p.evaluate(()=>{
+        const el=document.querySelector('#language')
+        el.value='en'
+        el.dispatchEvent(new Event('change',{bubbles:true}))
+      })
+      const summary=review.locator('summary')
+      await summary.filter({hasText:lang==='zh'?'仅供参考':'Advisory only'}).waitFor()
+      if(!await review.evaluate(el=>el.open))await summary.click()
+      const text=await review.innerText()
+      assert(text.includes('ΔE₀₀ '+hints[0].min_delta_e00))
+      assert(text.includes('ΔL* '+hints[1].delta_l_star))
+      assert.match(text,lang==='zh'?/灰度印刷/:/grayscale print/)
+      assert(await p.isEnabled('[data-action=accept]'))
+    }
   }finally{
     await p.close()
     await stop()

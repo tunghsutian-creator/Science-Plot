@@ -34,7 +34,12 @@ def make(root, labels, columns=None, *, size="120x55", extent=5, ceiling=48):
     conflicts = [
         w
         for w in color_review.review(fig, doc)["soft_warnings"]
-        if w["code"] in {"cvd_indistinguishable_series", "off_palette_color"}
+        if w["code"]
+        in {
+            "cvd_indistinguishable_series",
+            "grayscale_indistinguishable_series",
+            "off_palette_color",
+        }
     ]
     # Eleven line traces exceed the palette's documented ten distinct
     # encodings. The reused encoding must still trigger a warning.

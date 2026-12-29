@@ -540,6 +540,13 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
     layers = []
     if kind == "box" and not link:
         req = {**req, "boxes": {label: req["boxes"][label] for label in cats}}
+    # Only thin points already supplied by the domain. Keep explicit marks and strides.
+    sparse = (
+        kind == "point_line"
+        and unified(contract)
+        and not {"marks", "marker_every"} & req.keys()
+        and sum("series_role" not in r for r in records) >= 3
+    )
     for i, record in enumerate(records):
         ident = f"layer:response:{i}"
         cols = columns[i]
@@ -586,6 +593,10 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
             }
         )
         role = record.get("series_role")
+        if sparse and role is None:
+            for mark in layers[-1]["marks"]:
+                if mark["type"] == "point":
+                    mark["sparse"] = True
         if role in ("masked", "flagged", "baseline", "fit", "fit_component"):
             mark = layers[-1]["marks"][0]
             if role in ("masked", "flagged"):

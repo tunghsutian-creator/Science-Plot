@@ -86,7 +86,7 @@ def reference(root, call):
                             id="main",
                             rule_id="categorical",
                             bindings=["stats"],
-                            projection=dict(bar=not box, errorbar=not box, points=True, box=box),
+                            **({"projection": {"box": True}} if box else {}),
                         )
                     ],
                 )

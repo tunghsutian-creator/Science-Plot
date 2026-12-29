@@ -316,6 +316,18 @@ class _PaperStyle:
                 else {},
                 "band": {},
             }[mark["type"]]
+            # The authoring pass freezes dense boxes after paper colors are
+            # bound. Retain the chosen contract opacity on validation/restyle,
+            # including the opaque points of earlier explicit swarms.
+            if (
+                mark["type"] == "point"
+                and binding.get("form") == "box"
+                and layer.get("point_dodge") == "beeswarm"
+                and unified(self.contract)
+                and mark["style"].get("marker_opacity")
+                == contract_value("specimen.opacity", self.contract)
+            ):
+                expected = dict(expected, marker_opacity=mark["style"]["marker_opacity"])
             if self.write:
                 mark["style"].update(expected)
             elif any(mark["style"].get(k) != v for k, v in expected.items()):

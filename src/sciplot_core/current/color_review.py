@@ -85,6 +85,31 @@ def resolved_marks(resolver, spec, view, idx, layer):
         yield kind, (mark, style)
 
 
+def _visible_layers(fig, resolver, origins, view):
+    positions = accessibility_review.labeled_positions(view, fig["datasets"])
+    for idx, layer in series_layers(view["layers"]):
+        if not layer.get("visible", True):
+            continue
+        src = origins.get(layer["dataset_id"], {})
+        resolved = list(resolved_marks(resolver, fig["spec"], view, idx, layer))
+        marks = dict(resolved)
+        ink = None
+        if layer["dataset_id"] != view.get("contour", {}).get("binding_id"):
+            ink = accessibility_review.series(layer, src, marks, positions)
+        yield layer, src, resolved, marks, ink
+
+
+def accessibility_warnings(fig):
+    """Use the same resolved inks before proposal, without running the print audit."""
+    spec = fig["spec"]
+    resolver = StyleResolver(spec)
+    origins = {s["dataset_id"]: s for s in fig["sources"]}
+    for view in spec["views"]:
+        rows = _visible_layers(fig, resolver, origins, view)
+        inks = [ink for *_, ink in rows if ink]
+        yield from accessibility_review.review(view, spec["guides"], inks)
+
+
 def review(fig, doc):
     spec = fig["spec"]
     resolver = StyleResolver(spec)
@@ -103,17 +128,13 @@ def review(fig, doc):
     palette = PaletteReview(resolver.binding)
     for view in spec["views"]:
         inks = []
-        positions = accessibility_review.labeled_positions(view, fig["datasets"])
-        for idx, layer in series_layers(view["layers"]):
-            if not layer.get("visible", True):
-                continue
-            src = origins.get(layer["dataset_id"], {})
+        for layer, src, resolved, marks, ink in _visible_layers(fig, resolver, origins, view):
+            if ink:
+                inks.append(ink)
             sample = src.get("sample_id")
             # Linked colors depend on the full condition and appearance records.
             styles = samples if "link" in src else fig.get("sample_contract", samples)
-            marks = {}
-            for kind, (mark, style) in resolved_marks(resolver, spec, view, idx, layer):
-                marks[kind] = (mark, style)
+            for _, (mark, style) in resolved:
                 channels = {
                     field: dict(
                         color=value,
@@ -146,12 +167,9 @@ def review(fig, doc):
                             channels=channels,
                         )
                     )
-            if layer["dataset_id"] != view.get("contour", {}).get("binding_id"):
-                if ink := accessibility_review.series(layer, src, marks, positions):
-                    inks.append(ink)
             if {"bar", "errorbar"} <= marks.keys():
-                error, ink = marks["errorbar"]
-                contrast = error_contrast(bg, marks["bar"][1], ink["line_color"], minimum)
+                error, error_style = marks["errorbar"]
+                contrast = error_contrast(bg, marks["bar"][1], error_style["line_color"], minimum)
                 if min(contrast["face_ratio"], contrast["paper_ratio"]) < minimum:
                     warnings.append(
                         dict(code="low_errorbar_contrast", mark_id=error["id"], **contrast)

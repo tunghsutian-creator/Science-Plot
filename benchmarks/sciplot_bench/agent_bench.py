@@ -216,7 +216,12 @@ class Trial:
             if [
                 x.upper() for x in doc.get("paper", {}).get("palette", [])
             ] != spatial_inputs.PALETTE or any(
-                w["code"] in {"off_palette_color", "cvd_indistinguishable_series"}
+                w["code"]
+                in {
+                    "off_palette_color",
+                    "cvd_indistinguishable_series",
+                    "grayscale_indistinguishable_series",
+                }
                 for p in entry["panels"].values()
                 for w in p["receipt"].get("soft_warnings", [])
             ):

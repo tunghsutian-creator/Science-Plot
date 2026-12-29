@@ -103,7 +103,9 @@ function printMessage(w) {
     case 'verbose_tick_precision':
       return `${w.axis_id} · ${w.unit} → ${w.suggested_unit} · ${t('建议在外部脚本中同步换算数值和区间')}`
     case 'cvd_indistinguishable_series':
-      return `${w.layers.join(' / ')} · ${w.vision_modes.join(', ')} · ${t('建议用不同点形、线型或色觉友好配色区分系列')}`
+      return `${w.layers.join(' / ')} · ${w.vision_modes.join(', ')} · ΔE₀₀ ${w.min_delta_e00} · ${t('可考虑色觉友好配色或不同线型')}`
+    case 'grayscale_indistinguishable_series':
+      return `${w.layers.join(' / ')} · ΔL* ${w.delta_l_star} · ${t('灰度印刷时可增大明度差或改用不同线型')}`
     case 'off_palette_color':
       return `${w.sample_id || w.layer_id} · ${w.color} ${t('不在当前色卡中')} (${w.palette_id}) · ${t('来源')} ${w.source}`
     case 'polygon_fill_opacity':

@@ -207,3 +207,28 @@ def test_rule_layer_insertion_errors(tmp_path):
 
     with pytest.raises(ValueError, match=r"paper_config.samples.B requires marker and color"):
         linked.profiles(dict(samples={"B": {"label": "Beta"}}))
+
+
+@pytest.mark.usefixtures("study_home")
+def test_statistical_example_keeps_raw_values_without_drawing_points(tmp_path):
+    from sciplot_core.current.figure import compile_plot
+
+    study = Study(tmp_path)
+    study.init("Examples")
+    source = tmp_path / "prepared"
+    (source / "summary.csv").write_text("Sample,Mean (MPa),SD (MPa),n\nA,4,1,3\nB,7,2,3\n")
+    (source / "raw.csv").write_text(
+        "Sample,ID,Value (MPa)\nA,A1,3\nA,A2,4\nA,A3,5\nB,B1,5\nB,B2,7\nB,B3,9\n"
+    )
+    text = (SKILL / "references/figure-authoring.md").read_text()
+    blocks = re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", text, re.S)
+    [example] = [req for block in blocks if (req := json.loads(block)).get("name") == "Fig2b"]
+    pending = handle(tmp_path, dict(op="propose", kind="create", figures=[example]))
+    assert pending["layout_ok"]
+    handle(tmp_path, dict(op="accept", proposal_id=pending["proposal_id"]))
+    [fig] = study.document()[0]["figures"]
+    assert [s["values"] for s in fig["statistics"].values()] == [[3, 4, 5], [5, 7, 9]]
+    layers = compile_plot(fig)["views"][0]["layers"]
+    assert [
+        m["type"] for layer in layers if layer.get("visible", True) for m in layer["marks"]
+    ] == ["bar", "errorbar"] * 2

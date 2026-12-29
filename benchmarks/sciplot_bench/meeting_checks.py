@@ -178,7 +178,12 @@ def check(case, root, before, events, panels):
             assert not [
                 w
                 for w in color_review.review(p, {"figures": panels})["soft_warnings"]
-                if w["code"] in {"cvd_indistinguishable_series", "off_palette_color"}
+                if w["code"]
+                in {
+                    "cvd_indistinguishable_series",
+                    "grayscale_indistinguishable_series",
+                    "off_palette_color",
+                }
             ]
         return
     if case == PALETTE:

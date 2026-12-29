@@ -248,7 +248,13 @@ def observe(trial, tool, result):
     if tool == "study_propose":
         trial.events.discard("unresolved_warning")
         trial.events.discard("preview")
-        if warnings.intersection({"compressed_dynamic_range", "cvd_indistinguishable_series"}):
+        if warnings.intersection(
+            {
+                "compressed_dynamic_range",
+                "cvd_indistinguishable_series",
+                "grayscale_indistinguishable_series",
+            }
+        ):
             trial.events.add("unresolved_warning")
     if data.get("preview"):
         block = result["content"][-1]

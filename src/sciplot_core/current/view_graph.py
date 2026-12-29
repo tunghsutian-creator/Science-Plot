@@ -14,7 +14,7 @@ from sciplot_core.plot_grammar.views import bound_layers, sole_view
 from sciplot_core.rendering_contract import contract_value
 from sciplot_core.rendering_contract.projection import tint
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
-from . import themes, addresses
+from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
 from .prepare import only_keys, archive_script, COLUMNS
 from . import intervals
@@ -312,6 +312,8 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             layer["label"] = layer["legend"]["label"] = profiles[source["sample_id"]][
                 "legend_label"
             ]
+        if layer["role"] == "measurement":
+            authoring.box_points(layer, datasets, contract)
         for idx, mark in enumerate(layer["marks"]):
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
             sample = source.get("sample_id")
@@ -1064,9 +1066,6 @@ def assemble_views(req, doc, cache, *, before_fit=None):
     fig, groups = bind_views(req, doc, cache)
     if before_fit:
         before_fit(fig, req)
-    from .authoring import encode_curves
-
-    encode_curves(fig, req, doc)
     spec = fig["spec"]
     from sciplot_core.plot_layout.placements import candidates, resolve
 

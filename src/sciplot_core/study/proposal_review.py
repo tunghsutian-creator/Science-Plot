@@ -1,6 +1,7 @@
 """Preflight uses the proposal builder on a private snapshot, stopping before publication."""
 
 from sciplot_core.current import (
+    color_review,
     display_gaps,
     feedback,
     figure,
@@ -185,9 +186,13 @@ class Report(Review):
         }
         for name in blocked - {None}:
             panels[name] = dict(status="blocked")
-        soft = {
-            name: rows for name, fig in self.ready.items() if (rows := list(thermal.warnings(fig)))
-        }
+        soft = {}
+        for name, fig in self.ready.items():
+            rows = list(thermal.warnings(fig))
+            if name not in blocked:
+                rows.extend(color_review.accessibility_warnings(fig))
+            if rows:
+                soft[name] = rows
         for name, rows in self.consistency.items():
             soft.setdefault(name, []).extend(rows)
         return dict(

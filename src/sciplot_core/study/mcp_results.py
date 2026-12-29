@@ -187,11 +187,7 @@ def warning_summary(by_panel):
         hints = []
         for row in rows:
             if row["code"] != "off_palette_color":
-                hints.append(
-                    dict(row, suggestion="Vary markers or line styles.")
-                    if row["code"] == "cvd_indistinguishable_series"
-                    else row
-                )
+                hints.append(row)
                 continue
             colors = groups.setdefault(row["palette_id"], {})
             colors.setdefault(row["mark_id"], {}).update(

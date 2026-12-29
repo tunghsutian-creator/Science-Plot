@@ -89,7 +89,12 @@ def test_freeze_visible_encodings_and_reopen(tmp_path, palette, marks):
     assert not [
         w
         for w in color_review.review(fig, doc)["soft_warnings"]
-        if w["code"] in {"cvd_indistinguishable_series", "off_palette_color"}
+        if w["code"]
+        in {
+            "cvd_indistinguishable_series",
+            "grayscale_indistinguishable_series",
+            "off_palette_color",
+        }
     ]
     # A real conflict must still be reported if the author removes the second cue.
     path = tmp_path / "paper.sciplot"
@@ -164,7 +169,7 @@ def test_ten_linked_curves_require_distinct_visible_patterns(tmp_path, palette):
     assert not [
         w
         for w in color_review.review(fig, doc)["soft_warnings"]
-        if w["code"] == "cvd_indistinguishable_series"
+        if w["code"] in {"cvd_indistinguishable_series", "grayscale_indistinguishable_series"}
     ]
     linked.preflight(doc)
     for layer in fig["spec"]["views"][0]["layers"]:

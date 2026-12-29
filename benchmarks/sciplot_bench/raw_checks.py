@@ -208,6 +208,19 @@ def curve_check(root, observed, ir, kinds, markers, curves, book):
     }.get(key, key)
 
 
+def default_marks(key, kinds, statistics, points):
+    """Grade the two unguided tasks on both visible layers and page-space glyphs."""
+    if statistics:
+        if "bar" in kinds:
+            assert kinds == {"bar", "errorbar"} and not points
+        else:
+            assert kinds == {"boxplot", "point"} and sum(points.values()) == sum(
+                row["n"] for row in statistics.values()
+            )
+    elif key in {"tensile", "heat_flow", "normalized_modulus"}:
+        assert kinds == {"line"} and not points, (key, kinds, points)
+
+
 def manuscript(trial, entry, data, output):
     root = trial.root
     study = Study(root)
@@ -249,7 +262,6 @@ def manuscript(trial, entry, data, output):
         assert not {w["code"] for w in receipt.get("soft_warnings", [])} & {
             "cross_panel_sample_color_drift",
             "cross_panel_scale_mismatch",
-            "cvd_indistinguishable_series",
         }
         derivation.validate(fig)
         ir = figure.compile_plot(fig)
@@ -257,6 +269,11 @@ def manuscript(trial, entry, data, output):
         stat = bool(fig["statistics"])
         if stat:
             key = compare_statistics(fig, answers, kinds) or name
+            # Hidden replicate layers still supply every source workbook reading.
+            columns = list(zip(*sheets[name][2:], strict=True))
+            assert len(columns) == len(fig["statistics"])
+            for col, group in zip(columns, fig["statistics"].values(), strict=True):
+                assert same([v for v in col if v is not None], group["values"])
         else:
             assert set(observed) == set(ids)
             key = curve_check(root, observed, ir, kinds, markers, curves, sheets[name])
@@ -285,10 +302,7 @@ def manuscript(trial, entry, data, output):
                     for s, c in palette.items()
                     if (n := result["points"][c])
                 )
-            if stat and "point" in kinds:
-                assert sum(result["points"].values()) == sum(
-                    r["n"] for r in fig["statistics"].values()
-                )
+            default_marks(key, kinds, fig["statistics"], result["points"])
         evidence[key] = dict(
             panel=name,
             pdf=results[0],
