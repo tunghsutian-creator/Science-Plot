@@ -12,10 +12,10 @@ Each invocation starts a fresh process. Three basic tasks cover tensile mechanic
 
 On the same Apple silicon Mac, each worker count had one warm-up pair and twelve measured pairs. Each pair alternated the starting version. The table shows medians in seconds. Total time includes proposal creation, review, verification, exports and shutdown. Cold creation covers the two create proposals for eight panels, including worker startup. These small differences do not establish a speedup or slowdown.
 
-| Workers | 14.0.0 total | 14.1.0 total | Change | 14.1.0 cold creation | First pass | Layered SVG |
+| Workers | 14.0.0 total | 14.1.1 total | Change | 14.1.1 cold creation | First pass | Layered SVG |
 |---|---:|---:|---:|---:|---:|---:|
-| 1 | 2.5955 | 2.6005 | +0.19% | 1.7350 | 12/12 | 9/9 |
-| 4 | 2.9865 | 2.9855 | -0.03% | 1.7120 | 12/12 | 9/9 |
+| 1 | 2.4845 | 2.4805 | -0.16% | 1.6605 | 12/12 | 9/9 |
+| 4 | 2.9630 | 2.9615 | -0.05% | 1.7080 | 12/12 | 9/9 |
 
 ## Agent-Bench
 
@@ -101,11 +101,31 @@ The read-only host gets the original request, generated study instructions, the 
 
 Keep audit/<case>/trace.jsonl and host logs private. Each row records the unmodified MCP request and response with both token counts. The public exchanges list retains the turn, tool, status, exact request and response counts and SHA-256 values. The [live report](live_codex_report.json) includes per-task outcomes and tool errors. Raw arguments, responses, previews and session metadata stay private. The trace digest binds these records to the private raw exchange log. The report separates host usage from MCP payload, individual proposal_attempts from task attempts, and records tool_errors even if corrected during the turn. First pass requires one turn and no failed submission. Planned phases within a task count as a single task attempt. A full run requires 50 completions, at least 48 first passes including both raw studies and zero unauthorized changes. Task 43 must finish in one turn with exactly one successful submission and no tool errors. Publish a sanitized report without private paths or host output.
 
-### SciPlot 14.1.0 results
+### SciPlot 14.1.1 results
 
-The complete live run finished 50 of 50 tasks. Tasks 21 and 45 each needed a second turn after a duplicate submission while the first proposal was pending. The other 48 passed on the first turn, including tasks 43, 49 and 50. Task 43 had one submission and no tool errors. The raw studies stayed pending. The mechanics study contained six bar charts with error bars, a box plot with 15 specimen points and two line-only panels. The rheology study preserved the warning points and used a line-only relaxation plot.
+The final independent run completed 50 of 50 tasks with 50 first passes and no unintended changes. Of those, 44 had no tool errors. Task 43 had one submission and no tool errors. Both raw studies passed on their first turn and stayed pending.
 
-Across 52 turns, 566 MCP exchanges accounted for 745,432 tokens. Sixteen tool errors in ten studies are listed separately from three expected scientific rejection tests. In three interleaved offline runs per release, median payload for the same 50 tasks rose from 98,664 to 99,659 tokens. Every reference run passed all tasks and the established budgets. Raw traces and host events remain local.
+| Run | Completed | First pass | Tool errors | Package |
+|---|---:|---:|---:|---|
+| 1 | 48 | 47 | 40 | A |
+| 2 | 49 | 47 | 9 | A |
+| 3 | 49 | 49 | 8 | B |
+| 4 | 50 | 48 | 8 | B |
+| 5 | 50 | 47 | 13 | C |
+| 6 | 50 | 50 | 9 | D |
+
+The same 50 requests and thresholds applied to each full run. The table retains unsuccessful runs. Only the final run supplies the release metrics.
+
+- Run 1 exhausted three turns on tasks 45 and 47. The evaluator now explains who owns a pending submission, matches each decision to its proposal and checks the same verified sources during import preflight and submission.
+- Run 2 exposed a deferred approval in task 29. A fresh turn must read back the accepted generation after a reviewer approves the original submission. A rejected duplicate still prevents a first pass. In task 50, a linear scale compressed the low-frequency response. The public guide now covers scale choice for positive sweeps and preserving zero values. The guide and installation manifest were the only changes to the next package.
+- Run 3 exhausted the three turns on task 45. Two custom palettes failed the registered-palette check. The third turn included a duplicate submission during independent review. The scoped tools now explain when the author can revise a pending draft.
+- Run 4 met the numerical thresholds. Replaying the grouped-bar request revealed a significance mark touching a legend swatch. The renderer now measures both the label and bracket against legend swatches and text. It can add headroom on an automatic axis and reports a conflict on a fixed one. The actual gap grew from zero to 1.766 mm in PDF and SVG.
+- Run 5 fell short of the 48 first passes required. Tasks 9, 21 and 45 needed another turn after the reviewer blocked a duplicate. In task 9 a generic XY reference line became three vertical sticks. The renderer now honors the specified mark and keeps dedicated diffraction sticks. The evaluator checks line visibility and both coordinate columns.
+- Run 6 used a rebuilt wheel and package. Each of the 1,187 files in the live copy matched the release archive. The fifth and sixth packages differed only in two source files and two manifests.
+
+The 9 mechanics and 3 rheology panels included 6 bar charts with error bars and a box plot with 15 observations. PDF and SVG checks confirmed the units and solid strokes on all 15 measured curves. The separate low-frequency warning segment retained its dashed line. In the requested 60 mm panel, the outlines of three hollow warning markers overlap slightly. A separate pending revision widened that panel to 120 mm and increased center spacing from 3.16 to 6.99 pt while keeping every observation. This comparison is outside the score. In task 45 the cobalt sequence ends in blue-green and green. Two grayscale and two color-vision warnings remain relevant for print review.
+
+Across 50 turns, 531 MCP exchanges accounted for 816,085 tokens. The report lists 9 tool errors in 6 studies separately from 3 expected scientific rejections. In three interleaved offline runs per release, median payload for all 50 tasks went from 98,669 to 100,281 tokens. Every reference run passed all tasks and the established budgets. Raw traces and host events remain local.
 
 ### External run
 

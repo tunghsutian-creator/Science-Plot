@@ -5,15 +5,15 @@
   "unintended_change_rate": 0.0,
   "local_tasks": 11,
   "token_and_latency_budget": {
-    "payload_tokens": 99659,
-    "median_latency_ms": 330.885,
-    "base_payload_tokens": 21323,
+    "payload_tokens": 100281,
+    "median_latency_ms": 347.023,
+    "base_payload_tokens": 21294,
     "encoding": "o200k_base",
-    "legacy_25_payload_tokens": 63699,
-    "legacy_30_payload_tokens": 68137,
-    "legacy_42_payload_tokens": 74924,
-    "legacy_43_payload_tokens": 79198,
-    "legacy_48_payload_tokens": 89829
+    "legacy_25_payload_tokens": 63731,
+    "legacy_30_payload_tokens": 68168,
+    "legacy_42_payload_tokens": 74951,
+    "legacy_43_payload_tokens": 79228,
+    "legacy_48_payload_tokens": 90452
   },
   "passed": true,
   "tasks": [
@@ -40,8 +40,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1600,
-      "latency_ms": 757.489
+      "payload_tokens": 1602,
+      "latency_ms": 808.648
     },
     {
       "case": "pin",
@@ -63,8 +63,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3173,
-      "latency_ms": 276.57
+      "payload_tokens": 3142,
+      "latency_ms": 301.154
     },
     {
       "case": "toughness",
@@ -85,8 +85,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3051,
-      "latency_ms": 293.537
+      "payload_tokens": 3049,
+      "latency_ms": 362.201
     },
     {
       "case": "annotations",
@@ -105,8 +105,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2261,
-      "latency_ms": 297.59
+      "payload_tokens": 2306,
+      "latency_ms": 293.687
     },
     {
       "case": "review",
@@ -134,8 +134,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2373,
-      "latency_ms": 269.339
+      "payload_tokens": 2388,
+      "latency_ms": 309.299
     },
     {
       "case": "cycles",
@@ -156,8 +156,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 875,
-      "latency_ms": 131.406
+      "payload_tokens": 884,
+      "latency_ms": 132.769
     },
     {
       "case": "axes",
@@ -176,8 +176,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1430,
-      "latency_ms": 331.622
+      "payload_tokens": 1387,
+      "latency_ms": 278.657
     },
     {
       "case": "pair",
@@ -197,8 +197,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2331,
-      "latency_ms": 961.977
+      "payload_tokens": 2341,
+      "latency_ms": 973.625
     },
     {
       "case": "calibration",
@@ -218,8 +218,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1927,
-      "latency_ms": 197.423
+      "payload_tokens": 1919,
+      "latency_ms": 217.315
     },
     {
       "case": "remove",
@@ -238,8 +238,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2302,
-      "latency_ms": 154.397
+      "payload_tokens": 2276,
+      "latency_ms": 155.731
     },
     {
       "case": "derivation_audit",
@@ -265,8 +265,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3107,
-      "latency_ms": 164.387
+      "payload_tokens": 3115,
+      "latency_ms": 147.784
     },
     {
       "case": "clone_cross_study",
@@ -287,8 +287,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2873,
-      "latency_ms": 258.053
+      "payload_tokens": 2875,
+      "latency_ms": 318.653
     },
     {
       "case": "custom_domain_offline",
@@ -314,8 +314,8 @@
         "domain_saved",
         "offline"
       ],
-      "payload_tokens": 1771,
-      "latency_ms": 915.606
+      "payload_tokens": 1742,
+      "latency_ms": 1073.464
     },
     {
       "case": "batch_pin_queue",
@@ -337,8 +337,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3717,
-      "latency_ms": 1325.763
+      "payload_tokens": 3741,
+      "latency_ms": 1392.581
     },
     {
       "case": "ledger_fact_check",
@@ -360,8 +360,8 @@
           "Fig2a"
         ],
         "renamed": {
-          "Fig1b": "Fig2a",
-          "Fig2a": "Fig1b"
+          "Fig2a": "Fig1b",
+          "Fig1b": "Fig2a"
         },
         "verified_comparisons": 2
       },
@@ -369,8 +369,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3889,
-      "latency_ms": 7.832
+      "payload_tokens": 3896,
+      "latency_ms": 4.703
     },
     {
       "case": "arrhenius_top_axis",
@@ -394,8 +394,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 921,
-      "latency_ms": 254.312
+      "payload_tokens": 922,
+      "latency_ms": 267.517
     },
     {
       "case": "xrd_reference_sticks",
@@ -417,8 +417,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1446,
-      "latency_ms": 197.348
+      "payload_tokens": 1450,
+      "latency_ms": 201.531
     },
     {
       "case": "cross_panel_scale_lock",
@@ -457,8 +457,8 @@
         "group_linked",
         "linked_scale_sync"
       ],
-      "payload_tokens": 1398,
-      "latency_ms": 1600.961
+      "payload_tokens": 1387,
+      "latency_ms": 1668.328
     },
     {
       "case": "illustrator_live_link",
@@ -479,8 +479,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1338,
-      "latency_ms": 184.985
+      "payload_tokens": 1315,
+      "latency_ms": 195.919
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -517,8 +517,8 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6358,
-      "latency_ms": 564.462
+      "payload_tokens": 6416,
+      "latency_ms": 666.98
     },
     {
       "case": "perceptual_self_check",
@@ -545,8 +545,8 @@
         "preview",
         "svg_audited"
       ],
-      "payload_tokens": 11056,
-      "latency_ms": 826.998
+      "payload_tokens": 11060,
+      "latency_ms": 1039.358
     },
     {
       "case": "ashby_literature_map",
@@ -571,8 +571,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 746,
-      "latency_ms": 316.809
+      "payload_tokens": 764,
+      "latency_ms": 417.764
     },
     {
       "case": "operando_vertical_profile",
@@ -592,8 +592,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 556,
-      "latency_ms": 320.401
+      "payload_tokens": 550,
+      "latency_ms": 302.08
     },
     {
       "case": "composition_stacked_ribbons",
@@ -622,7 +622,7 @@
         "svg_audited"
       ],
       "payload_tokens": 988,
-      "latency_ms": 281.792
+      "latency_ms": 253.306
     },
     {
       "case": "statistical_reporting_summary",
@@ -640,7 +640,7 @@
       "local": false,
       "completed": true,
       "facts": {
-        "sha256": "4f335be8f75b5289097ffe05e91f2b32ba6d12f27cc8a066aae8021203ebb8c0",
+        "sha256": "2e5764203447b5e63aebe6757fd4a3465f5abe2846b1fcc899b02c38358ce55b",
         "n": [
           5,
           6
@@ -657,8 +657,8 @@
         "summary",
         "svg_audited"
       ],
-      "payload_tokens": 2212,
-      "latency_ms": 33.146
+      "payload_tokens": 2216,
+      "latency_ms": 29.145
     },
     {
       "case": "screenshot_palette_grouped_archetype",
@@ -689,8 +689,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 609,
-      "latency_ms": 627.069
+      "payload_tokens": 622,
+      "latency_ms": 570.356
     },
     {
       "case": "window_span_and_raincloud",
@@ -715,8 +715,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 718,
-      "latency_ms": 330.148
+      "payload_tokens": 706,
+      "latency_ms": 331.467
     },
     {
       "case": "bubble_4d_tradeoff_cross",
@@ -741,8 +741,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 560,
-      "latency_ms": 395.599
+      "payload_tokens": 565,
+      "latency_ms": 437.402
     },
     {
       "case": "parametric_curves_step_zoom_callout",
@@ -767,8 +767,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 602,
-      "latency_ms": 915.911
+      "payload_tokens": 596,
+      "latency_ms": 1053.732
     },
     {
       "case": "box_pin_spatial_revision",
@@ -794,8 +794,8 @@
         "box_queue",
         "svg_audited"
       ],
-      "payload_tokens": 1949,
-      "latency_ms": 261.58
+      "payload_tokens": 1948,
+      "latency_ms": 237.513
     },
     {
       "case": "waterfall_3d_operando_spectra",
@@ -821,8 +821,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 421,
-      "latency_ms": 299.323
+      "payload_tokens": 426,
+      "latency_ms": 258.017
     },
     {
       "case": "surface_3d_floor_contour",
@@ -848,8 +848,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 457,
-      "latency_ms": 504.209
+      "payload_tokens": 473,
+      "latency_ms": 514.608
     },
     {
       "case": "scatter_3d_wall_shadows",
@@ -874,8 +874,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 447,
-      "latency_ms": 450.497
+      "payload_tokens": 437,
+      "latency_ms": 427.227
     },
     {
       "case": "reaction_free_energy_pathway",
@@ -905,8 +905,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 670,
-      "latency_ms": 231.456
+      "payload_tokens": 664,
+      "latency_ms": 231.602
     },
     {
       "case": "polar_orientation_rose",
@@ -932,8 +932,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 413,
-      "latency_ms": 194.625
+      "payload_tokens": 428,
+      "latency_ms": 181.311
     },
     {
       "case": "triangle_correlation_matrix",
@@ -959,8 +959,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 408,
-      "latency_ms": 497.76
+      "payload_tokens": 413,
+      "latency_ms": 401.462
     },
     {
       "case": "joint_marginal_coupling",
@@ -985,8 +985,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 488,
-      "latency_ms": 241.466
+      "payload_tokens": 487,
+      "latency_ms": 233.622
     },
     {
       "case": "facet_grid_ghost_traces",
@@ -1013,7 +1013,7 @@
         "svg_audited"
       ],
       "payload_tokens": 445,
-      "latency_ms": 621.547
+      "latency_ms": 631.279
     },
     {
       "case": "mirror_spectra_and_multibreak",
@@ -1038,8 +1038,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 505,
-      "latency_ms": 1082.686
+      "payload_tokens": 496,
+      "latency_ms": 1610.237
     },
     {
       "case": "alluvial_energy_conservation",
@@ -1068,8 +1068,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 558,
-      "latency_ms": 217.23
+      "payload_tokens": 546,
+      "latency_ms": 229.837
     },
     {
       "case": "parallel_coordinates_screening",
@@ -1095,8 +1095,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 514,
-      "latency_ms": 469.152
+      "payload_tokens": 509,
+      "latency_ms": 411.992
     },
     {
       "case": "batch_and_whole_paper_retarget",
@@ -1130,8 +1130,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 1461,
-      "latency_ms": 2247.524
+      "payload_tokens": 1459,
+      "latency_ms": 2273.013
     },
     {
       "case": "dirty_rheometer_records_and_relaxation",
@@ -1167,8 +1167,8 @@
         "svg_audited",
         "tail_detected"
       ],
-      "payload_tokens": 4274,
-      "latency_ms": 1710.309
+      "payload_tokens": 4277,
+      "latency_ms": 1806.465
     },
     {
       "case": "raw_utf16_multiblock_rheometer",
@@ -1202,8 +1202,8 @@
         "first_guide",
         "raw_ranges_verified"
       ],
-      "payload_tokens": 3298,
-      "latency_ms": 995.314
+      "payload_tokens": 3297,
+      "latency_ms": 919.241
     },
     {
       "case": "six_curve_ordered_palette_compact_legend",
@@ -1222,16 +1222,70 @@
       "local": false,
       "completed": true,
       "facts": {
+        "color_warnings": 4,
+        "color_review": [
+          {
+            "code": "grayscale_indistinguishable_series",
+            "view_id": "view:main",
+            "layers": [
+              "layer:main:PA6-83bf36997f",
+              "layer:main:PA6-GF-40175711ea-b8cddec785"
+            ],
+            "vision_modes": [
+              "grayscale"
+            ],
+            "delta_l_star": 8.58,
+            "suggestion": "For grayscale print, consider greater lightness contrast or distinct line styles."
+          },
+          {
+            "code": "cvd_indistinguishable_series",
+            "view_id": "view:main",
+            "layers": [
+              "layer:main:PA6-GF-ade485dfbb-0942203ad4",
+              "layer:main:PA6-GF-c418c7d075-2507ab78ee"
+            ],
+            "vision_modes": [
+              "tritanopia"
+            ],
+            "min_delta_e00": 9.396,
+            "suggestion": "Consider a CVD-safe palette or distinct line styles."
+          },
+          {
+            "code": "grayscale_indistinguishable_series",
+            "view_id": "view:main",
+            "layers": [
+              "layer:main:PA6-GF-ade485dfbb-0942203ad4",
+              "layer:main:PA6-GF-c418c7d075-2507ab78ee"
+            ],
+            "vision_modes": [
+              "grayscale"
+            ],
+            "delta_l_star": 9.641,
+            "suggestion": "For grayscale print, consider greater lightness contrast or distinct line styles."
+          },
+          {
+            "code": "cvd_indistinguishable_series",
+            "view_id": "view:main",
+            "layers": [
+              "layer:main:PA6-GF-c418c7d075-2507ab78ee",
+              "layer:main:PA6-GF-965dedaab0-24c52685e3"
+            ],
+            "vision_modes": [
+              "tritanopia"
+            ],
+            "min_delta_e00": 8.344,
+            "suggestion": "Consider a CVD-safe palette or distinct line styles."
+          }
+        ],
         "series": 6,
         "max_pitch_pt": 8.0,
-        "clearance_mm": 15.537,
-        "color_warnings": 0
+        "clearance_mm": 15.537
       },
       "events": [
         "first_guide"
       ],
-      "payload_tokens": 1616,
-      "latency_ms": 456.629
+      "payload_tokens": 2007,
+      "latency_ms": 331.844
     },
     {
       "case": "group_meeting_png_and_onboarding",
@@ -1261,8 +1315,8 @@
       "events": [
         "first_guide"
       ],
-      "payload_tokens": 879,
-      "latency_ms": 169.828
+      "payload_tokens": 881,
+      "latency_ms": 168.757
     },
     {
       "case": "consolidate_three_group_meetings_to_paper",
@@ -1291,8 +1345,8 @@
         "first_guide",
         "inventory_verified"
       ],
-      "payload_tokens": 2921,
-      "latency_ms": 1991.745
+      "payload_tokens": 3122,
+      "latency_ms": 2112.053
     },
     {
       "case": "workbench_palette_switch_roundtrip",
@@ -1317,7 +1371,7 @@
       },
       "events": [],
       "payload_tokens": 1917,
-      "latency_ms": 1255.181
+      "latency_ms": 1486.664
     },
     {
       "case": "blind_raw_study_mechanics_foam_dsc",
@@ -1343,8 +1397,8 @@
         "verified_comparisons": 8
       },
       "events": [],
-      "payload_tokens": 6842,
-      "latency_ms": 3348.326
+      "payload_tokens": 6846,
+      "latency_ms": 4168.63
     },
     {
       "case": "blind_raw_study_viscoelastic_suite",
@@ -1370,53 +1424,54 @@
         "verified_comparisons": 3
       },
       "events": [],
-      "payload_tokens": 2988,
-      "latency_ms": 2243.883
+      "payload_tokens": 2983,
+      "latency_ms": 2353.424
     }
   ],
   "mode": "reference",
   "client": "scripted_reference",
   "benchmark_version": 6,
+  "reported_round": 3,
   "paired_original_48": {
     "values": {
       "v14.0.0": [
-        89214,
-        89101,
-        89142
+        89237,
+        89142,
+        89140
       ],
-      "v14.1.0": [
-        89829,
-        89737,
-        89834
+      "v14.1.1": [
+        90448,
+        90380,
+        90452
       ]
     },
     "median": {
       "v14.0.0": 89142,
-      "v14.1.0": 89829
+      "v14.1.1": 90448
     },
-    "reported_round": 1,
-    "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median payload."
+    "median_round": 1,
+    "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median 50-task payload."
   },
   "paired_all_50": {
     "values": {
       "v14.0.0": [
-        98742,
-        98628,
-        98664
+        98745,
+        98669,
+        98661
       ],
-      "v14.1.0": [
-        99659,
-        99572,
-        99695
+      "v14.1.1": [
+        100304,
+        100227,
+        100281
       ]
     },
     "median": {
-      "v14.0.0": 98664,
-      "v14.1.0": 99659
+      "v14.0.0": 98669,
+      "v14.1.1": 100281
     },
-    "reported_round": 1,
-    "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median payload."
+    "median_round": 3,
+    "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median 50-task payload."
   },
-  "zip_sha256": "69c5e001ef308cdff509eae8e494ed70ea9cd1e0fbf8953edfd83424a92606b8",
-  "package_sha256": "9890e116dc4113bf7872bc819afea838a1097919dab2884696676f32472141ac"
+  "zip_sha256": "085a3b29797ba3106011410095511c9982a3f8ed9d3a39bbf87dc0f2ba5601ba",
+  "package_sha256": "080cb512de3c06e8e9f25c3a8b1729788aaf45dc567aafff830bb22b2237f618"
 }
