@@ -6,20 +6,34 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from sciplot_core.current import project, publication, scale_groups
-from . import adjust, consistency, derivation, history, lineage, previews, proposals, revisions
+from sciplot_core.current import external_stats, project, publication, scale_groups
+from sciplot_core.foundation.strict_json import decode_json
+from . import (
+    adjust,
+    composer,
+    consistency,
+    derivation,
+    history,
+    lifecycle,
+    lineage,
+    previews,
+    proposals,
+    revisions,
+)
 from .proposal_review import Report
 from .state import install, now, read
 
 
-def stage(study, folder, parent, changed):
-    """Keep the original comparison and all unrelated assets, including import evidence."""
+def stage(study, folder, parent, changed, kinds):
+    """Link survivors, never write through an old link when names move or swap."""
     source = proposals.proposal_dir(study, parent["proposal_id"])
     replaced = {"candidate.sciplot", "proposal.json"}
-    for name in changed:
-        after = parent["panels"][name]["after_png"]
-        replaced.add(after)
-        replaced.update(f"figures/{Path(after).stem}.{ext}" for ext in ("pdf", "svg", "tiff"))
+    for name, info in parent["panels"].items():
+        if name not in kinds and info.get("before_png"):
+            replaced.add(info["before_png"])
+        if name in changed and (after := info.get("after_png")):
+            replaced.add(after)
+            replaced.update(f"figures/{Path(after).stem}.{ext}" for ext in ("pdf", "svg", "tiff"))
     for path in source.rglob("*"):
         relative = path.relative_to(source)
         target = folder / relative
@@ -38,7 +52,7 @@ def replace(study, parent, record, folder, frozen, changed):
     (folder / "proposal.json").write_bytes(project.encode(record))
     with study.locked():
         if proposals.pending(study, old) != parent:
-            raise project.Conflict("Review changed during adjustment.")
+            raise project.Conflict("Review changed during revision.")
         state, ctx = read(study.state), read(study.context)
         proposals.check_base(study, state, record)
         resolved, archived = revisions.revise_candidate(ctx, old, key, frozen, changed)
@@ -55,9 +69,73 @@ def replace(study, parent, record, folder, frozen, changed):
     return resolved
 
 
+def dependencies(study, state, doc, record, names, evidence):
+    """Rebuild the seals of the final review, including unchanged panels' sidecars."""
+    tables = record["tables"]
+    if "import_files" in record or "rebuild" in record or record["kind"] == "rollback":
+        # Retain the additional source and publication guards of special reviews.
+        inputs = record["inputs"]
+    else:
+        _, _, inputs = proposals.dependency_files(dict(state, tables=tables), doc, names)
+        for table in tables.values():
+            path = derivation.sidecar(table["path"])
+            if path in record["inputs"]:
+                inputs[path] = record["inputs"][path]
+        for f in doc["figures"]:
+            if f["name"] in names:
+                for item in f.get("derivations", {}).values():
+                    inputs.update(derivation.inputs(item["receipt"], decode_json(item["text"])))
+    inputs.update(evidence)
+    record["inputs"] = inputs
+    record.pop("equivalent_inputs", None)
+    if state.get("equivalent_inputs"):
+        if alternatives := lineage.alternatives(state, doc, tables, inputs):
+            record["equivalent_inputs"] = alternatives
+    if state.get("import_batches"):
+        for path, digest in inputs.items():
+            if lineage.frozen_only(study, state, path, digest):
+                inputs[path] = None
+
+
+def update_review(record, parent, base, doc, changed, kinds, remaining):
+    """Maintain the before/after comparison and warnings after structural edits."""
+    pending = external_stats.pending(base)
+    record["review_panels"] = sorted(
+        {r["name"] for r in external_stats.pending(doc) if r not in pending}
+    )
+    record["panels"] = {
+        n: dict(p, change_kinds=kinds[n]) for n, p in record["panels"].items() if n in kinds
+    }
+    for name in changed:
+        for warning in parent["panels"][name]["warnings"]:
+            if warning in record["warnings"]:
+                record["warnings"].remove(warning)
+        record.get("invariance_report", {}).pop(name, None)
+        if name in kinds and name not in remaining:
+            prev = record["panels"][name]
+            record["panels"][name] = dict(
+                change_kinds=kinds[name],
+                before_size=prev["before_size"],
+                before_png=prev["before_png"],
+                before_sha256=prev["before_sha256"],
+                after_size=None,
+                changes=[],
+                warnings=[],
+            )
+    record["warnings"] = [
+        w
+        for w in record["warnings"]
+        if w.get("panel") not in changed and w.get("code") != "statistics_pending"
+    ]
+    record["warnings"].extend(
+        dict(code="statistics_pending", message=f"{n} 的统计表需要复核")
+        for n in record["review_panels"]
+    )
+
+
 def update(study, req, resolution, renderer, review):
-    key = req["proposal_id"]
-    edits = req.get("request", req)["edits"]
+    key, kind = req["proposal_id"], req["kind"]
+    body = req.get("request", req)
     with study.locked(readonly=True):
         state, ctx = read(study.state), read(study.context)
         parent = proposals.pending(study, key)
@@ -67,112 +145,158 @@ def update(study, req, resolution, renderer, review):
             parent["base_generation"],
         ):
             raise project.Conflict("Reopen the pending proposal.")
-        base = proposals.check_base(study, state, parent)
-        if any(not parent["panels"].get(name, {}).get("after_size") for name in edits):
-            raise ValueError("Select candidate panels from this proposal.")
-        original, _ = proposals.candidate_document(study, parent)
-        frozen = revisions.freeze(
-            ctx.get("proposal_annotations", {}).get(key, {}), edits, resolution
+        base = proposals.check_base(
+            study, state, parent, rebinding=kind in {"revise", "replace", "batch"}
         )
+        original, _ = proposals.candidate_document(study, parent)
+
+    before = previews.panels(original)
+    ids = {before[n]["plot_id"] for n, info in parent["panels"].items() if info["after_size"]}
     doc = deepcopy(original)
-    grid = state["grid"] if parent["kind"] == "adjust" else parent["grid"]
+    grid = deepcopy(state["grid"] if parent["kind"] == "adjust" else parent["grid"])
     paths = {k: v["path"] for k, v in parent["tables"].items()}
-    scale_groups.release(doc)
-    authorized = proposals.draw(study, doc, parent["generation"], req, grid, paths, state)
-    cascade = scale_groups.synchronize(original, doc)
-    authorized.update(cascade)
-    proposals.check_scale_locks(state, cascade)
-    changed = proposals.compare(original, doc)
-    if not changed or not changed.keys() <= parent["panels"].keys():
-        raise ValueError("This change also requires panels outside the pending proposal.")
+    working = dict(state, tables=parent["tables"])
+    authorized = {}
+    if kind == "batch":
+        steps, _ = proposals.batch(
+            study, doc, parent["generation"], body, grid, paths, working, candidate_ids=ids
+        )
+    else:
+        groups = {}
+        scale_groups.release(doc)
+        result = proposals.draw(
+            study, doc, parent["generation"], req, grid, paths, working, groups, review=review
+        )
+        if review and review.issues:
+            return
+        cascade = scale_groups.synchronize(original, doc, groups)
+        proposals.check_scale_locks(state, cascade)
+        if kind == "adjust":
+            authorized = result | cascade
+        revisions.check_scope(original, doc, ids)
+
+    # Names belong to the gallery. Stable plot IDs identify surviving annotations,
+    # even when a batch reuses a removed name or exchanges two names.
+    by_id = {f["plot_id"]: f for f in doc["figures"]}
+    changed = {
+        name: by_id.get(f["plot_id"]) for name, f in before.items() if f != by_id.get(f["plot_id"])
+    }
+    if not changed:
+        raise ValueError("No change to review.")
+    edited = {
+        name for name, f in changed.items() if not f or f["revision"] != before[name]["revision"]
+    }
+    if kind == "adjust":
+        edited = set(body["edits"])
+    frozen = revisions.freeze(
+        ctx.get("proposal_annotations", {}).get(key, {}),
+        changed if resolution else edited,
+        resolution,
+    )
+    selected = {f["name"]: f for f in changed.values() if f}
     tables = lineage.tables(doc, paths)
-    evidence = derivation.freeze(study, state, original, doc, tables, changed, "adjust")
-    drawings = previews.panels(doc)
-    selected = {n: drawings[n] for n in changed}
+    evidence = derivation.freeze(study, state, original, doc, tables, selected, kind)
     report = review or Report([])
     report.ready.update(selected)
-    report.consistency = consistency.by_panel(doc, changed)
+    report.consistency = consistency.by_panel(doc, selected)
     report.check_capacity(doc, base)
-    if review:
-        return
-    if report.issues:
+    if report.issues and not review:
         report.reject()
 
-    # Keep the original proposal kind, input seals, approval requirements and accepted
-    # annotation scope. The new edit is relative to the candidate, not the paper.
+    # The public comparison is always against the accepted paper. Only a pure
+    # adjustment remains eligible for automatic replay after unrelated decisions.
     record = deepcopy(parent)
     del record["proposal_id"]
+    if "edits" in record:
+        if kind == "adjust":
+            for name, patch in body["edits"].items():
+                prior = record["edits"].get(name)
+                record["edits"][name] = (
+                    adjust.operations(prior) + adjust.operations(patch) if prior else patch
+                )
+        else:
+            record.pop("edits")
+            record.pop("dependencies")
+            record.update(
+                kind="batch",
+                base_grid_hash=project.digest(state["grid"]),
+                registration_hash=project.digest([state["raw_files"], state["scripts"]]),
+            )
+    if kind == "batch":
+        record.setdefault("steps", []).extend(steps)
+    elif "steps" in record or record["kind"] == "batch":
+        record.setdefault("steps", []).append(dict(kind=kind, panels=list(changed)))
+    for field in ("agent", "title", "note"):
+        if field in req:
+            record[field] = req[field]
+    kinds = proposals.compare(base, doc, restoring=record["kind"] in ("rollback", "batch"))
+    if not selected.keys() <= kinds.keys():
+        raise ValueError("The revision must still change the reviewed panels.")
+    linked = {
+        n: True
+        for n, p in parent["panels"].items()
+        if p["change_kinds"] == ["linked_scale_sync"] and n in kinds and n not in edited
+    }
+    proposals.review_kinds(kinds, linked, record["kind"])
+    record.pop("renames", None)
+    if moves := lifecycle.moves_by_id(base, doc):
+        record["renames"] = moves
+    remaining = kinds.keys() & previews.panels(doc).keys()
     record.update(
         supersedes=key,
-        focus_panel=next(iter(edits)),
+        focus_panel=next(iter(selected), next((n for n in kinds if n in remaining), None)),
         nonce=uuid4().hex,
         created_at=now(),
         grid=grid,
         tables=tables,
     )
-    for field in ("agent", "title", "note"):
-        if field in req:
-            record[field] = req[field]
-    if "edits" in record:
-        for name, patch in edits.items():
-            prior = record["edits"].get(name)
-            record["edits"][name] = (
-                adjust.operations(prior) + adjust.operations(patch) if prior else patch
-            )
-    record["inputs"].update(evidence)
-    record["inputs"].update(
-        {v["path"]: v["sha256"] for k, v in tables.items() if v != parent["tables"].get(k)}
-    )
-    kinds = proposals.compare(base, doc, restoring=parent["kind"] in ("rollback", "batch"))
-    if kinds.keys() != parent["panels"].keys():
-        raise ValueError("The revision must still change the reviewed panels.")
-    linked = {
-        n: True
-        for n, p in parent["panels"].items()
-        if p["change_kinds"] == ["linked_scale_sync"] and n not in edits
-    }
-    proposals.review_kinds(kinds, linked, parent["kind"])
-    before, accepted = previews.panels(original), previews.panels(base)
+    if grid != parent["grid"]:
+        record.pop("plates", None)
+        record["before_grid"] = state["grid"]
+        if plates := composer.difference(state["grid"], grid):
+            record["plates"] = plates
+    update_review(record, parent, base, doc, changed, kinds, remaining)
+    dependencies(study, state, doc, record, remaining, evidence)
+    with study.locked(readonly=True):
+        proposals.check_base(study, read(study.state), record)
+    if review:
+        return
+
+    accepted = previews.panels(base)
+    slugs = {n: previews.pdf_path(study, doc, f).stem for n, f in selected.items()}
     with TemporaryDirectory(dir=study.meta) as temp, publication.worker(renderer) as worker:
         folder = Path(temp) / "review"
         folder.mkdir()
-        stage(study, folder, parent, changed)
+        stage(study, folder, parent, changed, kinds)
 
         def render(lane, name):
-            info = parent["panels"][name]
-            dest = folder / "figures" / Path(info["after_png"]).stem
-            formats = ("tiff",) if "tiff_300_sha256" in info["receipt"] else ()
-            return proposals.render_candidate(
-                study, doc, drawings[name], lane, dest, "adjust", formats
-            )
+            dest = folder / "figures" / slugs[name]
+            formats = state["submission_formats"] if "submission_hash" in record else ()
+            return proposals.render_candidate(study, doc, selected[name], lane, dest, kind, formats)
 
-        painted = previews.batch(worker, changed, render)
-        for name, output in zip(changed, painted, strict=True):
-            info = parent["panels"][name]
-            for warning in info["warnings"]:
-                if warning in record["warnings"]:
-                    record["warnings"].remove(warning)
-            record["warnings"] = [
-                w
-                for w in record["warnings"]
-                if not (w.get("panel") == name and w.get("code") == "unexpected_drift")
-            ]
-            old_image = proposals.artifact(study, parent, name, "after")
-            proof = before[name], authorized[name], grid, old_image
+        painted = previews.batch(worker, selected, render) if selected else []
+        for name, output in zip(selected, painted, strict=True):
+            info = parent["panels"].get(name, {})
+            proof = None
+            if name in authorized:
+                old_image = proposals.artifact(study, parent, name, "after")
+                proof = before[name], authorized[name], grid, old_image
             proposals.record_panel(
                 record,
                 folder,
-                drawings[name],
+                selected[name],
                 accepted.get(name),
                 kinds[name],
-                Path(info["after_png"]).stem,
-                info["before_sha256"],
+                slugs[name],
+                info.get("before_sha256"),
                 output,
                 report.consistency,
                 proof=proof,
             )
+            if info.get("before_png"):
+                record["panels"][name]["before_png"] = info["before_png"]
         raw, record["generation"] = project.pack(doc)
         project.unpack(raw)
         (folder / "candidate.sciplot").write_bytes(raw)
-        resolved = replace(study, parent, record, folder, frozen, selected)
+        resolved = replace(study, parent, record, folder, frozen, changed)
     return dict(proposals.receipt_for(record, selected.values()), resolved_annotations=resolved)

@@ -2090,7 +2090,14 @@ async function candidateReview(){
   study(root,'init',{title:'Pending'})
   fs.writeFileSync(root+'/prepared/in.csv',sample)
   const fig=name=>({name,panel_size:'60x55',rule_id:'composite_plot',source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]})
-  const draft=study(root,'propose',{kind:'create',title:'First',figures:['A','B','C','Fig1a'].map(fig)})
+  fs.writeFileSync(root+'/prepared/means.csv','Sample,Mean (MPa),SD (MPa),n\nA,4,1,3\nB,7,2,3\n')
+  fs.writeFileSync(root+'/prepared/raw.csv','Sample,ID,Value (MPa)\nA,A1,3\nA,A2,4\nA,A3,5\nB,B1,5\nB,B2,7\nB,B3,9\n')
+  const stats={name:'A',panel_size:'60x55',bindings:{s:{quantity:'Strength',unit:'MPa',order:['A','B'],
+    summary:{source:'prepared/means.csv',sample_id:0,mean:1,sd:2,n:3},
+    replicates:{source:'prepared/raw.csv',sample_id:0,specimen_id:1,value:2}}},
+    views:[{id:'main',rule_id:'categorical',bindings:['s']}]}
+  const curve={name:'B',panel_size:'60x55',rule_id:'ordinary_xy',source:'prepared/in.csv',x:0,y:1,label:'A',sample_id:'A'}
+  const draft=study(root,'propose',{kind:'create',title:'First',figures:[stats,curve,fig('C'),fig('Fig1a')]})
   const id=draft.proposal_id
   const other=study(root,'propose',{kind:'create',title:'Other',figures:[fig('Other')]})
   await start(root)
@@ -2183,6 +2190,61 @@ async function candidateReview(){
     await p.waitForSelector('#photo svg')
     assert(Math.abs((await width())/(await p.locator('#photo svg').boundingBox()).height-90/55)<.01)
     await p.click('#exit-view')
+    let key=revision.proposal_id
+    const revise=async req=>{
+      const edit={...req,proposal_id:key}
+      const pre=(await call('study_preflight',{...edit,measure:true})).structuredContent
+      assert.equal(pre.status,'ready',JSON.stringify(pre.issues))
+      const updated=(await call('study_propose',edit)).structuredContent
+      assert.equal(updated.supersedes,key)
+      assert.equal(updated.status,'pending')
+      key=updated.proposal_id
+      await p.waitForFunction(id=>new URL(location.href).searchParams.get('proposal')===id,key)
+      assert(!fs.existsSync(root+'/Paper.sciplot'))
+      assert.deepEqual(fs.readdirSync(root+'/figures'),[])
+      assert(study(root,'brief').grid.every(g=>!g.plate?.length))
+    }
+    const openPanel=async name=>{
+      await p.locator('[data-review-panel="'+name+'"] img').click()
+      await p.waitForSelector('#photo svg g[data-view-id]')
+    }
+    for(const name of ['B','C']){
+      await openPanel(name)
+      await p.click('#point')
+      const rect=await p.locator('#photo svg').boundingBox()
+      await p.mouse.click(rect.x+rect.width*.65,rect.y+rect.height*.55)
+      await p.fill('#pin-text','Keep track of '+name)
+      await p.press('#pin-text','Enter')
+      await p.waitForSelector('#markers .marker:not(.pending)')
+      await p.click('#exit-view')
+    }
+    const keep=(await queue()).find(r=>r.panel==='B').pins[0].id
+    stats.bindings.s.quantity='Tensile strength'
+    stats.bindings.s.boxes={
+      A:{mean:4,whisker_low:3,q1:3.5,median:4,q3:4.5,whisker_high:5},
+      B:{mean:7,whisker_low:5,q1:6,median:7,q3:8,whisker_high:9}}
+    stats.views[0].projection={bar:false,errorbar:false,box:true}
+    await revise({kind:'replace',figures:[stats]})
+    await openPanel('A')
+    assert((await p.locator('#photo svg').textContent()).includes('Tensile strength'))
+    await p.click('#exit-view')
+    fs.writeFileSync(root+'/prepared/updated.csv','X,Y,Z\n1,1,3\n2,12,9\n3,15,5\n')
+    await revise({kind:'revise',steps:[{panel:'B',prepared:{source:'prepared/updated.csv',x:0,y:1,sample_id:'A',label:'A'}}],resolve_pins:[]})
+    await openPanel('B')
+    assert(Number((await p.locator('#photo svg g[data-view-id]').first().getAttribute('data-y-domain')).split(',')[1])>=15)
+    await p.click('#exit-view')
+    await revise({kind:'rename',renames:{B:'Renamed'}})
+    assert.equal(new URL(p.url()).searchParams.get('panel'),'Renamed')
+    await revise({kind:'remove',panels:['C']})
+    assert.equal(await p.locator('[data-review-panel=C]').count(),0)
+    await revise({kind:'batch',steps:[{kind:'rename',renames:{Renamed:'Curve'}},{kind:'adjust',panel:'Curve',patch:{'panel.size':'90x55'}}],resolve_pins:[]})
+    const pending=await queue()
+    assert.deepEqual(pending.map(r=>[r.proposal_id,r.panel,r.pins[0].id]),[[key,'Curve',keep]])
+    await p.click('#revision-queue')
+    await p.click('#queue-list [data-pin]')
+    await p.waitForSelector('#markers .marker.active')
+    await p.click('#exit-view')
+    console.log('PASS: pending bar to box, corrected quantity, new table, rename, removal, batch and surviving Pin via MCP')
     await p.click('[data-action=accept]')
     await p.waitForSelector('[data-panel=Fig1a]')
     assert(study(root,'brief').grid.every(g=>!g.plate?.length))

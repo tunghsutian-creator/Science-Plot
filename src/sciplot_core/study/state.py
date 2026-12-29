@@ -19,7 +19,7 @@ GUIDE = """<!-- sciplot-study-3 -->
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
 查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
 从 context.panel_notes 读整图批注，context.panel_pins 按图列出点选与框选批注。框选的 data_box 是数据区间，view_relative_box.box 可用于插图 placement.box。
-target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。待审图按 proposal_id 分组，用相同 ID 提交 adjust，更新后仍待审。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
+target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。待审图按 proposal_id 分组，预检及提交 adjust、replace、revise、rename、remove 或组合 batch 时均传同一顶层 ID，更新后用新 ID 继续待审。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
 保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
 所有建图、改图、刷新和图组调整通过 propose 提交，等待用户在侧边栏比较并采纳。

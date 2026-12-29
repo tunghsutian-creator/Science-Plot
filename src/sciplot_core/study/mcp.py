@@ -113,7 +113,7 @@ TOOLS = [
         "study_preflight",
         "Check proposal bindings, units, layout and embedded media without saving. Set measure=true for native clearance.",
         dict(
-            kind=dict(enum=["create", "replace", "adjust", "revise"]),
+            kind=dict(enum=["create", "replace", "adjust", "revise", "remove", "rename", "batch"]),
             # Match the review metadata accepted by propose. These fields never alter the layout.
             title=STRING,
             agent=STRING,
@@ -125,6 +125,8 @@ TOOLS = [
             proposal_id=STRING,
             resolve_pins=dict(type="array", items=STRING, uniqueItems=True),
             panel=STRING,
+            panels=dict(type="array", items=STRING, minItems=1, uniqueItems=True),
+            renames=dict(type="object", additionalProperties=STRING),
             patch=OBJECT,
             ops=ROWS,
             edits=OBJECT,
@@ -224,13 +226,13 @@ TOOLS = [
             preference=OBJECT,
             proposal_id=dict(
                 type="string",
-                description="For adjust, edit this pending candidate and return its successor for review. No acceptance.",
+                description="Edit a pending candidate via adjust, replace, revise, rename, remove or a batch of those steps. Pass this ID only at top level. The successor stays pending.",
             ),
             resolve_pins=dict(
                 type="array",
                 items=STRING,
                 uniqueItems=True,
-                description="For adjust/replace/revise, retire only these pin IDs on acceptance or candidate replacement. Omit for all reviewed pins on changed panels.",
+                description="Retire only these pin IDs, or omit for all reviewed pins on edited panels. Renames retain open pins by default. Removed panels archive all their pins.",
             ),
             panel=STRING,
             prepared=dict(

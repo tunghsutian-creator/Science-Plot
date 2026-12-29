@@ -5,7 +5,18 @@ from sciplot_core.current.addresses import catalog
 from .inspection import resolve_pins
 
 KINDS = {"adjust", "replace", "revise"}
+CANDIDATE_KINDS = KINDS | {"remove", "rename", "batch"}
 FIELDS = ("panel_notes", "panel_feedback", "panel_pins")
+
+
+def check_scope(before, after, candidate_ids):
+    """Compare identities, so name swaps cannot expand a review to accepted panels."""
+
+    def protected(doc):
+        return [f for f in doc["figures"] if f["plot_id"] not in candidate_ids]
+
+    if protected(before) != protected(after):
+        raise ValueError("This change also requires panels outside the pending proposal.")
 
 
 def queue(state, ctx, figures=None, *, study=None):
@@ -54,7 +65,12 @@ def revise_candidate(ctx, key, successor, frozen, changed):
         return 0, {}
     archived = {}
     count = 0
+    moves = {}
     for name, figure in changed.items():
+        if figure is None:
+            count += retire(notes, name, archive=archived)
+            continue
+        moves[name] = figure["name"]
         count += retire(notes, name, frozen, archive=archived)
         layout = figure["declaration"]["layout"]
         for pin in notes["panel_pins"].get(name, []):
@@ -62,6 +78,8 @@ def revise_candidate(ctx, key, successor, frozen, changed):
                 pin["at_mm"] = [pin["x"] * layout["width_mm"], pin["y"] * layout["height_mm"]]
             if pin.get("kind") == "box":
                 pin["box_mm"] = box_mm(pin["box"], layout)
+    for field, entries in notes.items():
+        notes[field] = {moves.get(name, name): value for name, value in entries.items()}
     if any(notes.values()):
         ctx.setdefault("proposal_annotations", {})[successor] = notes
     return count, archived

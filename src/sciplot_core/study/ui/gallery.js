@@ -367,8 +367,8 @@ export function revisionQueue(open,notify) {
         ' 框选批注请用 data_box 确定放大范围，用 view_relative_box.box 放置插图，核对 box_mm 和 targets_in_box。'
     const candidates=rows.some(row=>row.proposal_id)
     const edit=document.documentElement.lang==='en'?
-      ' Group pending edits by proposal_id. Pass that ID to panel_inspect, preflight and adjust. Keep the revision pending.':
-      ' 待审图按 proposal_id 分组，查图、预检和提交 adjust 时都传该 ID，返修后仍留待审。'
+      ' Group pending edits by proposal_id. Use the same top-level ID for panel_inspect, preflight and propose. Choose adjust, replace, revise, rename, remove or a batch of these. Keep the revision pending.':
+      ' 待审图按 proposal_id 分组，查图、预检和提交时均传同一顶层 ID。按需用 adjust、replace、revise、rename、remove 或组合 batch，返修后仍留待审。'
     const prompt=base+(candidates?edit:'')+(boxes?geometry:'')
     try {
       await navigator.clipboard.writeText(prompt)

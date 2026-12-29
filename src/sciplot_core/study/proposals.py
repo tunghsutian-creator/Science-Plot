@@ -205,6 +205,7 @@ def draw(
                     "note",
                     "grid_target",
                     "kind",
+                    "proposal_id",
                     "base_generation",
                     "base_grid_hash",
                 }
@@ -585,7 +586,7 @@ def stale(state, generation, obj):
     )
 
 
-def check_base(study, state, obj, *, preview=False):
+def check_base(study, state, obj, *, preview=False, rebinding=False):
     doc, gen = study.document()
     adjust = obj["kind"] == "adjust"
     if stale(state, gen, obj):
@@ -622,6 +623,10 @@ def check_base(study, state, obj, *, preview=False):
                 for path, digest in expected.items()
             },
         }
+    if rebinding:
+        # A replacement may deliberately reread the same path. Check the successor's
+        # complete set of input seals after binding and again under the write lease.
+        return doc
     for path, digest in files.items():
         actual = lineage.disk_hash(study, path)
         if actual != digest and actual != obj.get("equivalent_inputs", {}).get(path, digest):
@@ -689,8 +694,15 @@ def palette_request(data):
 def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None):
     state, ctx, base, gen = study.snapshot(readonly=review is not None)
     body = req.get("request", req)
+    candidate = "proposal_id" in req
+    if "proposal_id" in req.get("request", {}):
+        raise ValueError("Pass proposal_id at the top level.")
+    if candidate and req["kind"] not in revisions.CANDIDATE_KINDS:
+        raise ValueError(
+            "Edit a pending proposal with adjust, replace, revise, remove, rename or batch."
+        )
     if "resolve_pins" in req or "resolve_pins" in body:
-        if req["kind"] not in revisions.KINDS or rebuild:
+        if not candidate and (req["kind"] not in revisions.KINDS or rebuild):
             raise ValueError("resolve_pins requires adjust, replace or revise.")
         req = deepcopy(req)
         selection = req.pop("resolve_pins", None)
@@ -699,11 +711,7 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         resolution = dict(resolve_pins=selection)
     else:
         resolution = {}
-    if "proposal_id" in req.get("request", {}):
-        raise ValueError("Pass proposal_id at the top level.")
-    if "proposal_id" in req and req["kind"] != "adjust":
-        raise ValueError("Use kind=adjust to edit a pending proposal.")
-    if "proposal_id" not in req and req.get("base_generation", gen) != gen:
+    if not candidate and req.get("base_generation", gen) != gen:
         raise project.Conflict("Reopen the current paper.")
     if "base_grid_hash" in req and req["base_grid_hash"] != project.digest(state["grid"]):
         raise project.Conflict("图组已更新，请重新确认位置。")
@@ -723,10 +731,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
         proposal_fields("adjust", req.get("request", req))
         check_locks(state, body["edits"], grid)
-        if "proposal_id" in req:
-            from .review_edit import update
+    if candidate:
+        from .review_edit import update
 
-            return update(study, req, resolution, renderer, review)
+        return update(study, req, resolution, renderer, review)
     cascade = rebuild[3] if rebuild else {}
     imported = None
     if req["kind"] == "batch":
@@ -1496,7 +1504,7 @@ def reject(study, key, reason=""):
     return result
 
 
-def batch(study, doc, gen, body, grid, paths, state):
+def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None):
     """Run ordered operations on one private generation. Publish only the final diff."""
     proposal_fields("batch", body)
     steps = body["steps"]
@@ -1515,6 +1523,8 @@ def batch(study, doc, gen, body, grid, paths, state):
         "compose",
         "import",
     }
+    if candidate_ids is not None:
+        allowed &= revisions.CANDIDATE_KINDS
     for i, step in enumerate(deepcopy(steps), 1):
         if (
             not isinstance(step, dict)
@@ -1524,6 +1534,7 @@ def batch(study, doc, gen, body, grid, paths, state):
             & {
                 "op",
                 "request",
+                "proposal_id",
                 "resolve_pins",
                 "base_generation",
                 "base_grid_hash",
@@ -1562,6 +1573,8 @@ def batch(study, doc, gen, body, grid, paths, state):
             cascade = scale_groups.synchronize(before, doc, groups)
             check_scale_locks(state, cascade)
             changed = compare(before, doc, restoring=True)
+            if candidate_ids is not None:
+                revisions.check_scope(before, doc, candidate_ids)
             check_locks(state, changed, grid)
             row = dict(kind=kind, panels=list(changed))
             if kind == "compose":
