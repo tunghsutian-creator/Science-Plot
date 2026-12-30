@@ -1,7 +1,7 @@
 import { t, reviewTitle } from './i18n.js'
 import { rulers } from './print.js'
 import {board,samePlateSize} from './composer.js'
-import { html, icon, sizes, url, printAdvice } from './common.js'
+import { html, icon, sizes, url, printAdvice, reviewNames } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
   if (target.dataset.split) {
@@ -187,10 +187,36 @@ export function groupChange(p){
       <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
 }
 
+// Filter jump targets only. Acceptance always applies to the full proposal.
+export function reviewSearch(root,jump,query){
+  const input=root.querySelector('#review-search')
+  if(!input)return
+  const output=root.querySelector('#review-hits')
+  const cards=[...root.querySelectorAll('[data-review-panel]')].map(c=>c.dataset.reviewPanel)
+  const fold=s=>s.toLowerCase().replace(/\s+/g,'')
+  function matches(){
+    const key=fold(input.value)
+    if(!key){output.replaceChildren();return}
+    const hits=cards.filter(n=>fold(n).includes(key))
+    const exact=hits.findIndex(n=>fold(n)===key)
+    if(exact>0)hits.unshift(...hits.splice(exact,1))
+    output.innerHTML=hits.length?hits.slice(0,6).map(n=>
+      `<button type="button" data-jump="${html(n)}">${html(n)}</button>`).join('')+
+      (hits.length>6?`<small>+${hits.length-6}</small>`:''):`<small>${t('未找到分图')}</small>`
+  }
+  output.onclick=e=>{if(e.target.dataset.jump)jump(e.target.dataset.jump)}
+  input.oninput=matches
+  input.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();output.querySelector('button')?.click()}
+  }
+  input.value=query||''
+  matches()
+}
+
 export function review(p,reviews,mode,feedback,spec,paper) {
   if (!p) return `<section class="empty">${t('暂无待审方案')}</section>`
   const showAgent=reviews.some(q=>q.agent!==p.agent)
-  const items = Object.entries(p.panels)
+  const items = reviewNames(p,paper).map(name=>[name,p.panels[name]])
   const plates=p.plates||[]
   const pairs=items.filter(([,item])=>item.before_size&&item.after_size)
   const canSlide = pairs.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
@@ -200,6 +226,10 @@ export function review(p,reviews,mode,feedback,spec,paper) {
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
         `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${showAgent?html(q.agent)+' · ':''}${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
       ${pairs.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
+    ${items.length>1?`<div class="review-find">
+      <label class="row">${icon('search')}<input id="review-search" type="search" autocomplete="off"
+        aria-label="${t('查找待审分图')}" placeholder="${t('输入图号跳转')}"></label>
+      <div class="row" id="review-hits" aria-live="polite"></div></div>`:''}
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
     ${reviewMessages(p)}
     ${groupChange(p)}

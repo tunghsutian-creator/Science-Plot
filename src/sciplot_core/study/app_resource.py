@@ -108,15 +108,16 @@ def view(study):
                 preference=row.get("preference"),
                 renames=row.get("renames", {}),
                 panels=panels,
+                grid=proposals.panel_groups(row["grid"]),
                 stale=row["stale"],
                 warnings=row["warnings"],
                 plates=row.get("plates", []),
                 **{k: row[k] for k in ("steps", "retarget") if k in row},
-                **{
-                    k: proposals.panel_groups(row[k])
-                    for k in ("before_grid", "grid")
+                **(
+                    {"before_grid": proposals.panel_groups(row["before_grid"])}
                     if "before_grid" in row
-                },
+                    else {}
+                ),
             )
         )
     return dict(

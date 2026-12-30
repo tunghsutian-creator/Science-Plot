@@ -19,7 +19,7 @@ from .house_legends import resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input, series_layers
 from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
-from .current_view import _apply_domains, _geometries, _viewport_warnings
+from .current_view import _apply_domains, _geometries, _resolve_domains, _viewport_warnings
 from .mark_geometry import Geometry
 from .peak_annotations import peak_positions, peak_text_alignment
 from .scalar_grids import COLORBAR_RIGHT_MARGIN_MM, resolve_scalar_grids
@@ -226,10 +226,10 @@ def fit_figure_width(
             packing = list(range(min(4, count), 0, -1)) or [None]
     for width in widths:
         spec["layout"]["width_mm"] = width
-        if stack and packing[0] is not None:
+        if packing[0] is not None:
             spec["guides"][0]["columns"] = packing[0]
         try:
-            spec = _apply_domains(spec, geometry)
+            spec = _resolve_domains(spec, geometry)
         except InsetSizeError as exc:
             attempts.append(
                 dict(
@@ -241,10 +241,9 @@ def fit_figure_width(
         for columns in packing:
             if columns is not None and columns != spec["guides"][0]["columns"]:
                 spec["guides"][0]["columns"] = columns
-                if stack:
-                    # Headroom is physical. Recompute it for every new row count.
-                    spec = _apply_domains(spec, geometry)
-                    warnings = _viewport_warnings(spec, geometry)
+                # A wrapped line key changes physical clearance just as a bar key does.
+                spec = _resolve_domains(spec, geometry)
+                warnings = _viewport_warnings(spec, geometry)
             candidate = validate_figure_spec(spec)
             try:
                 result = _compile_projected(

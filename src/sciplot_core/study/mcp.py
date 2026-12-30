@@ -117,6 +117,7 @@ def proposal_tools():
                 "For geometry put x/y in layer "
                 "mappings, style inside each marks item and x_scale/y_scale on the view. "
                 "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
+                "When a controlled quantity lacks a source unit, set unit_unreported=true on the ordinary_xy, categorical or statistical binding for Y, or x_unit_unreported=true for X. Check unresolved_units. "
                 "For grouped bars use summary.condition and replicates.condition (column IDs, no conditions list). "
                 "Leave generous headroom for brackets and legends above data, including error bars. "
                 "For raincloud_distribution use archetype=raincloud. Copy the external box values literally into binding.boxes "

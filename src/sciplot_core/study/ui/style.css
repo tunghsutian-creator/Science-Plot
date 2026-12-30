@@ -422,6 +422,12 @@ dialog[open]:has(#note-conflict:not([hidden])) {grid-template-rows:auto minmax(0
 .review-top .select { max-width:min(490px,100% - 124px);flex:1 }
 .review-top select {font-size:15px;font-weight:600}
 .review-top { margin-bottom: 10px }
+.review-find {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-block:6px}
+.review-find label {flex:1 1 200px;max-width:320px;min-width:0;color:var(--quiet)}
+.review-find input {min-width:0;width:100%;font-size:16px}
+#review-hits {flex-wrap:wrap;gap:6px;color:var(--quiet)}
+#review-hits button {min-height:34px;max-width:100%;overflow-wrap:anywhere}
+#review-hits button:first-child {color:var(--accent)}
 .review h2 {font-size:clamp(18px,2vw,22px);font-weight:630;letter-spacing:-.025em}
 .review > p {color:var(--quiet);line-height:1.6}
 .review > p.danger, .review > p.warning, #content>.warning { color: var(--alert) }

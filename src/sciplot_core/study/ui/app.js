@@ -4,9 +4,9 @@ import { calibrate } from './print.js'
 import { menu, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
-import { review, setComparison, inspectCandidates } from './comparison.js'
+import { review, setComparison, inspectCandidates, reviewSearch } from './comparison.js'
 import { lightbox, reviewView } from './viewer.js'
-import { $, url, icon, installGlass, quickGuide } from './common.js'
+import { $, url, icon, installGlass, quickGuide, displayGrid } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
 quickGuide()
@@ -282,7 +282,14 @@ function render(focus = document.activeElement.dataset,relocate=false) {
     image:preview,save:savePlate,report:err=>notify(err.message),inspect:openPanel,exportPage
   })
   if (tab==='reviews') {
+    const query=field.id==='review-search'?field.value:''
     main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label,state)
+    reviewSearch(main,name=>{
+      reviewId=active().proposal_id
+      located=name
+      address()
+      focusTarget()
+    },query)
     paintBoard(main,(name,id,side)=>id ?
       `/api/proposal/${id}/${side}/${url(name)}.png` : preview(name),active()).catch(err=>notify(err.message))
   }
@@ -292,7 +299,7 @@ function render(focus = document.activeElement.dataset,relocate=false) {
     inspect()
   }
   if (tab==='figures' && !viewer.open) restoreFocus(focus,previous)
-  if(!viewer.open)focusTarget(relocate)
+  if(!viewer.open)focusTarget(relocate||!!focus.candidate)
   const next = editing && !viewer.open && document.getElementById(field.id)
   if (next && next!==field && next.selectionStart !== null) {
     next.focus({preventScroll:true})
@@ -350,7 +357,7 @@ const present=lightbox({
   jump:name=>{
     if(viewingProposal&&slides.includes(name))return openPanel(name)
     viewingProposal=null
-    slides=state.grid.flatMap(g=>g.panels.map(p=>p.name))
+    slides=displayGrid(state.grid).flatMap(g=>g.panels.map(p=>p.name))
     openPanel(name)
   },
   files:true, write:context, report:notify, closed:closePanel,

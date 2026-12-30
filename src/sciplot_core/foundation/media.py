@@ -113,7 +113,10 @@ def _inspect(stream, size, *, decode):
             if width * height > MAX_PIXELS or min(width, height) < 1:
                 raise ValueError("Decoded raster exceeds 48 million pixels.")
             frames = getattr(image, "n_frames", 1)
-            if frames != 1:
+            if image.format == "MPO":
+                # The auxiliary JPEG (e.g. a gain map) is not a second panel.
+                image.seek(0)
+            elif frames != 1:
                 error = ValueError(
                     f"Use a single-page still raster. {image.format} has {frames} frames."
                 )
@@ -130,7 +133,7 @@ def _inspect(stream, size, *, decode):
             orientation = image.getexif().get(274, 1)
             if orientation not in range(1, 9):
                 raise ValueError("Invalid EXIF orientation.")
-            fmt = image.format
+            fmt = "JPEG" if image.format == "MPO" else image.format
             image.load()
             if orientation in (5, 6, 7, 8):
                 width, height = height, width
@@ -153,6 +156,7 @@ def native_payload(encoded, metadata):
     # Qt's TIFF support differs across installations. Preserve the raw file and
     # supply a lossless, orientation-normalised native display derivative.
     with Image.open(BytesIO(raw)) as image, BytesIO() as out:
+        image.seek(0)
         normalized = ImageOps.exif_transpose(image).convert("RGBA")
         if list(normalized.size) != metadata["intrinsic"]["size"]:
             raise ValueError("Raster orientation differs from the intrinsic extent.")

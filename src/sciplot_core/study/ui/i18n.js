@@ -1,4 +1,7 @@
 const english={
+  "查找待审分图":"Find a pending panel",
+  "输入图号跳转":"Jump to panel number",
+  "未找到分图":"No matching panel",
   "论文色卡":"Paper palette",
   "将当前色卡设为个人默认":"Save this palette as my default",
   "关闭色卡":"Close palette",

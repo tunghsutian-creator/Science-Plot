@@ -175,7 +175,7 @@ async function renderApp(ticket) {
       return
     }
     reviewID=r.proposal_id
-    const names=Object.keys(r.panels)
+    const names=reviewNames(r,study)
     if(reviews.length>1)select(reviews.map(r=>reviewTitle(r)),reviews.indexOf(r),i=>{
       reviewID=reviews[i].proposal_id
       if(study.context.selected_proposal!==reviewID)writeApp({selected_proposal:reviewID})
@@ -313,7 +313,7 @@ const presentApp=lightbox({
   jump:name=>{
     if(appProposal&&slides.includes(name))return openDetail(name)
     appProposal=null
-    openDetail(name,study.grid.flatMap(g=>g.panels.map(p=>p.name)))
+    openDetail(name,displayGrid(study.grid).flatMap(g=>g.panels.map(p=>p.name)))
   },
   step:delta=>openDetail(slides[slides.indexOf(selected)+delta]),
   async image(panel,proposal_id,generation){

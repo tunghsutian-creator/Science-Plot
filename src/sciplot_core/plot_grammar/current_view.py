@@ -56,7 +56,7 @@ def resolve_current_view(value: Any, datasets: dict[str, dict[str, Any]]) -> dic
     spec = validate_figure_spec(value, pending_domains=True)
     validate_bound_data(spec, datasets)
     display = resolve_display_curves(spec["views"], datasets)
-    return _apply_domains(spec, _geometries(spec, datasets, display))
+    return _resolve_domains(spec, _geometries(spec, datasets, display))
 
 
 def _scale_values(spec, geometries, scale):
@@ -301,7 +301,30 @@ def _numeric_scales(spec, geometries, budgets, *, shared=None):
         yield scale, domain, ticks
 
 
+def _resolve_domains(spec, geometries):
+    """Settle a private layout before sealing. Compilation still checks a single step."""
+    from copy import deepcopy
+
+    # Only scales and axes are written. Keep geometry and large media payloads shared.
+    for _ in range(4):
+        previous = deepcopy((spec["scales"], [v["axes"] for v in spec["views"]]))
+        _project_domains(spec, geometries)
+        if previous == (spec["scales"], [v["axes"] for v in spec["views"]]):
+            return validate_figure_spec(spec)
+    fail(
+        "figure_current_view_domain",
+        "Automatic bounds and ticks did not settle for this layout.",
+        "/scales/domain_rule",
+        "resolved_endpoints",
+    )
+
+
 def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) -> dict[str, Any]:
+    _project_domains(spec, geometries)
+    return validate_figure_spec(spec)
+
+
+def _project_domains(spec, geometries):
     from sciplot_core.plot_layout.physical import couple_axes
 
     budgets = _budgets(spec)
@@ -351,7 +374,6 @@ def _apply_domains(spec: dict[str, Any], geometries: dict[str, list[Geometry]]) 
                     continue
                 if not outer[side][0] <= a < b <= outer[side][1]:
                     raise ValueError("Zoom limits must lie inside the parent scale.")
-    return validate_figure_spec(spec)
 
 
 def crossing_warnings(ir: dict[str, Any]) -> Iterator[dict[str, Any]]:

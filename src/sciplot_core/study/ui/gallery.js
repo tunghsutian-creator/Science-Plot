@@ -1,5 +1,5 @@
 import { t, bindLabels } from './i18n.js'
-import { $, html, icon, printAdvice } from './common.js'
+import { $, html, icon, printAdvice, displayGrid, reviewNames } from './common.js'
 import { linkMenu } from './print.js'
 import { pinLabel } from './pins.js'
 
@@ -258,7 +258,7 @@ export function galleryControls(change,jump) {
   }
   function results(state,collapsed=false,current){
     const focus=document.activeElement
-    const groups=state.grid.map((g,index)=>({...g,index,area:g.section==='rebuttal'?'rebuttal':(g.section?g.section==='si':isSI(g))?'si':'body'})).filter(g=>g.panels.length)
+    const groups=displayGrid(state.grid).map((g,index)=>({...g,index,area:g.section==='rebuttal'?'rebuttal':(g.section?g.section==='si':isSI(g))?'si':'body'})).filter(g=>g.panels.length)
     if(!groups.length){hide();return []}
     tools.hidden=false
     expand(!search.parentElement.hidden)
@@ -388,7 +388,7 @@ export function revisionQueue(open,notify) {
     if(paper!==next&&drawer.matches(':popover-open'))drawer.hidePopover()
     paper=next
     const ctx=state.context
-    order=state.grid.flatMap(g=>g.panels.map(p=>p.name))
+    order=displayGrid(state.grid).flatMap(g=>g.panels.map(p=>p.name))
     rows=[]
     let count=0
     for(const name of order){
@@ -400,7 +400,7 @@ export function revisionQueue(open,notify) {
     for(const review of state.reviews){
       const {proposal_id,title}=review, notes=ctx.proposal_annotations?.[proposal_id]
       if(!notes)continue
-      for(const name of Object.keys(review.panels)){
+      for(const name of reviewNames(review,state)){
         const note=notes.panel_notes[name], pins=notes.panel_pins[name]||[]
         if(!note&&!pins.length)continue
         count+=Number(!!note)+pins.length

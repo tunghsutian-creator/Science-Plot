@@ -264,6 +264,18 @@ def validate_saved_units(fig):
                 _check_saved_heading(rule, column["label"], column["unit"])
 
 
+def unit_unreported(options, role):
+    flag = role + "_unit_unreported"
+    if role == "y" and "unit_unreported" in options:
+        if flag in options:
+            raise ValueError("Use one unreported unit declaration for y.")
+        flag = "unit_unreported"
+    value = options.get(flag, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{flag} must be a boolean.")
+    return value
+
+
 def resolve_axis(name, rule, role, column, declared, observed, options):
     allowed = rule.get(role + "_options", [rule[role]])
     explicit = options.get(role + "_quantity")
@@ -339,6 +351,13 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     default = rule.get("unit_defaults", {}).get(chosen, default)
     accepted = None if custom else allowed_units(literal or chosen, general=bool(term))
     definition = term or catalog()["definitions"].get(chosen, {})
+    unreported = unit_unreported(options, role)
+    if unreported:
+        if name not in GENERAL_RULES or not generic or custom:
+            raise ValueError("Use unit_unreported only for a known quantity on a general axis.")
+        if any(v not in (None, "") for v in [declared, *observed]):
+            raise ValueError("unit_unreported conflicts with a supplied or measured unit.")
+        default = ""
     unit = measurement_unit(
         name,
         column,
@@ -346,9 +365,9 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         observed,
         None if custom else default,
         accepted=accepted,
-        require_unit=definition.get("require_unit", False),
+        require_unit=not unreported and definition.get("require_unit", False),
     )
-    if accepted is not None and unit not in accepted:
+    if not unreported and accepted is not None and unit not in accepted:
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
         )

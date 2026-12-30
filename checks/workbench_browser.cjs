@@ -2085,6 +2085,60 @@ async function daemonFocus(){
   }
 }
 
+async function panelNavigation(){
+  const root=path.join(tmp,'Panel navigation')
+  study(root,'init')
+  fs.writeFileSync(root+'/prepared/in.csv',sample)
+  const names=['Fig1a','Fig1b',...Array.from({length:9},(_,i)=>'Fig'+(i+2)+'a')]
+  const figures=names.slice().reverse().map(name=>({name,rule_id:'ordinary_xy',source:'prepared/in.csv',x:0,y:1}))
+  const {proposal_id}=study(root,'propose',{kind:'create',figures})
+  const file=path.join(root,'.sciplot','proposals',proposal_id,'proposal.json')
+  const before=fs.readFileSync(file)
+  await start(root)
+  try{
+    for(const width of [420,1280]){
+      const p=await page()
+      await p.setViewportSize({width,height:840})
+      await p.goto(url)
+      const input=p.locator('#review-search')
+      await input.waitFor()
+      assert.deepEqual(await p.locator('[data-review-panel]').evaluateAll(rows=>rows.map(r=>r.dataset.reviewPanel)),names)
+      await input.fill('fig 10')
+      await input.press('Enter')
+      await p.waitForSelector('[data-review-panel=Fig10a][data-located] [data-candidate]:focus')
+      assert.equal(new URL(p.url()).searchParams.get('panel'),'Fig10a')
+      await input.fill('Fig1')
+      await p.click('[data-jump=Fig1a]')
+      await p.waitForSelector('[data-review-panel=Fig1a] [data-candidate]:focus')
+      await p.keyboard.press('Enter')
+      await p.waitForSelector('#viewer[open]')
+      for(const name of names.slice(1)){
+        await p.click('#following')
+        await p.waitForFunction(n=>document.querySelector('#panel-title').textContent.includes(n),name)
+      }
+      await p.click('#previous')
+      await p.click('#exit-view')
+      await p.waitForSelector('[data-review-panel=Fig9a] [data-candidate]:focus')
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      await p.close()
+    }
+    assert.deepEqual(fs.readFileSync(file),before)
+    study(root,'accept',{proposal_id})
+    const p=await page()
+    await p.goto(url)
+    await p.waitForSelector('.tile')
+    assert.deepEqual(await p.locator('.tile').evaluateAll(rows=>rows.map(r=>r.dataset.panel)),names)
+    const grid=[{id:'Custom',title:'Chosen sequence',panels:names.slice().reverse()}]
+    const arranged=study(root,'propose',{kind:'grid',grid})
+    study(root,'accept',{proposal_id:arranged.proposal_id})
+    await p.reload()
+    await p.waitForSelector('.tile')
+    assert.deepEqual(await p.locator('.tile').evaluateAll(rows=>rows.map(r=>r.dataset.panel)),grid[0].panels)
+    await p.close()
+    console.log('PASS: natural panel numbers, review search, keyboard and click focus, paging, immutable proposal, gallery and custom order')
+  }finally{await stop()}
+}
+
 async function candidateReview(){
   const root=path.join(tmp,'First study & β'),p=await page()
   study(root,'init',{title:'Pending'})
@@ -2282,6 +2336,7 @@ async function check(){
   setup(B,'Beta','Z')
   study(B,'context',{selected_panel:'Fig1a',note:'original B'})
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
+  await panelNavigation()
   await candidateReview()
   await quickGuide()
   await legendReview()

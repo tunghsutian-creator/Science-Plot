@@ -2,7 +2,7 @@ import { t, bindLabels } from './i18n.js'
 import { linkMenu } from './print.js'
 import { dataProbe } from './probe.js'
 import { canvasView } from './vector.js'
-import { $, icon, url, blink } from './common.js'
+import { $, icon, url, blink, reviewNames } from './common.js'
 import { annotations, locatePin } from './pins.js'
 
 function controls(files) {
@@ -369,7 +369,8 @@ export function reviewView(state,id){
   if(!id)return state
   const review=state.reviews.find(r=>r.proposal_id===id)
   if(!review)return
-  const panels=Object.entries(review.panels).filter(([,info])=>info.after_size).map(([name,info])=>{
+  const panels=reviewNames(review,state).filter(name=>review.panels[name].after_size).map(name=>{
+    const info=review.panels[name]
     const [width_mm,height_mm]=info.after_size.split('x').map(Number)
     return {name,width_mm,height_mm,has_derivation:info.has_derivation??true,proposal_id:id}
   })

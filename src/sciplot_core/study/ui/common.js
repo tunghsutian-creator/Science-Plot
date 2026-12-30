@@ -3,6 +3,23 @@ const $ = selector => document.querySelector(selector)
 const html = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 const url = encodeURIComponent
+const naturalPanel = new Intl.Collator('en',{numeric:true,sensitivity:'base'}).compare
+const panelName = panel => typeof panel==='string' ? panel : panel.name
+
+// Keep authored groups and plate slots in order. The two initial bins only
+// collect incoming panels, so their display order need not be the write order.
+export function displayGrid(grid){
+  const initial=grid.length===2 && grid[0].id==='Fig1' && grid[0].title==='Figure 1' &&
+    grid[1].id==='SI' && grid[1].title==='Supporting Information'
+  return grid.map(g=>initial&&!g.plate&&!g.section ?
+    {...g,panels:[...g.panels].sort((a,b)=>naturalPanel(panelName(a),panelName(b)))} : g)
+}
+export function reviewNames(review,state){
+  const remaining=new Set(Object.keys(review.panels))
+  const groups=displayGrid(review.grid??state.grid)
+  const names=groups.flatMap(g=>g.panels.map(panelName)).filter(n=>remaining.delete(n))
+  return names.concat([...remaining].sort(naturalPanel))
+}
 const sizes = s => s?.replace('x','×') ?? ''
 const paths = {
   more:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12h.2m3.8 0h.2m3.8 0h.2',

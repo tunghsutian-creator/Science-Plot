@@ -36,6 +36,7 @@ def issue(label, unit, quantity, *, metadata=False):
 
 
 def pending(figures):
+    from .contracts import unit_unreported
     from .view_graph import binding_key
 
     groups = {}
@@ -78,12 +79,16 @@ def pending(figures):
                     from .contracts import quantity
 
                     q = quantity(meta.get("rule_id", fig["rule_id"]), header(col["label"])[0])
-                reason = issue(
-                    label,
-                    col["unit"],
-                    q,
-                    metadata=select.get("unit_row") is not None
-                    and d not in src.get("missing_unit_cells", []),
+                reason = (
+                    "unreported"
+                    if unit_unreported(inp, d)
+                    else issue(
+                        label,
+                        col["unit"],
+                        q,
+                        metadata=select.get("unit_row") is not None
+                        and d not in src.get("missing_unit_cells", []),
+                    )
                 )
                 if not reason:
                     continue
@@ -99,6 +104,8 @@ def pending(figures):
                         panels=[],
                     ),
                 )
+                if reason == "unreported":
+                    row["reason"] = reason
                 if fig["name"] not in row["panels"]:
                     row["panels"].append(fig["name"])
     return list(groups.values())

@@ -196,6 +196,8 @@ def _series(raw, key, kind, cache):
             "y0",
             "y1",
             "y_unit",
+            "unit_unreported",
+            "y_unit_unreported",
             "y_quantity",
             "label",
             "unit_row",

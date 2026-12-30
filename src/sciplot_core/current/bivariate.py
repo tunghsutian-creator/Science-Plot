@@ -22,7 +22,8 @@ def _dimension(raw, dim, cache):
         raise ValueError("Name both physical quantities.")
     records, wide, repeats = join(
         dict(
-            unit=raw[dim + "_unit"],
+            unit=raw.get(dim + "_unit"),
+            unit_unreported=raw.get(dim + "_unit_unreported", False),
             quantity=quantity,
             summary=raw[dim + "_summary"],
             replicates=raw[dim + "_replicates"],
@@ -97,11 +98,17 @@ def _evidence(group, raw, dims, tables, cols):
 def component(key, raw, options, contract, cache, profiles):
     from .figure import axis_pair, marks
 
-    required = {*ROLES, "x_quantity", "x_unit", "y_quantity", "y_unit"}
+    required = {*ROLES, "x_quantity", "y_quantity"}
+    units = {"x_unit", "y_unit", "x_unit_unreported", "y_unit_unreported"}
     only_keys(
-        raw, required | {"order", "x_error_definition", "y_error_definition", "color", "size"}
+        raw,
+        required | units | {"order", "x_error_definition", "y_error_definition", "color", "size"},
     )
-    if not required <= raw.keys() or not all(isinstance(raw[k], dict) for k in ROLES):
+    if (
+        not required <= raw.keys()
+        or not all(isinstance(raw[k], dict) for k in ROLES)
+        or any(d + "_unit" not in raw and raw.get(d + "_unit_unreported") is not True for d in "xy")
+    ):
         raise ValueError("Bind X and Y summaries, replicates, quantities and units together.")
     only_keys(
         options,
@@ -185,7 +192,7 @@ def component(key, raw, options, contract, cache, profiles):
         )
     axes = []
     for d in "xy":
-        q, unit = raw[d + "_quantity"], canonical_unit(raw[d + "_unit"])
+        q, unit = raw[d + "_quantity"], visible[0][d]["unit"]
         coord = dict(
             quantity=q,
             unit=unit,

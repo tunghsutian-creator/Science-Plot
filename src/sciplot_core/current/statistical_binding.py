@@ -106,7 +106,13 @@ def statistical_axis(binding, cache):
             if field in options:
                 observed.append(header(table.headers[index_for(table.headers, options[field])])[1])
     return resolve_axis(
-        "categorical", rule_for("categorical")[1], "y", title, binding.get("unit"), observed, {}
+        "categorical",
+        rule_for("categorical")[1],
+        "y",
+        title,
+        binding.get("unit"),
+        observed,
+        binding,
     )
 
 
@@ -117,7 +123,10 @@ def join(binding, cache, *, rel_tol=1e-12):
 
 def _join(binding, cache, rel_tol=1e-12):
     binding_object(binding, joint=True)
-    only_keys(binding, {"summary", "replicates", "quantity", "unit", "n", "order", "boxes"})
+    only_keys(
+        binding,
+        {"summary", "replicates", "quantity", "unit", "unit_unreported", "n", "order", "boxes"},
+    )
     axis = statistical_axis(binding, cache)
     unit = axis["unit"]
     summary, replicates = binding["summary"], binding["replicates"]

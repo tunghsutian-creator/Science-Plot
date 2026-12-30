@@ -5,7 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 
-from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
+from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header, unit_suffix
 from .contracts import measurement_unit, quantity, resolve_axis
 from . import intervals
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
@@ -44,6 +44,9 @@ COLUMNS = {
     "marker",
     "x_unit",
     "y_unit",
+    "unit_unreported",
+    "x_unit_unreported",
+    "y_unit_unreported",
     "z_unit",
     "x_quantity",
     "y_quantity",
@@ -455,8 +458,6 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                     axis_rule = dict(rule, y="intensity", y_options=["intensity"])
                 coord = bound_axis(request, name, axis_rule, opts, role, h, observed)
                 if stacking and role == "y" and axis_rule["y"] == "custom":
-                    from sciplot_core.rendering_contract.quantities import unit_suffix
-
                     coord["quantity"] = "component"
                     coord["label"] = request.get("y_label") or "Component" + unit_suffix(
                         coord["unit"]
@@ -493,7 +494,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             shared_y.update(
                 quantity="response",
                 quantity_members=sorted(members),
-                label=request.get("y_label") or ", ".join(labels) + " (" + shared_y["unit"] + ")",
+                label=request.get("y_label") or ", ".join(labels) + unit_suffix(shared_y["unit"]),
             )
         role = opts.get("series_role", "data")
         if (
