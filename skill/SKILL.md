@@ -27,7 +27,7 @@ description: Prepare, revise and deliver scientific figures from local measureme
 
 新图或改版用 `sciplot_study_preflight` 带 `measure=true` 量测，不带 `return_preview`。处理净距和单位问题后，去掉 `measure`，用同一内容提交 `sciplot_study_propose`。
 
-查看 `soft_warnings` 和成套预览。按印刷尺寸逐图检查颜色、顺序、轴向、压底曲线、扁箱和重叠标记。待审时不重复提交，状态变动先重查 brief。只在明确要求时拼版或加角标。
+查看 `soft_warnings` 和成套预览。按印刷尺寸逐图检查颜色、顺序、轴向、压底曲线、扁箱和重叠标记。提案 pending 后先交审，勿因软提示或预览过期再次提案。采纳后重查 brief。只在明确要求时拼版或加角标。
 
 默认自动唤起工作台。仅 `workbench_opened` 为真才说已打开。否则用 `sciplot_open_workbench` 核实并给出 `workbench_url` 或 `sciplot serve <目录>`。见 `first_review_guide` 时用三行中文介绍工作台。
 

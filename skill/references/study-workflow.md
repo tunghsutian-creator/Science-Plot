@@ -22,7 +22,7 @@
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-查 workbench_opened。未打开时用 sciplot_open_workbench 核验 workbench_url。看到 first_review_guide 时按首页三行中文介绍候选图、Shift 量距、Pin 和 Box-Pin、保存后「复制 AI 返修指令」、1:1、采纳和投稿。用 sciplot_proposal_preview 自查，按需看局部，避免在聊天铺满高清图。
+按首页指引交审，先看随提案返回的预览。仅当 brief 仍列出待审 ID 时才用 sciplot_proposal_preview 补看局部。
 
 ## 按批注返修
 
@@ -91,6 +91,6 @@
 | 全稿换刊 | `"kind":"retarget"` 指定 target_journal，复核锁图和实际栏宽 |
 | 色卡与偏好 | `"kind":"preference"` 选择作用域，查继承和显式覆盖，交作者采纳 |
 | 投稿轮次 | sciplot_study_milestone 用 action=create、milestone_id 和 title 封存审定稿，list、inspect 查轮次，查账本传 since_milestone |
-| 回复信 | 图组 section=rebuttal，与正文分开审定，按轮次查 rebuttal 交付 |
+| 回复信 | 正文 replace 采纳后再用 create 和 grid_target 加入 section=rebuttal 的回复组，分开交审 |
 
-复用时先用 sciplot_panel_recipe 查原图。它与 clone_from 均给 panel，跨课题再给 source_paper（最近课题名或绝对目录）。按 binding_slots 在 bindings 逐项换数据。
+复用先查 sciplot_panel_recipe。与 clone_from 一样给 panel，跨课题加 source_paper。单图克隆用 create，覆盖旧图用 replace。figures 中给 name、clone_from、按 binding_slots 换数据的 bindings。换刊和尺寸放同图 overrides 的 journal、panel_size。
