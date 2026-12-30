@@ -158,7 +158,7 @@ export function galleryControls(change,jump) {
     const list=flags.has('note')
     const rows=groups.map(g=>g.panels.map((p,j)=>panelCard(p,state,j?'':`id="g${g.index}"`,
       preview?.(p.name),list,expanded.has(p.name))).join(''))
-    const advice=printAdvice(groups.flatMap(g=>g.panels.map(p=>[p.name,state.soft_warnings?.[p.name]])))
+    const advice=printAdvice(groups.flatMap(g=>g.panels.map(p=>[p.name,state.soft_warnings?.[p.name],p.quality_notes])))
     return advice+`<div class="${list?'note-list':'grid'}">${rows.join('')}</div>`
   }
   let scope='all', query=''

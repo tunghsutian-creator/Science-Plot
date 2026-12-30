@@ -140,7 +140,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
                 return hit
     identity = project.digest(fig)
     ir = figure.compile_plot(fig)
-    from sciplot_core.current import color_review, media, print_review, thermal
+    from sciplot_core.current import color_review, display_gaps, media, print_review, thermal
 
     advice = color_review.review(fig, doc)["soft_warnings"] + print_review.dpi_warnings(
         media.manifest(ir)
@@ -187,6 +187,8 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
         publication_qa="passed",
         warnings=layout_warnings(ir, receipt["publication_qa"]) + list(crossing_warnings(ir)),
     )
+    if note := display_gaps.quality_note(fig):
+        evidence["quality_notes"] = note
     if tiff:
         evidence["tiff_300_sha256"] = receipt["tiff_300_sha256"]
     if vector:

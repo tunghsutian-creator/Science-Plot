@@ -843,6 +843,7 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
+        curve_policy={"const": "v2"},
         mirror_side={"enum": ["top", "bottom", "left", "right"]},
         facet_strip=closed(
             dict(top=TEXT, right=TEXT, style={"enum": ["minimal", "bar"]}, context_traces=BOOL),

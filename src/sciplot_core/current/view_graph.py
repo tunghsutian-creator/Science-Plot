@@ -279,6 +279,16 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
 
 def _qualify(view, scales, name, source_map, profiles, contract, declared, datasets):
     view["id"] = "view:" + name
+    # Old v5 declarations retain their original tick and marker decisions on replay.
+    if unified(contract) and (
+        any(s["transform"] == "log" for s in scales)
+        or any(
+            m["style"].get("marker_density") == "physical"
+            for layer in view["layers"]
+            for m in layer["marks"]
+        )
+    ):
+        view["curve_policy"] = "v2"
     for scale in scales:
         old = scale["id"]
         scale["id"] = "scale:" + name + ":" + scale["dimension"]

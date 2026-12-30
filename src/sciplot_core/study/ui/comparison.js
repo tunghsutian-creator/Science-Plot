@@ -143,7 +143,7 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
   return `<section data-review-panel="${html(name)}">${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
-    ${printAdvice([[name,info.soft_warnings]])}
+    ${printAdvice([[name,info.soft_warnings,info.quality_notes]])}
     <div class="proof">${views}${differences(info)}</div></section>`
 }
 

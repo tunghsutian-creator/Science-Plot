@@ -1,6 +1,6 @@
 """Read-only projections of authoring addresses. Keep measured arrays in the project."""
 
-from sciplot_core.current import figure
+from sciplot_core.current import display_gaps, figure
 from sciplot_core.current.addresses import catalog
 from sciplot_core.current.scene import Panel
 from sciplot_core.current.service import STYLES
@@ -118,6 +118,7 @@ def resolve_pins(objects, pins, layout):
 
 def inspect_panel(fig, gen, pins, request):
     objects = catalog(fig["declaration"])
+    quality = dict(quality_notes=note) if (note := display_gaps.quality_note(fig)) else {}
     if request.get("full") and "target" in request:
         raise ValueError("Use detail='full' for a filtered query.")
     if request.get("full"):  # Legacy CLI dump, including measured data.
@@ -126,6 +127,7 @@ def inspect_panel(fig, gen, pins, request):
             targets=list(objects),
             pins=resolve_pins(objects, pins, fig["declaration"]["layout"]),
             **figure.summary(fig, full=True),
+            **quality,
         )
     detail = request.get("detail", "compact")
     if detail not in ("compact", "full"):
@@ -152,6 +154,7 @@ def inspect_panel(fig, gen, pins, request):
         targets=targets,
         size_mm=[layout["width_mm"], layout["height_mm"]],
         watch=points,
+        **quality,
     )
     if target is not None:
         configs = {t: shallow_target_config(t, objects[t]) for t in targets}

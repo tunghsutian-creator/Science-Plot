@@ -128,9 +128,27 @@ def _segments(fig, spec, data):
             yield i, j, slot, invalid, flags
 
 
+def _weak_marks(styles, status, flags):
+    """Use exactly the same mark choices for painting and caption evidence."""
+    dense = (
+        bool(status.get("policy"))
+        and len(flags) > 5
+        and any(all(i + k in flags for k in range(1, 6)) for i in flags)
+    )
+    dashed = "line" in styles and any(k + 1 in flags for k in flags)
+    hollow = (
+        not dense
+        or "point" in styles
+        or any(k - 1 not in flags and k + 1 not in flags for k in flags)
+    )
+    return dense, dashed, hollow
+
+
 def receipt(figures):
-    result = {}
+    result, notes = {}, {}
     for fig in figures:
+        codes = set()
+        marks = set()
         for i, j, _, bad, flags in _segments(fig, fig["spec"], fig["datasets"]):
             view = fig["spec"]["views"][i]
             layer = view["layers"][j]
@@ -141,7 +159,39 @@ def receipt(figures):
                     info[field + "_count"] = len(indices)
                     info[field + "_rows"] = [rows[n] + 1 for n in sorted(indices)[:5]]
             result.setdefault(fig["name"], []).append(info)
-    return dict(display_gaps=result) if result else {}
+            if flags:
+                status = next(
+                    s["quality_flag"]
+                    for s in fig["sources"]
+                    if s["dataset_id"] == layer["dataset_id"]
+                )
+                _, dashed, hollow = _weak_marks({m["type"] for m in layer["marks"]}, status, flags)
+                if hollow:
+                    marks.add("hollow markers")
+                if dashed:
+                    marks.add("faint dashed segments")
+                for code in {status["values"][n] for n in flags}:
+                    # Preserve the source column, but don't call an adjacent control mode a warning.
+                    codes.update(
+                        token.strip()
+                        for token in re.split(r"[,;|/、，；]+", code)
+                        if classify(token, status.get("policy")) == "warning"
+                    )
+        if codes:
+            key = " and ".join(sorted(marks, reverse=True)).capitalize()
+            notes[fig["name"]] = dict(
+                codes=sorted(codes),
+                message=f"{key} indicate flagged instrument status ({', '.join(sorted(codes))}).",
+            )
+    return {
+        **({"display_gaps": result} if result else {}),
+        **({"quality_notes": notes} if notes else {}),
+    }
+
+
+def quality_note(fig):
+    if any("quality_flag" in src for src in fig["sources"]):
+        return receipt([fig]).get("quality_notes", {}).get(fig["name"])
 
 
 def _islands(layer, data, slot, view, add):
@@ -246,18 +296,14 @@ def project(fig, spec, data):
         )
         if not status.get("policy"):
             styles = {m["type"]: m["style"] for m in layer["marks"]}
-        dense = (
-            bool(status.get("policy"))
-            and len(flags) > 5
-            and any(all(i + k in flags for k in range(1, 6)) for i in flags)
-        )
+        dense, dashed, hollow = _weak_marks(styles, status, flags)
         line = styles.get("line", {})
         point = styles.get("point", {})
         color = line.get("line_color", point.get("marker_color"))
         stroke = ink(spec["rendering_contract"], "guide.line_width_pt", 0.5)
         diameter = contract_value("marker.diameter_pt", spec["rendering_contract"])
         weak["marks"] = []
-        if "line" in styles and any(k + 1 in flags for k in flags):
+        if dashed:
             weak["marks"].append(
                 dict(
                     id=weak["id"] + ":line",
@@ -265,7 +311,7 @@ def project(fig, spec, data):
                     style=dict(line, line_style="dashed", line_width_pt=stroke, line_opacity=0.45),
                 )
             )
-        if dense and "point" not in styles and all(k - 1 in flags or k + 1 in flags for k in flags):
+        if not hollow:
             continue  # A continuous weak line already represents every observation.
         style = dict(
             point,

@@ -3,6 +3,7 @@
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from math import floor, hypot, isfinite
 from typing import Any
 
@@ -109,6 +110,28 @@ class _Candidate:
     selected: bool
 
 
+def _extrema(centers, height):
+    """Compare each turn with the local chord in projected paper coordinates."""
+    for i in range(1, len(centers) - 1):
+        a, b, c = centers[i - 1 : i + 2]
+        if a.run_index != c.run_index or (b.y_mm - a.y_mm) * (c.y_mm - b.y_mm) >= 0:
+            continue
+        t = (b.x_mm - a.x_mm) / (c.x_mm - a.x_mm) if a.x_mm != c.x_mm else 0.5
+        baseline = a.y_mm + (c.y_mm - a.y_mm) * (t if 0 <= t <= 1 else 0.5)
+        prominence = abs(b.y_mm - baseline)
+        if prominence > 0.03 * height + 1e-12:
+            yield prominence, i
+
+
+def _clear(c, radius, name, occupied):
+    return all(
+        hypot(c.x_mm - d.x_mm, c.y_mm - d.y_mm)
+        >= (radius + r)
+        * (MARKER_SEPARATION_DIAMETERS if name == other else BETWEEN_SERIES_SEPARATION_DIAMETERS)
+        for d, r, other in occupied
+    )
+
+
 def _candidates(
     ir: dict[str, Any],
     view: dict[str, Any],
@@ -117,6 +140,7 @@ def _candidates(
 ) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     series, occupied = [], []
+    current = view.get("curve_policy") == "v2"
     for layer in view["layers"]:
         if not layer.get("visible", True):
             continue
@@ -167,6 +191,18 @@ def _candidates(
             }
             # Stable scientific identity, independent of the order-derived layer IDs.
             adaptive = not manual and (mark.get("sparse") or len(centers) > 25)
+            if (
+                current
+                and adaptive
+                and "min_separation_diameters" not in mark
+                and len(centers) <= 20
+            ):
+                # Check all pairs, including folds that approach an earlier observation.
+                adaptive = any(
+                    hypot(a.x_mm - b.x_mm, a.y_mm - b.y_mm)
+                    < 2 * radius * MARKER_SEPARATION_DIAMETERS
+                    for a, b in combinations(centers, 2)
+                )
             if not adaptive:
                 required = set(range(len(centers)))
             key = (
@@ -179,6 +215,20 @@ def _candidates(
             occupied.extend((centers[i], radius, mark["id"]) for i in required)
 
     dense = sorted((s for s in series if len(s[4]) < len(s[3])), key=lambda s: s[0])
+    if current:
+        # Endpoints are already occupied. Reserve prominent observed turns before arc fill.
+        turns = sorted(
+            (-height, rank, i)
+            for rank, (_, _, mark, centers, _, _, _, _) in enumerate(dense)
+            if "min_separation_diameters" not in mark
+            for height, i in _extrema(centers, plot_mm[3])
+        )
+        for _, rank, i in turns:
+            _, _, mark, centers, required, chosen, radius, _ = dense[rank]
+            if _clear(centers[i], radius, mark["id"], occupied):
+                required.add(i)
+                chosen.add(i)
+                occupied.append((centers[i], radius, mark["id"]))
     queues = []
     for rank, (_, _, mark, centers, _, chosen, radius, _) in enumerate(dense):
         # Weight horizontal coverage and arc length together. Each finite run
@@ -227,16 +277,7 @@ def _candidates(
                 continue
             for i in queue[turn]:
                 c = centers[i]
-                if all(
-                    hypot(c.x_mm - d.x_mm, c.y_mm - d.y_mm)
-                    >= (radius + r)
-                    * (
-                        MARKER_SEPARATION_DIAMETERS
-                        if name == other
-                        else BETWEEN_SERIES_SEPARATION_DIAMETERS
-                    )
-                    for d, r, other in occupied
-                ):
+                if _clear(c, radius, name, occupied):
                     chosen.add(i)
                     occupied.append((c, radius, name))
                     break

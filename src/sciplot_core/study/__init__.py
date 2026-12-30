@@ -115,8 +115,10 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     def slot(name):
         f = figures[name]
         size = panel_size(f)
+        note = state.get("renders", {}).get(name, {}).get("quality_notes")
         return dict(
             name=name,
+            **({"quality_notes": note} if note else {}),
             **({"has_derivation": True} if f.get("derivations") else {}),
             rule_id=f["rule_id"],
             panel_size=size,
@@ -176,6 +178,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
                             invariance_report=p.get("invariance_report", {}).get(name),
                             layout_issues=feedback.layout_issues(row),
                             soft_warnings=row.get("receipt", {}).get("soft_warnings", []),
+                            quality_notes=row.get("receipt", {}).get("quality_notes"),
                         )
                         for name, row in p["panels"].items()
                     },

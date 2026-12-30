@@ -357,6 +357,7 @@ def _project_views(spec, scales, scopes, resolver):
                     "field_palette",
                     "aspect",
                     "trajectory",
+                    "curve_policy",
                 )
                 if k in view
             },
@@ -390,6 +391,7 @@ def _project_views(spec, scales, scopes, resolver):
                     scales[axis["scale_id"]],
                     resolver,
                     explicit_labels="tick_labels" in axis,
+                    readable_log=view.get("curve_policy") == "v2",
                 )
             result["axes"].append(resolved)
             flat_axes.append(resolved)

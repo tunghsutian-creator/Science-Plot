@@ -684,6 +684,7 @@ def invoke(study, worker, op, args, server):
                 "layout_ok",
                 "unresolved_units",
                 "display_gaps",
+                "quality_notes",
                 "layout_issues",
                 "soft_warnings",
                 "review_panels",

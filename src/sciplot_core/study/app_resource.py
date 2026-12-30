@@ -92,6 +92,7 @@ def view(study):
                         "changes",
                         "layout_issues",
                         "soft_warnings",
+                        "quality_notes",
                     )
                 },
             )

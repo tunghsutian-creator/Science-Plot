@@ -137,6 +137,7 @@ def axis_flow(
     resolver: StyleResolver,
     *,
     explicit_labels: bool = False,
+    readable_log: bool = False,
 ) -> None:
     assert resolver.binding is not None
     major_ticks = tuple(axis["ticks"])
@@ -175,6 +176,7 @@ def axis_flow(
             if decades
             or (
                 scale["transform"] == "log"
+                and not (readable_log and all(0.01 <= t <= 1000 for t in major_ticks))
                 and all(
                     len(f"{t:.3g}") <= 6 and math.isclose(float(f"{t:.3g}"), t) for t in major_ticks
                 )

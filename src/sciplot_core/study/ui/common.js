@@ -118,11 +118,13 @@ function printMessage(w) {
 }
 
 export function printAdvice(panels) {
-  const checkData=panels.some(([,warnings])=>warnings?.some(w=>w.code==='clamped_constant_tail'))
+  const checkData=panels.some(([,warnings,note])=>note || warnings?.some(w=>w.code==='clamped_constant_tail'))
   const lines=new Set()
-  for(const [name,warnings] of panels)
+  for(const [name,warnings,note] of panels){
+    if(note)lines.add(`<li><b>${html(name)}</b> · ${html(note.message)}</li>`)
     for(const w of warnings || [])
       lines.add(`<li><b>${html(name)}</b> · ${html(printMessage(w))}</li>`)
+  }
   if(!lines.size)return ''
   return `<details class="print-advice" ${checkData?'open':''}><summary>${checkData?t('数据与排版提示'):t('排版提示')} · ${lines.size} <small>${t('仅供参考')}</small></summary>
     <ul>${[...lines].join('')}</ul></details>`

@@ -250,7 +250,7 @@ def registration_answer(data):
 def panel_answer(data):
     body = {
         k: data[k]
-        for k in ("panel", "size_mm", "targets", "watch", "config", "configs")
+        for k in ("panel", "size_mm", "targets", "watch", "config", "configs", "quality_notes")
         if data.get(k)
     }
     if "layers" in data:
