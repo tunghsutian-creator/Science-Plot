@@ -215,19 +215,30 @@ def check(case, before, events, panels):
         left, right = views
         first, second = ir["layout"]["panels"]
         assert first["row"] == second["row"] and first["column"] < second["column"]
-        ((window, bar),) = [
-            (layer, m)
-            for layer in left["layers"]
-            for m in layer["marks"]
-            if m["type"] == "bar" and layer.get("visible", True)
-        ]
-        # Native categorical labels compile to the layer, not the bar mark.
-        assert bar["span"] and (
-            bar.get("horizontal") or window.get("comparison_labels") == "endpoints"
-        )
+        intervals = []
+        events.discard("registered_intervals")
         events.discard("endpoint_labels")
-        if window.get("comparison_labels") == "endpoints":
-            events.add("endpoint_labels")
+        for window in left["layers"]:
+            if not window.get("visible", True):
+                continue
+            for bar in window["marks"]:
+                if bar["type"] != "bar":
+                    continue
+                assert bar["span"]
+                if window.get("comparison_labels") == "endpoints":
+                    events.add("endpoint_labels")
+                else:
+                    assert bar.get("horizontal")
+                # Registered samples may split one measurement table across layers.
+                cols = ir["datasets"][window["dataset_id"]]["columns"]
+                for x, low, high in zip(
+                    *(cols[k]["values"] for k in ("x", "y", "y_end")), strict=True
+                ):
+                    if "sample_id" in window:
+                        assert window["sample_id"] == SAMPLES[x - 1]
+                        events.add("registered_intervals")
+                    intervals.append((x, low, high))
+        assert intervals == [(i + 1, 95 + i * 7, 142 + i * 6) for i in range(4)]
         markers = {
             m["type"]
             for layer in right["layers"]
@@ -308,10 +319,18 @@ def artifacts(trial):
         clearance = min(dist(a, b) - r - s for (a, r, _), (b, s, _) in combinations(points, 2))
         assert clearance >= 0
         assert len(rows) == 9
-        assert [r[:3] for r in rows[3:7]] == [
-            (s, 95 + i * 7, 142 + i * 6) for i, s in enumerate(SAMPLES[:4])
-        ]
-        assert [r[4:] for r in rows[3:]] == [
+        # The workbook has a category column for a shared table or two
+        # explicit endpoint columns per registered sample. Verify every pair.
+        if "registered_intervals" in trial.events:
+            end = 2 * len(SAMPLES[:4])
+            windows = [(rows[1][c], rows[3][c], rows[3][c + 1]) for c in range(0, end, 2)]
+            assert all(value is None for r in rows[4:] for value in r[:end])
+        else:
+            end = 3
+            windows = [r[:end] for r in rows[3:7]]
+        assert windows == [(s, 95 + i * 7, 142 + i * 6) for i, s in enumerate(SAMPLES[:4])]
+        assert all(r[end] is None for r in rows[3:])
+        assert [r[end + 1 :] for r in rows[3:]] == [
             tuple(v + dv for v in (8, 10, 13, 15)) for dv in IMPACT
         ]
         if "endpoint_labels" in trial.events:
@@ -320,7 +339,7 @@ def artifacts(trial):
                 for node in svg.findall(".//{*}text")
                 if node.get("data-role") is None
             }
-            expected = {str(value) for row in rows[3:7] for value in row[1:3]}
+            expected = {str(value) for row in windows for value in row[1:3]}
             assert len(expected) == 8 and expected <= labels
         facts = dict(
             specimens=len(points), minimum_clearance_pt=round(clearance, 3), density_rows_exported=0

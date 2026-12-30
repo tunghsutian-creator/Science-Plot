@@ -153,7 +153,8 @@ def test_negative_control_needs_an_actual_rejection(tmp_path, monkeypatch):
         assert len(trial.row["tool_errors"]) == 2
 
 
-def test_vertical_spans_need_real_endpoint_labels(tmp_path, monkeypatch):
+@pytest.mark.parametrize("registered", [False, True])
+def test_vertical_spans_need_real_endpoint_labels(tmp_path, monkeypatch, registered):
     from benchmarks.sciplot_bench import spatial_cases
 
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -164,6 +165,8 @@ def test_vertical_spans_need_real_endpoint_labels(tmp_path, monkeypatch):
         def propose(tool, **args):
             view = args["figures"][0]["views"][0]
             del view["orientation"]
+            if registered:
+                args["paper_config"] = dict(samples={s: {} for s in spatial_cases.SAMPLES[:4]})
             with pytest.raises(ValueError):
                 call(tool, **args)
             view["endpoint_labels"] = "auto"
