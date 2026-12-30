@@ -227,3 +227,38 @@ def test_log_box_uses_observations_instead_of_hidden_sd_bounds(tmp_path):
     path.write_text(path.read_text().replace("A,1\n", "A,0\n"))
     with pytest.raises(ValueError, match="strictly positive"):
         service.assemble(project.new(), {}, [dict(req, marks="box")])
+
+
+def test_reopened_summary_follows_group_order_across_double_digits(tmp_path):
+    source = tmp_path / "groups.csv"
+    desired = ["C", "A", "D", "B", "F", "E"]
+    source.write_text(
+        "Sample,Condition,Value (MPa)\n"
+        + "".join(
+            f"{sample},{condition},{value}\n"
+            for sample in sorted(desired)
+            for condition in ("Wet", "Dry")
+            for value in (3, 5, 7)
+        )
+    )
+    request = dict(
+        name="Groups",
+        quantity="Strength",
+        marks="grouped_bars",
+        order=desired,
+        replicates=dict(source=str(source)),
+        panel_size="120x55",
+    )
+    doc = project.new()
+    service.assemble(doc, {}, [request])
+    archive = tmp_path / "Groups.sciplot"
+    project.save(archive, doc, None)
+    [panel] = project.read(archive)[0]["figures"]
+    book = tmp_path / "Groups.xlsx"
+    source_data.write(book, source_data.sheets({"Groups": panel}, {"Groups": "Fig 1a"}))
+    wb = load_workbook(book, read_only=True, data_only=True)
+    try:
+        rows = list(wb.active.values)
+        assert [r[:2] for r in rows[3:]] == [(s, c) for s in desired for c in ("Wet", "Dry")]
+    finally:
+        wb.close()

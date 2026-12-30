@@ -136,7 +136,10 @@ def _crosses(fig):
 def _computed(fig):
     """One summary per bound group. Raw values stay in the observation blocks."""
     groups = defaultdict(list)
-    for record in fig.get("statistics", {}).values():
+    # Archives sort object keys lexically (g1, g10, g2). Sources retain display order.
+    order = dict.fromkeys(s["statistic_id"] for s in fig["sources"] if "statistic_id" in s)
+    for key in order:
+        record = fig["statistics"][key]
         if "computed" in record or record.get("summary_only"):
             groups[
                 record["quantity"], record["unit"], "computed" in record, "external_box" in record
