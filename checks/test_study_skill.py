@@ -18,8 +18,14 @@ def test_study_only_routes():
         "preprocessing-recipes.md",
         "study-workflow.md",
     ]
-    assert len(root.read_text().splitlines()) <= 18
-    assert sum(len(p.read_text().splitlines()) for p in files) <= 430
+    # Bound reading cost without incentivising single-line paragraphs.
+    assert len(root.read_bytes()) <= 2800
+    assert sum(len(p.read_text()) for p in files if p.name != "preprocessing-recipes.md") < 10500
+    assert max(map(len, root.read_text().splitlines())) < 170
+    assert all(word in root.read_text() for word in ("paper.samples", "replicates", "实尺", "轴向"))
+    assert all(
+        word not in root.read_text() for word in ("surface_3d", "alluvial_flow", "milestone")
+    )
     for file in files:
         body = file.read_text()
         assert not re.search(
@@ -58,7 +64,7 @@ def test_study_only_routes():
         "import",
         "retarget",
     } and all(f'"kind":"{k}"' in workflow for k in kinds)
-    assert "112.5" in root.read_text()
+    assert "112.5" in files[1].read_text()
     assert root.read_text().count("references/preprocessing-recipes.md") == 1
     assert "preprocessing-recipes.md" in root.read_text().splitlines()[-1]
     for term in (
@@ -270,3 +276,31 @@ def test_sweep_scale_example_requires_positive_observations(tmp_path):
     handle(tmp_path, dict(op="accept", proposal_id=proposal["proposal_id"]))
     saved = study.document()[0]["figures"][-1]
     assert next(iter(saved["datasets"].values()))["columns"]["y"]["values"][-1] == 0
+
+
+@pytest.mark.usefixtures("study_home")
+def test_daily_single_table_and_specimen_examples(tmp_path):
+    study = Study(tmp_path)
+    study.init("Everyday figures")
+    source = tmp_path / "prepared"
+    for name in ("a", "b"):
+        (source / f"{name}.csv").write_text("Strain (%),Tensile stress (MPa)\n0,0\n1,5\n2,7\n3,6\n")
+    (source / "raw.csv").write_text("Sample,ID,Value (MPa)\nA,1,1\nA,2,2\nA,3,4\n")
+    (source / "trials.csv").write_text(
+        "Sample,Condition,Value (MPa)\n"
+        + "".join(f"{s},{c},{y}\n" for s in "AB" for c in ("Dry", "Wet") for y in (3, 4, 5))
+    )
+    guide = (SKILL / "references/figure-authoring.md").read_text()
+    examples = {
+        req["name"]: req
+        for block in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", guide, re.S)
+        if "name" in (req := json.loads(block))
+    }
+    daily = [examples[k] for k in ("Fig1a", "Fig2c", "Fig2d")]
+    assert all("replicates" in f and not f.keys() & {"boxes", "summary"} for f in daily[1:])
+    result = handle(tmp_path, dict(op="propose", kind="create", figures=daily))
+    assert result["layout_ok"]
+    handle(tmp_path, dict(op="accept", proposal_id=result["proposal_id"]))
+    curves, boxes, bars = study.document()[0]["figures"]
+    assert [s["specimen_id"] for s in curves["sources"]] == ["7", "3"]
+    assert len(boxes["statistics"]) == 1 and len(bars["statistics"]) == 4
