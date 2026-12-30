@@ -28,7 +28,8 @@ def box_summary(values, center):
 
 
 def matches(value, expected):
-    return isclose(value, expected, rel_tol=1e-6, abs_tol=1e-14)
+    # The same tolerance must apply when a source changes its physical unit.
+    return isclose(value, expected, rel_tol=1e-6)
 
 
 def validate_statistics(item):
