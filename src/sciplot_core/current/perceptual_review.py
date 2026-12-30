@@ -6,6 +6,7 @@ import re
 
 from sciplot_core.plot_layout.decorations import suppression
 from sciplot_core.rendering_contract.quantities import catalog
+from . import curve_review
 from .observations import is_observation
 
 
@@ -47,10 +48,12 @@ def constant_runs(xs, ys):
         start = end
 
 
-def _plateaus(fig, view, scales, sources):
+def _traces(fig, view, scales, sources, *, preflight):
     if view.get("zoom_of"):
         return
     roles = ("y", "x") if view.get("orientation") == "vertical" else ("x", "y")
+    traces = {}
+    relaxation = False
     for layer in view["layers"]:
         marks = layer["marks"]
         if (
@@ -73,13 +76,31 @@ def _plateaus(fig, view, scales, sources):
             continue
         cols = fig["datasets"][key]["columns"]
         xs, ys = (cols[layer["mappings"][role]]["values"] for role in roles)
-        for finding in constant_runs(xs, src.get("raw_y", ys)):
-            yield dict(
-                finding,
-                view_id=view["id"],
-                layer_id=layer["id"],
-                sample_id=src.get("sample_id") or src.get("sample") or layer["id"],
-            )
+        ys = src.get("raw_y", ys)
+        identity = dict(
+            view_id=view["id"],
+            layer_id=layer["id"],
+            sample_id=src.get("sample_id") or src.get("sample") or layer["id"],
+        )
+        if not preflight:
+            for finding in constant_runs(xs, ys):
+                yield dict(finding, **identity)
+        xscale, yscale = (scales[layer[role + "_scale"]] for role in roles)
+        mode = curve_review.kind(
+            view.get("rule_id", fig.get("rule_id")),
+            xscale["quantity"],
+            yscale["quantity"],
+            waterfall="waterfall" in view,
+        )
+        if mode == "relaxation":
+            relaxation = True
+        elif mode and roles[0] == "x":
+            rows = fig["datasets"][key]["provenance"]["sources"][0]["rows"]
+            traces.setdefault((xscale["id"], mode), []).append((xs, ys, rows, identity))
+    if relaxation:
+        yield dict(curve_review.relaxation(), view_id=view["id"])
+    for (_, mode), group in traces.items():
+        yield from curve_review.windows(mode, group)
 
 
 def _responses(fig, view, scale, scales, sources):
@@ -244,10 +265,15 @@ def _precision(view, axis, scale):
         last = value
 
 
-def review(fig):
+def review(fig, *, curve_advice_only=False):
     spec = fig["spec"]
     scales = {s["id"]: s for s in spec["scales"]}
     sources = {s["dataset_id"]: s for s in fig["sources"]}
+    for view in spec["views"]:
+        if not view.keys() & {"coordinate", "media", "reference_track"}:
+            yield from _traces(fig, view, scales, sources, preflight=curve_advice_only)
+    if curve_advice_only:
+        return
     grid = spec["composition"]
     cells = {cell["view_id"] for cell in grid.get("cells", [])}
     axes = [dict(a, view_id=v["id"]) for v in spec["views"] if v["id"] in cells for a in v["axes"]]
@@ -255,7 +281,6 @@ def review(fig):
     for view in spec["views"]:
         if view.keys() & {"coordinate", "media", "reference_track"}:
             continue
-        yield from _plateaus(fig, view, scales, sources)
         for axis in view["axes"]:
             scale = scales[axis["scale_id"]]
             if scale["transform"] != "linear" or scale["quantity"] == "category":

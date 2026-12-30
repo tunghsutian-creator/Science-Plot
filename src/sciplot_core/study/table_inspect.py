@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 
-from sciplot_core.current import contracts, prepare, tables
+from sciplot_core.current import contracts, curve_review, prepare, tables
 from sciplot_core.current.perceptual_review import constant_runs
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
 
@@ -230,18 +230,34 @@ def _groups(result, table, group, explicit, rows, sr, ur, x):
     return groups
 
 
-def _warnings(table, groups, x, y):
+def _review(result, table, groups, x, y):
     def read(i, j):
         try:
             return tables.number(table.rows[i][j], i, j)
         except ValueError:
             return None
 
+    def quantity(role, j):
+        if role in result.get("axes", {}):
+            return result["axes"][role]["quantity"]
+        col = result["columns"][j]
+        return contracts.quantity("ordinary_xy", col["title"], col["canonical_unit"])
+
+    mode = curve_review.kind(result.get("rule_id"), quantity("x", x), quantity("y", y))
+    if mode == "relaxation":
+        result.setdefault("advice", []).append(curve_review.relaxation())
+        mode = None
+    traces = []
     for sample, rows in groups.items():
-        if len(rows) < 20:
+        if not mode and len(rows) < 20:
             continue
-        for warning in constant_runs([read(i, x) for i in rows], [read(i, y) for i in rows]):
-            yield dict(warning, sample_id=sample, index=y, column=table.headers[y])
+        xs, ys = ([read(i, j) for i in rows] for j in (x, y))
+        identity = dict(sample_id=sample, index=y, column=table.headers[y])
+        for warning in constant_runs(xs, ys):
+            result.setdefault("warnings", []).append(dict(warning, **identity))
+        if mode:
+            traces.append((xs, ys, rows, identity))
+    result["diagnostics"].extend(curve_review.windows(mode, traces))
 
 
 def inspect_table(study, request):
@@ -397,6 +413,5 @@ def _inspect(study, request):
         from sciplot_core.current import thermal
 
         thermal.inspect(result, request, table, groups, **pair)
-        if warnings := list(_warnings(table, groups, **pair)):
-            result["warnings"] = warnings
+        _review(result, table, groups, **pair)
     return result

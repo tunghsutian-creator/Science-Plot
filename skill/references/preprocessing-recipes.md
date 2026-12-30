@@ -161,7 +161,7 @@ if areal: write_derivation("Area density","cells cm⁻²",areal,"n/(frame_um2 ×
 if volume: write_derivation("Cell density","cells cm⁻³",volume,"(n/A_cm2)^1.5 × ρs/ρf",frame_um2=frame,rho_s=solid,rho_f=foam)
 ```
 ## 阶跃应变松弛
-单阶跃，目标应变示例 1%，容差 0.02 个百分点。valid 按仪器说明映射为 1 有效、0 无效。取首次连续三点达平台中的模量峰值为 t₀、G₀，核对加载及过冲。应力输入同步替换量名。若无应变通道，仅可用已逐行确认状态有效的 decay.csv 及 review.csv 给出参考实测时刻和依据。
+先保留原始时间和有符号读数。询问是否需要归一化、平滑或选点，以及首个有效读数 ≤0 后是否截止。分别确认加载结束、相对时间原点、参考时刻或区间、分母及处理参数，按同试样同通道另制派生表。应力比用应力参考值，模量比用模量参考值，不借用其他体系的时刻。下例仅适用于已确认模量归一化、参考时刻作为时间原点及显示截止的单阶跃，目标应变示例 1%，容差 0.02 个百分点。valid 按仪器说明映射为 1 有效、0 无效。取首次连续三点达平台中的模量峰值为 t₀、G₀，核对加载及过冲。若无应变通道，仅可用已逐行确认状态有效的 decay.csv 及 review.csv 给出参考实测时刻和依据。
 ```python
 series, ref, initial, trace, quant, display = {}, {}, {}, [], [], []
 target, tol = 1., .02
@@ -203,4 +203,4 @@ table("quantitative","Sample,Time (s),G(t)/G(t₀) (1),RawRow",quant)
 table("display","Sample,Time (s),G(t)/G(t₀) (1),Role",display)
 if len(specimens)>=2: write_derivation("Initial modulus","Pa",initial,"G0 at plateau peak. Δt=t−t0>0, G/G0. Stop at first valid G≤0.",reference=ref,target_pct=target,tolerance_pct=tol)
 ```
-登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。归一化衰减对比图用 display，在线性纵轴上于首个有效非正值的实测时刻记一个零点并截止。注明这是显示截止，不能据此推断过零原因。quantitative 单独保留带符号的端点用于定量核查，trace 中 after_zero_cutoff 保留后续原始正负值。真实平台或反向载荷另行分析，不能人为截断。
+登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。本例经确认的归一化衰减对比图用 display，在线性纵轴上于首个有效非正值的实测时刻记一个零点并截止。注明这是显示截止，不能据此推断过零原因。quantitative 单独保留带符号的端点用于定量核查，trace 中 after_zero_cutoff 保留后续原始正负值。真实平台或反向载荷另行分析，不能人为截断。

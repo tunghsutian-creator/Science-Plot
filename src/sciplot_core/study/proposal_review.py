@@ -6,6 +6,7 @@ from sciplot_core.current import (
     feedback,
     figure,
     measurement,
+    perceptual_review,
     project,
     publication,
     thermal,
@@ -191,6 +192,7 @@ class Report(Review):
             rows = list(thermal.warnings(fig))
             if name not in blocked:
                 rows.extend(color_review.accessibility_warnings(fig))
+                rows.extend(perceptual_review.review(fig, curve_advice_only=True))
             if rows:
                 soft[name] = rows
         for name, rows in self.consistency.items():
