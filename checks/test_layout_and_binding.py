@@ -112,7 +112,7 @@ def test_unreported_receipt_by_axis(tmp_path):
         ("Density", {"y_unit": "g/cm3"}),
         ("Density", {"unit_unreported": 1}),
         ("Density", {"y_label": "Density (g/cm3)"}),
-        ("Tensile stress", {"rule_id": "tensile_curve"}),
+        ("Tensile stress (MPa)", {"rule_id": "tensile_curve"}),
     ],
 )
 def test_unreported_cannot_override_evidence(tmp_path, title, kwargs):

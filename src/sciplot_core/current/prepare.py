@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header, unit_suffix
-from .contracts import measurement_unit, quantity, resolve_axis
+from .contracts import AXIS_INPUTS, AXIS_DISPLAY, measurement_unit, quantity, resolve_axis
 from . import intervals
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
@@ -42,24 +42,15 @@ COLUMNS = {
     "point_labels",
     "label_offsets",
     "marker",
-    "x_unit",
-    "y_unit",
-    "unit_unreported",
-    "x_unit_unreported",
-    "y_unit_unreported",
+    *AXIS_INPUTS,
     "z_unit",
-    "x_quantity",
-    "y_quantity",
     "sha256",
 }
 FIGURE = COLUMNS | {
     "rule_id",
     "name",
     "series",
-    "x_label",
-    "y_label",
-    "x_scale",
-    "y_scale",
+    *AXIS_DISPLAY,
     "legend",
     "legend_columns",
     "line_only",
@@ -127,24 +118,34 @@ STAT_FIELDS = {
 }
 
 
-def statistical_request(req):
-    """The same explicit intent selects the statistical route in review and creation."""
+def statistical_request(req, cache):
+    """Only explicit statistical intent or repeated groups in a conventional long table."""
     if "views" in req:
         return False
     if req.keys() & {"summary", "replicates"}:
         return True
-    return (
-        "source" in req
-        and "boxes" not in req
-        and req.get("rule_id", "categorical")
-        in ("categorical", "grouped_bars", "grouped_boxes", "grouped_points")
-        and (
-            "quantity" in req
-            or "projection" in req
-            or req.get("marks") in ("box", "grouped_boxes")
-            or req.get("rule_id") == "grouped_boxes"
-        )
-    )
+    if (
+        "source" not in req
+        or req.keys() & {"boxes", "series", "stack_bars"}
+        or req.get("rule_id", "categorical")
+        not in ("categorical", "grouped_bars", "grouped_boxes", "grouped_points")
+    ):
+        return False
+    if req.keys() & {"quantity", "projection"} or req.get("marks", req.get("rule_id")) in (
+        "box",
+        "grouped_boxes",
+    ):
+        return True
+    if (
+        cache is None
+        or isinstance(req["source"], Table)
+        or isinstance(req.get("y"), list)
+        or req.get("marks", "bar") not in ("bar", "grouped_bars")
+    ):
+        return False
+    from .statistical_binding import repeated_values
+
+    return repeated_values(req, cache)
 
 
 def binding_object(binding):

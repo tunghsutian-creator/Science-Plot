@@ -117,7 +117,8 @@ def proposal_tools():
                 "For geometry put x/y in layer "
                 "mappings, style inside each marks item and x_scale/y_scale on the view. "
                 "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
-                "When a controlled quantity lacks a source unit, set unit_unreported=true on the ordinary_xy, categorical or statistical binding for Y, or x_unit_unreported=true for X. Check unresolved_units. "
+                "On Cartesian figures or views use x_direction/y_direction, x_scale/y_scale, x_label/y_label, limits and ticks. "
+                "Missing units use x_unit_unreported or y_unit_unreported (alias unit_unreported). Check unresolved_units. "
                 "For mean ± SD or boxes use quantity and replicates={source} with Sample, optional Condition and Specimen, and Value. "
                 "Map other headers with sample_id, condition, specimen_id and value. Choose error_definition=SEM or projection.box=true as needed. "
                 "No separate summary or boxes are needed. For a raincloud also supply external density. "
@@ -267,7 +268,7 @@ TOOLS = [
         tool(
             "table_inspect",
             "Read a relative prepared/ table without changing the study. Choose a workbook sheet, "
-            "check units and turns (zero turns omitted in compact text). Test x/y[/z] by header or zero-based column with rule_id. "
+            "check units and turns (zero turns omitted in compact text). Test x/y[/z] by header or zero-based column with rule_id, x_quantity/y_quantity and explicit units or unit_unreported. "
             "Use group_by for series (defaults to repeated Sample). Rows are zero-based.",
             dict(
                 source=STRING,
@@ -277,7 +278,17 @@ TOOLS = [
                 y=COLUMN,
                 z=COLUMN,
                 group_by=COLUMN,
-                y_label=STRING,
+                **dict.fromkeys(
+                    ("x_quantity", "y_quantity", "x_unit", "y_unit", "x_label", "y_label"), STRING
+                ),
+                **dict.fromkeys(
+                    ("unit_unreported", "x_unit_unreported", "y_unit_unreported"),
+                    dict(type="boolean"),
+                ),
+                **dict.fromkeys(("x_scale", "y_scale"), dict(enum=["linear", "log"])),
+                **dict.fromkeys(
+                    ("x_direction", "y_direction"), dict(enum=["ascending", "descending"])
+                ),
                 exotherm=dict(enum=["up", "down"]),
                 endotherm=dict(enum=["up", "down"]),
                 unit_row=dict(type=["integer", "null"], minimum=1),
@@ -478,6 +489,13 @@ def rules(args):
             domain = owners[name]
             if args.get("domain", domain) != domain or requested not in (None, name):
                 continue
+            if args.get("rule_id") == "waterfall":
+                contract = dict(
+                    contract,
+                    marks="line",
+                    waterfall={},
+                    description=data["multi_view"]["waterfall"],
+                )
             if name in {"dsc_curve", "dsc_offset_curve"}:
                 contract = dict(
                     contract,

@@ -163,6 +163,30 @@ def _window(scales, windows):
         scale["domain"] = limits
 
 
+def _display_axes(view, scales, options):
+    """Apply tick selections after the category slots and physical axes have been resolved."""
+    selected = options.get("ticks", {})
+    only_keys(selected, {"x", "y"})
+    for scale in scales:
+        dim = scale["dimension"]
+        if dim == "y" and scale["transform"] == "log":
+            # Zero cannot serve as a display baseline on a log axis.
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if mark["type"] == "bar" and not mark.get("span") and mark["baseline"] == 0:
+                        mark["baseline"] = scale["domain"][0]
+        if dim not in selected:
+            continue
+        axis = next(a for a in view["axes"] if a["scale_id"] == scale["id"])
+        ticks = selected[dim]
+        if "tick_labels" in axis:
+            labels = dict(zip(axis["ticks"], axis["tick_labels"], strict=True))
+            if any(t not in labels for t in ticks):
+                raise ValueError("Category ticks must identify existing category slots.")
+            axis["tick_labels"] = [labels[t] for t in ticks]
+        axis.update(ticks=ticks, ticks_mode="fixed")
+
+
 def _component(options, bindings, profiles, doc, cache, contract, *, creating=False):
     from .figure import rule_component
 
@@ -895,8 +919,8 @@ def bind_views(req, doc, cache):
                 axis.update(
                     ticks=[],
                     ticks_mode="fixed",
-                    tick_labels_visible=False,
-                    ticks_visible=False,
+                    tick_labels_visible="y" in item.get("ticks", {}),
+                    ticks_visible="y" in item.get("ticks", {}),
                     style=dict(axis["style"], minor_ticks_visible=False),
                 )
                 axis.pop("tick_labels", None)
@@ -941,12 +965,7 @@ def bind_views(req, doc, cache):
                     "padding", [0.05, 0.14] if scale["direction"] == "ascending" else [0.14, 0.05]
                 )
             view.update(rule_id=part["rule_id"], panel_label=item.get("panel_label"))
-            for axis in view["axes"]:
-                dim = axis["id"].split(":")[-1]
-                if dim in item.get("ticks", {}) and not (dim == "y" and "waterfall" in view):
-                    axis.update(ticks=item["ticks"][dim], ticks_mode="fixed")
-            if set(item.get("ticks", {})) - {"x", "y"}:
-                raise ValueError("Specify tick lists by axis x or y.")
+            _display_axes(view, local, item)
             if "axis_break" in item:
                 view["axis_break"] = item["axis_break"]
             if parent is not None:

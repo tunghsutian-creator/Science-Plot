@@ -5,7 +5,7 @@ from statistics import mean
 from dataclasses import replace
 
 from sciplot_core.rendering_contract.quantities import catalog, header, canonical_unit
-from .contracts import quantity
+from .contracts import quantity, unit_unreported
 from .observations import matches, validate_statistics
 from .tables import normal, number
 
@@ -71,7 +71,11 @@ def _channel(table, rule, link, role):
         raise ValueError(f"{table.name}: expected one {key} column, found {len(indices)}.")
     i = indices[0]
     unit = header(table.headers[i])[1]
-    if unit is None and role + "_unit" not in link.get("units", {}):
+    if (
+        unit is None
+        and role + "_unit" not in link.get("units", {})
+        and not unit_unreported(link, role)
+    ):
         raise ValueError(
             f"{table.name}: give {key} a unit in its header. "
             f'Use (1) or {role}_unit="1" for dimensionless data.'

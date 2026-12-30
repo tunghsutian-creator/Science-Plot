@@ -52,7 +52,7 @@
 
 ## 预检和交付状态
 
-`study/table_inspect.py` 与建图共用列选择和量纲约束。x、y、z 只做试绑，mapping 只作输出。原表顺序和每组内部的折返次数分别报告。按列索引保留分组剖面的位置，分组键和全非数字列以 null 占位。预检和实测曲线复用 `current/perceptual_review.py` 的连续常值提示。提示保留样品、数值、起点和点数，判断原因和处理数据的责任留在课题外部。
+`study/table_inspect.py` 与建图复用 `current/prepare.bound_axis`。量名、单位和未报标志按来源绑定，标签、方向、变换、范围和刻度归视图所有。专用规则与通用规则共享 `current/contracts.py` 的坐标选项。显式方向优先，缺省读取本体中的物理量方向。分类标题可用任意非空名称。分类统计与分组比较共用 `categories.categorical_spec`。瀑布简写降为普通 XY 加显示偏移，原始行序和值不变。x、y、z 只做试绑，mapping 只作输出。原表顺序和每组内部的折返次数分别报告。按列索引保留分组剖面的位置，分组键和全非数字列以 null 占位。预检和实测曲线复用 `current/perceptual_review.py` 的连续常值提示。提示保留样品、数值、起点和点数，判断原因和处理数据的责任留在课题外部。
 
 正式交付先检查采纳状态，再查上游变更和统计复核。未采纳、输入漂移与待复核分别返回 `no_accepted_figures`、`upstream_drift`、`statistics_pending`。账本分别列出是否存在已采纳分图、待审数量。待审提案不会替代定稿。临时目录下的课题不写入最近访问记录。
 

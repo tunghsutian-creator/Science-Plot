@@ -6,6 +6,7 @@ from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from .tables import snapshot, index_for, number, sample_value
 from . import intervals
+from .contracts import AXIS_INPUTS, AXIS_OPTIONS, axis_settings, unit_unreported
 from .prepare import only_keys, _metadata
 from .statistical_binding import source
 from .panel import set_presentation
@@ -31,8 +32,7 @@ def bind(key, raw, mapping, cache, slots=None):
             "sha256",
             "label",
             "columns",
-            "x_quantity",
-            "y_quantity",
+            *AXIS_INPUTS,
             "raw_y",
             "space",
             "series_role",
@@ -41,8 +41,6 @@ def bind(key, raw, mapping, cache, slots=None):
             "point_labels",
             "label_offsets",
             "marker",
-            "x_unit",
-            "y_unit",
             "z_unit",
             "y_value",
             "factor_labels",
@@ -145,6 +143,8 @@ def bind(key, raw, mapping, cache, slots=None):
             if unit and unit != canonical_unit(declared):
                 raise ValueError("Unit differs from the selected column.")
             unit = canonical_unit(declared)
+        if role in ("x", "y") and unit_unreported(raw, role) and unit:
+            raise ValueError("unit_unreported conflicts with a supplied or measured unit.")
         if raw.get("space") == "layout" and unit:
             raise ValueError("Layout coordinates must be dimensionless.")
         if role in raw.get("factor_labels", {}):
@@ -364,17 +364,10 @@ def component(options, bindings, contract, cache):
             "legend",
             "legend_columns",
             "panel_label",
-            "ticks",
-            "limits",
+            *AXIS_OPTIONS,
             "bindings",
             "layers",
             "axis_break",
-            "x_label",
-            "y_label",
-            "x_scale",
-            "y_scale",
-            "x_direction",
-            "y_direction",
             "coordinate",
             "field_palette",
             "pathway",
@@ -418,7 +411,7 @@ def component(options, bindings, contract, cache):
             c = dict(
                 quantity=q,
                 unit=unit,
-                scale=options.get(axis + "_scale", "linear"),
+                **axis_settings(options, axis, q),
                 label=options.get(
                     axis + "_label",
                     coords[axis]["label"]
@@ -426,7 +419,6 @@ def component(options, bindings, contract, cache):
                     else (header(col["label"])[0] if q in ("abscissa", "ordinate") else q)
                     + unit_suffix(unit),
                 ),
-                direction=options.get(axis + "_direction", "ascending"),
             )
             if coords.setdefault(axis, c) != c:
                 raise ValueError("Geometry layers require matching quantities and units.")

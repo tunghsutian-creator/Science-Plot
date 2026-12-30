@@ -48,7 +48,7 @@ def axis_pair(role, coord, columns, policy, categories, grid):
     if scale_type == "log" and any(v <= 0 for v in values if v is not None):
         raise ValueError(f"A log {role} axis requires strictly positive measurements and bounds.")
     domain, ticks = numeric_axis(values, dimension=role, transform=scale_type)
-    zero = policy.get("zero_" + role, False)
+    zero = scale_type == "linear" and policy.get("zero_" + role, False)
     bounds = {
         "minimum": {"mode": "auto_zero_if_nonnegative" if zero else "auto"},
         "maximum": {"mode": "auto"},

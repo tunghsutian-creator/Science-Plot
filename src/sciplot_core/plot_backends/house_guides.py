@@ -116,8 +116,8 @@ def axis_node(
         "settings": settings,
     }
     # Veusz only admits category providers in increasing numeric bounds.
-    # Reverse the physical axis ends instead for a descending coupled scale.
-    if "coupled_x" in axis and scale["direction"] == "descending":
+    # Category and coupled labels both need increasing bounds and reversed page positions.
+    if axis["tick_notation"] == "labels" and scale["direction"] == "descending":
         settings.update(min=high, max=low, lowerPosition=1.0, upperPosition=0.0)
     if not axis.get("ticks_visible", True):
         settings["MinorTicks/hide"] = True

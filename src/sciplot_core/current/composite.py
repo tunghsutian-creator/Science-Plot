@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from . import intervals
+from .contracts import AXIS_INPUTS, AXIS_OPTIONS
 from .prepare import only_keys
 from sciplot_core.plot_grammar.continuous import COLOR_OPTIONS, SIZE_OPTIONS
 
@@ -21,12 +22,10 @@ def desugar_composite(req):
         "sample_row",
         "unit_row",
         "sha256",
-        "x_unit",
-        "y_unit",
+        *AXIS_INPUTS,
         "z_unit",
         "series_role",
         "raw_y",
-        "y_quantity",
     }
     view_fields = (
         COLOR_OPTIONS
@@ -38,10 +37,7 @@ def desugar_composite(req):
             "axis_layout",
             "axes",
             "field_palette",
-            "x_scale",
-            "y_scale",
-            "x_label",
-            "y_label",
+            *AXIS_OPTIONS,
             "waterfall",
             "axis_break",
         }

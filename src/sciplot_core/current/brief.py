@@ -94,10 +94,11 @@ def brief(fig, request, doc):
         result[s["dimension"]] = row
 
     bindings = result["bindings"] = []
-    series = request.get("series")
+    from .view_graph import binding_key
+
     warnings = {}
-    for i, (layer, source) in enumerate(unique_bindings(fig)):
-        opts = {**request, **series[i]} if series else request
+    for layer, source in unique_bindings(fig):
+        opts = fig["bindings"][binding_key(source["binding_id"])]["input"]
         ds = fig["datasets"][source["dataset_id"]]
         (prov,) = ds["provenance"]["sources"]
         table = prov["table_selection"]

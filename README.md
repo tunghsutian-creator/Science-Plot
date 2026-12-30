@@ -165,7 +165,7 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## Quick start
 
-For an unreported measurement unit, set `unit_unreported=true` on a general XY, categorical or statistical binding. The Y axis keeps its quantity title. Check `unresolved_units` before publication. In the review tab, type a panel number and press Enter to jump to it. MPO photographs display the primary frame with its EXIF orientation.
+To plot replicates, bind a single table with Sample, optional Condition and Specimen, and Value. Use `projection.box=true` for boxes with observations. For an unreported measurement unit, set `x_unit_unreported=true` or `y_unit_unreported=true` (`unit_unreported` for Y) on the figure, view or binding. Check `unresolved_units` before publication. In the review tab, type a panel number and press Enter to jump to it. MPO photographs display the primary frame with its EXIF orientation.
 
 **1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-14.1.2-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
 

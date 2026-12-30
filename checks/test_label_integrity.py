@@ -25,7 +25,16 @@ def make(tmp_path, **options):
     return path, {"mode": "plan", "plot_id": state["plot_id"]}
 
 
-@pytest.mark.parametrize("value", ["G″ (Pa)", "G' (MPa)", "Loss modulus (Pa)", "G′"])
+def test_recognized_symbol_inherits_the_unit_but_literal_edits_cannot_strip_it(tmp_path):
+    path, req = make(tmp_path, y="g1", y_label="G′")
+    assert service.inspect(path)["axes"][1]["label"] == "G′ (Pa)"
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="bound unit"):
+        service.intent(path, dict(req, target_id="axis:main:y", property="label", value="G′"))
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("value", ["G″ (Pa)", "G' (MPa)", "Loss modulus (Pa)", "G′ (1)"])
 def test_bound_title_guards_creation_and_edit(tmp_path, value):
     with pytest.raises(ValueError, match="Axis"):
         make(tmp_path, y="g1", y_label=value)

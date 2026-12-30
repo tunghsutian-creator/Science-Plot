@@ -3,6 +3,7 @@
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, normalize_label
 
+from .contracts import AXIS_OPTIONS, axis_settings
 from .intervals import ROLES
 from .panel import set_presentation
 from .prepare import only_keys
@@ -116,19 +117,12 @@ def component(key, raw, options, contract, cache, profiles):
             "bindings",
             "rule_id",
             "marks",
-            "x_label",
-            "y_label",
-            "x_direction",
-            "y_direction",
-            "x_scale",
-            "y_scale",
+            *AXIS_OPTIONS,
             "legend",
             "legend_columns",
             "axis_break",
             "placement",
             "panel_label",
-            "limits",
-            "ticks",
             "axis_layout",
             "container",
         },
@@ -196,8 +190,7 @@ def component(key, raw, options, contract, cache, profiles):
             quantity=q,
             unit=unit,
             label=options.get(d + "_label", normalize_label(q, unit=unit)),
-            scale=options.get(d + "_scale", "linear"),
-            direction=options.get(d + "_direction", "ascending"),
+            **axis_settings(options, d, q),
         )
         axes.append(axis_pair(d, coord, visible, {}, [], {}))
     spec = single_view_figure(

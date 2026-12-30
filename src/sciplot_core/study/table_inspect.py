@@ -150,7 +150,7 @@ def _select(name, rule, names, issues, selectors, group):
     return chosen
 
 
-def _validate(table, name, rule, selected, columns, unit_row, issues):
+def _validate(table, name, rule, selected, columns, unit_row, issues, request):
     axes = {}
     for role, idx in selected.items():
         col = columns[idx]
@@ -168,7 +168,13 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
             if role == "z" and (not rule.get("z") or rule["y"] == "category"):
                 axis = dict(unit=contracts.measurement_unit(name, title, None, observed))
             else:
-                axis = prepare.bound_axis({}, name, rule, {}, role, title, observed)
+                axis = prepare.bound_axis({}, name, rule, request, role, title, observed)
+                if role + "_label" in request:
+                    contracts._check_axis(
+                        name,
+                        dict(axis, dimension=role),
+                        dict(id="axis:" + role, label=axis["label"]),
+                    )
         except ValueError as exc:
             issue("unit_conflict" if "unit" in str(exc).lower() else "quantity_conflict", str(exc))
             continue
@@ -180,7 +186,8 @@ def _validate(table, name, rule, selected, columns, unit_row, issues):
         elif axis.get("scale") == "log" and not col["all_positive"]:
             issue("log_nonpositive", f"Column {idx} contains a nonpositive value on a log axis.")
         elif (
-            len(rule.get(role + "_options", [])) > 1
+            role + "_quantity" not in request
+            and len(rule.get(role + "_options", [])) > 1
             and contracts.quantity(name, title, col["canonical_unit"]) not in catalog()["axes"]
         ):
             issue("quantity_ambiguous", f"Declare {role}_quantity from {rule[role + '_options']}.")
@@ -294,7 +301,8 @@ def _inspect(study, request):
             "group_by",
             "endotherm",
             "exotherm",
-            "y_label",
+            *contracts.AXIS_INPUTS,
+            *contracts.AXIS_DISPLAY,
         },
     )
     source = request.get("source")
@@ -356,7 +364,7 @@ def _inspect(study, request):
         "rose_sector",
     ):
         result["rule_id"] = request["rule_id"]
-    elif "rule_id" in request or selectors:
+    elif "rule_id" in request or selectors or request.keys() & contracts.AXIS_INPUTS:
         name, rule = contracts.rule_for(request.get("rule_id", "ordinary_xy"))
         result["rule_id"] = name
         if rule["x"] == "category" and "group_by" not in request:
@@ -397,7 +405,9 @@ def _inspect(study, request):
         pair = dict(x=series[0], y=series[1])
     groups = _groups(result, table, group, "group_by" in request, rows, sr, ur, pair.get("x"))
     if selected:
-        result["axes"] = _validate(table, name, rule, selected, columns, ur, result["diagnostics"])
+        result["axes"] = _validate(
+            table, name, rule, selected, columns, ur, result["diagnostics"], request
+        )
         if not result["diagnostics"]:
             result["mapping"] = selected
             if "y" in selected and columns[selected["y"]]["range"]:

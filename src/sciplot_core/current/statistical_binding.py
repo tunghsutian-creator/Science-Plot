@@ -131,22 +131,38 @@ def bound_box(record, binding, condition):
     return box_summary(record["values"], record["mean"])
 
 
+def _long_columns(table):
+    for i, name in enumerate(table.headers):
+        key = header(name)[0].casefold()
+        if key in ("sample", "specimen"):
+            key += "_id"
+        if key in ("sample_id", "specimen_id", "value", "condition"):
+            yield key, i
+
+
+def repeated_values(req, cache):
+    """Leave ordinary category rows and explicitly bound alternate columns alone."""
+    table = snapshot(req["source"], req.get("sheet"), cache)
+    cols = dict(_long_columns(table))
+    if len(cols) != len(table.headers) or not {"sample_id", "value"} <= cols.keys():
+        return False
+    for field, role in (("x", "sample_id"), ("y", "value"), ("condition", "condition")):
+        if field in req and index_for(table.headers, req[field]) != cols.get(role):
+            return False
+    keys = [cols[k] for k in ("sample_id", "condition") if k in cols]
+    return len({tuple(row[j] for j in keys) for row in table.rows[1:]}) < len(table.rows) - 1
+
+
 def _long_table(options, cache):
     """Only the declared long-table vocabulary has implicit selectors."""
     table = snapshot(options["source"], options.get("sheet"), cache)
     selectors = dict(options)
-    for role, aliases in (
-        ("sample_id", {"sample", "sample_id"}),
-        ("value", {"value"}),
-        ("condition", {"condition"}),
-        ("specimen_id", {"specimen", "specimen_id"}),
-    ):
-        if role not in selectors:
-            names = [name for name in table.headers if header(name)[0].casefold() in aliases]
-            if len(names) > 1:
-                raise ValueError(f"Choose one {role} column.")
-            if names:
-                selectors[role] = names[0]
+    for key, index in _long_columns(table):
+        if key in options:
+            continue
+        if key in selectors:
+            raise ValueError(f"Choose one {key} column.")
+        selectors[key] = index
     return selectors
 
 
@@ -344,35 +360,12 @@ def source(table, indices, rows, key, columns, record, quantity, options, group,
 
 
 def statistical_view(binding_id, binding, options, contract, cache, samples):
-    from .figure import axis_pair, marks
-    from sciplot_core.plot_grammar.authoring import single_view_figure
     from sciplot_core.rendering_contract.projection import specimen_style
-    from .panel import set_presentation
+    from .categories import GROUPS, VIEW_FIELDS, categorical_spec
+    from .figure import marks
 
-    only_keys(
-        options,
-        {
-            "id",
-            "bindings",
-            "rule_id",
-            "limits",
-            "ticks",
-            "placement",
-            "projection",
-            "marks",
-            "legend",
-            "legend_columns",
-            "container",
-            "axis_layout",
-            "panel_label",
-            "axis_break",
-            "y_label",
-            "bar_panel_fraction",
-        },
-    )
+    only_keys(options, VIEW_FIELDS)
     groups, wide, repeats, axis = _join(binding, cache)
-    from .categories import GROUPS
-
     if "marks" in options and options["marks"] not in (*GROUPS, "bar", "box", "point"):
         raise ValueError("Choose grouped_bars, grouped_boxes or grouped_points.")
     grouped = len({r.get("condition") for r in groups}) > 1
@@ -527,36 +520,8 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     legend=dict(visible=False, label=label),
                 )
             )
-    coords = dict(
-        x=dict(quantity="category", unit="", label="Sample", direction="ascending", scale="linear"),
-        y=dict(
-            quantity=quantity,
-            unit=unit,
-            label=options.get("y_label", axis["label"]),
-            direction="ascending",
-            scale="linear",
-        ),
-    )
-    pairs = [
-        axis_pair(
-            role,
-            coord,
-            [d["columns"] for d in data.values()],
-            dict(zero_y=projection["bar"]),
-            categories,
-            {},
-        )
-        for role, coord in coords.items()
-    ]
-    spec = single_view_figure(
-        scales=[s for s, _ in pairs],
-        axes=[a for _, a in pairs],
-        layers=layers,
-        guides=[],
-        binding=contract,
-    )
-    (view,) = spec["views"]
-    set_presentation(view, options)
+    y = dict(quantity=quantity, unit=unit, label=options.get("y_label", axis["label"]))
+    spec = categorical_spec(options, contract, layers, data, categories, y, bars=projection["bar"])
     return dict(
         spec=spec, sources=sources, datasets=data, rule_id="categorical", statistics=records
     )

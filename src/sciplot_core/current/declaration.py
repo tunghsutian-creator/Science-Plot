@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from . import addresses
-from .contracts import rule_for
+from .contracts import AXIS_INPUTS, rule_for, unit_unreported
 from .prepare import COLUMNS, only_keys
 from .panel import panel_size
 
@@ -107,19 +107,21 @@ def _joint(req):
     ]
 
 
+def _long_binding(raw):
+    if "source" not in raw or raw.keys() & {"summary", "replicates"}:
+        return
+    fields = ("source", "sheet", "sha256", "condition", "specimen_id", "sample_id", "value")
+    raw["replicates"] = {k: raw.pop(k) for k in fields if k in raw}
+    for k, role in (("x", "sample_id"), ("y", "value")):
+        if k in raw:
+            raw["replicates"][role] = raw.pop(k)
+
+
 def _statistics(req):
     from .prepare import STAT_FIELDS, binding_object
 
     binding_object(req)
-    if "source" in req and not req.keys() & {"summary", "replicates"}:
-        fields = ("source", "sheet", "sha256", "condition", "specimen_id", "sample_id", "value")
-        req["replicates"] = {k: req.pop(k) for k in fields if k in req}
-        for k, role in (("x", "sample_id"), ("y", "value")):
-            if k in req:
-                req["replicates"][role] = req.pop(k)
-    for k, role in (("y_quantity", "quantity"), ("y_unit", "unit")):
-        if k in req:
-            req[role] = req.pop(k)
+    _long_binding(req)
     key = req.pop("binding_id", "observations")
     raw = {k: req.pop(k) for k in STAT_FIELDS | {"density"} if k in req}
     top = {
@@ -129,6 +131,43 @@ def _statistics(req):
     }
     req.setdefault("rule_id", "categorical")
     return dict(top, bindings={key: raw}, views=[dict(req, id="main", bindings=[key])])
+
+
+def _view_inputs(view, bindings, cache):
+    """Store measurement facts once per source. Display choices stay local to a view."""
+    from .prepare import statistical_request
+
+    fields = {k: view.pop(k) for k in AXIS_INPUTS if k in view}
+    for key in view.get("bindings", []):
+        if key not in bindings:
+            continue
+        raw = bindings[key]
+        if (
+            view.get("rule_id") == "categorical"
+            and len(view["bindings"]) == 1
+            and not view.get("implicit_series")
+            and statistical_request({**raw, **view}, cache)
+        ):
+            _long_binding(raw)
+        for attr, value in fields.items():
+            if attr in raw and raw[attr] != value:
+                raise ValueError(f"Conflicting {attr} for binding {key}.")
+            raw[attr] = value
+        if raw.keys() & {"replicates", "summary"}:
+            # Only the response is measured in a categorical statistics binding.
+            unit_unreported(raw, "x")
+            unit_unreported(raw, "y")
+            for attr in AXIS_INPUTS - {"unit_unreported"}:
+                if attr not in raw:
+                    continue
+                value = raw.pop(attr)
+                if attr.startswith("y_"):
+                    target = attr[2:]
+                    if raw.setdefault(target, value) != value:
+                        raise ValueError(f"Conflicting {target} for binding {key}.")
+        elif "x_replicates" in raw and "unit_unreported" in raw:
+            raw["y_unit_unreported"] = unit_unreported(raw, "y")
+            del raw["unit_unreported"]
 
 
 def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> PanelDeclaration:
@@ -150,7 +189,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     named_bindings(raw_req.get("bindings", {}))
     contract = paper_context.get("contract")
     req = expand_columns(deepcopy(raw_req))
-    if statistical_request(req):
+    if statistical_request(req, cache):
         req = _statistics(req)
     from sciplot_core.rendering_contract.registry import unified
 
@@ -163,6 +202,11 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
         expand_facets(req, {} if cache is None else cache)
     for item in [req, *req["views"]] if isinstance(req.get("views"), list) else [req]:
+        if isinstance(item, dict) and item.get("rule_id") == "waterfall":
+            item.update(rule_id="ordinary_xy")
+            item.setdefault("waterfall", {})
+        if isinstance(item, dict) and "waterfall" in item and "layers" not in item:
+            item.setdefault("marks", "line")
         if isinstance(item, dict) and "axis_breaks" in item:
             if "axis_break" in item:
                 raise ValueError("Declare axis_break or axis_breaks once.")
@@ -388,6 +432,8 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
                 )
                 for k in view["bindings"]
             ]
+        if "bindings" in view and "coordinate" not in view:
+            _view_inputs(view, req["bindings"], cache)
     req["schema_version"] = 4
     return req
 

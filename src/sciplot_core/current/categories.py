@@ -5,7 +5,15 @@ from math import isfinite
 
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.quantities import header, unit_suffix
-from .contracts import measurement_unit, resolve_axis, rule_for
+from .contracts import (
+    AXIS_INPUTS,
+    AXIS_OPTIONS,
+    axis_settings,
+    category_axis,
+    measurement_unit,
+    resolve_axis,
+    rule_for,
+)
 from .panel import set_presentation
 from .prepare import only_keys, _metadata
 from .tables import snapshot, index_for, number
@@ -195,10 +203,7 @@ def _series(raw, key, kind, cache):
             "after",
             "y0",
             "y1",
-            "y_unit",
-            "unit_unreported",
-            "y_unit_unreported",
-            "y_quantity",
+            *AXIS_INPUTS,
             "label",
             "unit_row",
             "specimen_id",
@@ -289,35 +294,49 @@ def _series(raw, key, kind, cache):
         yield rid, label, rows, values, ids, table, axis, ur
 
 
+VIEW_FIELDS = AXIS_OPTIONS | {
+    "id",
+    "rule_id",
+    "marks",
+    "bindings",
+    "placement",
+    "legend",
+    "legend_columns",
+    "axis_layout",
+    "container",
+    "bar_panel_fraction",
+    "projection",
+    "panel_label",
+    "axis_break",
+}
+
+
+def categorical_spec(options, contract, layers, data, categories, y, *, bars):
+    from .figure import axis_pair
+
+    coords = dict(x=category_axis(options), y=dict(y, **axis_settings(options, "y", y["quantity"])))
+    pairs = [
+        axis_pair(d, c, [ds["columns"] for ds in data.values()], dict(zero_y=bars), categories, {})
+        for d, c in coords.items()
+    ]
+    spec = single_view_figure(
+        scales=[s for s, _ in pairs],
+        axes=[a for _, a in pairs],
+        layers=layers,
+        guides=[],
+        binding=contract,
+    )
+    set_presentation(spec["views"][0], options)
+    return spec
+
+
 def component(options, bindings, contract, cache):
-    from .figure import axis_pair, marks
+    from .figure import marks
 
     only_keys(
         options,
-        {
-            "id",
-            "rule_id",
-            "marks",
-            "bindings",
-            "placement",
-            "ticks",
-            "limits",
-            "implicit_series",
-            "legend",
-            "legend_columns",
-            "axis_layout",
-            "container",
-            "x_label",
-            "y_label",
-            "boxes",
-            "base",
-            "delta_labels",
-            "endpoint_labels",
-            "arrow",
-            "bar_panel_fraction",
-            "projection",
-            "panel_label",
-        },
+        VIEW_FIELDS
+        | {"implicit_series", "boxes", "base", "delta_labels", "endpoint_labels", "arrow"},
     )
     keys = options["bindings"]
     selected = options.get("marks", "box" if "boxes" in options else "bar")
@@ -476,31 +495,8 @@ def component(options, bindings, contract, cache):
                 **extra,
             )
         )
-    coords = dict(
-        x=dict(
-            quantity="category",
-            unit="",
-            label=options.get("x_label", "Sample"),
-            direction="ascending",
-            scale="linear",
-        ),
-        y=dict(quantity=quantity, unit=unit, label=title, direction="ascending", scale="linear"),
-    )
-    pairs = [
-        axis_pair(
-            d, c, [ds["columns"] for ds in data.values()], dict(zero_y=kind == "bar"), cats, {}
-        )
-        for d, c in coords.items()
-    ]
-    spec = single_view_figure(
-        scales=[s for s, _ in pairs],
-        axes=[a for _, a in pairs],
-        layers=layers,
-        guides=[],
-        binding=contract,
-    )
-    view = spec["views"][0]
-    set_presentation(view, options)
+    y = dict(quantity=quantity, unit=unit, label=title)
+    spec = categorical_spec(options, contract, layers, data, cats, y, bars=kind == "bar")
     return dict(spec=spec, sources=sources, datasets=data, rule_id="categorical")
 
 

@@ -140,7 +140,7 @@ class Review:
         if (
             item.get("rule_id") in ("raincloud_distribution", "raincloud", "half_box_beeswarm")
             or "raincloud" in item
-            or statistical_request(item)
+            or statistical_request(item, cache)
             or item.get("rule_id") in ALIASES
             or item.get("rule_id") == "categorical"
             and (
@@ -211,7 +211,7 @@ class Review:
                     observed = [unit]
                     if ur:
                         cell = str(table.rows[ur][j] or "")
-                        if cell.strip() or rule.get(role) != "custom":
+                        if cell.strip():
                             observed.append(cell)
                     axis = bound_axis(item, name, rule, opts, role, title, observed)
                 except ValueError as exc:

@@ -1,5 +1,6 @@
 {
   "rule_aliases": {
+    "waterfall": "ordinary_xy",
     "compressive_curve": "compression_curve",
     "stress_relaxation": "rheology_stress_relaxation",
     "tts": "rheology_tts",

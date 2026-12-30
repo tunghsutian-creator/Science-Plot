@@ -57,6 +57,26 @@ def axis_policy(scale, field, value):
         bounds["padding"] = value
 
 
+AXIS_INPUTS = {
+    "x_quantity",
+    "y_quantity",
+    "x_unit",
+    "y_unit",
+    "x_unit_unreported",
+    "y_unit_unreported",
+    "unit_unreported",
+}
+AXIS_DISPLAY = {
+    "x_scale",
+    "y_scale",
+    "x_direction",
+    "y_direction",
+    "x_label",
+    "y_label",
+}
+AXIS_OPTIONS = AXIS_DISPLAY | {"limits", "ticks"}
+
+
 def rule_for(value):
     config = catalog()
     name = config["rule_aliases"].get(value, value)
@@ -267,8 +287,8 @@ def validate_saved_units(fig):
 def unit_unreported(options, role):
     flag = role + "_unit_unreported"
     if role == "y" and "unit_unreported" in options:
-        if flag in options:
-            raise ValueError("Use one unreported unit declaration for y.")
+        if flag in options and options[flag] is not options["unit_unreported"]:
+            raise ValueError("Conflicting unreported unit declarations for y.")
         flag = "unit_unreported"
     value = options.get(flag, False)
     if not isinstance(value, bool):
@@ -276,7 +296,36 @@ def unit_unreported(options, role):
     return value
 
 
+def axis_settings(options, role, key, rule=None, *, default_scale="linear"):
+    """Apply explicit display choices last. Spectral direction belongs to the quantity."""
+    rule = rule or {}
+    scale = rule.get("scales", {}).get(key, rule.get(role + "_scale", default_scale))
+    scale = options.get(role + "_scale", scale)
+    direction = catalog()["definitions"].get(key, {}).get("direction", "ascending")
+    field = role + "_direction"
+    direction = options.get(field, rule.get(field, direction))
+    if scale not in ("log", "linear"):
+        raise ValueError("Axes must use log or linear scales.")
+    if direction not in ("ascending", "descending"):
+        raise ValueError(f"Use ascending or descending for {field}.")
+    return dict(scale=scale, direction=direction)
+
+
+def category_axis(options, role="x"):
+    label = options.get(role + "_label", "Sample")
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("Choose a nonempty category label.")
+    return dict(
+        quantity="category",
+        unit="",
+        label=label.strip(),
+        **axis_settings(options, role, "category"),
+    )
+
+
 def resolve_axis(name, rule, role, column, declared, observed, options):
+    if rule[role] == "category":
+        return category_axis(options, role)
     allowed = rule.get(role + "_options", [rule[role]])
     explicit = options.get(role + "_quantity")
     evidence = next((u for u in observed if u is not None), declared)
@@ -353,8 +402,6 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
     definition = term or catalog()["definitions"].get(chosen, {})
     unreported = unit_unreported(options, role)
     if unreported:
-        if name not in GENERAL_RULES or not generic or custom:
-            raise ValueError("Use unit_unreported only for a known quantity on a general axis.")
         if any(v not in (None, "") for v in [declared, *observed]):
             raise ValueError("unit_unreported conflicts with a supplied or measured unit.")
         default = ""
@@ -371,20 +418,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         raise ValueError(
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
         )
-    if generic:
-        # Choosing a recognized unit in a general-purpose plot never changes the axis transform.
-        defaults = []
-    scale = rule.get(role + "_scale", defaults[0] if defaults else "linear")
-    scale = rule.get("scales", {}).get(chosen, scale)
-    override = options.get(role + "_scale")
-    if override and override != scale:
-        if not generic and role not in rule.get("variable_scale", ()):
-            raise ValueError(
-                f"{name} requires {scale} {role}. Supply a different rule for other data."
-            )
-        scale = override
-    if scale not in {"log", "linear"}:
-        raise ValueError("Axes must use log or linear scales.")
+    default_scale = defaults[0] if defaults and not generic else "linear"
     suffix = unit_suffix(unit)
     override_label = options.get(role + "_label")
     if isinstance(override_label, str) and placeholder(header(override_label)[1]):
@@ -395,12 +429,11 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         not custom
         and unit
         and isinstance(override_label, str)
-        and (generic or "," in override_label)
         and " / " not in override_label
         and header(override_label)[1] is None
         and _matches(name, chosen, override_label)
     ):
-        # A recognized generic title or name-symbol pair inherits the bound unit.
+        # A recognized title or name-symbol pair inherits the bound unit.
         # An explicit unit, including (1), is still checked against the scale.
         override_label += suffix
     text, runs = axis_title({"quantity": chosen, "unit": unit}, override_label or label + suffix)
@@ -409,10 +442,7 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         "unit": unit,
         "label": text,
         "label_runs": runs,
-        "direction": rule.get(
-            role + "_direction", defaults[1] if len(defaults) > 1 else "ascending"
-        ),
-        "scale": scale,
+        **axis_settings(options, role, chosen, rule, default_scale=default_scale),
     }
 
 
@@ -439,6 +469,10 @@ def _matches(name, key, title):
 def _check_axis(name, scale, axis):
     """Only a recognized name for each bound quantity may replace a scientific title."""
     label = axis["label"].strip()
+    if scale["quantity"] == "category":
+        if not label:
+            raise ValueError("Choose a nonempty category label.")
+        return
     if name in {"dsc_curve", "dsc_offset_curve"} and scale["quantity"] in {
         "heat_flow",
         "offset_heat_flow",

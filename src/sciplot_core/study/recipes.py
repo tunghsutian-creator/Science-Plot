@@ -341,10 +341,6 @@ def prepare_view(item, recipe, bindings):
             view["layers"].append(
                 dict(marks=marks, **take(layer, ("binding_id", "z_order", "visible", "overlay_of")))
             )
-        if "coordinate" not in view:
-            for d, a in item["axes"].items():
-                view[d + "_scale"] = a["transform"]
-                view[d + "_direction"] = a["direction"]
     else:
         kinds = [m["type"] for m in item["layers"][0]["marks"]]
         if "boxplot" in kinds and "projection" not in view:
@@ -365,14 +361,10 @@ def prepare_view(item, recipe, bindings):
             if "scalar_grid" in kinds:
                 mark = item["layers"][0]["marks"][0]
                 view.update(take(mark, ("color_scale_id",)))
-            rule = catalog()["rules"].get(item["rule_id"], {})
-            for d, a in item["axes"].items():
-                role = d
-                if item.get("orientation") == "vertical":
-                    view[d + "_direction"] = a["direction"]
-                    role = "y" if d == "x" else "x"
-                if rule.get(role) == "custom" or role in rule.get("variable_scale", []):
-                    view[d + "_scale"] = a["transform"]
+    if "coordinate" not in view and "zoom" not in view:
+        for d, a in item["axes"].items():
+            view[d + "_scale"] = a["transform"]
+            view[d + "_direction"] = a["direction"]
     for g in recipe["guides"].values():
         if g.get("view_id") == "view:" + item["id"] and g["type"] == "legend":
             view["legend"] = True

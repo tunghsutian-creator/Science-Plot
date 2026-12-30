@@ -10,7 +10,7 @@ from sciplot_core.rendering_contract.quantities import (
     unit_suffix,
     canonical_unit,
 )
-from .contracts import GENERAL_RULES, quantity, rule_for
+from .contracts import GENERAL_RULES, quantity, rule_for, unit_unreported
 from .prepare import only_keys
 from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options, measured_key, normalize_legend
 from .paper_style import series_label, style_panel
@@ -342,7 +342,8 @@ def pair(table, rule, sample, link, cache):
             )
         index = found[0]
         if not str(table.rows[1][index] or "").strip() and not (
-            custom
+            unit_unreported(link, role)
+            or custom
             and (
                 header(table.headers[index])[1] is not None
                 or role + "_unit" in link.get("units", {})

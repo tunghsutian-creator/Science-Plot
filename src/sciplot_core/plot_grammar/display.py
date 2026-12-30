@@ -43,13 +43,13 @@ def validate_stack_view(view: dict[str, Any], scales: dict[str, Any]) -> None:
             len(layer["marks"]) == 1
             and layer["marks"][0]["type"] == "line"
             and {"x", "y"} == set(layer["mappings"])
-            and scales.get(layer["y_scale"], {}).get("transform") == "linear"
+            and layer["y_scale"] in scales
             for layer in layers
         )
     ):
         fail(
             "figure_display_stack_scope",
-            "A spectral stack requires multiple linear-Y line-only curves sharing the same axes.",
+            "A spectral stack requires multiple line-only curves sharing the same axes.",
             "/views/display_stack",
             "stack_scope",
         )

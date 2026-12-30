@@ -3,6 +3,7 @@
 import re
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from .prepare import FIGURE, COLUMNS, only_keys
+from .contracts import AXIS_INPUTS, AXIS_OPTIONS
 
 GROUP_FIELDS = {
     "component",
@@ -12,15 +13,6 @@ GROUP_FIELDS = {
     "condition",
     "conditions",
     "series_role",
-}
-CUSTOM_FIELDS = {
-    "x_label",
-    "y_label",
-    "x_unit",
-    "y_unit",
-    "z_unit",
-    "x_scale",
-    "y_scale",
 }
 KEY_FIELDS = (
     "group_styles",
@@ -54,11 +46,12 @@ LINK_FIELDS = {
     "row_mask",
 }
 # View limits pass through to the same scale validator as direct bindings.
-DRAWING_FIELDS = (FIGURE - COLUMNS - {"series", "x_label", "y_label", "category_ids", "boxes"}) | {
-    "limits",
-    "legend_location",
-    "legend_frame_visible",
-}
+DRAWING_FIELDS = (
+    (FIGURE - COLUMNS - {"series", "category_ids", "boxes"})
+    | AXIS_OPTIONS
+    | AXIS_INPUTS
+    | {"legend_location", "legend_frame_visible", "waterfall"}
+)
 
 
 def normalize_legend(view):
@@ -322,13 +315,12 @@ def _flags(req, rule, base, categorical, is_grid):
 
 def binding_options(req, name, rule):
     custom = "custom" in (rule["x"], rule["y"])
-    drawing = DRAWING_FIELDS | (
-        CUSTOM_FIELDS if custom else {"x_unit", "y_unit", "x_label", "y_label"}
-    )
+    drawing = DRAWING_FIELDS | ({"z_unit"} if custom else set())
     only_keys(req, GROUP_FIELDS | LINK_FIELDS | drawing)
     categorical = rule["x"] == "category"
     is_grid = rule.get("marks") == "grid"
     base = _channels(req, name, rule, categorical, is_grid)
+    base.update({k: req[k] for k in AXIS_INPUTS if k.endswith("unit_unreported") and k in req})
     if not custom:
         units = {k: req[k] for k in ("x_unit", "y_unit") if k in req}
         if any(not isinstance(v, str) for v in units.values()):
