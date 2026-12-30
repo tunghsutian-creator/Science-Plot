@@ -26,9 +26,9 @@
 
 ## 按批注返修
 
-1. 查 `sciplot_study_brief(scope="revision_queue")`，按图组核对整图意见、驳回原因和 Pin。跳过 locked_panels。已有候选按 proposal_id 分组，查看、预检和提案都带同一顶层 proposal_id。
-2. 用 `sciplot_panel_inspect` 查 panel 和 resolved_target，按 target 读取当前属性。框选看 at_mm 与可用的数据区间。优先只改命中对象，确认其余内容没有漂移。
-3. 顶层 resolve_pins 只列处理过的 ID，空数组保留全部。新候选生成后沿用新的 ID，不必先采纳。已有待审提案时不要重复提交。遇锁或并发改动先重新查询。
+1. 查 `sciplot_study_brief(scope="revision_queue")`，核对整图意见、驳回原因和 Pin。跳过 locked_panels。按 proposal_id 分组，查看、预检和提案均传该 ID。
+2. 用 `sciplot_panel_inspect` 查 panel 和 resolved_target，按 target 读取当前属性。框选看 at_mm 与可用的数据区间。优先只改命中对象，核对漂移。
+3. resolve_pins 只列处理过的 ID，空数组保留全部。新候选生成后沿用新的 ID，不必先采纳。已有待审提案时不要重复提交。遇锁或并发改动先重新查询。
 
 **改显示**。多个目标合在 edits 里。增删图层或插图用 panel 和 ops，先 add_binding 再 add_layer 或 add_view。删除视图用 remove_view。
 
@@ -36,7 +36,7 @@
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 
-**同口径换表或改样品**。先查 impact。具名表用 refresh，直接来源用 panel 和 `prepared={source,x,y,label}`。需复核的关联统计在上游更新采纳后，独立验算再以 `refresh=[{"table":"stats","review":true}]` 提审。重读 brief，再用 `sciplot_study_rebuild` 确认 current。若返回 pending，交作者审阅。
+**同口径换表或改样品**。先查 impact。具名表用 refresh，直接绑定用 panel 和 `prepared={source,x,y,label}`。需复核的关联统计在上游更新采纳后，独立验算再以 `refresh=[{"table":"stats","review":true}]` 提审。重读 brief，再用 `sciplot_study_rebuild` 确认 current。若返回 pending，交作者审阅。
 
 ```json
 {"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}
@@ -80,14 +80,14 @@
 
 ## 按需操作索引
 
-仅按作者要求拼版或加角标。默认网格每格 30 × 55 mm，行距 2.5 mm，行列从零计。
+仅按作者要求拼版或加角标。每格 30 × 55 mm，行距 2.5 mm，行列从零计。
 
 | 用途 | 工具或提案 |
 | --- | --- |
 | 图组 | `"kind":"grid"`，列全组和分图，各图一次。向现有组加图用 create 顶层 grid_target |
 | 拼版 | `"kind":"compose"`，给 group、cells，每格指定 row、col、kind 和 panel |
 | 混合返修 | `"kind":"batch"`，steps 放 2–12 个有序步骤，后续用新图名 |
-| 跨课题 | 先用 sciplot_study_discover 查已采纳图，再用 `"kind":"import"`，imports 逐项给 source_paper、panels 和 sample_map，核实映射与 frozen_only |
+| 跨课题 | 先用 sciplot_study_discover 查已采纳图，再用 `"kind":"import"`，imports 给 source_paper、panels 和 sample_map，核实映射与 frozen_only |
 | 全稿换刊 | `"kind":"retarget"` 指定 target_journal，复核锁图和实际栏宽 |
 | 色卡与偏好 | `"kind":"preference"` 选择作用域，查继承和显式覆盖，交作者采纳 |
 | 投稿轮次 | sciplot_study_milestone 用 action=create、milestone_id 和 title 封存审定稿，list、inspect 查轮次，查账本传 since_milestone |

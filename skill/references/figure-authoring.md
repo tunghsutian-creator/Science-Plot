@@ -4,9 +4,11 @@
 
 ## 全套先用一张样品表
 
-先对照实验记录确定 `paper.samples`。沿用课题已有色卡和顺序。新课题按同一顺序列出样品，选择主题色板或为每个 ID 给出 `color` 和 `marker`。常用点形依次为圆、方、上三角、菱形、下三角、六边形。
+按实验记录确定 `paper.samples`，沿用既有顺序和色卡。可为每个 ID 给出 `color` 和 `marker`。默认点形依次为圆、方、上三角、菱形、下三角、六边形。
 
-批次前缀相似只提示核实。同名不同材料应保留不同 ID。图中缺组时保持剩余组的相对顺序和原色。条件用 `condition`，试样用 `specimen_id`。组分占比和工艺阶段只在本图分类。
+黑对照配递进蓝或红时，`paper.palette` 可选 `control_plus_cobalt` 或 `control_plus_crimson`。显式样品色优先。
+
+批次前缀相似先核实。同名不同材料应保留不同 ID。图中缺组时保持剩余组的相对顺序和原色。条件用 `condition`，试样用 `specimen_id`。组分占比和工艺阶段只在本图分类。
 
 ## 比较连续曲线
 
@@ -22,7 +24,7 @@
 - 拉伸、松弛、热分析和光谱保留连续实线与测序。近零长尾或边界跳零时核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
 - DSC 按程序选稳定升、降温段，保留峰区和方向依据。用 `exotherm` 标明已核实的放热方向。重叠峰可设 `waterfall={}` 做显示偏移，原始热流保持不动。
 - FTIR 的波数默认降序。`ordinary_xy`、`waterfall`、专用规则和 `views` 都可用 `x_direction="descending"`。上、下限按数值递增填写。`x_scale`、`y_scale`、`limits`、`ticks` 和轴标题按需给出。
-- 先核对 `unit_candidates`。确实未报时用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。在 `unresolved_units` 核对待确认项。不要用无量纲 1 占位。
+- 查 `unit_candidates`。未报时用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。在 `unresolved_units` 核对待确认项。不要用无量纲 1 占位。
 
 ## 频扫与温扫
 
@@ -73,7 +75,7 @@
 
 ## 按需找模板
 
-用 `sciplot_rules_catalog` 的 `query` 查关键词，`rule_id` 查契约，照抄概览中的 ID 到 `archetype` 取短模板。table_inspect 首次探表只传来源，选列时用测量规则查 x/y，网格规则才传 z。
+`sciplot_rules_catalog` 用 query 搜索，rule_id 查契约，archetype 按概览 ID 取短模板。table_inspect 首次探表只传来源，选列时用测量规则查 x/y，网格规则才传 z。
 
 | 任务 | 查询入口 |
 | --- | --- |
@@ -84,7 +86,7 @@
 
 Ashby 图给实验绑定标明真实 sample_id，文献绑定用 series_role=literature，映射 reference 列，文献点不计入实验 n。包络 polygon 由外部计算，附 derived 上游。引线用 point_labels 的 mode=leader。
 
-多视图把列选择写在具名 `bindings`，各视图引用 ID。自由图层只在 `mappings` 选列。插图 `placement` 给父视图、尺寸和锚点，`margins_mm` 按左、上、右、下排列。
+多视图把列选择写在具名 `bindings`，各视图引用 ID。自由图层只在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 给父视图、尺寸和锚点，`margins_mm` 按左、上、右、下排列。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},
