@@ -4,7 +4,7 @@ from collections import defaultdict
 import csv
 from hashlib import sha256
 from math import isclose, pi, sqrt
-from statistics import linear_regression, mean, median
+from statistics import linear_regression, mean, median, quantiles, stdev
 import unicodedata
 
 from openpyxl import load_workbook
@@ -163,6 +163,70 @@ def layers(fig, ir, palette):
     return kinds, observed, markers, colors
 
 
+def check_computed_group(group):
+    """Verify frozen one-table evidence against its observations without using the engine."""
+    values = group["values"]
+    n = len(values)
+    assert n == group["n"] == len(set(group["rows"])) == len(set(group["specimens"]))
+    assert n == len(group["specimens"]) == len(group["rows"])
+    mu, sd = mean(values), stdev(values)
+    assert same((group["mean"], group["sd"]), (mu, sd))
+    computed = group["computed"]
+    assert same((computed["sd"], computed["sem"]), (sd, sd / sqrt(n)))
+    q1, mid, q3 = quantiles(values, n=4, method="inclusive")
+    span = 1.5 * (q3 - q1)
+    kept = [v for v in values if q1 - span <= v <= q3 + span]
+    box = computed["box"]
+    assert same(
+        [box[k] for k in ("mean", "q1", "median", "q3", "whisker_low", "whisker_high")],
+        [mu, q1, mid, q3, min(kept), max(kept)],
+    )
+
+
+def check_statistical_evidence(fig, state, root):
+    if fig.get("derivations"):
+        # The sidecar is already authenticated by derivation.registered and validate.
+        return
+    paths = {source["relative_path"] for source in fig["sources"]}
+    outputs = set()
+    for script in state["scripts"].values():
+        if not paths.intersection(script["outputs"]):
+            continue
+        assert script["inputs"]
+        for item in [script, *(state["raw_files"][i] for i in script["inputs"])]:
+            assert sha256((root / item["path"]).read_bytes()).hexdigest() == item["sha256"]
+        outputs.update(script["outputs"])
+    assert paths and paths <= outputs
+    for group in fig["statistics"].values():
+        check_computed_group(group)
+
+
+def check_statistical_sheet(sheet, groups):
+    """Read both the legacy column format and the frozen summary with specimen pairs."""
+    if not all("computed" in group for group in groups):
+        columns = list(zip(*sheet[2:], strict=True))
+        assert len(columns) == len(groups)
+        for col, group in zip(columns, groups, strict=True):
+            assert same([v for v in col if v is not None], group["values"])
+        return
+    assert sheet[2][:5] == ("Sample", "n", "Mean", "SD", "SEM")
+    assert len(sheet[2]) == 11 + 2 * len(groups)
+    for i, group in enumerate(groups):
+        col = 11 + 2 * i
+        row = sheet[i + 3]
+        assert row[0] == sheet[1][col] == group["sample_id"]
+        assert sheet[2][col] == "Specimen ID"
+        stats = group["computed"]
+        values = [group["n"], group["mean"], stats["sd"], stats["sem"]]
+        values += [stats["box"][k] for k in ("whisker_low", "q1", "median", "q3", "whisker_high")]
+        assert same(row[1:10], values)
+        pairs = [
+            (r[col], r[col + 1]) for r in sheet[3:] if r[col] is not None or r[col + 1] is not None
+        ]
+        assert [sid for sid, _ in pairs] == group["specimens"]
+        assert same([y for _, y in pairs], group["values"])
+
+
 def compare_statistics(fig, answers, kinds):
     facts = {g["sample_id"]: g for g in fig["statistics"].values()}
     for key, expected in answers.items():
@@ -170,9 +234,7 @@ def compare_statistics(fig, answers, kinds):
             same(sorted(facts[s]["values"]), sorted(v)) for s, v in expected.items()
         ):
             continue
-        assert fig.get("derivations") and all(
-            g["n"] == len(expected[s]) and "sd" in g for s, g in facts.items()
-        )
+        assert all(g["n"] == len(expected[s]) and "sd" in g for s, g in facts.items())
         for row in facts.values():
             if key == "toughness":
                 assert row["unit"] == "MJ m⁻³" and "bar" in kinds
@@ -299,6 +361,12 @@ _STAT_AXES = {
             "Strain at break",
             "Elongation at break",
             "Strain at rupture",
+            # The raw series ends without a fracture event label.
+            "End strain",
+            "Final strain",
+            "Strain at end",
+            "Terminal strain",
+            "Strain at last point",
         ),
     ),
     "toughness": ("MJ m⁻³", ("Toughness", "Tensile toughness", "Work to fracture")),
@@ -445,12 +513,11 @@ def manuscript(trial, entry, data, output):
         kinds, observed, markers, colors = layers(fig, ir, palette)
         stat = bool(fig["statistics"])
         if stat:
+            check_statistical_evidence(fig, state, root)
             key = compare_statistics(fig, answers, kinds)
+            assert key, "Statistical readings must match the independent raw calculation."
             # Hidden replicate layers still supply every source workbook reading.
-            columns = list(zip(*sheets[name][2:], strict=True))
-            assert len(columns) == len(fig["statistics"])
-            for col, group in zip(columns, fig["statistics"].values(), strict=True):
-                assert same([v for v in col if v is not None], group["values"])
+            check_statistical_sheet(sheets[name], list(fig["statistics"].values()))
         else:
             assert set(observed) == set(ids)
             key = curve_check(root, observed, ir, kinds, markers, curves, sheets[name])

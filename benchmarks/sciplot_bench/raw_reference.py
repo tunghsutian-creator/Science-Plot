@@ -1,8 +1,6 @@
 """Scripted reference workflow, entirely separate from the live prompt and scoring."""
 
-import csv
 from pathlib import Path
-from statistics import mean
 
 from . import raw_host
 
@@ -44,53 +42,20 @@ def reference(root, call):
 
     if (tables / "Toughness.csv").exists():
         traces("Fig1a", "tensile_curve", "S*")
-        for letter, key, unit in [
-            ("b", "Toughness", "MJ m⁻³"),
-            ("c", "Strength", "MPa"),
-            ("d", "Tensile modulus", "MPa"),
-            ("e", "Elongation", "%"),
-            ("f", "Diameter", "µm"),
-            ("g", "Cell density", "cells cm⁻³"),
-        ]:
-            spec = dict(
+        for letter, key in zip(
+            "bcdefg",
+            ("Toughness", "Strength", "Tensile modulus", "Elongation", "Diameter", "Cell density"),
+            strict=True,
+        ):
+            panel = dict(
+                name="Fig1" + letter,
                 quantity=key,
-                unit=unit,
                 order=samples,
-                summary=dict(source=f"prepared/{key}.csv", sample_id=0, mean=1, sd=2, n=3),
-                replicates=dict(
-                    source=f"prepared/{key}-values.csv", sample_id=0, specimen_id=1, value=2
-                ),
+                replicates=dict(source=f"prepared/{key}.csv"),
             )
-            box = key == "Diameter"
-            if box:
-                rows = list(
-                    csv.reader((root / spec["replicates"]["source"]).read_text().splitlines())
-                )[1:]
-                spec["boxes"] = {}
-                for sid in samples:
-                    values = sorted(float(v) for s, _, v in rows if s == sid)
-                    spec["boxes"][sid] = dict(
-                        mean=mean(values),
-                        whisker_low=values[0],
-                        q1=values[1],
-                        median=values[2],
-                        q3=values[3],
-                        whisker_high=values[4],
-                    )
-            figures.append(
-                dict(
-                    name="Fig1" + letter,
-                    bindings=dict(stats=spec),
-                    views=[
-                        dict(
-                            id="main",
-                            rule_id="categorical",
-                            bindings=["stats"],
-                            **({"projection": {"box": True}} if box else {}),
-                        )
-                    ],
-                )
-            )
+            if key == "Diameter":
+                panel["projection"] = {"box": True}
+            figures.append(panel)
         traces("Fig2a", "dsc_curve", "cool", waterfall={}, exotherm="down")
     else:
         traces("Fig1a", "rheology_frequency_sweep", "frequency")

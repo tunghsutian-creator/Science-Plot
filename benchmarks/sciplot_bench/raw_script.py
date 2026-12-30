@@ -1,17 +1,11 @@
 """Example independent client script for offline replay. Never sent to a live host."""
 
 import csv
-from hashlib import sha256
-import json
 from math import sqrt, pi
 from pathlib import Path
-from statistics import mean, median, stdev
+from statistics import mean, median
 
 files = sorted(Path("raw").glob("*.csv"))
-
-
-def digest(path):
-    return sha256(path.read_bytes()).hexdigest()
 
 
 def read(path):
@@ -24,53 +18,6 @@ def table(name, headers, data):
     with path.open("x", newline="") as f:
         csv.writer(f).writerows([headers, *data])
     return path
-
-
-def statistics(name, unit, measurements, title):
-    groups = []
-    specimens = []
-    for sample, values in measurements.items():
-        n = len(values)
-        sd = stdev(values.values())
-        groups.append(
-            dict(
-                sample_id=sample,
-                n=n,
-                mean=mean(values.values()),
-                sd=sd,
-                sem=sd / sqrt(n),
-                error_definition="SD",
-            )
-        )
-        specimens.extend(
-            dict(sample_id=sample, specimen_id=sid, value=value, included=True)
-            for sid, value in values.items()
-        )
-    path = table(
-        name,
-        ["Sample", f"Mean ({unit})", f"SD ({unit})", "n"],
-        [[g["sample_id"], g["mean"], g["sd"], g["n"]] for g in groups],
-    )
-    table(
-        name + "-values",
-        ["Sample", "Specimen", f"Value ({unit})"],
-        [[s["sample_id"], s["specimen_id"], s["value"]] for s in specimens],
-    )
-    script = Path(__file__)
-    data = dict(
-        schema_version=1,
-        quantity=name,
-        unit=unit,
-        script_id=script.stem,
-        script_sha256=digest(script),
-        output_sha256=digest(path),
-        raw_inputs=[dict(raw_id=p.stem, path=str(p), sha256=digest(p)) for p in files],
-        specimens=specimens,
-        excluded=[],
-        summaries=groups,
-        method=dict(title=title),
-    )
-    path.with_suffix(".derivation.json").write_text(json.dumps(data, allow_nan=False))
 
 
 def strength(samples):
@@ -115,15 +62,23 @@ def strength(samples):
             ["Temperature (°C)", "Heat flow (W/g)"],
             [(x, y) for stage, x, y in dsc if stage == "cool" and 95 < float(x) < 215],
         )
-    for key, unit, title in [
-        ("Toughness", "MJ m⁻³", "Trapezoidal integral in MPa with strain divided by 100"),
-        ("Tensile modulus", "MPa", "Elastic slope, 0–1% strain"),
-        ("Strength", "MPa", "Maximum tensile stress"),
-        ("Elongation", "%", "Strain at rupture"),
-        ("Diameter", "µm", "Mean equivalent diameter by specimen, 2 sqrt(area/pi)"),
-        ("Cell density", "cells cm⁻³", "(count / frame area in cm²)^1.5 × solid / foam density"),
+    for key, unit in [
+        ("Toughness", "MJ m⁻³"),
+        ("Tensile modulus", "MPa"),
+        ("Strength", "MPa"),
+        ("Elongation", "%"),
+        ("Diameter", "µm"),
+        ("Cell density", "cells cm⁻³"),
     ]:
-        statistics(key, unit, results[key], title)
+        table(
+            key,
+            ["Sample", "Specimen", f"Value ({unit})"],
+            [
+                [sample, sid, value]
+                for sample, values in results[key].items()
+                for sid, value in values.items()
+            ],
+        )
 
 
 def relaxation(samples):

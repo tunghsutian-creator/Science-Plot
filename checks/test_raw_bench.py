@@ -222,3 +222,50 @@ def test_unmatched_extra_axis_must_still_agree_with_evidence(quantity):
     ir["views"][0]["axes"][1]["label"] = "|G*| (J)"
     with pytest.raises(AssertionError):
         raw_checks.check_axes("extra", ir, stats, "|G*| (J)\nSample")
+
+
+def test_frozen_summary_reviewer_catches_swapped_ids_and_flattened_whiskers(tmp_path):
+    """No hand-authored sidecar for a direct binding, but identity and IQR still matter."""
+    values = [1, 2, 3, 4, 20]
+    sd = (250 / 4) ** 0.5
+    stats = dict(
+        sd=sd,
+        sem=sd / 5**0.5,
+        box=dict(mean=6, q1=2, median=3, q3=4, whisker_low=1, whisker_high=4),
+    )
+    group = dict(
+        sample_id="A",
+        values=values,
+        n=5,
+        rows=[1, 2, 3, 4, 5],
+        specimens=list("abcde"),
+        mean=6,
+        sd=sd,
+        computed=stats,
+    )
+    sheet = [
+        (),
+        (None,) * 11 + ("A",),
+        ("Sample", "n", "Mean", "SD", "SEM") + (None,) * 6 + ("Specimen ID", "Value"),
+        ("A", 5, 6, sd, stats["sem"], 1, 2, 3, 4, 4, None, "a", 1),
+        *((None,) * 11 + pair for pair in zip("bcde", values[1:], strict=True)),
+    ]
+    fig = dict(sources=[{"relative_path": "prepared/a.csv"}], statistics={"g": group})
+    (tmp_path / "source").write_bytes(b"measured")
+    item = dict(path="source", sha256=sha256(b"measured").hexdigest())
+    state = dict(
+        raw_files={"raw": item},
+        scripts={"s": dict(item, inputs=["raw"], outputs=["prepared/a.csv"])},
+    )
+    raw_checks.check_statistical_evidence(fig, state, tmp_path)
+    raw_checks.check_statistical_sheet(sheet, [group])
+    sheet[4] = sheet[4][:-2] + ("c", 2)
+    with pytest.raises(AssertionError):
+        raw_checks.check_statistical_sheet(sheet, [group])
+    stats["box"]["whisker_high"] = 20
+    with pytest.raises(AssertionError):
+        raw_checks.check_statistical_evidence(fig, state, tmp_path)
+    stats["box"]["whisker_high"] = 4
+    (tmp_path / "source").write_bytes(b"changed")
+    with pytest.raises(AssertionError):
+        raw_checks.check_statistical_evidence(fig, state, tmp_path)
