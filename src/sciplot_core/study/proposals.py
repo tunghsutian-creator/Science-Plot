@@ -34,6 +34,7 @@ from . import (
     history,
     invariance,
     lineage,
+    derivation,
     previews,
     lifecycle,
     retarget,
@@ -320,9 +321,22 @@ def draw(
 
         rows = []
         report = review or proposal_review.Report(body["figures"])
+        unreported = lineage.unreported_outputs(state)
         for row in body["figures"]:
             try:
                 named_bindings(row.get("bindings", {}))
+                if unreported:
+                    for binding in (row, *row.get("bindings", {}).values(), *row.get("series", [])):
+                        if "y_unit_unreported" not in binding and any(
+                            source.get("source") in unreported
+                            for source in (
+                                binding,
+                                binding.get("summary", {}),
+                                binding.get("replicates", {}),
+                            )
+                            if isinstance(source, dict)
+                        ):
+                            binding.setdefault("unit_unreported", True)
                 inputs(study, row)
                 rows.append(row)
             except proposal_review.INVALID as exc:
@@ -792,8 +806,6 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
         else:
             authorized = draw(study, doc, gen, req, grid, paths, state)
     check_scale_locks(state, cascade)
-    from . import derivation
-
     affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     tables = lineage.tables(doc, paths)
     evidence = (
@@ -1118,7 +1130,7 @@ def record_panel(
         change_kinds=kinds,
         before_size=panel_size(prev) if prev else None,
         after_size=panel_size(f),
-        has_derivation=bool(f.get("derivations")),
+        has_derivation=derivation.has_cards(f),
         changes=[] if reuse else difference(prev, f),
         before_png=before if prev else None,
         before_sha256=before_hash if prev else None,

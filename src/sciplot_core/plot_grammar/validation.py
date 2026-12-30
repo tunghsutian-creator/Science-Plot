@@ -719,14 +719,19 @@ def validate_bound_data(spec: dict[str, Any], datasets: dict[str, dict[str, Any]
                         "Box widths use a linear category axis.",
                         "/views/layers/marks",
                     )
+                    # A measured summary row can carry independently supplied quartiles.
+                    summary = len(xs) == 1 and any(
+                        "mean" in ref.get("column_indices", {})
+                        for ref in dataset["provenance"]["sources"]
+                    )
                     _check(
                         sum(
                             x == mark["position"] and y is not None
                             for x, y in zip(xs, ys, strict=True)
                         )
-                        >= 2,
+                        >= (1 if summary else 2),
                         "figure_box_sample_required",
-                        "A box requires two valid specimens.",
+                        "A box requires a summary row or two valid specimens.",
                         "/views/layers/marks",
                     )
                 if mark["type"] == "bar" and scales[layer["y_scale"]]["transform"] == "log":

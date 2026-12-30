@@ -18,7 +18,7 @@ from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
 from .prepare import only_keys, archive_script, COLUMNS
 from . import intervals
-from .statistical_binding import statistical_view, check_box, check_stats
+from .statistical_binding import statistical_view, bound_box, check_stats
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
 
@@ -193,7 +193,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
             raise ValueError("Use one joint statistics binding in an ordinary_xy view.")
         key = keys[0]
         return component(key, bindings[key], options, contract, cache, profiles)
-    if any("summary" in bindings[k] for k in keys):
+    if any("summary" in bindings[k] or "replicates" in bindings[k] for k in keys):
         if len(keys) != 1 or options.get("rule_id") != "categorical":
             raise ValueError("Declare a categorical view for each statistical binding.")
         (key,) = keys
@@ -203,7 +203,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
     if categories.comparison(options, bindings):
         return categories.component(options, bindings, contract, cache)
     if "projection" in options:
-        raise ValueError("Statistical projection needs a summary and replicates.")
+        raise ValueError("Statistical projection needs a replicate binding.")
     if "coordinate" in options:
         raise ValueError("Specify coordinate mappings on primitive layers.")
     opts = {
@@ -907,7 +907,8 @@ def bind_views(req, doc, cache):
                 if named_id := named.get(
                     (
                         binding_key(source["binding_id"]),
-                        source.get(
+                        source.get("input_role")
+                        or source.get(
                             "statistic_role", "replicates" if "specimens" in source else None
                         ),
                     )
@@ -1227,10 +1228,10 @@ def validate_graph(fig):
             validate(fig, group, r, owners)
             continue
         check_stats(r)
-        for role in ("summary", "replicates"):
+        for role in ("summary",) if r.get("summary_only") else ("summary", "replicates"):
             columns = fig["datasets"][group + ":" + role]["columns"]
             expected = (
-                {"y": [r["mean"]], "y_low": [r["low"]], "y_high": [r["high"]]}
+                {"y": [r["mean"]], **{"y_" + k: [r[k]] for k in ("low", "high") if k in r}}
                 if role == "summary"
                 else {"y": r["values"]}
             )
@@ -1265,16 +1266,11 @@ def validate_graph(fig):
             record = records[source["statistic_id"]]
             for mark in layer["marks"]:
                 if mark["type"] == "boxplot":
-                    from .categories import boxes_for
-
-                    expected = boxes_for(
-                        fig["bindings"][binding_key(key)]["input"]["boxes"],
-                        sid,
-                        source.get("condition"),
+                    expected = bound_box(
+                        record, fig["bindings"][binding_key(key)]["input"], source.get("condition")
                     )
                     if mark["summary"] != expected:
                         raise ValueError("Box projection differs from the supplied summary.")
-                    check_box(record, expected)
         if not layer.get("visible", True):
             continue
         if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
@@ -1419,7 +1415,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
     effective = set()
     bound_boxes = {}
     for layer, source in bound_layers(candidate):
-        if source.get("statistic_role") == "replicates":
+        if source.get("statistic_role") in ("summary", "replicates"):
             bound_boxes.setdefault(source["statistic_id"], []).append(layer)
     for key, change in changes.items():
         patch = change
@@ -1436,12 +1432,10 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 if "source" not in patch.get(role, {}):
                     raise ValueError("Rebind both summary/replicate pairs together.")
                 raw[role].update(patch[role])
-        elif "replicates" in raw:
-            only_keys(
-                patch,
-                {"summary", "replicates", "boxes"} if "summary" in raw else {"replicates", "boxes"},
-            )
-            for role in ("summary", "replicates") if "summary" in raw else ("replicates",):
+        elif "replicates" in raw or "summary" in raw:
+            roles = raw.keys() & {"summary", "replicates"}
+            only_keys(patch, roles | {"boxes"})
+            for role in roles:
                 if "source" not in patch.get(role, {}):
                     raise ValueError(
                         "Rebind summary and replicates together for a statistics binding."
@@ -1454,7 +1448,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         if "derived" in patch and "derived" in meta["input"]:
             if patch["derived"].get("inputs") != meta["input"]["derived"]["inputs"]:
                 raise ValueError("Use replace to change evidence inputs.")
-        if "replicates" in raw and "summary" not in raw:
+        if "replicates" in raw and key in candidate["datasets"]:
             from .raincloud import rebind_specimens
 
             part = rebind_specimens(candidate, key, raw, patch, cache)
@@ -1598,24 +1592,18 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 for k in ("condition", "component", "quantity")
             ):
                 raise ValueError("Changing group keys requires a new declaration.")
-            if "boxes" in raw:
-                if (
-                    "boxes" not in patch
-                    and record["values"] != candidate["statistics"][group]["values"]
-                ):
-                    raise ValueError("Supply updated external boxes with changed specimens.")
-                from .categories import boxes_for
-
-                summary = boxes_for(
-                    raw["boxes"],
-                    record["sample_id"],
-                    sources[group + ":replicates"].get("condition"),
-                )
-                check_box(record, summary)
-                for layer in bound_boxes.get(group, ()):
-                    for mark in layer["marks"]:
-                        if mark["type"] == "boxplot":
-                            mark["summary"] = deepcopy(summary)
+            if (
+                "boxes" in raw
+                and "boxes" not in patch
+                and record["values"] != candidate["statistics"][group]["values"]
+            ):
+                raise ValueError("Supply updated external boxes with changed specimens.")
+            for layer in bound_boxes.get(group, ()):
+                for mark in layer["marks"]:
+                    if mark["type"] == "boxplot":
+                        mark["summary"] = deepcopy(
+                            bound_box(record, raw, sources[group + ":summary"].get("condition"))
+                        )
             candidate["statistics"][group] = record
         meta["input"] = _portable(raw)
     if "script" in options:

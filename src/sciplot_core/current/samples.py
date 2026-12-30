@@ -89,6 +89,8 @@ def panel_entries(fig):
                         for d, r in record["dimensions"].items()
                     }
                 )
+            elif record.get("summary_only"):
+                binding.update(replicates=record["n"], statistic="external summary")
             elif record:
                 binding.update(
                     replicates=len(record["values"]),

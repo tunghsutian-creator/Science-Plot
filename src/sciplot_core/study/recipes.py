@@ -78,39 +78,30 @@ def slots(fig):
                         for k in ROLES
                     },
                 )
-            elif "summary" in info:
+            elif "replicates" in info or "summary" in info:
+                roles = [k for k in ("summary", "replicates") if k in info]
                 slot.update(
-                    roles=["summary", "replicates"],
+                    roles=roles,
                     statistics={
-                        role: [col for col in fields if col in info[role]]
-                        for role, fields in (
-                            (
-                                "summary",
-                                [
-                                    "sample_id",
-                                    "condition",
-                                    "component",
-                                    "quantity",
-                                    "mean",
-                                    "sd",
-                                    "sem",
-                                    "n",
-                                    "low",
-                                    "high",
-                                ],
-                            ),
-                            (
-                                "replicates",
-                                [
-                                    "sample_id",
-                                    "specimen_id",
-                                    "condition",
-                                    "component",
-                                    "quantity",
-                                    "value",
-                                ],
-                            ),
-                        )
+                        k: [
+                            field
+                            for field in (
+                                "sample_id",
+                                "specimen_id",
+                                "condition",
+                                "component",
+                                "quantity",
+                                "mean",
+                                "sd",
+                                "sem",
+                                "n",
+                                "low",
+                                "high",
+                                "value",
+                            )
+                            if field in info[k]
+                        ]
+                        for k in roles
                     },
                 )
                 if "boxes" in info:

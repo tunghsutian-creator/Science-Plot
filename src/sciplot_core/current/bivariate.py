@@ -29,7 +29,6 @@ def _dimension(raw, dim, cache):
             replicates=raw[dim + "_replicates"],
         ),
         cache,
-        rel_tol=1e-6,
     )
     groups = {_key(r): r for r in records}
     if len(groups) != len(records):
@@ -223,7 +222,7 @@ def validate(fig, group, record, owners):
     ):
         raise ValueError("Detached X/Y statistical group.")
     for r in dims.values():
-        check_stats(r, rel_tol=1e-6)
+        check_stats(r)
     for role in ROLES:
         key = group + ":" + role
         src = owners[key]

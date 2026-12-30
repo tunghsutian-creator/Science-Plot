@@ -1,13 +1,12 @@
 """Select declared sample/condition rows without inferring experiments or filling gaps."""
 
 from collections import defaultdict
-from math import isclose
 from statistics import mean
 from dataclasses import replace
 
 from sciplot_core.rendering_contract.quantities import catalog, header, canonical_unit
 from .contracts import quantity
-from .observations import validate_statistics
+from .observations import matches, validate_statistics
 from .tables import normal, number
 
 
@@ -109,7 +108,7 @@ def _summary(table, rows, col, sid, link, kind):
                 f"{sid}: supply measured values, external whiskers, quartiles, median and mean."
             )
         order = [min(values), *(stats[k] for k in keys), max(values)]
-        if sorted(order) != order or not isclose(stats["mean"], mean(values), rel_tol=1e-9):
+        if sorted(order) != order or not matches(stats["mean"], mean(values)):
             raise ValueError(
                 f"{sid}: box order, range or supplied mean differs from the measurements."
             )

@@ -442,7 +442,7 @@ def refresh(edit, request):
             key = binding_key(source["binding_id"])
             name = source["paper_table"]
             patch = dict(source=pending[name]["source"], sha256=tables[name]["source"].sha256)
-            if role := source.get("statistic_role"):
+            if role := source.get("input_role") or source.get("statistic_role"):
                 patches.setdefault(key, {})[role] = patch
             else:
                 patches[key] = patch

@@ -52,7 +52,21 @@ def register(study, req):
         if changed:
             with study.publish():
                 study.commit({study.state: state})
-    return dict(raw_files=state["raw_files"], scripts=state["scripts"])
+    result = dict(raw_files=state["raw_files"], scripts=state["scripts"])
+    if unresolved := unreported_outputs(state):
+        result["unresolved_units"] = [
+            dict(table=path, reason="unreported") for path in sorted(unresolved)
+        ]
+    return result
+
+
+def unreported_outputs(state):
+    return {
+        path
+        for script in state["scripts"].values()
+        for path, receipt in script.get("derivations", {}).items()
+        if receipt.get("unit_unreported")
+    }
 
 
 def table_key(src):

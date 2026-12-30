@@ -1,6 +1,6 @@
 # 建图语法与图元
 本页的分图对象放进 [Study 提案](study-workflow.md) 的 figures。只用已核验的表、原始单位和样品身份。具体字段以本机 `sciplot_rules_catalog` 为准。先按 query 找图种，再按 rule_id 取契约。任一入口都生成 FigureSpec v4。 扫描全部文件后先建 paper.samples 配方字典，统一名称与顺序。新建明确绑定 sample_id，首次出现按主题分配色形，后续乱序与分批仍继承。仅归一空白，不猜测别名。
-- 每种配方和条件用全部平行试样统计 mean ± SD。外部脚本附 .derivation.json 和排除理由。按中位韧性或最近均值选一条带试样号的实测曲线，配方同轴对比，避免逐根拆图。完整力学曲线须给韧性、模量、强度、断裂应变。单孔面积换等效圆直径，有视场和密度再算泡孔密度。粒径、孔径等分布用箱线图叠加观测点，同一视场的对象不能当作独立试样。松弛先保留原图。收到 relaxation_review 时，询问是否需要归一化、平滑或选点、首个有效读数 ≤0 时截止。应力比与模量比分开，按同一试样同一通道确认分母、参考时刻或区间与 Δt 原点。见[外部脚本](preprocessing-recipes.md)。
+- 每种配方和条件用全部平行试样统计 mean ± SD。有外部计算时可附 .derivation.json，记录排除理由。按中位韧性或最近均值选一条带试样号的实测曲线，配方同轴对比，避免逐根拆图。完整力学曲线须给韧性、模量、强度、断裂应变。单孔面积换等效圆直径，有视场和密度再算泡孔密度。粒径、孔径等分布用箱线图叠加观测点，同一视场的对象不能当作独立试样。松弛先保留原图。收到 relaxation_review 时，询问是否需要归一化、平滑或选点、首个有效读数 ≤0 时截止。应力比与模量比分开，按同一试样同一通道确认分母、参考时刻或区间与 Δt 原点。见[外部脚本](preprocessing-recipes.md)。
 - 默认单图 60 × 55 mm，方便三列排入 180 mm。至少六簇分组柱或全景谱确需时才用 85–120 mm。拉伸、弯曲、压缩、松弛、热分析、光谱、衍射和色谱等连续轨迹默认纯实线，交叉也保持纯线。流变和 DMA 频扫、温扫默认 point_line，默认标记 3.8 pt。常规离散段不超过 20 点且同系列间距足够时保留全部标记，密集段按物理弧长抽稀并优先标出显著峰谷。仅按明确要求覆盖规则的 marks。同实验、同量纲且量程相近的图可用 scale_groups。看到 scale_group_compression 时核对有效高度，必要时解除共轴。
 ## 选规则与读表
 无参调用 `sciplot_rules_catalog` 可查看领域概览。传 domain 查包，query 支持 Raman、XPS、NMR、EIS、CV、GCD 和 BET 等关键词。XPS、NMR 横轴降序，Nyquist 的阻抗单位一致且固定等比例。循环加卸载、循环伏安、充放电和吸脱附表保留行序，series 或 mappings 可指定 cycle 和 branch 列，分支间不连线。相对压力必须在 0 到 1 之间。
@@ -19,7 +19,7 @@
 {"op":"propose","kind":"create","paper":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},"figures":[{"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","marks":"point_line","panel_size":"90x55","legend":{"columns":2}},{"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","marks":"point_line","panel_size":"90x55","legend":false}]}
 ```
 多指标只对所选列检验单位，无量纲列用 (1) 或显式 y_unit="1"，轴标题不印 (1)。保留 G(t)/G(t₀) 等函数参数。顶层可给 limits、x_label、y_label 和 legend 对象（visible、location、columns、frame_visible）。优先用内置色板。实测曲线默认实线，切换色板不改变实测线型。只有作者明确要求时才通过图层 line_style 指定虚线。拟合、基线和异常段保留各自线型。soft_warnings 分列色觉模拟和灰度印刷建议，供作者审图。不要为消除提示自行加点或改线型。平滑展示线不能冒充实测点。
-记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类柱图和箱线图需有可核对的汇总数据。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
+记录表统计用 Statistic 列给出 value、mean、sd，review_with 指向同样品同条件的代表曲线。分类统计可直接绑定逐件明细。多条件图明确样品和条件次序。雷达图使用 performance_radar 时列出各物理轴的 name、unit、direction、scale_min、scale_max，缺测不能补零或强行闭合。
 ## 规格、领域与局部操作
 paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏宽选规格，再选 v5 样式。投稿前核对目标期刊当前指南。内置领域为 general、mechanics、rheology_dma、thermal、spectroscopy_scattering、cellular_spatial、electrochemistry_porosity。实验室包按摘要随工程冻结。
 用 `aspect:"equal"` 保证直角坐标每单位等长，轨迹保留分支顺序。adjust 中 set 可改 placement.box_mm、limits 或样式。已有曲线用 add_view 的 view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} 直接复用冻结数据。用 data_box.x/y 给放大域，view_relative_box.box 给父视图相对位置，box_mm 是整图毫米框。结构操作有 add_binding、add_view、remove_view、add_layer、remove_layer、add_decoration、update_decoration、remove_decoration。检查 modified、preserved 和非空的 unexpected_drift，工作台从完整审定记录读取 highlight_boxes_mm。拼版后从工程导出分层 SVG 或 PDF，改图回到 Study 提案。
@@ -42,7 +42,7 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - axes 或 axis_layout 可整体或逐轴写 tick_direction=in/out、grid_lines=true。折线用 interpolation=linear/step-pre/step-post/step-mid，area_fill=true 或 {"baseline":"axis_min","opacity":0.18}，也可指定基线 0。只变显示几何。zoom.callout 用 box 框选、corners 加双引线，默认 none。放大视图沿用父图色条，省略 colorbar_visible。
 - container 控制 background 与 frame_sides。axis_layout 逐轴管 visible、label_visible、ticks_visible、tick_labels_visible。隐藏类别时保证共享图例完整同序。单视图 5–10 条曲线的图例默认按实测净距择优排一列或两列。可设 legend_columns="auto" 或用 1、2、3 固定列数。自动择位用 legend_location="inside-best"，手动定位用 top-right、top-left、top-center、bottom-right、bottom-left、top、bottom、left、right。用 limits 给升序端点，ticks 给刻度，下降方向单独声明。
 - 物理顶轴 coupled_x 只换算主 X，transform 可选 arrhenius_celsius、arrhenius_kelvin（1000/T 或 1/T，K⁻¹）、scattering_d_spacing、photon_energy_ev、wavenumber_wavelength_um、affine（给 scale、offset、label）。ticks 用顶轴单位，调整目标 axis:main:top。先预检上下轴的标签净距。双刻度密集时按实测结果拓宽，避免裁掉端点。Use two stacked views sharing the x axis (stack.share='x') instead of dual y-axes.
-- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。统计绑定两表都用 condition 选列，按列值分组，省略 conditions。簇图上方有括号与图例时，避免居中重叠。优先让上限自动留白，手动给 limits.y 时要同时容纳最高误差棒、括号与图例。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
+- 分类簇图用 categorical 加 marks=grouped_bars、grouped_boxes 或 grouped_points。可用宽表 y 列数组、多 series、多个绑定或长表 x、condition、y。按条件分组时用 condition 选列，按列值分组，省略 conditions。簇图上方有括号与图例时，避免居中重叠。优先让上限自动留白，手动给 limits.y 时要同时容纳最高误差棒、括号与图例。括号 x1、x2 可写样品名、["样品","条件"] 或 "样品:条件"。
 - 区间用 marks=span_bar 和 low、high，endpoint_labels=auto。绑定只给 source、x、low、high，量与单位写入视图 y_label。哑铃用 dumbbell 和 before、after，可加 arrow=true 和 delta_labels=auto。棒棒糖用 lollipop 和 y、base（默认 0）。这些图与普通、簇状或堆叠柱可设 orientation=horizontal_bars。
 ## 连续物理量
 - ordinary_xy 的 marks=point、组合图 scatter 或原语 point 的 mappings 可绑 color、size。色条用 field_palette、color_range、color_scale_id、colorbar_visible，跨图同步用 paper_config.color_groups。size 须非负，面积按 size_domain 线性映射到 size_range_pt 两端直径的面积，直径两端均须大于 0，通常省略该项。size_zero_based 只控制数据域，size_ticks 标定图例。
@@ -50,16 +50,16 @@ paper.journal 可选 house、nature、wiley、acs、elsevier。先按目标栏�
 - marks=quiver 用 x、y、dx、dy，vector_scale 指每单位分量对应的坐标增量。直接给终点时换成 x1、y1。两种方式都可加实测 color 和 vector_key，例如 {"length":10,"label":"10 mm/s","location":"top-right"}。保持两坐标轴单位相同。
 ## 统计与原始观测
 ordinary_xy 权衡图用 marks=point，或给 errorbar 图层的 mappings 绑定 x、y 和两轴误差。每轴可选绝对界 x_low、x_high 或非负半宽 x_err，纵轴同理。x_error_definition、y_error_definition 各选 SD、SEM、min_max、explicit_bounds。单有误差列不能认定 n。
-联合复测用单个具名绑定。给 x_quantity、x_unit、x_summary、x_replicates，再给对应的 y_ 四项。两维各按下方 summary 和 replicates 示例选列，可共享文件。按样品、条件和组分核验各自 n、均值及 SD 或 SEM。连续 color、size 可选 X 汇总表的附加列。
+联合复测用单个具名绑定。给 x_quantity、x_unit、x_summary、x_replicates，再给对应的 y_ 四项。两维分别映射 summary 和 replicates 的列，可共享文件。按样品、条件和组分核验各自 n、均值及 SD 或 SEM。连续 color、size 可选 X 汇总表的附加列。
 分类点与复测点可设 point_dodge=none、beeswarm 或 beeswarm_right。按标记外径和净框毫米排点，过密时压缩横向步长。外部 boxes 按样品 ID 逐一写入 whisker_low、q1、median、q3、whisker_high 数值，不传列号。复测与 boxes 可直接用 half_box_beeswarm。raincloud_distribution 另接外部 density 表，列为 sample_id、value、density，derived.inputs 指向复测绑定。轮廓只用于显示。
-识别截图画法后用 sciplot_rules_catalog 的 archetype 或 query 查列与模板。按实际数据替换示例列、摘要、放大范围与插图位置。
-克隆插图更换量纲或标题时，先核对纵向标题能否放入插图高度。按需一起增大 placement.size_mm、margins_mm 和主图高度。分类插图优先保留样品名，省略重复类别轴标题（axis_layout.x.label_visible=false）。留足左、下边距，若已有同序共享图例可同时隐藏重复的类别刻度。用一个绑定连接 summary 和 replicates。指定 quantity、unit、order。summary 绑定 sample_id、mean、n 及 sd 或 sem，replicates 绑定 sample_id、specimen_id、value。复测必须能核对样本量、均值及相应的样本 SD 或 SEM，试样 ID 唯一。紧区间平行试样汇总默认只画柱＋误差棒，省略 projection 即可。无论 n 多少都保留 replicates，供 .derivation.json 验算、柱子溯源卡与 Source Data.xlsx 使用。仅当用户明确要求在柱上叠散点时开启 projection.points。非负均值和复测的对称下误差跨零时，自动零基线将下帽截在零处，回执 nonnegative_error_clipped 保留原下界。误差下界低于零不代表负实测。非负量不必为露出下帽专门扩负轴，有符号读数、同尺对比或用户指定时可保留合理负轴。
+单表复测可省略 summary 和 boxes。表头可用 Sample、可选的 Condition 和 Specimen、Value (MPa)。每组至少两行。其他表头可用 sample_id、condition、specimen_id、value 选列。没有试样 ID 时按组内行序编号，不据此认定生物学或实验独立性。
 ```json
-{"name":"Fig2b","panel_size":"90x55","bindings":{"strength":{"quantity":"Strength","unit":"MPa","order":["A","B"],"summary":{"source":"prepared/summary.csv","sample_id":0,"mean":1,"sd":2,"n":3},
-    "replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},
-  "views":[{"id":"main","rule_id":"categorical","bindings":["strength"]}]}
+{"name":"Fig2b","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"}}
 ```
-非负复本中任一组 mean − SD < 0 或 n ≥ 3 且 mean > 0、SD/mean > 0.5，预检和提案会给出 skewed_nonnegative_dispersion 与触发组。它只提示离散，不能推断偏态。此时、有明确双峰或长尾证据、或需展示分布时，优先建议箱线＋实测点。用户要求摘要时保留柱图，注明误差定义。没有复本或外部五数时不猜分位数。在统计绑定中与 summary、replicates 并列提供 boxes，每组含 mean、whisker_low、q1、median、q3、whisker_high。按同一批观测在外部计算分位数，保留须线定义。视图设 `projection={"bar":false,"errorbar":false,"box":true,"points":true}`。新图的 marks=grouped_boxes 和 projection.box=true 默认叠加与箱框同色的 2.4 pt 观测点。新图大样本组或纵向压扁的密集箱体优先把点分到箱体两侧，保留逐点纵值与规格，中位线和须线最后绘制。显式 point_dodge 保留指定排法。若四分位与中位线在实尺下过近，可另提同表局部放大，勿移动统计位置。显式设置 projection.points=false 可隐藏。换表时同时提交汇总与复测，外部箱线摘要随数据一起重新核验。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
+例中试样列叫 ID。默认画均值 ± 样本 SD，需标准误则给 error_definition="SEM"。改画箱线叠点只加 `projection={"box":true}`。引擎按 (n−1)p 线性插值计算四分位数，须线取 1.5 IQR 内最远实测值，落入箱体时收在箱边，保留全部离群点。工作台和 Source Data.xlsx 可核对原始观测和计算结果。只有外部均值时用 summary 映射 sample_id、mean 及可用的 sd 或 sem、n。保留旧双表时按同组复测核验。未报单位的旁证用 unit_unreported=true 和 unit=""。
+
+非负均值和复测的对称下误差跨零时，自动零基线将下帽截在零处，回执 nonnegative_error_clipped 保留原下界。误差下界低于零不代表负实测。非负量不必为露出下帽专门扩负轴，有符号读数、同尺对比或用户指定时可保留合理负轴。
+非负复本中任一组 mean − SD < 0 或 n ≥ 3 且 mean > 0、SD/mean > 0.5，预检和提案会给出 skewed_nonnegative_dispersion 与触发组。它只提示离散，不能推断偏态。此时、有明确双峰或长尾证据、或需展示分布时，优先建议箱线＋实测点。用户要求摘要时保留柱图，注明误差定义。缺少复本且未提供外部五数时不猜分位数。已有明确外部箱须口径时可传 boxes。新图的 marks=grouped_boxes 和 projection.box=true 默认叠加与箱框同色的 2.4 pt 观测点。新图大样本组或纵向压扁的密集箱体优先把点分到箱体两侧，保留逐点纵值与规格，中位线和须线最后绘制。显式 point_dodge 保留指定排法。若四分位与中位线在实尺下过近，可另提同表局部放大，勿移动统计位置。显式设置 projection.points=false 可隐藏。单表换表时仅替换 replicates，已给外部汇总或箱须时一起更新。Source Data.xlsx 保留试样观测，同一数据的缩放不重复。各独立视图并排，块间空列。检查表头、试样数、单位、边界值与缺失值。
 ## 空间图、分面和独立标尺
 先从 sciplot_rules_catalog 概览读取画法 ID，未知名称用 query 搜索，再按原样传 archetype 查短模板。按实际原表改列，保持量纲。
 - scatter_3d、line_3d、waterfall_3d、bar_3d 和 surface_3d 以 x、y、z 绑定物理列。相机 camera、box_aspect 可选。散点可映射 color、size，wall_projections 的 xy、xz、yz、drop_lines 均为布尔开关。瀑布谱按 y 分组，各组 x 有序。color_by="y" 可配 field_palette。

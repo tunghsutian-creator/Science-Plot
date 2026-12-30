@@ -2,10 +2,33 @@
 
 from collections import defaultdict
 from itertools import zip_longest
-from math import isclose, isfinite
-from statistics import mean, stdev
+from math import isclose, isfinite, sqrt
+from statistics import mean, quantiles, stdev
 
 from sciplot_core.rendering_contract.quantities import catalog, normalize_label, unit_suffix
+
+
+def moments(values):
+    sd = stdev(values)
+    return dict(mean=mean(values), sd=sd, sem=sd / sqrt(len(values)))
+
+
+def box_summary(values, center):
+    """Linear interpolation at (n - 1) p. Never extend a whisker through the box."""
+    q1, median, q3 = quantiles(values, n=4, method="inclusive")
+    reach = 1.5 * (q3 - q1)
+    return dict(
+        mean=center,
+        whisker_low=min(q1, min(x for x in values if x >= q1 - reach)),
+        q1=q1,
+        median=median,
+        q3=q3,
+        whisker_high=max(q3, max(x for x in values if x <= q3 + reach)),
+    )
+
+
+def matches(value, expected):
+    return isclose(value, expected, rel_tol=1e-6, abs_tol=1e-14)
 
 
 def validate_statistics(item):
@@ -19,10 +42,7 @@ def validate_statistics(item):
         or item["sd"] < 0
     ):
         raise ValueError("Supply numeric replicates, mean and nonnegative sample SD.")
-    if not (
-        isclose(mean(values), item["mean"], rel_tol=1e-9)
-        and isclose(stdev(values), item["sd"], rel_tol=1e-9)
-    ):
+    if not all(matches(item[k], v) for k, v in moments(values).items() if k in ("mean", "sd")):
         raise ValueError("External mean or sample SD differs from the observations.")
 
 
@@ -386,7 +406,15 @@ def _data(fig, view, layer, src, distributions):
                 .get(src["sample_id"], {})
                 .get("legend_label", src["sample_id"])
             )
-        yield "group", _group(label, record), {labels["y"]: record["values"]}
+        if "computed" in record:
+            key = "Observation number" if "observation_ids" in record else "Specimen ID"
+            yield (
+                "series",
+                _group(label, record),
+                {key: record["specimens"], labels["y"]: record["values"]},
+            )
+        else:
+            yield "group", _group(label, record), {labels["y"]: record["values"]}
         return
     if "categories" in src:
         cats = src["categories"]

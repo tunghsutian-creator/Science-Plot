@@ -1,0 +1,211 @@
+"""Study round trips for single-table statistics and independent external evidence."""
+
+import json
+from math import sqrt
+from statistics import stdev
+
+from openpyxl import load_workbook
+import pytest
+
+from sciplot_core.current import figure, project, public_data, service
+from sciplot_core.current.statistical_binding import join
+from sciplot_core.study import Study, handle, manuscript_ledger, source_data
+from test_derivation import setup
+from test_entrypoint_parity import study, stdio
+from test_view_graph import synthetic
+
+pytestmark = pytest.mark.usefixtures("study_home")
+
+
+def test_single_table_from_cli_and_stdio(tmp_path):
+    study(tmp_path, op="init")
+    path = tmp_path / "prepared/trials.csv"
+    data = "Sample,Condition,Value\n" + "".join(
+        f"{sid},{condition},{v + delta}\n"
+        for v in [1, 2, 3, 4, 100]
+        for sid, condition, delta in [
+            ("B", "Wet", 3),
+            ("A", "Dry", 0),
+            ("A", "Wet", 1),
+            ("B", "Dry", 2),
+        ]
+    )
+    path.write_text(data)
+    options = dict(quantity="Density", unit_unreported=True, order=["A", "B"])
+    raw = dict(source="prepared/trials.csv")
+    req = dict(
+        kind="create",
+        figures=[
+            dict(
+                name="Bars", **options, replicates=raw, error_definition="SEM", marks="grouped_bars"
+            ),
+            dict(name="Boxes", **options, **raw, marks="box"),
+        ],
+    )
+    [answer] = stdio(tmp_path, [("study_preflight", dict(measure=True, **req))])
+    check = answer["structuredContent"]
+    assert check["status"] == "ready", check
+    [missing] = check["unresolved_units"]
+    assert (missing["column"], missing["reason"]) == (2, "unreported")
+    pending = study(tmp_path, op="propose", **req)
+    assert pending["status"] == "pending"
+    proposal = pending["proposal_id"]
+    for panel, role in [("Bars", "bars"), ("Boxes", "points")]:
+        assert pending["panels"][panel]["has_derivation"]
+        [card] = study(
+            tmp_path,
+            op="derivation",
+            panel=panel,
+            target=f"layer:main:{role}-A-Dry",
+            proposal_id=proposal,
+        )["cards"]
+        assert card["verified"] and card["method"]["title"]
+        assert [s["row"] for s in card["specimens"]] == [3, 7, 11, 15, 19]
+        assert [s["specimen_id"] for s in card["specimens"]] == list("12345")
+        assert card["summary"] == pytest.approx(
+            dict(
+                sample_id="A",
+                n=5,
+                mean=22,
+                sd=sqrt(1902.5),
+                sem=sqrt(380.5),
+                whisker_low=1,
+                q1=2,
+                median=3,
+                q3=4,
+                whisker_high=4,
+            )
+        )
+    study(tmp_path, op="accept", proposal_id=proposal)
+    doc = Study(tmp_path).document()[0]
+    bars, boxes = doc["figures"]
+    assert all(r["high"] == r["mean"] + r["sem"] for r in bars["statistics"].values())
+    assert [r["sample_id"] for r in boxes["statistics"].values()] == ["A", "A", "B", "B"]
+    assert all(
+        f["n"] == 5 and f["error_definition"] == "IQR" for f in manuscript_ledger.panel_facts(boxes)
+    )
+    book = tmp_path / "Source Data.xlsx"
+    source_data.write(book, source_data.sheets({"Boxes": boxes}, {"Boxes": "Fig 1a"}))
+    wb = load_workbook(book, read_only=True)
+    try:
+        rows = list(wb.active.values)
+        headers = rows[2]
+        assert rows[3][headers.index("Whisker High")] == 4
+        assert rows[3][headers.index("Mean")] == 22
+        y = headers.index("Density")
+        assert [r[y] for r in rows[3:]] == [1, 2, 3, 4, 100]
+    finally:
+        wb.close()
+    assert path.read_text() == data
+    path.write_text(data.replace("A,Dry,3\n", "A,Dry,3.5\n"))
+    [stale] = study(tmp_path, op="derivation", panel="Bars", target="layer:main:bars-A-Dry")[
+        "cards"
+    ]
+    assert not stale["verified"]
+    changed = study(tmp_path, op="rebuild")
+    assert changed["status"] == "pending", changed
+    [card] = study(
+        tmp_path,
+        op="derivation",
+        panel="Boxes",
+        target="layer:main:points-A-Dry",
+        proposal_id=changed["proposal_id"],
+    )["cards"]
+    assert card["summary"]["median"] == 3.5
+
+
+def test_named_projection_offline_replay_and_rebind(tmp_path):
+    path = tmp_path / "measured.csv"
+    path.write_text("Sample,Specimen,Value (MPa)\nA,a,1\nA,b,2\nA,c,3\nA,d,4\n")
+    raw = dict(quantity="Strength", replicates=dict(source=str(path)))
+    req = dict(
+        name="Strength",
+        panel_size="120x112.5",
+        bindings=dict(s=raw),
+        views=[
+            dict(id="bars", rule_id="categorical", bindings=["s"]),
+            dict(id="boxes", rule_id="categorical", bindings=["s"], projection=dict(box=True)),
+        ],
+    )
+    doc = project.new()
+    [panel], _, _ = service.assemble(doc, {}, [req])
+    [record] = panel["statistics"].values()
+    assert record["computed"]["box"]["q1"] == 1.75
+    assert record["computed"]["box"]["q3"] == 3.25
+    assert record["specimens"] == list("abcd")
+    assert record["sd"] == stdev([1, 2, 3, 4])
+    before = figure.compile_plot(panel)
+    file = tmp_path / "Paper.sciplot"
+    project.save(file, doc, None)
+    path.rename(tmp_path / "archived.csv")
+    frozen = project.read(file)[0]["figures"][0]
+    assert figure.compile_plot(frozen) == before
+    path.write_text("Sample,Specimen,Value (MPa)\nA,a,1\nA,b,1\nA,c,1\nA,d,1\n")
+    service.replace_measurements(
+        panel, doc, dict(bindings=dict(s=dict(replicates=raw["replicates"]))), {}
+    )
+    figure.fit(panel)
+    assert (
+        next(
+            m["summary"]
+            for v in panel["spec"]["views"]
+            for layer in v["layers"]
+            for m in layer["marks"]
+            if m["type"] == "boxplot"
+        )["q3"]
+        == 1
+    )
+    assert "boxes" not in panel["bindings"]["s"]["input"]
+
+
+def test_rounding_is_not_a_change_in_method(tmp_path):
+    raw = synthetic(tmp_path)["hidden"]["bindings"]["stats"]
+    wide = tmp_path / "wide.csv"
+    wide.write_text(wide.read_text().replace("B,7,2,3", "B,7.000003,2.000001,3"))
+    groups, _, _ = join(raw, {})
+    assert groups[1]["mean"] == 7.000003
+    req = dict(name="Summary", quantity="Strength", summary=raw["summary"])
+    f = figure.build(req, project.new(), {})
+    assert all(r["summary_only"] and not r["values"] for r in f["statistics"].values())
+    assert list(public_data.sheet(f).rows())[-1][:4] == ["B", 3, 7.000003, 2.000001]
+    with pytest.raises(ValueError, match="no measured points"):
+        figure.build(dict(req, projection=dict(points=True)), project.new(), {})
+
+
+def test_supplied_box_without_replication_or_inferred_n(tmp_path):
+    path = tmp_path / "reported.csv"
+    path.write_text("Sample,Mean (MPa)\nA,2\n")
+    req = dict(
+        name="Box",
+        quantity="Strength",
+        summary=dict(source=str(path), sample_id=0, mean=1),
+        boxes=dict(A=dict(whisker_low=0, q1=1, median=2, q3=3, whisker_high=4)),
+        projection=dict(box=True),
+    )
+    panel = figure.build(req, project.new(), {})
+    figure.compile_plot(panel)
+    [record] = panel["statistics"].values()
+    assert record["n"] is None and record["specimens"] == []
+    rows = list(public_data.sheet(panel).rows())
+    header, data = rows[-2:]
+    assert data[header.index("Whisker High")] == 4
+    assert data[header.index("Q1")] == 1
+
+
+def test_derivation_can_declare_a_missing_unit_once(tmp_path):
+    figures, manifest, data, reg = setup(tmp_path, register=False)
+    data.update(unit="", unit_unreported=True)
+    manifest.write_text(json.dumps(data))
+    for name in ("summary.csv", "measurements.csv"):
+        p = tmp_path / "prepared" / name
+        p.write_text(p.read_text().replace(" (MPa)", ""))
+    figures[1]["bindings"]["stats"].pop("unit")
+    res = handle(tmp_path, dict(op="register", **reg))
+    assert res["unresolved_units"] == [dict(table="prepared/summary.csv", reason="unreported")]
+    result = handle(tmp_path, dict(op="preflight", kind="create", figures=figures))
+    assert result["status"] == "ready", result
+    assert len(result["unresolved_units"]) == 3
+    assert {v["reason"] for v in result["unresolved_units"]} == {"unreported"}
+    manifest.write_text(json.dumps(dict(data, unit="MPa")))
+    with pytest.raises(ValueError, match="unit_unreported"):
+        handle(tmp_path, dict(op="register", **reg))

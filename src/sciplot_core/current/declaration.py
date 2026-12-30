@@ -107,6 +107,30 @@ def _joint(req):
     ]
 
 
+def _statistics(req):
+    from .prepare import STAT_FIELDS, binding_object
+
+    binding_object(req)
+    if "source" in req and not req.keys() & {"summary", "replicates"}:
+        fields = ("source", "sheet", "sha256", "condition", "specimen_id", "sample_id", "value")
+        req["replicates"] = {k: req.pop(k) for k in fields if k in req}
+        for k, role in (("x", "sample_id"), ("y", "value")):
+            if k in req:
+                req["replicates"][role] = req.pop(k)
+    for k, role in (("y_quantity", "quantity"), ("y_unit", "unit")):
+        if k in req:
+            req[role] = req.pop(k)
+    key = req.pop("binding_id", "observations")
+    raw = {k: req.pop(k) for k in STAT_FIELDS | {"density"} if k in req}
+    top = {
+        k: req.pop(k)
+        for k in ("name", "panel_size", "min_width_mm", "script", "samples")
+        if k in req
+    }
+    req.setdefault("rule_id", "categorical")
+    return dict(top, bindings={key: raw}, views=[dict(req, id="main", bindings=[key])])
+
+
 def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> PanelDeclaration:
     """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
     from .composite import desugar_composite
@@ -120,14 +144,14 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
     from .categories import normalize
 
-    from .prepare import validate_strokes, named_bindings, binding_object
+    from .prepare import validate_strokes, named_bindings, statistical_request
 
     validate_strokes(raw_req)
     named_bindings(raw_req.get("bindings", {}))
-    if "replicates" in raw_req:
-        binding_object(raw_req)
     contract = paper_context.get("contract")
     req = expand_columns(deepcopy(raw_req))
+    if statistical_request(req):
+        req = _statistics(req)
     from sciplot_core.rendering_contract.registry import unified
 
     if contract and unified(contract) and "schema_version" not in req:
@@ -172,7 +196,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         from .matrix_plot import normalize as normalize_matrix
 
         normalize_matrix(req, {} if cache is None else cache)
-    if "raincloud" in req or "replicates" in req or req.get("views"):
+    if "raincloud" in req or req.get("views"):
         from .raincloud import normalize as distributions
 
         req = distributions(req)
@@ -385,7 +409,9 @@ def bind_declaration(fig, definition=None):
             else:
                 inputs["replicates"]["source"] = source.get("relative_path", source["file"])
         elif "summary" in inputs or "x_summary" in inputs:
-            for role in ROLES if "x_summary" in inputs else ("summary", "replicates"):
+            for role in (
+                ROLES if "x_summary" in inputs else inputs.keys() & {"summary", "replicates"}
+            ):
                 src = next(
                     s
                     for s in fig["sources"]
@@ -405,8 +431,7 @@ def bind_declaration(fig, definition=None):
             if (
                 key in source
                 and "category_slot" not in source
-                and "summary" not in inputs
-                and "x_summary" not in inputs
+                and not inputs.keys() & {"summary", "replicates", "x_summary"}
             ):
                 inputs[key] = source[key]
         bindings[k] = inputs

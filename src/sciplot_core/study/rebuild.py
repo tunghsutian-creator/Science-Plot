@@ -53,7 +53,7 @@ def prepare(study, base, generation, changeset):
                         ]
                     )
                 if "statistic_role" in src:
-                    patches.setdefault(key, {})[src["statistic_role"]] = raw
+                    patches.setdefault(key, {})[src.get("input_role", src["statistic_role"])] = raw
                 else:
                     patches[key] = raw
             old = figure.token(f)

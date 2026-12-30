@@ -18,6 +18,7 @@ from .prepare import (
     bound_options,
     extra_columns,
     only_keys,
+    statistical_request,
 )
 from .scene import Panel, reference
 from .service import assemble
@@ -139,7 +140,7 @@ class Review:
         if (
             item.get("rule_id") in ("raincloud_distribution", "raincloud", "half_box_beeswarm")
             or "raincloud" in item
-            or "replicates" in item
+            or statistical_request(item)
             or item.get("rule_id") in ALIASES
             or item.get("rule_id") == "categorical"
             and (

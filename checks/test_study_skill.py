@@ -216,7 +216,6 @@ def test_statistical_example_keeps_raw_values_without_drawing_points(tmp_path):
     study = Study(tmp_path)
     study.init("Examples")
     source = tmp_path / "prepared"
-    (source / "summary.csv").write_text("Sample,Mean (MPa),SD (MPa),n\nA,4,1,3\nB,7,2,3\n")
     (source / "raw.csv").write_text(
         "Sample,ID,Value (MPa)\nA,A1,3\nA,A2,4\nA,A3,5\nB,B1,5\nB,B2,7\nB,B3,9\n"
     )

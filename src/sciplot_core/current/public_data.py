@@ -126,8 +126,45 @@ def _crosses(fig):
             )
 
 
+def _computed(fig):
+    """One summary per bound group. Raw values stay in the observation blocks."""
+    groups = defaultdict(list)
+    for record in fig.get("statistics", {}).values():
+        if "computed" in record or record.get("summary_only"):
+            groups[
+                record["quantity"], record["unit"], "computed" in record, "external_box" in record
+            ].append(record)
+    for (quantity, unit, computed, external), rows in groups.items():
+        from sciplot_core.rendering_contract.quantities import normalize_label
+
+        fields = [("Sample", [r["sample_id"] for r in rows])]
+        for key in ("condition", "component"):
+            if any(key in r for r in rows):
+                fields.append((key.title(), [r.get(key) for r in rows]))
+        if not computed:
+            for key in ("n", "mean", "sd", "sem", "low", "high"):
+                if any(r.get(key) is not None for r in rows):
+                    fields.append(
+                        (key.upper() if key in ("sd", "sem") else key, [r.get(key) for r in rows])
+                    )
+            title = "External summary"
+        else:
+            fields.extend(
+                (name, [r[key] for r in rows]) for key, name in (("n", "n"), ("mean", "Mean"))
+            )
+            for key in ("sd", "sem"):
+                fields.append((key.upper(), [r["computed"][key] for r in rows]))
+            title = "Summary · sample SD"
+        if computed or external:
+            boxes = [r["external_box"] if external else r["computed"]["box"] for r in rows]
+            for key in ("whisker_low", "q1", "median", "q3", "whisker_high"):
+                fields.append((key.replace("_", " ").title(), [box[key] for box in boxes]))
+            title += " · external box" if external else " · linear quartiles, 1.5 IQR whiskers"
+        yield workbook.Block(title, [(normalize_label(quantity, unit=unit), fields)])
+
+
 def blocks(fig):
-    result = list(_crosses(fig))
+    result = [*_crosses(fig), *_computed(fig)]
     for index, (view, items) in enumerate(observations.views(fig), 1):
         if any(
             "condition_name" in layer or "y_end" in layer["mappings"].values()

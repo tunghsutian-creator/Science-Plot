@@ -7,7 +7,17 @@ from sciplot_core.current.panel import panel_size
 from sciplot_core.current.addresses import catalog
 from sciplot_core.rendering_contract.profiles import available
 from sciplot_core.rendering_contract.journals import profile as journal_profile
-from . import composer, history, lineage, plate_labels, preflight, previews, proposals, revisions
+from . import (
+    composer,
+    derivation,
+    history,
+    lineage,
+    plate_labels,
+    preflight,
+    previews,
+    proposals,
+    revisions,
+)
 from .inspection import inspect_panel, resolve_pins
 from .state import Study, read
 
@@ -119,7 +129,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         return dict(
             name=name,
             **({"quality_notes": note} if note else {}),
-            **({"has_derivation": True} if f.get("derivations") else {}),
+            **({"has_derivation": True} if derivation.has_cards(f) else {}),
             rule_id=f["rule_id"],
             panel_size=size,
             span=f["spec"]["layout"]["width_mm"] / 60,

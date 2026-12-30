@@ -254,7 +254,7 @@ def test_rebind(tmp_path):
         ("missing", "matching summary"),
         ("duplicate", "distinct specimen"),
         ("count", "distinct specimen"),
-        ("rounded", "precision"),
+        ("mismatch", "does not match"),
         ("color", "distinguishable"),
         ("legend", "order"),
     ],
@@ -273,8 +273,8 @@ def test_rejected(tmp_path, change, reason):
         raw.write_text(raw.read_text().replace("A2", "A1"))
     if change == "count":
         wide.write_text(wide.read_text().replace("A,4,1,3", "A,4,1,4"))
-    if change == "rounded":
-        wide.write_text(wide.read_text().replace("B,7,2,3", "B,7,2.000001,3"))
+    if change == "mismatch":
+        wide.write_text(wide.read_text().replace("B,7,2,3", "B,7,2.00001,3"))
     if change == "color":
         req["samples"]["A"]["color"] = req["samples"]["B"]["color"]
     if change == "legend":

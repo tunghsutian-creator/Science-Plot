@@ -222,9 +222,15 @@ def audit_panel(fig, title, links):
             audit.definitions.append(definition)
         if definition == "IQR" and (box := fact["box"]):
             ends = box["whisker_low"], box["whisker_high"]
-            whiskers = (
-                "min–max whiskers" if ends == (fact["min"], fact["max"]) else "external whiskers"
-            )
+            record = fig.get("statistics", {}).get(src.get("statistic_id"), {})
+            if "computed" in record and "external_box" not in record:
+                whiskers = "linear quartiles and 1.5 IQR whiskers"
+            else:
+                whiskers = (
+                    "min–max whiskers"
+                    if ends == (fact["min"], fact["max"])
+                    else "external whiskers"
+                )
             center += ", " + whiskers
             phrase += " with " + whiskers
         if definition == "explicit_bounds":

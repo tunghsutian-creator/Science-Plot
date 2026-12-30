@@ -296,7 +296,12 @@ function evidencePanel(provenance,jump,report){
     const range=kind==='min_max', values=item.specimens.map(r=>r.value)
     const error=range?' (min – max)':kind?' ± '+kind:''
     const limits=range?' ('+Math.min(...values)+' – '+Math.max(...values)+')':kind?' ± '+s[kind.toLowerCase()]:''
-    add(body,'strong',s.sample_id+' · Mean'+error+', n = '+s.n)
+    add(body,'strong',[s.sample_id,item.condition].filter(Boolean).join(' · ')+' · Mean'+error+', n = '+s.n)
+    if(s.median!=null){
+      add(body,'p','SD '+s.sd+' · SEM '+s.sem)
+      add(body,'p',['Low','Q1','Median','Q3','High'].map((label,i)=>label+' '+[s.whisker_low,s.q1,s.median,s.q3,s.whisker_high][i]).join(' · '))
+    }
+    if(item.observation_ids)add(body,'p',t('组内观测序号'))
     add(body,'p',s.mean+limits+' '+item.unit)
     const table=add(body,'table','')
     for(const r of item.specimens){
@@ -320,6 +325,7 @@ function evidencePanel(provenance,jump,report){
     add(details,'summary',t('核验详情')+' · SHA-256')
     for(const [key,value] of [[item.script_id,item.script_sha256],...item.raw_inputs.map(r=>[r.path,r.sha256]),
       ['derivation.json',item.manifest_sha256],['Output',item.output_sha256]]){
+      if(!value)continue
       add(details,'b',key)
       add(details,'code',value)
     }

@@ -2,37 +2,16 @@
 
 from sciplot_core.rendering_contract.registry import ink
 from copy import deepcopy
-from itertools import pairwise
-from math import isclose
-from statistics import mean
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
 from . import categories
 from .prepare import only_keys
-from .statistical_binding import _rows, source, statistical_view
+from .statistical_binding import check_box, join, source, statistical_view
 from .tables import index_for, number, snapshot
 
 
 def normalize(req):
     """Split a nested density input into its own hash-checked derived binding."""
-    single = (
-        req.get("rule_id") in ("raincloud_distribution", "half_box_beeswarm", "raincloud")
-        or "raincloud" in req
-        or req.get("marks") in ("raincloud", "half_box_beeswarm")
-    )
-    if single and "views" not in req and "replicates" in req:
-        key = req.pop("binding_id", "observations")
-        raw = {
-            k: req.pop(k)
-            for k in ("replicates", "summary", "boxes", "quantity", "unit", "density", "order", "n")
-            if k in req
-        }
-        top = {
-            k: req.pop(k)
-            for k in ("name", "panel_size", "min_width_mm", "script", "samples")
-            if k in req
-        }
-        req = dict(top, bindings={key: raw}, views=[dict(req, id="main", bindings=[key])])
     if req.get("schema_version") == 4 or not isinstance(req.get("views"), list):
         return req
     clouds = {}
@@ -91,50 +70,31 @@ def normalize(req):
 
 
 def _replicates(key, raw, options, contract, cache):
-    only_keys(raw, {"quantity", "unit", "replicates", "boxes", "order"})
+    """Preserve the v4 single dataset shape for explicitly supplied box evidence."""
     reps = raw["replicates"]
-    if not {"sample_id", "specimen_id", "value"} <= reps.keys():
-        raise ValueError("Bind sample_id, specimen_id and value to real specimens.")
-    unit = canonical_unit(raw["unit"])
-    title, inline = header(raw["quantity"])
-    if inline is not None and canonical_unit(inline) != unit:
-        raise ValueError("Conflicting units in the distribution quantity and binding.")
-    samples = {}
-    for _, columns, _, r in _rows(reps, ("specimen_id", "value"), unit, cache):
-        indices = columns
-        group = samples.setdefault(r["sample_id"], {})
-        if r["specimen_id"] in group:
-            raise ValueError("Use distinct specimen IDs per sample.")
-        group[r["specimen_id"]] = r["value"]
-    boxes = raw.get("boxes", {})
-    if (
-        not samples
-        or set(boxes) != set(samples)
-        or list(samples) != raw.get("order", list(samples))
-    ):
-        raise ValueError(
-            "Match external boxes and sample order to the specimens. Use boxes keyed by sample ID with numeric whisker_low, q1, median, q3, whisker_high values, not CSV selectors."
-        )
-    for sid, group in samples.items():
-        values = list(group.values())
-        summary = boxes[sid]
-        fields = ("whisker_low", "q1", "median", "q3", "whisker_high")
-        if not isinstance(summary, dict) or not set(fields) <= summary.keys() or len(group) < 2:
-            raise ValueError("Supply one external box per sample with at least two specimens.")
-        limits = [min(values), *(summary[field] for field in fields), max(values)]
-        if not all(a <= b for a, b in pairwise(limits)) or (
-            "mean" in summary
-            and not isclose(summary["mean"], mean(values), rel_tol=1e-12, abs_tol=1e-14)
-        ):
-            raise ValueError("External box differs from the bound specimens.")
+    groups, _, (_, indices) = join(raw, cache)
+    unit = groups[0]["unit"]
+    title = header(groups[0]["quantity"])[0]
+    samples = {r["sample_id"]: r["specimens"] for r in groups}
+    boxes = raw["boxes"]
+    if len(groups) != len(samples) or set(boxes) != set(samples):
+        raise ValueError("Supply one external box per sample.")
+    for r in groups:
+        check_box(r, boxes[r["sample_id"]])
     bound = {k: v for k, v in reps.items() if k in ("source", "sheet", "sha256")}
-    bound.update(x=reps["sample_id"], y=reps["value"], y_quantity=title, y_unit=unit, boxes=boxes)
+    bound.update(
+        x=indices["sample_id"], y=indices["value"], y_quantity=title, y_unit=unit, boxes=boxes
+    )
+    if raw.get("unit_unreported"):
+        bound.update(unit_unreported=True)
+        bound.pop("y_unit")
     opts = dict(options, marks="box", bindings=[key])
     opts.setdefault("y_label", title + unit_suffix(unit))
     result = categories.component(opts, {key: bound}, contract, cache)
     ds = result["datasets"][key]
-    ds["provenance"]["sources"][0]["column_indices"]["specimen_id"] = indices["specimen_id"]
-    result["sources"][0]["specimens"] = {sid: list(group) for sid, group in samples.items()}
+    if "specimen_id" in indices:
+        ds["provenance"]["sources"][0]["column_indices"]["specimen_id"] = indices["specimen_id"]
+    result["sources"][0]["specimens"] = samples
     return result, list(samples)
 
 
@@ -202,7 +162,7 @@ def component(options, bindings, profiles, contract, cache):
     raw = bindings[key]
     if "replicates" not in raw:
         raise ValueError("Use real replicates with external boxes.")
-    if "summary" in raw:
+    if "summary" in raw or "boxes" not in raw:
         opts["projection"] = dict(bar=False, errorbar=False, box=True, points=True)
         result = statistical_view(key, raw, opts, contract, cache, profiles)
         samples = [r["sample_id"] for r in result["statistics"].values()]
@@ -290,7 +250,6 @@ def rebind_density(fig, key, raw, cache):
     upstream = next(
         k for k in raw["derived"]["inputs"] if "replicates" in fig["bindings"][k]["input"]
     )
-    observed = fig["bindings"][upstream]["input"]
     sources = [s for s in fig["sources"] if binding_key(s["binding_id"]) == upstream]
     samples = sources[0].get("categories") or [
         s["sample_id"] for s in sources if s["statistic_role"] == "replicates"
@@ -301,7 +260,7 @@ def rebind_density(fig, key, raw, cache):
         samples,
         upstream,
         sources[0]["y_quantity"],
-        canonical_unit(observed["unit"]),
+        fig["datasets"][sources[0]["dataset_id"]]["columns"]["y"]["unit"],
         cache,
     )
     return dict(datasets={key: ds}, sources=[src])

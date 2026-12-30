@@ -68,6 +68,7 @@ const english={
   "剔除记录":"Exclusions",
   "查看原始曲线":"View source trace",
   "核验详情":"Verification details",
+  "组内观测序号":"Observation number within group",
   "请核对新数据并重新提供标注":"Check the new data and supply fresh annotations",
   "个人偏好":"Personal preferences",
   "课题偏好":"Paper preferences",

@@ -114,14 +114,45 @@ _STAT_EXAMPLE = (
 )
 
 
-def binding_object(binding, *, joint=False):
+STAT_FIELDS = {
+    "summary",
+    "replicates",
+    "quantity",
+    "unit",
+    "unit_unreported",
+    "n",
+    "order",
+    "boxes",
+    "error_definition",
+}
+
+
+def statistical_request(req):
+    """The same explicit intent selects the statistical route in review and creation."""
+    if "views" in req:
+        return False
+    if req.keys() & {"summary", "replicates"}:
+        return True
+    return (
+        "source" in req
+        and "boxes" not in req
+        and req.get("rule_id", "categorical")
+        in ("categorical", "grouped_bars", "grouped_boxes", "grouped_points")
+        and (
+            "quantity" in req
+            or "projection" in req
+            or req.get("marks") in ("box", "grouped_boxes")
+            or req.get("rule_id") == "grouped_boxes"
+        )
+    )
+
+
+def binding_object(binding):
     """Top-level bindings are named objects. A view references them with a list of IDs."""
     if not isinstance(binding, dict):
         raise ValueError("Each binding must be a JSON object. " + _STAT_EXAMPLE)
     for role in ("summary", "replicates", *intervals.ROLES):
-        if (role in binding or joint and role in ("summary", "replicates")) and not isinstance(
-            binding.get(role), dict
-        ):
+        if role in binding and not isinstance(binding[role], dict):
             raise ValueError(f"{role} must be a JSON object mapping column roles. " + _STAT_EXAMPLE)
     return binding
 

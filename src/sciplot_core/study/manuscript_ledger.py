@@ -93,8 +93,9 @@ def statistics_for(fig, src, category, extra, marks):
         values = extra["values"]
         definition = extra["error_definition"]
     if record:
-        values = record["values"]
-        definition = "SEM" if "sem" in record else "SD"
+        values = record["values"] or values
+        if "sem" in record or "sd" in record:
+            definition = "SEM" if "sem" in record else "SD"
     if "boxplot" in marks:
         definition = "IQR"
     elif not marks.intersection({"errorbar", "band"}):
@@ -236,7 +237,9 @@ def panel_facts(fig):
                             definition = None
                     values = repeats or rows
                     distribution = distributions.get(src["binding_id"], set())
-                    population = bool(repeats or boxes or distribution)
+                    population = bool(repeats or boxes or distribution) and not record.get(
+                        "summary_only"
+                    )
                     if "quantiles" in distribution and not definition:
                         definition = "IQR"
                     bounds = {}
@@ -282,7 +285,7 @@ def panel_facts(fig):
                         unit=unit,
                         point_count=len(rows),
                         scope="specimens" if population else "points" if len(rows) > 1 else "value",
-                        n=len(values) if population else None,
+                        n=len(values) if population else record.get("n"),
                         error_definition=definition,
                         mean=record.get("mean", mean(values)),
                         sd=record.get("sd", sample_sd),

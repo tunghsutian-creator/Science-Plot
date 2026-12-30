@@ -1,10 +1,11 @@
 """Verify external computation evidence. Never evaluate a formula or run a script."""
 
 from hashlib import sha256
-from math import isclose, isfinite, sqrt
+from math import isfinite
 from pathlib import Path
-from statistics import mean, stdev
 import re
+
+from sciplot_core.current.observations import matches, moments
 
 from sciplot_core.current import project, samples, tables as prepared
 from sciplot_core.current.addresses import catalog
@@ -40,7 +41,7 @@ def numeric(value):
 
 
 def match(sid, field, value, expected, *, index=None):
-    if not numeric(value) or not isclose(value, expected, rel_tol=1e-6):
+    if not numeric(value) or not matches(value, expected):
         hint = ""
         if index is not None and field in ("sd", "sem"):
             divisor = " / math.sqrt(len(values))" if field == "sem" else ""
@@ -59,8 +60,13 @@ def groups(data):
         or data["schema_version"] != 1
     ):
         raise ValueError("Expected derivation schema_version 1.")
-    for key in ("quantity", "unit", "script_id"):
+    for key in ("quantity", "script_id"):
         text(data, key)
+    missing = data.get("unit_unreported", False)
+    if not isinstance(missing, bool) or (missing and data.get("unit") != ""):
+        raise ValueError('derivation: unit_unreported=true requires unit="".')
+    if not missing:
+        text(data, "unit")
     digest(data, "script_sha256")
     method = data.get("method")
     text(method, "title")
@@ -127,8 +133,7 @@ def groups(data):
             raise ValueError(
                 f"{sid}: require one summary, n = {n} included specimens (>=2), found {row.get('n')!r}."
             )
-        sd = stdev(values)
-        stats = dict(mean=mean(values), sd=sd, sem=sd / sqrt(n))
+        stats = moments(values)
         for key, value in stats.items():
             match(sid, key, row.get(key), value, index=index)
         if "error_definition" in row and row["error_definition"] not in ("SD", "SEM", "min_max"):
@@ -180,6 +185,7 @@ def registered(study, state, path, script_id=None):
         manifest=name,
         manifest_sha256=sha256(raw).hexdigest(),
         script=script["path"],
+        **({"unit_unreported": True} if data.get("unit_unreported") else {}),
     )
     return receipt, raw.decode("utf-8")
 
@@ -251,11 +257,11 @@ def bindings(fig, key, data):
             )
             if axis:
                 record = record["dimensions"][axis["channel"]]
-            if record:
+            if record and not record.get("summary_only"):
                 values = record["values"]
                 if len(values) != len(fact["values"]):
                     raise ValueError(f"{sid}: different specimen count.")
-                if "specimens" in record:
+                if "specimens" in record and "observation_ids" not in record:
                     for ident, value in zip(record["specimens"], values, strict=True):
                         if ident not in fact["values"]:
                             raise ValueError(f"{sid}: unknown specimen {ident}.")
@@ -269,7 +275,7 @@ def bindings(fig, key, data):
                 raise ValueError(f"{key}: require a single summary per sample.")
             match(sid, "mean", cols["y"]["values"][i], fact["mean"])
             definition = rows[sid].get("error_definition", data.get("error_definition"))
-            if record:
+            if record and ("sem" in record or "sd" in record):
                 bound = "SEM" if "sem" in record else "SD"
                 if definition and bound != definition:
                     raise ValueError(f"{sid}: expected {definition}, bound {bound}.")
@@ -492,6 +498,67 @@ def drift(study, state, doc, links, scanned):
     return list({project.digest(row): row for row in issues}.values())
 
 
+def has_cards(fig):
+    return bool(fig.get("derivations")) or any(
+        "computed" in r for r in fig.get("statistics", {}).values()
+    )
+
+
+def _computed_cards(study, fig, ids, links, bracket, item):
+    for src in fig["sources"]:
+        group = src.get("statistic_id")
+        if not src.get("input_role") or not ids.intersection(
+            {src["dataset_id"], group + ":replicates"}
+        ):
+            continue
+        key = lineage.table_key(src)
+        if key in fig.get("derivations", {}):
+            continue
+        ds = fig["datasets"][src["dataset_id"]]
+        x = ds["columns"]["x"]["values"][0]
+        if bracket and x not in (item["x1"], item["x2"]):
+            continue
+        record = fig["statistics"][group]
+        table = links["tables"][key]
+        stale = (
+            [] if lineage.disk_hash(study, table["path"]) == table["sha256"] else [table["path"]]
+        )
+        stats = record["computed"]
+        method = stats["method"]
+        if "external_box" in record:
+            method = "Arithmetic mean, sample SD (n-1), SEM = SD / sqrt(n), external box"
+        yield dict(
+            dataset_id=src["dataset_id"],
+            statistic_id=group,
+            sample_id=record["sample_id"],
+            quantity=record["quantity"],
+            unit=record["unit"],
+            condition=record.get("condition"),
+            x=x,
+            error_definition="SEM" if "sem" in record else "SD",
+            method=dict(title=method),
+            summary=dict(
+                sample_id=record["sample_id"],
+                n=record["n"],
+                **{**record.get("external_box", stats["box"]), "mean": record["mean"]},
+                sd=stats["sd"],
+                sem=stats["sem"],
+            ),
+            specimens=[
+                dict(specimen_id=sid, value=value, row=row + 1)
+                for sid, value, row in zip(
+                    record["specimens"], record["values"], record["rows"], strict=True
+                )
+            ],
+            observation_ids=record.get("observation_ids"),
+            excluded=[],
+            trace_panels=[],
+            verified=not stale,
+            stale=stale,
+            raw_inputs=[table],
+        )
+
+
 def cards(study, panel, target, expected=None, proposal_id=None):
     if proposal_id is None:
         state, _, doc, generation = study.snapshot(readonly=True)
@@ -524,6 +591,7 @@ def cards(study, panel, target, expected=None, proposal_id=None):
         }
         if not ids:
             continue
+        result.extend(_computed_cards(study, fig, ids, links, bracket, item))
         for key, e in fig.get("derivations", {}).items():
             data = decode_json(e["text"])
             rec = e["receipt"]

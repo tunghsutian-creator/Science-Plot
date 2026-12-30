@@ -133,7 +133,7 @@ def _inventory(root, fd):
                     {s["unit"] for s in scales if s.get("unit")}
                     | {r["unit"] for r in rows if r["unit"]}
                 ),
-                has_derivation=bool(fig.get("derivations")),
+                has_derivation=derivation.has_cards(fig),
             )
         )
     return dict(
@@ -414,6 +414,7 @@ def _migrate(stage, fd, root, entry):
                 script=script["path"],
                 manifest=manifest,
                 manifest_sha256=sha256(blob).hexdigest(),
+                **({"unit_unreported": True} if data.get("unit_unreported") else {}),
             )
             script.setdefault("derivations", {})[path] = receipt
             migrated[keys[key]] = dict(
