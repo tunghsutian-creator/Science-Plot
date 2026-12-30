@@ -25,6 +25,27 @@ from .mark_geometry import (
 _FOOTPRINT_MARKS = {"polygon", "segment", "stick", "bar", "band", "errorbar"}
 
 
+def legend_marks(layer):
+    """A shared condition key describes lightness, independent of the first sample."""
+    marks = layer["marks"]
+    if "condition_tint" not in layer:
+        return marks
+    from sciplot_core.rendering_contract.projection import tint
+
+    edge = "#333333"
+    fill = tint(edge, layer["condition_tint"])
+    for kind in ("bar", "boxplot", "point"):
+        mark = next((m for m in marks if m["type"] == kind), None)
+        if mark:
+            colors = (
+                dict(marker="circle", marker_color=edge, marker_fill_color=fill)
+                if kind == "point"
+                else dict(border_color=edge, fill_color=fill)
+            )
+            return [dict(mark, style={**mark["style"], **colors})]
+    return marks
+
+
 def resolve_house_legends(
     spec: dict[str, Any],
     guides: list[dict[str, Any]],

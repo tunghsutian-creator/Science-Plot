@@ -397,7 +397,12 @@ def dictionary(doc):
                 for cat, sid, _ in samples.identities(src):
                     profile = fig.get("sample_contract", {}).get(sid, {})
                     current = entry(sid, profile)
-                    if "link" not in src and cat is None and not src.get("statistic_role"):
+                    if (
+                        "link" not in src
+                        and cat is None
+                        and not src.get("statistic_role")
+                        and "specimen_id" not in src
+                    ):
                         current["legend_label"] = (
                             layer.get("legend", {}).get("label")
                             or layer.get("label")
@@ -405,7 +410,11 @@ def dictionary(doc):
                         )
                     if cat is not None and "link" not in src:
                         labels = view["axes"][0].get("tick_labels", [])
-                        pos = src["categories"].index(cat)
+                        pos = (
+                            src["category_slot"] - 1
+                            if "category_slot" in src
+                            else src["categories"].index(cat)
+                        )
                         if pos < len(labels):
                             current["category_label"] = labels[pos]
                     color = (
@@ -413,9 +422,17 @@ def dictionary(doc):
                         or bar.get("border_color")
                         or point.get("marker_color")
                     )
-                    if color and src.get("statistic_role") != "replicates":
+                    if (
+                        color
+                        and src.get("statistic_role") != "replicates"
+                        and not layer.keys() & {"specimen_tint", "local_color"}
+                    ):
                         current["color"] = color
-                    if point.get("marker") and not src.get("statistic_role"):
+                    if (
+                        point.get("marker")
+                        and not src.get("statistic_role")
+                        and "local_color" not in layer
+                    ):
                         current["marker"] = point["marker"]
                     item = result.setdefault(sid, entry(sid, current))
                     if fig["name"] not in item["panels"]:

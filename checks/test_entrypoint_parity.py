@@ -158,8 +158,8 @@ def test_real_headings_and_index_preserve_binding(frequency, x, y):
     assert [s["marker"] for s in doc["paper"]["samples"].values()] == [
         "circle",
         "square",
-        "diamond",
         "triangle",
+        "diamond",
     ]
     assert [s["domain"] for s in fig["spec"]["scales"]] == [[0.7, 20], [1, 200]]
     assert [a["label"] for a in fig["spec"]["views"][0]["axes"]] == [
@@ -399,7 +399,7 @@ def test_declared_conditions_do_not_admit_unknown_rows(tmp_path):
     item = sweep(x=2, y=3)
     settings = dict(conditions=["cold", "hot"])
     doc, fig = build(p, item, settings=settings)
-    assert doc["paper"]["samples"]["A"]["conditions"] == dict(cold=COLORS[0], hot=COLORS[1])
+    assert doc["paper"]["samples"]["A"]["conditions"] == dict(cold="#c1c1c1", hot="#454545")
     assert len(fig["sources"]) == 2
     with p.open("a") as out:
         out.write("A,unknown,3,0.4\n")
@@ -411,4 +411,4 @@ def test_more_samples_use_the_theme_marker_cycle(frequency):
     with frequency.open("a") as out:
         out.write("R5,1,3,2,0.25\nR5,2,4,3,0.31\n")
     doc, _ = build(frequency, sweep(x="omega", y="g1", legend=False))
-    assert doc["paper"]["samples"]["R5"] == dict(color="#D99A24", marker="circle")
+    assert doc["paper"]["samples"]["R5"] == dict(color="#D99A24", marker="triangledown")

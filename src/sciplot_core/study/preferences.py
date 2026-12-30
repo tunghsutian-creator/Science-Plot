@@ -10,6 +10,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from sciplot_core.current import project, figure, view_graph
+from sciplot_core.current.paper_style import mark_style
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.rendering_contract import domains, journals, palettes
@@ -272,10 +273,11 @@ def curve_style(view, fig, value):
             mark = old.get(kind)
             if mark is None:
                 style = (
-                    view_graph._style(
+                    mark_style(
                         kind,
                         fig["sample_contract"][layer["sample_id"]],
                         fig["spec"]["rendering_contract"],
+                        layer,
                     )
                     if layer.get("sample_id") in fig["sample_contract"]
                     else {}
@@ -359,8 +361,8 @@ def style(view, fig, key, value):
                     ink = specimen_style(binding)
                     if layer.get("sample_id") in fig["sample_contract"]:
                         ink.update(
-                            view_graph._style(
-                                "point", fig["sample_contract"][layer["sample_id"]], binding
+                            mark_style(
+                                "point", fig["sample_contract"][layer["sample_id"]], binding, layer
                             )
                         )
                     layer["marks"].append(

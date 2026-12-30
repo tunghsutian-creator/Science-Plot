@@ -401,7 +401,6 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         raise ValueError("Select one or more statistical marks.")
     data, sources, layers, records = {}, [], [], {}
     categories = []
-    colors = {}
     for index, r in enumerate(groups, 1):
         sample = r["sample_id"]
         profile = samples.get(sample, {})
@@ -416,7 +415,6 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         if category not in categories:
             categories.append(category)
         slot = categories.index(category) + 1
-        palette_slot = colors.setdefault(label if grouped else category, len(colors))
         group = f"{binding_id}:g{index}"
         records[group] = r
         parts = [
@@ -499,7 +497,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     dataset_id=key,
                     sample_id=sample,
                     **({"condition_name": label} if grouped else {}),
-                    **({"palette_slot": palette_slot} if unified(contract) else {}),
+                    **({"palette_slot": slot - 1} if unified(contract) else {}),
                     x_scale="scale:x",
                     y_scale="scale:y",
                     mapping_semantics=dict(x="category", y=quantity),

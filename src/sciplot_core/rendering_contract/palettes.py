@@ -5,7 +5,7 @@ import re
 from sciplot_core.style_values import luminance
 
 from .profiles import freeze_properties
-from .registry import load_contract, require_binding
+from .registry import contract_binding, contract_value, load_contract, require_binding, unified
 
 SWATCHES = {
     "refined_bright_8": "#1F242B #2B5C8F #C83E4D #1E8E7E #D9822B #6B4C9A #2E86AB #A23B72",
@@ -54,13 +54,81 @@ EXTENDED_MARKERS = {"refined_bright_8", *ORDERED}
 
 
 def for_new_panel(binding):
-    """Never propagate an archived palette's dash cycle to a newly authored panel."""
-    snap = binding.get("snapshot", {}).get("properties", {})
-    if snap.get("palette.id") in EXTENDED_MARKERS and len(snap["line.style_sequence"]) > 1:
-        return freeze_properties(
-            require_binding(binding), snap["palette.id"], {"line.style_sequence": ["solid"]}
-        )
+    """Only newly authored panels follow the current v5 shape sequence."""
+    if not unified(binding):
+        return binding
+    if "snapshot" not in binding:
+        return contract_binding(binding["contract_id"])
+    snap = binding["snapshot"]["properties"]
+    changes = {}
+    if snap["palette.id"] in EXTENDED_MARKERS and len(snap["line.style_sequence"]) > 1:
+        changes["line.style_sequence"] = ["solid"]
+    sequence = contract_value("marker.sequence")
+    if snap["marker.sequence"] != sequence:
+        changes["marker.sequence"] = sequence
+    if changes:
+        return freeze_properties(require_binding(binding), snap["palette.id"], changes)
     return binding
+
+
+def sample_style(contract, index):
+    colors = contract_value("palette.colors", contract)
+    markers = contract_value("marker.sequence", contract)
+    return dict(color=colors[index % len(colors)], marker=markers[index % len(markers)])
+
+
+def local_colors(profiles, count):
+    """Provide local contrast without occupying or reusing a sample slot."""
+    from colorsys import hsv_to_rgb
+    from itertools import chain, count as indices
+
+    if not count:
+        return []
+    used = {p["color"].lower() for p in profiles.values()}
+    fixed = ["#526f85", "#af642b", "#5b8165", "#875f82"]
+
+    def candidates():
+        yield from chain(fixed, *(s.split() for s in SWATCHES.values()))
+        # A custom paper can already occupy all built-in colors.
+        for i in indices():
+            yield "#" + "".join(
+                f"{round(c * 255):02x}" for c in hsv_to_rgb(i * 0.618034 % 1, 0.55, 0.62)
+            )
+
+    result = []
+    for candidate in candidates():
+        color = candidate.lower()
+        if color not in used:
+            used.add(color)
+            result.append(color)
+            if len(result) == count:
+                break
+    return result
+
+
+def condition_tint(index, count):
+    """From pale to dark, leaving the material outline at full strength."""
+    return 0.72 - 0.56 * index / (count - 1) if count > 1 else 0.0
+
+
+def condition_shades(color, names):
+    from .projection import tint
+
+    return {name: tint(color, condition_tint(i, len(names))) for i, name in enumerate(names)}
+
+
+def recolor_conditions(style, color, remap):
+    """Recover relative shades by value. Saved JSON may have sorted the keys."""
+    conditions = style.get("conditions", {})
+    steps = range(len(conditions))
+    shades = dict(
+        zip(
+            condition_shades(style["color"], steps).values(),
+            condition_shades(color, steps).values(),
+            strict=True,
+        )
+    )
+    return {k: shades.get(v, remap(v)) for k, v in conditions.items()}
 
 
 def catalog():
@@ -102,10 +170,8 @@ def bind_palette(binding, value):
     name = value if isinstance(value, str) else "paper_palette"
     profile = {"palette.colors": swatches(value)}
     data = require_binding(for_new_panel(binding))
-    if name in EXTENDED_MARKERS:
+    if name in EXTENDED_MARKERS and not unified(binding):
         profile["marker.sequence"] = (
             "circle square diamond triangle cross plus triangledown star hexagon".split()
         )
-    elif data["properties"]["palette.id"] in EXTENDED_MARKERS:
-        profile["marker.sequence"] = load_contract()["properties"]["marker.sequence"]
     return freeze_properties(data, name, profile)

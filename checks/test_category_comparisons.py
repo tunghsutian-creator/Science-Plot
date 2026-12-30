@@ -356,3 +356,79 @@ def test_auto_headroom_keeps_key_and_comparison_readable(tmp_path):
     [text] = [t["bounds_mm"] for t in qa["measurement"]["labels"] if t["text"] == "p < 0.01"]
     for entry in revised["guides"][0]["entries"]:
         assert _rectangle_gap(text, entry["symbol_mm"]) >= 1.5
+
+
+@pytest.mark.parametrize("kind", ["grouped_bars", "grouped_boxes", "grouped_points"])
+def test_condition_lightness_and_sample_outlines(tmp_path, kind):
+    rows = "Sample,Condition,Stress (MPa)\nA,Air,3\nB,Air,5\nA,Water,4\nB,Water,7\n"
+    options = {}
+    if kind == "grouped_boxes":
+        rows += "A,Air,5\nB,Air,7\nA,Water,6\nB,Water,9\n"
+        options["boxes"] = {
+            "A": {"Air": box(4), "Water": box(5)},
+            "B": {"Air": box(6), "Water": box(8)},
+        }
+    req = request(tmp_path, rows, condition=1, y=2, marks=kind, **options)
+    doc = project.new()
+    [fig], _, _ = service.assemble(doc, dict(paper=dict(samples={"A": {}, "B": {}})), [req])
+    form = {"grouped_bars": "bar", "grouped_boxes": "boxplot", "grouped_points": "point"}[kind]
+    profiles = doc["paper"]["samples"]
+    colors = {}
+    for layer, mark, _ in marks(fig, form):
+        sid = layer["sample_id"]
+        style = mark["style"]
+        assert (
+            style.get("border_color", style.get("marker_color")) == profiles[sid]["color"].lower()
+        )
+        colors[sid, layer["condition_name"]] = style.get(
+            "fill_color", style.get("marker_fill_color")
+        )
+    assert len(colors) == len(set(colors.values())) == 4
+    for sid in profiles:
+        assert int(colors[sid, "Air"][1:], 16) > int(colors[sid, "Water"][1:], 16)
+    if kind != "grouped_boxes":
+        assert list(public_data.sheet(fig).rows())[-2:] == [["A", 3, 4], ["B", 5, 7]]
+    root = render(fig, tmp_path)
+    assert {"Air", "Water"} <= {"".join(n.itertext()) for n in root.findall(".//{*}text")}
+
+
+@pytest.mark.parametrize("by_condition", [False, True])
+def test_statistics_share_sample_profile_or_choose_local_palette(tmp_path, by_condition):
+    req = joint(tmp_path)
+    if by_condition:
+        req["views"][0]["color_by"] = "condition"
+    doc = project.new()
+    profiles = {"A": dict(color="#526f85"), "B": dict(color="#af642b")}
+    [fig], _, _ = service.assemble(doc, dict(paper=dict(samples=profiles)), [req])
+    colors = {}
+    for form, channel in [("bar", "border_color"), ("point", "marker_color")]:
+        for layer, mark, _ in marks(fig, form):
+            sid = layer["sample_id"]
+            color = mark["style"][channel]
+            key = layer["condition_name"] if by_condition else sid
+            assert colors.setdefault(key, color) == color
+            if not by_condition:
+                assert color == profiles[sid]["color"]
+    assert len(set(colors.values())) == 2
+    if by_condition:
+        assert set(colors.values()).isdisjoint(p["color"] for p in profiles.values())
+
+
+def test_replacing_grouped_records_keeps_material_binding(tmp_path):
+    from sciplot_core.current import view_graph
+
+    rows = "Sample,Condition,Stress (MPa)\nA,Air,3\nB,Air,5\nA,Water,4\nB,Water,7\n"
+    req = request(tmp_path, rows, condition=1, y=2, marks="grouped_bars")
+    doc = project.new()
+    [fig], _, _ = service.assemble(doc, dict(paper=dict(samples={"A": {}, "B": {}})), [req])
+    replacement = tmp_path / "new.csv"
+    replacement.write_text(rows.replace("B,Water,7", "B,Water,9"))
+    view_graph.rebind(
+        fig,
+        doc,
+        dict(bindings={"records": dict(source=str(replacement), x=0, y=2, condition=1)}),
+        {},
+    )
+    figure.fit(fig)
+    assert list(public_data.sheet(fig).rows())[-2:] == [["A", 3, 4], ["B", 5, 9]]
+    assert len(marks(fig, "bar")) == 4

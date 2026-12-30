@@ -79,6 +79,7 @@ def reference(case, brief, call):
                     rule_id="categorical",
                     bindings=["strength"],
                     marks="grouped_bars",
+                    color_by="condition",
                     axes=dict(tick_direction="in"),
                     limits=dict(y=[0, 55]),
                     decorations=[bracket],
@@ -201,7 +202,9 @@ def check(case, before, events, panels):
         assert len(bars) == 9
         offsets = {layer["condition_name"]: layer["category_offset"] for layer, _ in bars}
         assert len(set(offsets.values())) == 3
-        assert len({m["style"]["fill_color"] for _, m in bars}) == 3
+        fills = {layer["condition_name"]: m["style"]["fill_color"] for layer, m in bars}
+        assert len(set(fills.values())) == 3
+        assert all(fills[layer["condition_name"]] == m["style"]["fill_color"] for layer, m in bars)
         (bracket,) = [d for d in v["decorations"] if d["type"] == "bracket"]
         assert sorted([bracket["x1"], bracket["x2"]]) == sorted(
             [2 + offsets[t] for t in (TEMPS[0], TEMPS[2])]

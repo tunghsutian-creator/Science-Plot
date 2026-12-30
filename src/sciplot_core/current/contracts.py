@@ -599,7 +599,7 @@ def validate_labels(fig):
             != (
                 source["link"]["component"]
                 if "stack_component" in layer and "link" in source
-                else layer["label"]
+                else layer.get("condition_name", layer["label"])
             )
         ):
             raise ValueError("Use distinct series labels without borrowing another sample ID.")

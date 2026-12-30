@@ -89,7 +89,7 @@ def assemble(
     from .themes import canonical
 
     validator = review or Review(figures, discover=False)
-    cache, added = {}, []
+    cache, added = {"author_samples": bool(author)}, []
     if author and len(figures) > 1:
         cache["candidate_panels"] = figures
     if replacing and not doc["figures"]:

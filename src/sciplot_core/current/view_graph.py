@@ -12,7 +12,7 @@ from uuid import uuid4
 from sciplot_core.plot_grammar.authoring import view_legend
 from sciplot_core.plot_grammar.views import bound_layers, sole_view
 from sciplot_core.rendering_contract import contract_value
-from sciplot_core.rendering_contract.projection import tint
+from .paper_style import apply_profile, assign_roles
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
 from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
@@ -76,35 +76,12 @@ def _contract(req, doc, binding):
     return result
 
 
-def _style(kind, profile, contract, *, auto_error=False):
-    base = profile["color"]
-    if kind in ("segment", "line", "stick") or (auto_error and unified(contract)):
-        return {"line_color": base}
-    if kind == "point":
-        return {
-            "marker_color": base,
-            **({"marker": profile["marker"]} if "marker" in profile else {}),
-        }
-    if kind == "polygon":
-        return dict(border_color=base, fill_color=base)
-    if kind == "boxplot" and unified(contract):
-        return dict(
-            border_color=base,
-            line_color=base,
-            fill_color=tint(base, contract_value("box.fill_tint", contract)),
-        )
-    if kind in ("bar", "boxplot"):
-        fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
-        return dict(border_color=base, fill_color=fill.lower())
-    return {}
-
-
 def _source_options(raw, profiles, cache, contract):
     if "facet_filter" in raw:
         from .facets import selected
 
         raw = selected(raw, cache)
-    only_keys(raw, COLUMNS | {"specimen_id", "derived"})
+    only_keys(raw, COLUMNS | {"derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
     if unified(contract) and raw.get("sample_id") and "series_role" not in raw:
         label = profiles.get(raw["sample_id"], {}).get("legend_label", raw["sample_id"])
@@ -334,6 +311,8 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
                 layer[field] = source[field]
         if (
             "statistic_id" not in source
+            and "specimen_id" not in source
+            and "condition_name" not in layer
             and "link" not in source
             and "series_role" not in source
             and source.get("sample_id") in profiles
@@ -350,21 +329,8 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             authoring.box_points(layer, datasets, contract)
         for idx, mark in enumerate(layer["marks"]):
             mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
-            sample = source.get("sample_id")
-            if sample in profiles and "link" not in source and "condition_name" not in layer:
-                inherited = _style(
-                    mark["type"], profiles[sample], contract, auto_error=mark.get("auto_contrast")
-                )
-                if layer["role"] == "geometry":
-                    colors = {
-                        k: v
-                        for k, v in mark["style"].items()
-                        if k in inherited and k.endswith("_color") and v != inherited[k]
-                    }
-                    if colors:
-                        mark["color_overrides"] = colors
-                        inherited.update(colors)
-                mark["style"].update(inherited)
+        if "link" not in source:
+            apply_profile(layer, profiles.get(source.get("sample_id")), contract, creating=True)
 
 
 def _share(scales, views, groups):
@@ -847,6 +813,18 @@ def bind_views(req, doc, cache):
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
                 if part["rule_id"] == "categorical" and unified(contract) and "links" not in item:
+                    if cache.get("author_samples") and any(
+                        "condition" in r for r in part.get("statistics", {}).values()
+                    ):
+                        from .samples import reserve
+
+                        reserve(
+                            doc,
+                            contract,
+                            dict.fromkeys(r["sample_id"] for r in part["statistics"].values()),
+                        )
+                        for sid, profile in _contract(req, doc, contract).items():
+                            profiles.setdefault(sid, profile)
                     from .categories import inherit_samples
 
                     inherit_samples(part, profiles, legend=bool(item.get("legend")))
@@ -897,11 +875,13 @@ def bind_views(req, doc, cache):
                 continuous.vectors(
                     view, part["datasets"], 1 if vector_scale is None else vector_scale, vector_key
                 )
-            if any("condition_name" in layer for layer in view["layers"]):
-                from .categories import cluster
+            from .categories import cluster
 
-                cluster(view)
+            conditions = cluster(view)
+            if conditions:
                 item.setdefault("legend", True)
+            if unified(contract):
+                assign_roles(view, part["sources"], profiles, item.get("color_by"), conditions)
             if "decorations" in view:
                 from .categories import bracket_positions
 
@@ -1167,7 +1147,7 @@ def bind_series(fig, doc):
 
 
 def binding_key(key):
-    return key.partition(":category")[0] if key.startswith("source:") else key.partition(":")[0]
+    return ":".join(key.split(":")[:2]) if key.startswith("source:") else key.partition(":")[0]
 
 
 def validate_graph(fig):
@@ -1295,17 +1275,8 @@ def validate_graph(fig):
         if layer["role"] == "media" or any(m["type"] == "scalar_grid" for m in layer["marks"]):
             continue
         members.setdefault(sid, []).append(layer["id"])
-        if sid in profiles and "link" not in source and "condition_name" not in layer:
-            for mark in layer["marks"]:
-                style = _style(
-                    mark["type"],
-                    profiles[sid],
-                    spec["rendering_contract"],
-                    auto_error=mark.get("auto_contrast"),
-                )
-                style.update(mark.get("color_overrides", {}))
-                if any(mark["style"].get(k) != v for k, v in style.items()):
-                    raise ValueError(f"Sample {sid} color differs from its figure contract.")
+        if "link" not in source:
+            apply_profile(layer, profiles.get(sid), spec["rendering_contract"], check=True)
     for source in list(sources.values()):
         if source.get("statistic_role") == "x_summary":
             for role in intervals.ROLES[1:]:
@@ -1508,9 +1479,16 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                     for layer, src in bound_layers(fig)
                     if binding_key(src["binding_id"]) == key
                 )
+                kinds = {m["type"] for m in layer["marks"]}
                 component_options["marks"] = (
-                    "bar" if any(m["type"] == "bar" for m in layer["marks"]) else "point"
+                    "box" if "boxplot" in kinds else "bar" if "bar" in kinds else "point"
                 )
+                if "boxplot" in kinds and "condition" in raw:
+                    boxes = {}
+                    for source in sources.values():
+                        if binding_key(source["binding_id"]) == key:
+                            boxes.setdefault(source["condition"], {}).update(source["boxes"])
+                    component_options["boxes"] = boxes
             part = _component(
                 component_options,
                 {key: raw},
@@ -1656,14 +1634,14 @@ def restyle_profiles(fig, doc, changed):
         profiles[sid] = fresh[sid]
     for layer, src in bound_layers(fig):
         sid = src.get("sample_id")
-        if sid not in targets or "condition_name" in layer:
+        if sid not in targets:
             continue
         style = profiles[sid]
-        layer["label"] = layer["legend"]["label"] = style["legend_label"]
-        for mark in layer["marks"]:
-            mark["style"].update(
-                _style(mark["type"], style, contract, auto_error=mark.get("auto_contrast"))
-            )
+        apply_profile(layer, style, contract)
+        if "condition_name" in layer:
+            continue
+        if "specimen_id" not in layer:
+            layer["label"] = layer["legend"]["label"] = style["legend_label"]
         for guide in spec["guides"]:
             if layer["id"] in guide.get("labels", {}):
                 guide["labels"][layer["id"]] = style["legend_label"]

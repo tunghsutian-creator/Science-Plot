@@ -54,7 +54,11 @@ def _sample_order(tables, cache):
 
 def profiles(config, tables=None, cache=None, *, existing=None, contract=None, panels=()):
     from . import themes
-    from sciplot_core.rendering_contract.palettes import swatches
+    from sciplot_core.rendering_contract.palettes import (
+        bind_palette,
+        condition_shades,
+        sample_style,
+    )
 
     only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette"})
     styles = config.get("samples", {})
@@ -65,15 +69,15 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
         from .samples import binding_order
 
         order = {key: order.get(key, {}) for key in (*binding_order(panels, tables), *order)}
-    if order:
+    if order or "palette" in config or (styles and existing is not None):
         prior = existing or {}
         contract = contract or themes.binding(config.get("theme", "default"))
-        colors = (
-            swatches(config["palette"])
-            if "palette" in config
-            else themes.contract_value("palette.colors", contract)
-        )
-        markers = themes.contract_value("marker.sequence", contract)
+        if (
+            "palette" in config
+            and contract.get("snapshot", {}).get("properties", {}).get("palette.id")
+            != config["palette"]
+        ):
+            contract = bind_palette(contract, config["palette"])
         inherit = any(
             key not in prior and not {"marker", "color"} <= styles.get(key, {}).keys()
             for key in order
@@ -84,13 +88,13 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
             style = styles.get(key, {})
             if not isinstance(style, dict):
                 raise ValueError(f"Declare a style object for {key}.")
-            defaults = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+            defaults = sample_style(contract, i)
             if key not in prior and order.get(key):
                 # Only explicitly declared conditions can become profiles.
                 # Never promote an unknown condition encountered in a data row.
-                defaults["conditions"] = {
-                    c: colors[(i + j * len(order)) % len(colors)] for j, c in enumerate(order[key])
-                }
+                defaults["conditions"] = condition_shades(
+                    style.get("color", defaults["color"]), order[key]
+                )
             if (
                 key not in prior
                 and inherit
@@ -102,14 +106,6 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
                 defaults["palette_source"] = contract["content_hash"]
             merged[key] = {**defaults, **prior.get(key, {}), **style}
         styles = merged
-    elif "palette" in config:
-        colors = swatches(config["palette"])
-        styles = {
-            key: dict({"color": colors[i % len(colors)], "marker": "circle"}, **style)
-            if isinstance(style, dict)
-            else style
-            for i, (key, style) in enumerate(styles.items())
-        }
     if not styles and not tables:
         raise ValueError("Declare table samples, a records Sample column or paper sample profiles.")
     for key, style in styles.items():

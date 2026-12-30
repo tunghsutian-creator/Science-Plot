@@ -153,7 +153,13 @@ class PaletteReview:
             from sciplot_core.rendering_contract.quantities import catalog
 
             return any(color == c.lower() for c in catalog()["condition_colors"])
-        if source in {"bar.error_color", "series_role"}:
+        if source in {
+            "bar.error_color",
+            "series_role",
+            "local_color",
+            "specimen_tint",
+            "condition_tint",
+        }:
             return True
         if kind == "point":
             if field == "marker_fill_color" and color == "#ffffff":

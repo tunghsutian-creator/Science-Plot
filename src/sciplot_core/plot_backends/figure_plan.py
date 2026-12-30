@@ -590,7 +590,7 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
         )
         x, y, w, h = entry["symbol_mm"]
         layer = layers[entry["layer_id"]]
-        for mark in reversed(layer["marks"]):
+        for mark in reversed(entry["marks"]):
             kind, values = mark["type"], mark["style"]
             # The uncertainty belongs to the entire stack, not the top fill.
             if "stack_component" in layer and kind == "errorbar":
@@ -614,7 +614,9 @@ def _guide_nodes(guide: dict[str, Any], ir: dict[str, Any]) -> list[dict[str, An
                         )
                     )
                 continue
-            if kind in {"polygon", "bar", "band"}:
+            if kind in {"polygon", "bar", "band"} or (
+                kind == "boxplot" and "condition_tint" in layer
+            ):
                 native_type = "rect"
                 settings.update(
                     {

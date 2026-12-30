@@ -101,7 +101,7 @@
     "marker.diameter_pt": 3.8,
     "marker.line_width_pt": 0.75,
     "marker.opacity": 1.0,
-    "marker.sequence": ["circle","square","diamond","triangle"],
+    "marker.sequence": ["circle","square","triangle","diamond","triangledown","hexagon","star","cross","plus"],
     "marker.thin_factor": 1,
     "palette.colors": ["#1D1D1F","#0072B2","#D55E00","#009E73","#E69F00","#56B4E9","#CC79A7"],
     "palette.id": "okabe_ito",
@@ -120,5 +120,5 @@
     "text.align_h": "left",
     "text.align_v": "bottom"
   },
-  "content_hash": "4b7a98a502ca4c4da2dff9dc239907bab62064232f0dddb2f860f344e46bc1da"
+  "content_hash": "6915d4d9bf2af6df00583222782c8aa5da43dc8dd941c5873cd7d7037f82f544"
 }

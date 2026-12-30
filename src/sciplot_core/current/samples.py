@@ -67,7 +67,7 @@ def panel_entries(fig):
                 sha256=origin["sha256"],
                 sheet=origin["table_selection"]["sheet"],
                 points=count,
-                condition=link.get("condition", record.get("condition")),
+                condition=link.get("condition", src.get("condition", record.get("condition"))),
                 can_revise=not scalar and not link and "statistic_id" not in src,
                 **(
                     {k: src[k] for k in ("binding_id", "specimen_id", "statistic_role") if k in src}
@@ -198,9 +198,13 @@ def restyle(edit, request):
         seen.add(sid)
         before = styles[sid]
         after = {**before, **{k: v for k, v in patch.items() if k != "sample_id"}}
+        if "color" in patch and before.get("conditions"):
+            from sciplot_core.rendering_contract.palettes import recolor_conditions
+
+            after["conditions"] = recolor_conditions(before, after["color"], lambda v: v)
         if "conditions" in patch:
             after["conditions"] = {
-                **before.get("conditions", {}),
+                **after.get("conditions", {}),
                 **patch["conditions"],
             }
         edits.append(dict(sample_id=sid, before=before, after=after))
@@ -324,20 +328,17 @@ def binding_order(panels, tables):
 
 def reserve(doc, contract, keys):
     """Allocate shared styles in declared binding order, never in category row order."""
-    from sciplot_core.rendering_contract.registry import contract_value
+    from sciplot_core.rendering_contract.palettes import sample_style
     from . import themes
 
     if not keys:
         return
     styles = doc.setdefault("paper", dict(samples={}, units={}))["samples"]
-    colors = contract_value("palette.colors", contract)
-    markers = contract_value("marker.sequence", contract)
     for sid in keys:
         key = identity(sid)
         if key in styles:
             continue
-        i = len(styles)
-        style = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+        style = sample_style(contract, len(styles))
         if contract["contract_id"] != themes.HOUSE_ID and "palette" not in doc["paper"]:
             style["palette_source"] = contract["content_hash"]
         styles[key] = style
@@ -347,6 +348,7 @@ def enroll(doc, fig, definition):
     """Capture confirmed identities on this candidate only, in measured binding order."""
     from sciplot_core.rendering_contract.registry import unified
     from . import view_graph
+    from .paper_style import apply_profile
 
     contract = fig["spec"]["rendering_contract"]
     if not unified(contract):
@@ -366,9 +368,12 @@ def enroll(doc, fig, definition):
         fig["sample_contract"][sid] = profiles[identity(sid)]
     for layer, src in view_graph.bound_layers(fig):
         sid = src.get("sample_id")
-        if sid not in keys or "link" in src or "condition_name" in layer:
+        if sid not in keys or "link" in src:
             continue
         profile = fig["sample_contract"][sid]
+        if "condition_name" in layer:
+            apply_profile(layer, profile, contract)
+            continue
         raw = definition["bindings"].get(
             view_graph.binding_key(src["binding_id"])
             if "category_slot" in src
@@ -395,17 +400,4 @@ def enroll(doc, fig, definition):
             and layer["role"] == "measurement"
         ):
             layer["label"] = layer["legend"]["label"] = profile["legend_label"]
-        for mark in layer["marks"]:
-            inherited = view_graph._style(
-                mark["type"], profile, contract, auto_error=mark.get("auto_contrast")
-            )
-            if layer["role"] == "geometry":
-                overrides = {
-                    k: v
-                    for k, v in mark["style"].items()
-                    if k.endswith("_color") and k in inherited and v != inherited[k]
-                }
-                if overrides:
-                    mark.setdefault("color_overrides", {}).update(overrides)
-            mark["style"].update(inherited)
-            mark["style"].update(mark.get("color_overrides", {}))
+        apply_profile(layer, profile, contract, creating=True)

@@ -121,58 +121,77 @@ def comparison(options, bindings):
 
 def inherit_samples(part, profiles, *, legend=False):
     """Bind matching categories to paper identities while keeping their absolute slots."""
-    from copy import deepcopy
     from .samples import identity
 
-    if not profiles or part["rule_id"] != "categorical" or len(part["sources"]) != 1:
-        return
-    (src,) = part["sources"]
-    if src.keys() & {"link", "condition", "sample_id", "specimens", "statistic_id"}:
-        return
-    cats = src.get("categories", [])
-    if not any(identity(c) in profiles for c in cats):
+    if part["rule_id"] != "categorical":
         return
     spec = part["spec"]
     view = spec["views"][0]
-    if "stack_bars" in view or len(view["layers"]) != 1:
+    if "stack_bars" in view or not part["sources"]:
         return
-    (layer,) = view["layers"]
-    kinds = {m["type"] for m in layer["marks"]}
-    if not kinds & {"point", "bar"} or kinds - {"point", "bar", "errorbar"}:
+    src = part["sources"][0]
+    cats = src.get("categories", [])
+    if not cats or src.keys() & {"link", "sample_id", "specimens", "statistic_id"}:
         return
+    grouped = "condition" in src
+    if not grouped and len(part["sources"]) != 1:
+        return
+    if not any(identity(c) in profiles for c in cats):
+        if not grouped:
+            layer = view["layers"][0]
+            if any(m["type"] == "bar" and not m.get("span") for m in layer["marks"]):
+                layer["local_color"] = "#526f85"
+        return
+    parts, sources, layers = {}, [], []
+    for src, layer in zip(part["sources"], view["layers"], strict=True):
+        kinds = {m["type"] for m in layer["marks"]}
+        if kinds - {"point", "bar", "errorbar", "boxplot"}:
+            return
+        for sub, ds, entry in _split(src, part["datasets"][src["binding_id"]], layer):
+            sid = identity(sub["categories"][0])
+            if sid in profiles:
+                sub.update(sample_id=sid, category_ids={sub["categories"][0]: sid})
+            elif not grouped:
+                entry["local_color"] = "#526f85"
+            if grouped:
+                entry["label"] = f"{sub['categories'][0]} ({sub['condition']})"
+            else:
+                entry["label"] = sub["categories"][0]
+                entry["legend"] = dict(visible=legend, label=entry["label"])
+            sources.append(sub)
+            layers.append(entry)
+            parts[ds["id"]] = ds
+    view["layers"] = layers
+    part.update(datasets=parts, sources=sources)
+    if not legend and not grouped:
+        spec["guides"] = []
+
+
+def _split(src, ds, layer):
+    """A category owns its rows, but retains its absolute x position in the view."""
+    from copy import deepcopy
+
+    cats = src["categories"]
     key = src["binding_id"]
-    ds = part["datasets"][key]
     cols = ds["columns"]
     origin = ds["provenance"]["sources"][0]
     slots = [[] for _ in cats]
     for i, x in enumerate(cols["x"]["values"]):
         slots[int(x) - 1].append(i)
-    parts, sources, layers = {}, [], []
     for slot, (category, indices) in enumerate(zip(cats, slots, strict=True), 1):
         binding = f"{key}:category{slot}"
-        sid = identity(category)
         sub = dict(
             src, dataset_id=binding, binding_id=binding, categories=[category], category_slot=slot
         )
-        if sid in profiles:
-            sub.update(sample_id=sid, category_ids={category: sid})
-        sources.append(sub)
         rows = [origin["rows"][i] for i in indices]
         provenance = dict(ds["provenance"], sources=[dict(origin, rows=rows)])
         columns = {k: dict(c, values=[c["values"][i] for i in indices]) for k, c in cols.items()}
-        parts[binding] = dict(ds, id=binding, columns=columns, provenance=provenance)
         entry = deepcopy(layer)
-        entry.update(
-            dataset_id=binding,
-            binding_id=binding,
-            label=category,
-            legend=dict(visible=legend, label=category),
-        )
-        layers.append(entry)
-    view["layers"] = layers
-    part.update(datasets=parts, sources=sources)
-    if not legend:
-        spec["guides"] = []
+        entry.update(dataset_id=binding, binding_id=binding)
+        entry["marks"] = [m for m in entry["marks"] if m.get("position", slot) == slot]
+        if "boxes" in src:
+            sub["boxes"] = {category: src["boxes"][category]}
+        yield sub, dict(ds, id=binding, columns=columns, provenance=provenance), entry
 
 
 def boxes_for(boxes, sample, condition):
@@ -306,6 +325,7 @@ VIEW_FIELDS = AXIS_OPTIONS | {
     "container",
     "bar_panel_fraction",
     "projection",
+    "color_by",
     "panel_label",
     "axis_break",
 }
@@ -508,18 +528,17 @@ def cluster_width(count):
 
 
 def cluster(view):
-    names = list(
-        dict.fromkeys(
-            layer["condition_name"] for layer in view["layers"] if "condition_name" in layer
-        )
-    )
+    names = {}
+    for layer in view["layers"]:
+        if "condition_name" in layer:
+            names.setdefault(layer["condition_name"], len(names))
     if len(names) < 2:
-        return
+        return names
     width = cluster_width(len(names))
     used = set()
     for layer in view["layers"]:
         name = layer["condition_name"]
-        index = names.index(name)
+        index = names[name]
         offset = (index - (len(names) - 1) / 2) * (width + 0.04)
         layer.update(category_offset=offset, slot_width=width)
         for mark in layer["marks"]:
@@ -531,6 +550,7 @@ def cluster(view):
         layer["legend"].update(visible=visible, label=name)
         if visible:
             used.add(name)
+    return names
 
 
 def bracket_positions(view, profiles):

@@ -144,22 +144,18 @@ def _panel(fig, stage, mapping, doc, contract, harmonize):
         if not sid or sid not in profiles:
             continue
         layer["sample_id"] = sid
-        if "link" in src or "condition_name" in layer:
+        if "link" in src:
+            continue
+        paper_style.apply_profile(layer, profiles[sid], contract)
+        if "condition_name" in layer:
             continue
         profile = profiles[sid]
         title = profile["legend_label"]
-        if src.get("specimen_id") and layer["label"] == src["specimen_id"]:
-            title = src["specimen_id"]
-        layer["label"] = layer["legend"]["label"] = title
+        if "specimen_id" not in layer:
+            layer["label"] = layer["legend"]["label"] = title
         for guide in spec["guides"]:
             if layer["id"] in guide.get("labels", {}):
                 guide["labels"][layer["id"]] = title
-        for mark in layer["marks"]:
-            ink = view_graph._style(
-                mark["type"], profile, contract, auto_error=mark.get("auto_contrast")
-            )
-            ink.update(mark.get("color_overrides", {}))
-            mark["style"].update(ink)
     if any("link" in src for src in fig["sources"]):
         paper_style.style_panel(fig, styles, restyle=True)
     _evidence(fig, stage, mapping)
@@ -168,8 +164,8 @@ def _panel(fig, stage, mapping, doc, contract, harmonize):
 
 
 def _profiles(stage, entries, config, policy, contract, harmonize):
-    colors = themes.contract_value("palette.colors", contract)
-    markers = themes.contract_value("marker.sequence", contract)
+    from sciplot_core.rendering_contract.palettes import sample_style, condition_shades
+
     explicit = config.get("samples", {})
     if not isinstance(explicit, dict):
         raise ValueError("Supply sample profiles by sample ID.")
@@ -197,7 +193,7 @@ def _profiles(stage, entries, config, policy, contract, harmonize):
     styles = policy["samples"]
     for i, key in enumerate(dict.fromkeys([*styles, *explicit, *sources])):
         origin = sources.get(key, {})
-        style = dict(color=colors[i % len(colors)], marker=markers[i % len(markers)])
+        style = sample_style(contract, i)
         if not harmonize:
             style.update(origin)
         else:
@@ -205,10 +201,7 @@ def _profiles(stage, entries, config, policy, contract, harmonize):
                 if field in origin:
                     style[field] = origin[field]
             if origin.get("conditions"):
-                style["conditions"] = {
-                    k: colors[(i + j * len(sources)) % len(colors)]
-                    for j, k in enumerate(origin["conditions"])
-                }
+                style["conditions"] = condition_shades(style["color"], origin["conditions"])
         style.update(styles.get(key, {}))
         provided = explicit.get(key, {})
         if not isinstance(provided, dict):

@@ -8,6 +8,7 @@ from sciplot_core.rendering_contract.registry import (
     contract_value,
 )
 from sciplot_core.rendering_contract.profiles import BUILTINS, freeze
+from sciplot_core.rendering_contract.palettes import recolor_conditions
 from .panel import panel_size
 
 
@@ -40,10 +41,10 @@ def active(doc, cache):
         for fig in doc["figures"]:
             frozen = fig["spec"]["rendering_contract"]
             if label(frozen) == name:
-                return frozen
+                return for_new_panel(frozen)
         return binding(name)
     if doc["figures"]:
-        return doc["figures"][0]["spec"]["rendering_contract"]
+        return for_new_panel(doc["figures"][0]["spec"]["rendering_contract"])
     key = ("profile", name)
     if key not in cache:
         cache[key] = freeze(name)
@@ -90,9 +91,9 @@ def profiles(styles, contract):
                 for k, v in style.get("appearance", {}).items()
                 if k not in ("box_fill", "box_border", "box_point", "bar_fill")
             },
-            conditions={
-                k: mapping[old] if v == old else v for k, v in style.get("conditions", {}).items()
-            },
+            conditions=recolor_conditions(
+                style, mapping[old], lambda v, old=old: mapping[old] if v == old else v
+            ),
         )
     return result
 
@@ -157,16 +158,16 @@ def _remap(style, old, new):
         return new[old.index(value.upper()) % len(new)] if value.upper() in old else value
 
     if style.get("role") != "reference":
-        style["color"] = color(style["color"])
         if "conditions" in style:
-            style["conditions"] = {k: color(v) for k, v in style["conditions"].items()}
+            style["conditions"] = recolor_conditions(style, color(style["color"]), color)
+        style["color"] = color(style["color"])
 
 
 def _recolor_panel(fig, policy, name):
     from sciplot_core.plot_grammar.views import bound_layers
     from sciplot_core.rendering_contract.palettes import bind_palette
-    from . import figure, view_graph
-    from .paper_style import style_panel
+    from . import figure
+    from .paper_style import style_panel, apply_profile
 
     spec = fig["spec"]
     before = spec["rendering_contract"]
@@ -187,14 +188,8 @@ def _recolor_panel(fig, policy, name):
             style["color"] = style["color"].lower()
     for layer, src in bound_layers(fig):
         sid = src.get("sample_id")
-        if sid not in samples or "link" in src or "condition_name" in layer:
-            continue
-        for mark in layer["marks"]:
-            style = view_graph._style(
-                mark["type"], samples[sid], after, auto_error=mark.get("auto_contrast")
-            )
-            style.update(mark.get("color_overrides", {}))
-            mark["style"].update(style)
+        if sid in samples and "link" not in src:
+            apply_profile(layer, samples[sid], after)
     if any("link" in src for src in fig["sources"]):
         style_panel(fig, policy["samples"], restyle=True)
     figure.fit(fig)

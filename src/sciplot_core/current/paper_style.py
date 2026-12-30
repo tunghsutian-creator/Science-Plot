@@ -13,6 +13,103 @@ from .contracts import _check_axis, axis_title, quantity
 from .series import style_parts
 
 
+def assign_roles(view, sources, profiles, color_by, conditions):
+    """Freeze the hue owner. Only identified specimens share a material swatch."""
+    from sciplot_core.rendering_contract.palettes import condition_tint, local_colors
+
+    if not conditions and not any("specimen_id" in src for src in sources):
+        return
+    if conditions and color_by not in (None, "sample", "condition"):
+        raise ValueError("Use color_by sample or condition for a categorical comparison.")
+    by_data = {src["dataset_id"]: src for src in sources}
+    local = local_colors(profiles, len(conditions))
+    specimens = {}
+    for layer in view["layers"]:
+        src = by_data[layer["dataset_id"]]
+        sid = src.get("sample_id")
+        if "condition_name" in layer:
+            index = conditions[layer["condition_name"]]
+            if sid in profiles and color_by != "condition":
+                layer["condition_tint"] = condition_tint(index, len(conditions))
+            else:
+                layer["local_color"] = local[index]
+        elif sid and "specimen_id" in src and "series_role" not in src and "link" not in src:
+            specimens.setdefault(sid, {}).setdefault(src["specimen_id"], []).append(layer)
+    for group in specimens.values():
+        if len(group) < 2:
+            continue
+
+        def order(name):
+            return tuple((1, int(x)) if x.isdigit() else (0, x) for x in re.split(r"(\d+)", name))
+
+        for i, key in enumerate(sorted(group, key=order)):
+            for layer in group[key]:
+                layer["specimen_tint"] = 0.42 * i / (len(group) - 1)
+
+
+def mark_style(kind, profile, contract, layer, *, auto_error=False):
+    base = layer.get("local_color", profile["color"])
+    if "specimen_tint" in layer:
+        base = tint(base, layer["specimen_tint"])
+    if "condition_tint" in layer:
+        fill = tint(base, layer["condition_tint"])
+        if kind == "boxplot":
+            return dict(border_color=base, line_color=base, fill_color=fill)
+        if kind == "bar":
+            return dict(border_color=base, fill_color=fill)
+        if kind == "point":
+            return dict(
+                marker_color=base, marker_fill_color=fill, marker=profile.get("marker", "circle")
+            )
+    if kind in ("segment", "line", "stick") or (auto_error and unified(contract)):
+        return {"line_color": base}
+    if kind == "point":
+        return {
+            "marker_color": base,
+            **({"marker": profile["marker"]} if "marker" in profile else {}),
+        }
+    if kind == "polygon":
+        return dict(border_color=base, fill_color=base)
+    if kind == "boxplot" and unified(contract):
+        return dict(
+            border_color=base,
+            line_color=base,
+            fill_color=tint(base, contract_value("box.fill_tint", contract)),
+        )
+    if kind in ("bar", "boxplot"):
+        fill = profile.get("bar_fill") or tint(base, contract_value("bar.single_tint", contract))
+        return dict(border_color=base, fill_color=fill.lower())
+    return {}
+
+
+def apply_profile(layer, profile, contract, *, creating=False, check=False):
+    """All direct bindings, recolors, imports and validation project the same channels."""
+    if "local_color" in layer:
+        profile = dict(color=layer["local_color"])
+    elif not profile or ("condition_name" in layer and "condition_tint" not in layer):
+        return  # Archived condition palettes were independent of paper samples.
+    for mark in layer["marks"]:
+        expected = mark_style(
+            mark["type"], profile, contract, layer, auto_error=mark.get("auto_contrast")
+        )
+        if creating and layer["role"] == "geometry":
+            colors = {
+                k: v
+                for k, v in mark["style"].items()
+                if k in expected and k.endswith("_color") and v != expected[k]
+            }
+            if colors:
+                mark["color_overrides"] = colors
+        expected.update(mark.get("color_overrides", {}))
+        if check:
+            if any(mark["style"].get(k) != v for k, v in expected.items()):
+                raise ValueError(
+                    f"Sample {layer.get('sample_id')} color differs from its figure contract."
+                )
+        else:
+            mark["style"].update(expected)
+
+
 def _legend(style, sid, condition):
     title = style.get("label", sid)
     return title if condition is None else f"{title} {condition}"
@@ -71,6 +168,7 @@ class _PaperStyle:
         self.styles = styles
         self.contract = fig["spec"].get("rendering_contract")
         self.publication = fig["spec"].get("publication_spacing")
+        self.creating = links is not None
         self.restyle = restyle
         self.write = links is not None or restyle
         self.used = {}
@@ -297,6 +395,20 @@ class _PaperStyle:
         binding = src["link"]
         style = self.styles[sid]
         (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)
+        if (
+            (self.creating or self.restyle)
+            and "part" in binding
+            and unified(self.contract)
+            and "component" not in binding
+            and not condition_encoding(binding)
+        ):
+            from sciplot_core.rendering_contract.palettes import condition_tint
+
+            step = condition_tint(binding["part"], binding["parts"])
+            if color == tint(style["color"], step) and not style.get("appearance"):
+                layer["condition_tint"] = step
+            else:
+                layer.pop("condition_tint", None)
         self._labels(src, layer, style, i)
         self._check_identity(src, layer, color, marker, owner)
         point = self._point(style, binding, layer, color, marker, palette_entry)
@@ -327,6 +439,16 @@ class _PaperStyle:
                 else {},
                 "band": {},
             }[mark["type"]]
+            if "condition_tint" in layer:
+                expected.update(
+                    mark_style(
+                        mark["type"],
+                        style,
+                        self.contract,
+                        layer,
+                        auto_error=mark["type"] == "errorbar",
+                    )
+                )
             # The authoring pass freezes dense boxes after paper colors are
             # bound. Retain the chosen contract opacity on validation/restyle,
             # including the opaque points of earlier explicit swarms.

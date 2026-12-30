@@ -291,6 +291,8 @@ def _object_bindings(result, scales, views):
 
 
 def _guide_bindings(result, views, layers):
+    from .house_legends import legend_marks
+
     for guide in result["guides"]:
         if guide.get("text_layout") == "legend-metric-flow":
             if "rendering_contract" not in result or not {
@@ -318,7 +320,7 @@ def _guide_bindings(result, views, layers):
                 owner is None
                 or local
                 and owner[0] != guide["view_id"]
-                or entry["marks"] != owner[1]["marks"]
+                or entry["marks"] != legend_marks(owner[1])
             ):
                 _invalid(
                     "Legend symbols must derive from their actual semantic layer marks.",

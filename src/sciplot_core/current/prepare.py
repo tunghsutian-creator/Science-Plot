@@ -36,6 +36,7 @@ COLUMNS = {
     "unit_row",
     "sample_row",
     "sample_id",
+    "specimen_id",
     "series_role",
     "text",
     "reference",

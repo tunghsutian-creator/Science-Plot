@@ -101,7 +101,7 @@
     "marker.diameter_pt": 3.8,
     "marker.line_width_pt": 0.75,
     "marker.opacity": 1.0,
-    "marker.sequence": ["circle","square","diamond","triangle"],
+    "marker.sequence": ["circle","square","triangle","diamond","triangledown","hexagon","star","cross","plus"],
     "marker.thin_factor": 1,
     "palette.colors": ["#222222","#4477AA","#EE6677","#228833","#CCBB44","#66CCEE","#AA3377"],
     "palette.id": "tol_bright",
@@ -120,5 +120,5 @@
     "text.align_h": "left",
     "text.align_v": "bottom"
   },
-  "content_hash": "dbcce4db9d7fa021ba063a7008a8ed8b4f8b3c1ae2fb4c53a5ac6bd7fc389826"
+  "content_hash": "2c65dcb0808affe1babd63f628d7416c3742890629e798fd4233ef8fcd594209"
 }

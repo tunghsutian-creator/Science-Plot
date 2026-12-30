@@ -15,7 +15,7 @@ from sciplot_core.plot_layout import (
     structural_publication_qa,
 )
 
-from .house_legends import resolve_house_legends
+from .house_legends import legend_marks, resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input, series_layers
 from .validation import validate_bound_data, validate_figure_spec
 from .display import resolve_display_curves, stack_labels
@@ -592,6 +592,11 @@ def _final_guides(spec, views, layout, flat_axes, guides, composite, resolver):
     axes = {axis["id"]: axis for axis in resolve_axis_text(layout, flat_axes, spec["scales"])}
     for view in views:
         view["axes"] = [axes[axis["id"]] for axis in view["axes"]]
+    # Derive the key after physical mark widths and point sizes have been resolved.
+    layers = {layer["id"]: layer for view in views for layer in view["layers"]}
+    for guide in [*guides, *composite]:
+        for entry in guide["entries"]:
+            entry["marks"] = legend_marks(layers[entry["layer_id"]])
     anchored = [g for g in guides if "anchor_view" in g]
     guides = resolve_guides(layout, [g for g in guides if "anchor_view" not in g])
     for guide in anchored:

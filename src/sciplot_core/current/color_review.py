@@ -9,11 +9,17 @@ from .print_review import PaletteReview, advice
 from .paper_style import condition_encoding
 
 
-def _source(mark, field, trace, src, profile, shared, publication, use_v5):
+def _source(mark, field, trace, src, profile, shared, publication, use_v5, layer):
     if field in mark.get("color_overrides", {}):
         return "mark override"
     if trace["source"] != "object override":
         return trace.get("contract_property", trace["source"])
+    if "local_color" in layer:
+        return "local_color"
+    if "condition_tint" in layer and field in {"fill_color", "marker_fill_color"}:
+        return "condition_tint"
+    if "specimen_tint" in layer:
+        return "specimen_tint"
     link = src.get("link")
     auto = mark.get("auto_contrast") and field == "line_color"
     inherited = (
@@ -147,6 +153,7 @@ def review(fig, doc):
                             shared,
                             spec.get("publication_spacing"),
                             use_v5,
+                            layer,
                         ),
                     )
                     for field, value in style.items()

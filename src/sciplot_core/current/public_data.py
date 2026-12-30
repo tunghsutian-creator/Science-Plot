@@ -63,12 +63,14 @@ def _comparisons(fig, view):
                 if k in columns:
                     fields.append((columns[k]["label"], [columns[k]["values"][i] for i in order]))
     elif "condition_name" in first:
+        # Reassemble the same worksheet whether ink was split by material or not.
+        if "category_slot" in src:
+            rows = (sources[layer["dataset_id"]] for layer in layers)
+            categories = {s["category_slot"]: s["categories"][0] for s in rows}
+            fields = [("Category", [categories[x] for x in sorted(categories)])]
+        series = defaultdict(dict)
         for layer in layers:
             columns = fig["datasets"][layer["dataset_id"]]["columns"]
-            indices = columns["x"]["values"]
-            if len(set(indices)) != len(indices):
-                return None
-            order = sorted(range(len(indices)), key=indices.__getitem__)
             for role in ("y", "y_low", "y_high"):
                 if role not in columns:
                     continue
@@ -78,7 +80,12 @@ def _comparisons(fig, view):
                     + ("" if role == "y" else " " + role[2:])
                     + unit_suffix(col["unit"])
                 )
-                fields.append((label, [col["values"][i] for i in order]))
+                slots = series[label]
+                for x, y in zip(columns["x"]["values"], col["values"], strict=True):
+                    if x in slots:
+                        return None
+                    slots[x] = y
+        fields.extend((name, [slots[x] for x in sorted(slots)]) for name, slots in series.items())
     else:
         return None
     return workbook.Block("Comparison", [("Comparison", fields)])

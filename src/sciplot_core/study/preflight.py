@@ -23,6 +23,8 @@ def conflicts(doc, palette):
             link = src.get("link", {})
             if sid not in palette or palette[sid].get("role") == "reference":
                 continue
+            if "local_color" in layer:
+                continue
             if link.get("legend_mode") == "overview" or link.get("connect") or "component" in link:
                 continue
             role = (
@@ -38,7 +40,19 @@ def conflicts(doc, palette):
                     value = mark["style"].get(field)
                     if value:
                         encoding = (kind, kind == "bar" and single)
-                        key = sid, link.get("condition"), role, encoding, field
+                        key = (
+                            sid,
+                            link.get("condition", layer.get("condition_name")),
+                            role,
+                            encoding,
+                            field,
+                        )
+                        if "specimen_tint" in layer and field.endswith("_color"):
+                            from sciplot_core.rendering_contract.projection import tint
+
+                            base = fig["sample_contract"][sid]["color"]
+                            if value.lower() == tint(base, layer["specimen_tint"]):
+                                value = base
                         seen.setdefault(key, {}).setdefault(value.lower(), set()).add(fig["name"])
     issues = []
     for (sid, condition, *_, field), values in seen.items():

@@ -223,7 +223,7 @@ def test_scans_keep_sparse_physical_points(tmp_path, rule, n):
     ir = figure.compile_plot(build(crossing(tmp_path, rule, 3, n=n)))
     view = ir["views"][0]
     selected = marker_occurrence(ir, view, footprint=lambda m: 3.8 * 25.4 / 144)
-    for layer, shape in zip(view["layers"], ["circle", "square", "diamond"], strict=True):
+    for layer, shape in zip(view["layers"], ["circle", "square", "triangle"], strict=True):
         line, point = layer["marks"]
         style = point["style"]
         assert style["marker_density"] == "physical"
@@ -472,3 +472,89 @@ def test_published_curves_keep_each_vertex_and_outline(tmp_path, rule):
         ]
         assert len(strokes) == (len(glyphs) + 1 if glyphs else 0)  # includes legend markers
         assert all(d["rect"].width + d["width"] == pytest.approx(3.8, abs=0.02) for d in strokes)
+
+
+def test_archived_and_new_shape_sequences():
+    from sciplot_core.rendering_contract.palettes import bind_palette, for_new_panel
+
+    archived = dict(
+        contract_binding(),
+        content_hash="2362d1d74fbb5991b0295d4130c08ea2b56fc8e159fd84dd25482c68ed3a52e9",
+    )
+    assert contract_value("marker.sequence", archived) == [
+        "circle",
+        "square",
+        "diamond",
+        "triangle",
+    ]
+    for contract in [
+        for_new_panel(archived),
+        bind_palette(archived, "refined_bright_8"),
+        contract_binding(),
+    ]:
+        sequence = contract_value("marker.sequence", contract)
+        assert sequence[:6] == [
+            "circle",
+            "square",
+            "triangle",
+            "diamond",
+            "triangledown",
+            "hexagon",
+        ]
+        assert sequence[-2:] == ["cross", "plus"]
+
+
+def test_sample_order_and_aliases_are_advisory(tmp_path):
+    op(tmp_path, "init")
+    p = tmp_path / "prepared"
+    figures = [
+        curves(p, name, ids)
+        for name, ids in (
+            ("First", ["Control", "B", "C"]),
+            ("Reverse", ["B", "Control"]),
+            ("Subset", ["Control", "B"]),
+            ("Batches", ["37E0", "55E0", "e0", "E0"]),
+            ("Trials", ["Resin", "Resin7", "V-PA", "vpa"]),
+            ("Origins", ["rPA"]),
+        )
+    ]
+    result = op(tmp_path, "preflight", kind="create", figures=figures)
+    assert result["status"] == "ready"
+    [order] = warnings(result, "cross_panel_sample_order_drift")
+    assert order["panels"] == ["First", "Reverse"]
+    assert [set(w["sample_ids"]) for w in warnings(result, "suspected_sample_alias_split")] == [
+        {"37E0", "55E0", "e0", "E0"},
+        {"Resin", "Resin7"},
+        {"V-PA", "vpa", "rPA"},
+    ]
+
+
+def test_specimens_follow_their_material_without_enrolling_stages(tmp_path):
+    op(tmp_path, "init")
+    p = tmp_path / "prepared"
+    series = curves(p, "Traces", ["Resin", "Resin", "Other"])
+    for item, number in zip(series["series"], ("#11", "#2", "#3"), strict=True):
+        item.update(specimen_id=number, label=item["sample_id"] + " " + number)
+    (p / "stages.csv").write_text("Stage,Time (s)\nFilling,12\nPacking,8\nSeparation,5\n")
+    stage = dict(
+        name="Stages",
+        source="prepared/stages.csv",
+        x=0,
+        y=1,
+        rule_id="categorical",
+        marks="bar",
+        x_label="Stage",
+    )
+    result = make(tmp_path, series, stage, curves(p, "Single", ["Resin"]))
+    doc = accept(tmp_path, result)
+    profiles = doc["paper"]["samples"]
+    assert set(profiles) == {"Resin", "Other"}
+    assert not warnings(result, "cross_panel_sample_color_drift")
+    first, second, _ = figure.compile_plot(doc["figures"][0])["views"][0]["layers"]
+    assert (
+        first["marks"][0]["style"]["line_color"]
+        != second["marks"][0]["style"]["line_color"]
+        == profiles["Resin"]["color"].lower()
+    )
+    [layer] = figure.compile_plot(doc["figures"][1])["views"][0]["layers"]
+    assert layer["marks"][0]["style"]["border_color"] == "#526f85"
