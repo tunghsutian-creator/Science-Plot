@@ -506,8 +506,13 @@ def drawing_plan(ir: dict[str, Any]) -> list[dict[str, Any]]:
             elif unified(ir.get("rendering_contract")):
                 # Put observations above the opaque box without changing the legend key.
                 marks = sorted(marks, key=lambda m: m["type"] != "point")
-            for mark in marks:
-                graph_nodes.extend(mark_nodes(ir, view, layer, mark))
+            if layer.get("box_point_layout") and unified(ir.get("rendering_contract")):
+                # Reverse native order: box fill, specimens, then all five sealed strokes.
+                box_nodes = [node for mark in marks for node in mark_nodes(ir, view, layer, mark)]
+                graph_nodes.extend(sorted(box_nodes, key=lambda node: node["type"] != "line"))
+            else:
+                for mark in marks:
+                    graph_nodes.extend(mark_nodes(ir, view, layer, mark))
         if {
             "coordinate",
             "decorations",

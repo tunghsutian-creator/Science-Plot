@@ -414,6 +414,30 @@ def text_settings(text: str, style: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _median_color(ir, view, layer, mark):
+    """Separate a median from touching quartile strokes without changing the scale."""
+    from sciplot_core.plot_layout.decorations import PT_MM
+
+    style = mark["style"]
+    color = style["line_color"]
+    if not (
+        layer.get("box_point_layout")
+        and unified(ir.get("rendering_contract"))
+        and color == style["border_color"]
+        and "line_color" not in mark.get("color_overrides", {})
+        and any(m["type"] == "point" for m in layer["marks"])
+    ):
+        return color
+    sy = next(s for s in ir["scales"] if s["id"] == layer["y_scale"])
+    height = next(p["plot_mm"][3] for p in ir["layout"]["panels"] if p["view_id"] == view["id"])
+    box = mark["summary"]
+    median = fraction(box["median"], sy)
+    gap = min(abs(fraction(box[q], sy) - median) for q in ("q1", "q3")) * height
+    if gap <= (style["border_width_pt"] + style["line_width_pt"]) * PT_MM / 2 + 0.1:
+        return render_value("foreground.color", ir["rendering_contract"])
+    return color
+
+
 def mark_nodes(
     ir: dict[str, Any], view: dict[str, Any], layer: dict[str, Any], mark: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -543,6 +567,7 @@ def mark_nodes(
                 **geometry,
             }
             if index == 3:  # median, after the two stems
+                settings["Line/color"] = _median_color(ir, view, layer, mark)
                 settings["Line/width"] = number_unit(
                     render_value("box.median_width_pt", ir.get("rendering_contract")), "pt"
                 )

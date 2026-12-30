@@ -62,6 +62,56 @@ def diameter_mm(style):
     )
 
 
+def fit_boxes(layer, dataset, frame, scales):
+    """Reserve two side lanes on the resolved view, never in the bound table."""
+    from collections import Counter
+    from sciplot_core.plot_grammar.mark_geometry import fraction
+
+    point = next((m for m in layer["marks"] if m["type"] == "point"), None)
+    if not point:
+        return
+    boxes = [m for m in layer["marks"] if m["type"] == "boxplot"]
+    sx, sy = (scales[layer[k + "_scale"]] for k in "xy")
+    diameter = diameter_mm(point["style"])
+    if "point_dodge" not in layer:
+        counts = Counter(dataset["columns"][layer["mappings"]["x"]]["values"])
+        # Even a small group can hide a flat box on a shared response axis.
+        if not any(
+            counts[box["position"]] >= 4
+            and abs(fraction(box["summary"]["q3"], sy) - fraction(box["summary"]["q1"], sy))
+            * frame[3]
+            <= 2 * diameter
+            for box in boxes
+        ):
+            return
+        layer["point_dodge"] = "beeswarm"
+    unit = frame[2] / (sx["domain"][1] - sx["domain"][0])
+    slot = layer.get("slot_width", 0.92)
+    for box in boxes:
+        stroke = box["style"]["border_width_pt"] * PT_MM
+        available = slot - (2 * diameter + stroke + 0.2) / unit
+        box["width_data"] = min(box["width_data"], max(slot / 4, available))
+
+
+def _side_offsets(heights, diameter, start, limit):
+    """Alternate neighbours by height, packing outwards without reordering rows."""
+    order = sorted(range(len(heights)), key=heights.__getitem__)
+    result = [0.0] * len(order)
+    start = min(start, limit)
+    for parity, sign in enumerate((-1, 1)):
+        rows = order[parity::2]
+        width = limit - start
+        positions = offsets([heights[i] for i in rows], diameter, width, right=True)
+        if len(rows) > 2 and max(positions) >= width > 0:
+            # Once the band fills, compressing a height-ordered queue draws a false slope.
+            # Interleave nearby observations with a deterministic low-discrepancy sequence.
+            step = (sqrt(5) - 1) / 2
+            positions = [width * ((i * step) % 1) for i in range(len(rows))]
+        for i, delta in zip(rows, positions, strict=True):
+            result[i] = sign * (start + delta)
+    return result
+
+
 def project(ir, layer, data):
     """Move only the category channel. Never write projection coordinates to a dataset."""
     from sciplot_core.plot_grammar.mark_geometry import fraction
@@ -80,12 +130,22 @@ def project(ir, layer, data):
     right = layer["point_dodge"] == "beeswarm_right"
     start = layer.get("swarm_start", 0.0)
     limit = max(0.0, slot * (0.5 * layer.get("slot_width", 0.92) - start) - diameter / 2)
+    boxes = {}
+    if layer.get("box_point_layout") == "auto":
+        for mark in layer["marks"]:
+            if mark["type"] == "boxplot":
+                center = mark["position"] + mark.get("category_offset", 0)
+                border = mark["style"]["border_width_pt"] * PT_MM
+                boxes[center] = (mark["width_data"] * slot + border + diameter) / 2 + 0.1
     groups = defaultdict(list)
     for i, x in enumerate(data[key]):
         groups[x].append(i)
     signed_height = h if sy["direction"] == "ascending" else -h
     for x, indices in groups.items():
         heights = [signed_height * fraction(data[other][i], sy) for i in indices]
-        moves = offsets(heights, diameter, limit, right=right)
+        if x in boxes:
+            moves = _side_offsets(heights, diameter, boxes[x], limit)
+        else:
+            moves = offsets(heights, diameter, limit, right=right)
         for i, delta in zip(indices, moves, strict=True):
             data[key][i] = x + sign * (start + delta / slot)

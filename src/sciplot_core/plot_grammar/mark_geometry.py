@@ -183,7 +183,7 @@ def data_coordinates(
 def coordinates(ir: dict[str, Any], layer: dict[str, Any]) -> dict[str, list[Any]]:
     data = data_coordinates(ir["datasets"], layer)
     if "point_dodge" in layer:
-        if layer["point_dodge"] != "none":
+        if layer["point_dodge"] != "none" and any(m["type"] == "point" for m in layer["marks"]):
             from sciplot_core.plot_layout.beeswarm import project
 
             project(ir, layer, data)

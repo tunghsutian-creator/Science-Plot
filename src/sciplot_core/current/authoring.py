@@ -61,15 +61,18 @@ def display(name, axes, series, options):
 
 def box_points(layer, datasets, contract):
     """Freeze the dense distribution layout on new views, preserving explicit placement."""
-    if "point_dodge" in layer or not any(m["type"] == "boxplot" for m in layer["marks"]):
+    if "swarm_start" in layer or not any(m["type"] == "boxplot" for m in layer["marks"]):
         return
     point = next((m for m in layer["marks"] if m["type"] == "point"), None)
     if point is None or not unified(contract):
         return
-    # A single 38.5 mm column fits about 45 specimen diameters. Count per
-    # category, never across adjacent boxes or unrelated measurements.
+    # Old v5 layers without this policy retain their original geometry and paint order.
+    layer.setdefault("box_point_layout", "explicit" if "point_dodge" in layer else "auto")
+    if layer["box_point_layout"] == "explicit":
+        return
+    # Count per category. Physical crowding is evaluated in the final frame.
     columns = datasets[layer["dataset_id"]]["columns"]
     counts = Counter(columns[layer["mappings"]["x"]]["values"])
-    if max(counts.values(), default=0) > 45:
+    if max(counts.values(), default=0) > 30:
         layer["point_dodge"] = "beeswarm"
         point["style"]["marker_opacity"] = contract_value("specimen.opacity", contract)

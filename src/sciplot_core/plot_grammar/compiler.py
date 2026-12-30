@@ -496,7 +496,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
     return layout_input, panel_margins, side_key, frame, scalar_grids
 
 
-def _limit_mark_widths(views, layout, scales, frame, resolver):
+def _limit_mark_widths(views, layout, scales, frame, resolver, datasets):
     frames = {p["view_id"]: p for p in layout["panels"]}
     for view in views:
         panel = frames[view["id"]]
@@ -561,6 +561,10 @@ def _limit_mark_widths(views, layout, scales, frame, resolver):
                             slot = layer.get("slot_width", 1)
                             cap = min(cap, max(slot / 2, slot - (2 * dot + stroke + 0.4) / unit))
                     mark["width_data"] = min(mark["width_data"], cap)
+            if layer.get("box_point_layout") == "auto" and unified(resolver.binding):
+                from sciplot_core.plot_layout.beeswarm import fit_boxes
+
+                fit_boxes(layer, datasets[layer["dataset_id"]], panel["plot_mm"], scales)
 
 
 def _strip_layout_anchors(views, guides):
@@ -761,7 +765,7 @@ def _project_layout(spec, datasets):
             axis_flow(axis, scale, resolver, explicit_labels=True)
     if side_key:
         layout["figure_guide_bounds_mm"] = side_key
-    _limit_mark_widths(views, layout, scales, frame, resolver)
+    _limit_mark_widths(views, layout, scales, frame, resolver, datasets)
     return (
         resolver,
         scales,

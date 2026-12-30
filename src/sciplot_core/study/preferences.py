@@ -345,6 +345,7 @@ def style(view, fig, key, value):
         return True
     changed = False
     if key == "projection.points":
+        from sciplot_core.current.authoring import box_points
         from sciplot_core.rendering_contract.projection import specimen_style
 
         for layer in layers:
@@ -365,6 +366,7 @@ def style(view, fig, key, value):
                     layer["marks"].append(
                         dict(id=f"{layer['id']}:point:{len(boxes)}", type="point", style=ink)
                     )
+                    box_points(layer, fig["datasets"], binding)
                 elif not value:
                     layer["marks"] = [m for m in layer["marks"] if m["type"] != "point"]
             layer["visible"] = bool(value or boxes)
