@@ -4,7 +4,7 @@ from collections import defaultdict
 from itertools import combinations
 from math import log10
 
-from sciplot_core.current.series import clipping_notices
+from sciplot_core.current.series import bar_notices
 from sciplot_core.current.scale_groups import groups as scale_groups
 
 from sciplot_core.current.samples import identity
@@ -105,7 +105,7 @@ def _coverage(fig, view, scale, domain):
 
 def _axis_notices(doc, figures):
     for fig in figures.values():
-        yield from clipping_notices(fig)
+        yield from bar_notices(fig)
     if not doc.get("paper", {}).get("scale_groups"):
         return
     for family, name, _, members, _ in scale_groups(doc):

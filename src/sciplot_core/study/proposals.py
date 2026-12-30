@@ -1098,15 +1098,16 @@ def record_panel(
     proof=None,
 ):
     from . import consistency
+    from sciplot_core.current.series import BAR_NOTICE_CODES
 
     name = f["name"]
     before, after = f"before/{slug}.png", f"after/{slug}.png"
     pdf, image, receipt = output
-    # A reused preview may have been compared with a different set of peers.
+    # Reused previews may have had other peers or a different panel name.
     soft = [
         w
         for w in receipt.get("soft_warnings", [])
-        if w["code"] not in {consistency.DRIFT, consistency.SCALE}
+        if w["code"] not in {consistency.DRIFT, consistency.SCALE, *BAR_NOTICE_CODES}
     ]
     if soft or name in comparisons or "soft_warnings" in receipt:
         receipt = dict(receipt, soft_warnings=soft + comparisons.get(name, []))

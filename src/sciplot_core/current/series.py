@@ -50,6 +50,21 @@ def style_parts(link, color, contract):
     return color
 
 
+def _statistics(fig, source):
+    yield from source.get("statistics", {}).values()
+    if sid := source.get("statistic_id"):
+        yield fig["statistics"][sid]
+    if "mean_evidence" in source:
+        yield source["mean_evidence"]
+
+
+def _has_negative(ys, records):
+    # Error endpoints are derived intervals, never measured observations.
+    return any(y is not None and y < 0 for y in ys) or any(
+        y < 0 for record in records for y in record.get("values", [])
+    )
+
+
 def resolve_error_floors(fig):
     """Persist a display policy at fit time. Old saved figures replay unchanged."""
     from math import isclose
@@ -77,15 +92,8 @@ def resolve_error_floors(fig):
                 key = layer["dataset_id"]
                 source = sources[key]
                 cols = fig["datasets"][key]["columns"]
-                records = list(source.get("statistics", {}).values())
-                if sid := source.get("statistic_id"):
-                    records.append(fig["statistics"][sid])
-                if "mean_evidence" in source:
-                    records.append(source["mean_evidence"])
                 ys = cols.get("y", {}).get("values", [])
-                if any(y is not None and y < 0 for y in ys) or any(
-                    y < 0 for record in records for y in record.get("values", [])
-                ):
+                if _has_negative(ys, _statistics(fig, source)):
                     eligible = False
                     continue
                 if (
@@ -120,6 +128,14 @@ def clipped_errors(spec):
     }
 
 
+# Reissue these scale-dependent notices when an accepted panel is renamed.
+BAR_NOTICE_CODES = {
+    "nonnegative_error_clipped",
+    "skewed_nonnegative_dispersion",
+    "nonnegative_bar_negative_axis",
+}
+
+
 def clipping_notices(fig):
     by_unit = {}
     for key in sorted(clipped_errors(fig["spec"])):
@@ -133,8 +149,122 @@ def clipping_notices(fig):
             panels=[fig["name"]],
             minimum=minimum,
             unit=unit,
-            message=f"All observations are nonnegative. Lower error bars extend to {minimum:g} {unit} and are clipped at zero for display. Source bounds are unchanged.",
+            message=(
+                f"Lower error bars reach {minimum:g} {unit} and are clipped at zero for display. "
+                "Source bounds are unchanged. A negative bound does not imply a negative "
+                "observation. With replicates, consider box + points to show the distribution."
+            ),
         )
+
+
+def _dispersion(record):
+    # Only a verified sample SD supports this comparison. Do not guess from
+    # symmetric endpoints, SEM, or a single table without the replicate binding.
+    if "sd" not in record or not record.get("values"):
+        return None
+    n = len(record["values"])
+    mean, sd = record["mean"], record["sd"]
+    if sd > mean or (n >= 3 and mean > 0 and sd > 0.5 * mean):
+        return dict(
+            **{k: record[k] for k in ("sample_id", "condition", "component") if k in record},
+            n=n,
+            mean=mean,
+            sd=sd,
+            mean_minus_sd=mean - sd,
+            cv=sd / mean if mean else None,
+        )
+    return None
+
+
+def _zero_based_quantity(scale):
+    from sciplot_core.rendering_contract.quantities import catalog, header
+    from .contracts import quantity
+
+    # Resolve the quantity, never classify by unit alone (e.g. signed changes in MPa).
+    key = quantity("categorical", header(scale["quantity"])[0], scale["unit"])
+    dimension = catalog()["definitions"].get(key, {}).get("dimension")
+    if dimension in {"mass", "area", "density", "cell_density", "stress_modulus"}:
+        return True
+    return key in {
+        "length",
+        "area",
+        "line_length",
+        "equivalent_diameter",
+        "cell_diameter",
+        "mass",
+        "density",
+        "strength",
+        "impact",
+        "impact_strength",
+        "elongation",
+        "modulus",
+        "compressive_modulus",
+        "energy",
+        "specific_energy",
+        "energy_density",
+        "toughness",
+        "tensile_toughness",
+        "specific_tensile_toughness",
+    }
+
+
+def bar_notices(fig):
+    """Review a visible bar's response scale, including its hidden replicates."""
+    yield from clipping_notices(fig)
+    spec = fig["spec"]
+    if not unified(spec.get("rendering_contract")):
+        return
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    by_scale = {}
+    for view in spec["views"]:
+        if "stack_bars" in view or view.get("zoom_of"):
+            continue
+        dim = "x" if view.get("orientation") == "horizontal_bars" else "y"
+        for layer in view["layers"]:
+            if layer.get("visible", True) and layer["role"] == "measurement":
+                by_scale.setdefault(layer[dim + "_scale"], []).append(layer)
+    for scale in spec["scales"]:
+        layers = by_scale.get(scale["id"], [])
+        bars = {layer["id"] for layer in layers if any(m["type"] == "bar" for m in layer["marks"])}
+        if not bars:
+            continue
+        groups = []
+        for layer in layers:
+            key = layer["dataset_id"]
+            records = list(_statistics(fig, sources[key]))
+            ys = fig["datasets"][key]["columns"].get("y", {}).get("values", [])
+            if _has_negative(ys, records):
+                break
+            if layer["id"] in bars:
+                groups.extend(info for r in records if (info := _dispersion(r)))
+        else:
+            context = dict(panels=[fig["name"]], scale_id=scale["id"], unit=scale["unit"])
+            if groups:
+                yield dict(
+                    code="skewed_nonnegative_dispersion",
+                    **context,
+                    groups=groups,
+                    message=(
+                        "All bound observations are nonnegative. Mean − SD falls below zero "
+                        "or SD/mean exceeds 0.5 with n ≥ 3. This flags dispersion alone. "
+                        "Consider box + points with externally supplied "
+                        "quartiles and whiskers from the same replicates."
+                    ),
+                )
+            floor = scale["domain_rule"]["minimum"]
+            if floor["mode"] == "fixed" and floor["value"] < 0 and _zero_based_quantity(scale):
+                yield dict(
+                    code="nonnegative_bar_negative_axis",
+                    **context,
+                    minimum=floor["value"],
+                    quantity=scale["quantity"],
+                    message=(
+                        "The selected axis extends below zero while the observations are "
+                        "nonnegative. For a zero-bounded quantity, consider a zero baseline "
+                        "if the extension serves only to show an error bar. Keep the chosen "
+                        "range when signed values or comparisons warrant it."
+                    ),
+                )
 
 
 def drawing(fig, *, fitting=False):
