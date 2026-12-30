@@ -335,10 +335,14 @@ def categorical_spec(options, contract, layers, data, categories, y, *, bars):
     from .figure import axis_pair
 
     coords = dict(x=category_axis(options), y=dict(y, **axis_settings(options, "y", y["quantity"])))
-    pairs = [
-        axis_pair(d, c, [ds["columns"] for ds in data.values()], dict(zero_y=bars), categories, {})
-        for d, c in coords.items()
+    # Hidden summaries stay in Source Data. Their unused mean ± SD must not
+    # constrain the range of a box or a scatter plot of positive observations.
+    columns = [
+        data[layer["dataset_id"]]["columns"]
+        for layer in layers
+        if layer.get("visible", True) or not unified(contract)
     ]
+    pairs = [axis_pair(d, c, columns, dict(zero_y=bars), categories, {}) for d, c in coords.items()]
     spec = single_view_figure(
         scales=[s for s, _ in pairs],
         axes=[a for _, a in pairs],

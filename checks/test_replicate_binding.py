@@ -209,3 +209,21 @@ def test_derivation_can_declare_a_missing_unit_once(tmp_path):
     manifest.write_text(json.dumps(dict(data, unit="MPa")))
     with pytest.raises(ValueError, match="unit_unreported"):
         handle(tmp_path, dict(op="register", **reg))
+
+
+def test_log_box_uses_observations_instead_of_hidden_sd_bounds(tmp_path):
+    path = tmp_path / "positive.csv"
+    path.write_text("Sample,Value (MPa)\nA,1\nA,2\nA,3\nA,4\nA,100\n")
+    req = dict(
+        name="Strength", y_scale="log", quantity="Strength", replicates=dict(source=str(path))
+    )
+    [panel], _, _ = service.assemble(project.new(), {}, [dict(req, marks="box")])
+    [record] = panel["statistics"].values()
+    assert record["low"] < 0
+    lo, hi = figure.compile_plot(panel)["scales"][1]["domain"]
+    assert 0 < lo <= 1 < 100 <= hi
+    with pytest.raises(ValueError, match="strictly positive"):
+        service.assemble(project.new(), {}, [dict(req, marks="bar")])
+    path.write_text(path.read_text().replace("A,1\n", "A,0\n"))
+    with pytest.raises(ValueError, match="strictly positive"):
+        service.assemble(project.new(), {}, [dict(req, marks="box")])
