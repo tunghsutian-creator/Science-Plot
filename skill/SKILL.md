@@ -3,8 +3,8 @@ name: sciplot-materials-analysis
 description: Prepare, revise and deliver scientific figures from local measurements with SciPlot Study.
 ---
 
-# SciPlot 14.1.1
-先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 14.1.1 ready。全程用 Study。优先 MCP 的 sciplot_*，缺失时用 `sciplot study <目录> --request '<JSON>' --json`。
+# SciPlot 14.1.2
+先读课题 AGENTS.md，用 `sciplot doctor --json` 确认 14.1.2 ready。全程用 Study。优先 MCP 的 sciplot_*，缺失时用 `sciplot study <目录> --request '<JSON>' --json`。
 1. 已有课题先查 sciplot_study_brief 的批注、锁、漂移和候选。跨图用 scope="revision_queue"，待审图按 proposal_id 分组，查图、预检、提交均带同一顶层 ID。微调用 adjust，换图种或量名用 replace，同口径换表用 revise，删图用 remove，改名用 rename。混合返修用 batch。resolve_pins 只列已处理的 ID。新目录先 sciplot_study_init，合拢前 sciplot_study_discover。
 2. sciplot_raw_inspect 扫原件，统一 paper.samples 身份、顺序和色形。保留原件，外部脚本产出 prepared/ 及同名 .derivation.json。核对韧性、孔径与密度、DSC 窗口和放热方向。松弛可先画原图。询问是否归一化、平滑或选点、是否在首个有效非正读数处截止，确认应力或模量通道、参考规则和 Δt 原点后另制表。紧区间 mean ± SD 默认柱＋误差棒，明确要求才在柱上叠点。非负复本 mean − SD < 0 或 n ≥ 3 且 SD/mean > 0.5、已知双峰或长尾，优先建议箱线＋实测点，外部算五数，尊重指定图种与轴域。编号散点按已有文本标签分系列并保留图例，未标单列。每组一条编号实测代表曲线同轴对比。连续轨迹用纯线，流变与 DMA 频扫、温扫用稀疏点线。优先内置色板，色觉与灰度提示仅供参考。制表保留逐行状态码供自动分段。已有表按要求保留全部观测，提案注明缺失元数据。禁止猜值、补点或改标签换算。
 3. sciplot_table_inspect 查列、单位与折返。遇近零长尾或边界跳零，核对 suggested_x_limits，按需登记窗口表并披露范围，保留全程。按需查 sciplot_rules_catalog。默认单图 60 × 55 mm，多簇或全景确需才拓宽。双排可用 120 × 112.5 mm。用 sciplot_study_preflight 核对完整提案请求，预检去掉 return_preview。新图或布局有变动时设 measure=true，先修正单位、净距与碰撞，再用同一请求去掉 measure 交 sciplot_study_propose。查 layout_issues 和 soft_warnings，按需看局部校样，不逐图往聊天发高清 PNG。

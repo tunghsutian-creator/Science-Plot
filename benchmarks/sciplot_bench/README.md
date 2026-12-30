@@ -12,10 +12,10 @@ Each invocation starts a fresh process. Three basic tasks cover tensile mechanic
 
 On the same Apple silicon Mac, each worker count had one warm-up pair and twelve measured pairs. Each pair alternated the starting version. The table shows medians in seconds. Total time includes proposal creation, review, verification, exports and shutdown. Cold creation covers the two create proposals for eight panels, including worker startup. These small differences do not establish a speedup or slowdown.
 
-| Workers | 14.0.0 total | 14.1.1 total | Change | 14.1.1 cold creation | First pass | Layered SVG |
+| Workers | 14.0.0 total | 14.1.2 total | Change | 14.1.2 cold creation | First pass | Layered SVG |
 |---|---:|---:|---:|---:|---:|---:|
-| 1 | 2.4845 | 2.4805 | -0.16% | 1.6605 | 12/12 | 9/9 |
-| 4 | 2.9630 | 2.9615 | -0.05% | 1.7080 | 12/12 | 9/9 |
+| 1 | 2.5765 | 2.5885 | +0.47% | 1.7300 | 12/12 | 9/9 |
+| 4 | 2.9805 | 2.9865 | +0.20% | 1.7115 | 12/12 | 9/9 |
 
 ## Agent-Bench
 
@@ -90,6 +90,12 @@ PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --m
 ```
 
 The default is reference. The run must complete all 50 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20, 65,000 for the first 25, 70,000 for the first 30 and 86,000 for both the original 42 and the first 43, including the encoded preview. Only o200k_base counts enforce these limits.
+
+### SciPlot 14.1.2 offline results
+
+The 14.1.2 Mac build completed all 50 reference tasks on the first pass in each of three runs. The reviewer found no unexpected changes. Both raw studies stayed pending. All payload budgets passed.
+
+We alternated the order of the 14.0.0 and 14.1.2 clients on the same Mac. The median payload went from 89,109 to 90,664 tokens for the first 48 requests and from 98,650 to 100,656 for all 50. The [reference report](agent_bench_report.json) contains the third complete run, which had the median 50-task payload. The [live Codex report](live_codex_report.json) covers the previous 14.1.1 release.
 
 ### Live Codex run
 

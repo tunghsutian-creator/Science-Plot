@@ -1,6 +1,6 @@
 # Mac 构建与日用验收
 
-在唯一开发仓库根目录中运行。14.1.1 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
+在唯一开发仓库根目录中运行。14.1.2 全量验收应使用同一个候选包，失败、报错、跳过或警告均需处理后重验。当前发行基线为 Apple Silicon、Apple Clang、Python 3.14、SIP 6 和 Qt 6.11.2。开发入口由本仓库 .venv 提供。development/requirements-mac.txt 固定实测的构建、运行和测试依赖，可在新虚拟环境中用 pip install -r development/requirements-mac.txt 安装。Qt 开发头文件默认位于 .local/runtime/qt/lib，也可用 SCIPLOT_QT_HEADERS 指定。系统命令使用独立安装。
 
 构建前核对 git status。准备隔离 HOME、可用的 Playwright 与本地隐私策略 .tmp_verify/policy.json。先将属于发行物的新源码和技能文件纳入 Git 索引。打包器从索引核对成员，从工作树读取字节，缺失文件、额外文件和链接均会拒绝。用独立解释器编译标准库和依赖，避免本机缓存改变包内容。
 
@@ -34,7 +34,7 @@ mkdir -p "$TMPDIR/bench1" "$TMPDIR/bench4" "$TMPDIR/agent_bench"
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench1" 1
 .venv/bin/python -B -m benchmarks.sciplot_bench.run "$TMPDIR/bench4" 4
 .venv/bin/python -B -m benchmarks.sciplot_bench.agent_bench "$TMPDIR/agent_bench"
-.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-14.1.1-macos-arm64.zip
+.venv/bin/python -B scripts/public_release.py --policy "$TMPDIR/policy.json" --package dist/SciPlot-14.1.2-macos-arm64.zip
 ```
 
 - 浏览器回归使用已有的 Playwright 与 Chromium。需让 Node 能找到 Playwright。覆盖 1280 与 420 px、中英文、明暗主题、宿主模拟、400% PDF 视口、拼版和分图审定。进程测试在新解释器内分别验证服务和 MCP 处理并发请求后没有载入 PyQt6。基准每次应有 12 项任务和 9 份无位图的分层 SVG。
@@ -133,3 +133,5 @@ v8.0.0 的 SVG 写入器为格式 2。v4 工程未保存写入器版本，原版
 第 49、50 题用本机沙箱执行被测模型自行编写的外部脚本，只提供合成 CSV、正式手册和工具接口。独立评分器复算派生量、核对原始记录、候选 PDF/SVG 和源数据工作簿。两题都在独立 HOME 自动启动工作台，浏览器回调指向无头 Chromium，确认 URL 指向对应提案和分图，点击候选加载分层 SVG，核对提案仍待审且没有拼版。用 test_raw_bench.py 核对题序摘要、提示边界、脚本权限、变换后的线宽和失败判据。`test_general_quantities.py` 逐项核对本体、通用量名和单位组合，以及缺单位提示、统计绑定、工作簿和专用轴。评分器按原始数值识别附加统计图，逐张比对两轴、单位与 PDF/SVG 文本。原始轨迹、候选图件和提示只留在本机。
 
 `test_measured_strokes.py` 逐套色板核对实测拉伸、DSC、松弛线型与换色，按色值读 SVG 的虚线属性和连续 PDF 笔画的实际分段。保留显式虚线反例和拟合、基线、状态标记例外。
+
+`test_layout_and_binding.py` 用四条合成折线检查图例换列、尺寸、净距与自动刻度的一致性，覆盖真实量名缺单位、双轴统计和 MPO 主帧。工作台无头 Chromium 另验默认图组自然顺序、待审搜索、键盘与点击跳转、关闭后焦点、自定义图组和提案原字节。
