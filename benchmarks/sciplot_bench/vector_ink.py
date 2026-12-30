@@ -25,12 +25,14 @@ def outer(path):
     return max(r.width, r.height) + (path["width"] or 0)
 
 
-def geometry(page):
+def geometry(page, *, specimen_pen=0.5):
     # MuPDF emits page-space paths and pen widths for both SVG (including
     # nested transforms and viewBox) and PDF (including graphics-state cm).
     paths = page.get_drawings()
     pens = [p["width"] for p in paths if p["color"] is not None]
-    assert pens and all(any(close(w, v) for v in (0.5, 0.75, 1)) for w in pens), set(pens)
+    assert pens and all(any(close(w, v) for v in (specimen_pen, 0.5, 0.75, 1)) for w in pens), set(
+        pens
+    )
     return paths
 
 

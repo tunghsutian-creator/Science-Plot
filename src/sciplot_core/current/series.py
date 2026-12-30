@@ -164,7 +164,7 @@ def _dispersion(record):
         return None
     n = len(record["values"])
     mean, sd = record["mean"], record["sd"]
-    if sd > mean or (n >= 3 and mean > 0 and sd > 0.5 * mean):
+    if sd > mean or (n >= 3 and mean > 0 and sd > 0.40 * mean):
         return dict(
             **{k: record[k] for k in ("sample_id", "condition", "component") if k in record},
             n=n,
@@ -194,6 +194,8 @@ def _zero_based_quantity(scale):
         "mass",
         "density",
         "strength",
+        "stress_at_break",
+        "tensile_stress_at_break",
         "impact",
         "impact_strength",
         "elongation",
@@ -229,12 +231,21 @@ def bar_notices(fig):
         if not bars:
             continue
         groups = []
+        negative = False
+        bounded = _zero_based_quantity(scale)
         for layer in layers:
             key = layer["dataset_id"]
             records = list(_statistics(fig, sources[key]))
             ys = fig["datasets"][key]["columns"].get("y", {}).get("values", [])
             if _has_negative(ys, records):
-                break
+                # A small zero offset affects only the advisory. The domain and
+                # uncertainty caps always retain genuine negative readings.
+                negative = True
+                samples = [r["values"] for r in records if r.get("values")] or [
+                    [v for v in ys if v is not None]
+                ]
+                if not bounded or any(min(v) < -0.05 * max(v) for v in samples):
+                    break
             if layer["id"] in bars:
                 groups.extend(info for r in records if (info := _dispersion(r)))
         else:
@@ -245,14 +256,17 @@ def bar_notices(fig):
                     **context,
                     groups=groups,
                     message=(
-                        "All bound observations are nonnegative. Mean − SD falls below zero "
-                        "or SD/mean exceeds 0.5 with n ≥ 3. This flags dispersion alone. "
-                        "Consider box + points with externally supplied "
-                        "quartiles and whiskers from the same replicates."
+                        "Mean − SD falls below zero or SD/mean exceeds 0.40 with n ≥ 3. "
+                        "Consider box + points from the same replicates to show the distribution."
+                        + (
+                            " Small negative readings are retained. Check the instrument zero."
+                            if negative
+                            else ""
+                        )
                     ),
                 )
             floor = scale["domain_rule"]["minimum"]
-            if floor["mode"] == "fixed" and floor["value"] < 0 and _zero_based_quantity(scale):
+            if not negative and bounded and floor["mode"] == "fixed" and floor["value"] < 0:
                 yield dict(
                     code="nonnegative_bar_negative_axis",
                     **context,

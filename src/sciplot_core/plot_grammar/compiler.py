@@ -390,7 +390,7 @@ def _project_views(spec, scales, scopes, resolver):
                     scales[axis["scale_id"]],
                     resolver,
                     explicit_labels="tick_labels" in axis,
-                    readable_log=view.get("curve_policy") == "v2",
+                    readable_log="curve_policy" in view,
                 )
             result["axes"].append(resolved)
             flat_axes.append(resolved)
@@ -562,10 +562,12 @@ def _limit_mark_widths(views, layout, scales, frame, resolver, datasets):
                             slot = layer.get("slot_width", 1)
                             cap = min(cap, max(slot / 2, slot - (2 * dot + stroke + 0.4) / unit))
                     mark["width_data"] = min(mark["width_data"], cap)
-            if layer.get("box_point_layout") == "auto" and unified(resolver.binding):
+            if layer.get("box_point_layout") in {"auto", "adaptive"} and unified(resolver.binding):
                 from sciplot_core.plot_layout.beeswarm import fit_boxes
 
-                fit_boxes(layer, datasets[layer["dataset_id"]], panel["plot_mm"], scales)
+                fit_boxes(
+                    layer, datasets[layer["dataset_id"]], panel["plot_mm"], scales, resolver.binding
+                )
 
 
 def _strip_layout_anchors(views, guides):

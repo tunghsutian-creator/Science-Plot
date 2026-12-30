@@ -110,10 +110,123 @@ def canvas(fig):
     return out
 
 
-def advice(fig):
+def _nearby(traces):
+    """Only compare centres in neighbouring two-point cells of the final panel."""
+    from math import floor, hypot
+    from sciplot_core.plot_layout.decorations import PT_MM
+
+    cells = {}
+    closest = 2.0
+    for trace in traces:
+        # Compare to prior traces only. A dense trace is never compared to itself.
+        points = {(p.x_mm / PT_MM, p.y_mm / PT_MM) for p in trace}
+        for x, y in points:
+            col, row = floor(x / 2), floor(y / 2)
+            for a in range(col - 1, col + 2):
+                for b in range(row - 1, row + 2):
+                    for u, v in cells.get((a, b), ()):
+                        closest = min(closest, hypot(x - u, y - v))
+                        if closest == 0:
+                            return 0.0
+        for x, y in points:
+            cells.setdefault((floor(x / 2), floor(y / 2)), []).append((x, y))
+    return closest if closest < 2 else None
+
+
+def _compression(fig, view, scales, frame, curves):
+    from .authoring import low_branches
+    from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
+
+    groups = {}
+    for layer in curves:
+        sy = scales[layer["y_scale"]]
+        cols = fig["datasets"][layer["dataset_id"]]["columns"]
+        data = {dim: cols[layer["mappings"][dim]]["values"] for dim in "xy"}
+        points = list(paired_marker_centers(data, scales[layer["x_scale"]], sy, frame))
+        if points:
+            ys = [data["y"][p.index] for p in points]
+            groups.setdefault(sy["id"], []).append((layer["label"], points, min(ys), max(ys)))
+    for key, series in groups.items():
+        if len(series) < 2:
+            continue
+        labels, traces, mins, peaks = zip(*series, strict=True)
+        if min(mins) <= 0:
+            continue
+        low = low_branches(peaks, scales[key]["domain"])
+        distance = _nearby(traces)
+        if len(low) < 2 and distance is None:
+            continue
+        yield dict(
+            code="multi_series_linear_compression",
+            view_id=view["id"],
+            scale_id=key,
+            low_series=[labels[i] for i in low],
+            **({"closest_pt": round(distance, 3)} if distance is not None else {}),
+            message="Several traces crowd the linear response axis. Consider a log scale or a zoom inset to separate the measurements.",
+        )
+
+
+def _physical(fig):
+    """Use the resolved plot rectangle, including inset margins and scale direction."""
+    from .figure import compile_plot
+    from sciplot_core.plot_layout.decorations import PT_MM
+    from sciplot_core.plot_grammar.mark_geometry import fraction
+
+    from .authoring import log_response
+
+    spec = fig["spec"]
+    frames = None
+    scales = {s["id"]: s for s in spec["scales"]}
+    for view in spec["views"]:
+        if view.keys() & {
+            "zoom_of",
+            "coordinate",
+            "media",
+            "waterfall",
+            "axis_break",
+            "display_stack",
+        }:
+            continue
+        boxes, curves = [], []
+        rule = view.get("rule_id", fig.get("rule_id", ""))
+        for layer in view["layers"]:
+            if not layer.get("visible", True):
+                continue
+            boxes.extend((layer, m) for m in layer["marks"] if m["type"] == "boxplot")
+            if layer["role"] == "measurement" and any(m["type"] == "line" for m in layer["marks"]):
+                sy = scales[layer["y_scale"]]
+                if sy["transform"] == "linear" and log_response(rule, sy):
+                    curves.append(layer)
+        if not boxes and len(curves) < 2:
+            continue
+        if frames is None:
+            frames = {p["view_id"]: p["plot_mm"] for p in compile_plot(fig)["layout"]["panels"]}
+        frame = frames[view["id"]]
+        if len(curves) >= 2:
+            yield from _compression(fig, view, scales, frame, curves)
+        for layer, box in boxes:
+            sy = scales[layer["y_scale"]]
+            q = box["summary"]
+            height = abs(fraction(q["q3"], sy) - fraction(q["q1"], sy)) * frame[3] / PT_MM
+            if height < 1.5:
+                yield dict(
+                    code="collapsed_boxplot_iqr",
+                    view_id=view["id"],
+                    layer_id=layer["id"],
+                    mark_id=box["id"],
+                    sample_id=layer.get("sample_id"),
+                    position=box["position"],
+                    iqr_pt=round(height, 3),
+                    message=f"The interquartile range spans only {height:.2f} pt at print size. Consider a zoom inset or an axis break to show the quartiles.",
+                )
+
+
+def advice(fig, *, preflight=False):
     from . import perceptual_review
 
-    return [*canvas(fig), *perceptual_review.review(fig)]
+    if preflight:
+        return [*_physical(fig), *perceptual_review.review(fig, curve_advice_only=True)]
+    return [*canvas(fig), *_physical(fig), *perceptual_review.review(fig)]
 
 
 def dpi_warnings(media):

@@ -313,13 +313,18 @@ def project(fig, spec, data):
             )
         if not hollow:
             continue  # A continuous weak line already represents every observation.
+        automatic = (
+            view.get("curve_policy") == "v3"
+            and status.get("policy")
+            and point.get("marker_density") == "physical"
+        )
         style = dict(
             point,
             marker_line_width_pt=stroke,
             marker_size_pt=(diameter - stroke) / 2,
             marker_opacity=0.45,
             marker_fill_color="#FFFFFF",
-            marker_density="physical" if dense else "manual",
+            marker_density="physical" if dense or automatic else "manual",
             marker_thin_factor=1,
         )
         if color:

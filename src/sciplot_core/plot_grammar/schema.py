@@ -562,7 +562,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         vector_scale=POSITIVE,
         point_dodge={"enum": ["none", "beeswarm", "beeswarm_right"]},
         swarm_start=NUMBER,
-        box_point_layout={"enum": ["auto", "explicit"]},
+        box_point_layout={"enum": ["auto", "adaptive", "explicit"]},
         condition_name=TEXT,
         condition_tint={"type": "number", "minimum": 0, "maximum": 1},
         specimen_tint={"type": "number", "minimum": 0, "maximum": 1},
@@ -846,7 +846,7 @@ def primitives():
     )
     axis = {"enum": ["x", "y"]}
     return dict(
-        curve_policy={"const": "v2"},
+        curve_policy={"enum": ["v2", "v3"]},
         mirror_side={"enum": ["top", "bottom", "left", "right"]},
         facet_strip=closed(
             dict(top=TEXT, right=TEXT, style={"enum": ["minimal", "bar"]}, context_traces=BOOL),

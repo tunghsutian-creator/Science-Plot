@@ -1,6 +1,7 @@
 """New v5 curve defaults are physical, reversible and separate from instrument status."""
 
 from copy import deepcopy
+from itertools import combinations
 from math import dist
 
 import pymupdf
@@ -105,7 +106,7 @@ def test_mixed_vs_decades(tmp_path, ticks, expected):
     assert y["tick_notation"] == expected
 
 
-def select(n, changes=None, *, width=40, height=30, radius=0.65, threshold=False):
+def select(n, changes=None, *, width=40, height=30, radius=0.65, threshold=False, policy="v2"):
     y = [50.0] * n
     for i, v in (changes or {}).items():
         y[i] = v
@@ -126,7 +127,7 @@ def select(n, changes=None, *, width=40, height=30, radius=0.65, threshold=False
         x_scale="x",
         y_scale="y",
     )
-    view = dict(id="main", layers=[layer], curve_policy="v2")
+    view = dict(id="main", layers=[layer], curve_policy=policy)
     ir = dict(
         datasets=dict(d=dict(columns=dict(x=dict(values=list(range(n))), y=dict(values=y)))),
         scales=[
@@ -218,3 +219,99 @@ def test_note_follows_the_actual_weak_marks(tmp_path, codes, kind):
     message = result["quality_notes"][f["name"]]["message"].lower()
     assert codes[1].lower() in message
     assert kind in message and ("dashed" if kind == "hollow" else "hollow") not in message
+
+
+def test_broad_and_truncated_peaks_are_measured_landmarks():
+    # The local chord height is tiny, including at the maximum. The short
+    # shoulder rises less than 3% but the peak survives the entire run.
+    for peak in (53, 100):
+        values = {i: 90 - 65 * ((i - peak) / 120) ** 2 for i in range(121)}
+        selected = select(121, values, policy="v3")
+        assert peak in {g.representative.index for g in selected.glyphs if g.landmark}
+        assert peak not in {
+            g.representative.index for g in select(121, values).glyphs if g.landmark
+        }
+    plateau = select(121, {i: 62 for i in range(43, 58)}, policy="v3")
+    assert {g.representative.index for g in plateau.glyphs if g.landmark} == {0, 50, 120}
+    noisy = select(121, {19: 52.99, 63: 53, 90: None}, policy="v3")
+    assert {g.representative.index for g in noisy.glyphs if g.landmark} == {0, 63, 89, 91, 120}
+
+
+def response(path, *, floor=1, second=1.8):
+    path.write_text(
+        "Angular frequency (rad/s),tan δ (1),tan δ (1),tan δ (1)\n"
+        + "".join(
+            f"{10 ** (i / 4)},{10 - i * 0.012},{second - i * 0.02},{floor + i * 0.01}\n"
+            for i in range(12)
+        )
+    )
+    return dict(
+        name="Loss",
+        rule_id=RULE,
+        series=[
+            dict(source=str(path.resolve()), x=0, y=i, sample_id=s) for i, s in enumerate("ABC", 1)
+        ],
+    )
+
+
+def test_loss_axis_requires_positive_decade_and_two_low_traces(tmp_path):
+    for lo, branch, expected in (
+        (1, 1.8, "log"),
+        (1.01, 1.8, "linear"),
+        (1, 4, "linear"),
+        (0, 1.8, "linear"),
+    ):
+        request = response(tmp_path / "loss.csv", floor=lo, second=branch)
+        assert make(request)[1]["spec"]["scales"][1]["transform"] == expected
+    req = response(tmp_path / "loss.csv")
+    for option in (
+        dict(y_scale="linear"),
+        dict(limits={"y": [0, 12]}),
+        dict(ticks={"y": [1, 3, 5, 7, 9]}),
+    ):
+        assert make(dict(req, **option))[1]["spec"]["scales"][1]["transform"] == "linear"
+
+
+def test_compression_measured_in_study_with_author_axis(tmp_path):
+    from test_study_consistency import warnings
+    from test_scale_groups import op
+
+    op(tmp_path, "init")
+    req = response(tmp_path / "prepared/loss.csv")
+    for s in req["series"]:
+        s["source"] = "prepared/loss.csv"
+    figures = [req, dict(req, name="Linear", y_scale="linear")]
+    for operation in ("preflight", "propose"):
+        result = op(tmp_path, operation, kind="create", figures=figures)
+        [notice] = warnings(result, "multi_series_linear_compression")
+        assert notice["low_series"] == ["B", "C"]
+        assert "multi_series_linear_compression" in {
+            r["code"] for r in result["soft_warnings"]["Linear"]
+        }
+        assert "log" in notice["message"] and "inset" in notice["message"]
+
+
+def test_short_cross_series_stagger_uses_actual_observations(tmp_path):
+    from sciplot_core.current import print_review
+
+    req = response(tmp_path / "shared.csv", floor=5, second=5.14)
+    fig = make(dict(req, y_scale="linear", limits={"y": [0, 12]}))[1]
+    [notice] = [
+        n for n in print_review.advice(fig) if n["code"] == "multi_series_linear_compression"
+    ]
+    assert notice["closest_pt"] < 2 and not notice["low_series"]
+    ir = figure.compile_plot(fig)
+    view = ir["views"][0]
+    result = physical_marker_occurrence(ir, view)
+    assert result.counts["eligible"] == 36 and result.counts["painted"] < 36
+    assert not result.collisions
+    rows = [set(result.indices(layer["marks"][-1]["id"])) for layer in view["layers"]]
+    assert rows[0] == set(range(12))
+    assert min(len(r) for r in rows[1:]) >= 4 and rows[1] | rows[2] == rows[0]
+    for left, right in combinations(result.glyphs, 2):
+        assert (
+            dist((left.x_mm, left.y_mm), (right.x_mm, right.y_mm))
+            >= left.radius_mm + right.radius_mm
+        )
+    view["curve_policy"] = "v2"
+    assert physical_marker_occurrence(ir, view).counts["painted"] == 36

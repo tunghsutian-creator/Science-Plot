@@ -438,7 +438,8 @@ def test_dense_box_points_remain_in_slot_and_keep_every_measurement(tmp_path, re
         style = point["style"]
         assert 0 < style["marker_opacity"] <= 0.45
         assert style["marker_color"] == box["style"]["border_color"]
-        assert 2 * style["marker_size_pt"] + style["marker_line_width_pt"] == pytest.approx(2.4)
+        assert style["marker_line_width_pt"] == 0.25
+        assert 1.3 <= 2 * style["marker_size_pt"] + style["marker_line_width_pt"] <= 1.6
         data = coordinates(ir, layer)
         assert data == coordinates(ir, layer) and data["y"] == values
         assert ir["datasets"][layer["dataset_id"]]["columns"]["x"]["values"] == [i] * len(values)
@@ -447,24 +448,29 @@ def test_dense_box_points_remain_in_slot_and_keep_every_measurement(tmp_path, re
     publication.render(fig, tmp_path, False, renderer, svg=True)
     for ext in ("pdf", "svg"):
         with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
-            paths = geometry(doc[0])
+            paths = geometry(doc[0], specimen_pen=0.25)
             frame = bounds(paths)
             slot = frame.width / 4
             for i, layer in enumerate(visible):
                 color = layer["marks"][0]["style"]["border_color"]
+                diameter = 2 * layer["marks"][1]["style"]["marker_size_pt"] + 0.25
                 # Qt expands translucent PDF pens to filled outlines. Count
                 # only the outer path there, not the second, smaller fill.
                 if ext == "pdf":
                     points = [
                         p
                         for p in paths
-                        if rgb(p["fill"]) == color and 0 < p["fill_opacity"] < 1 and outer(p) > 2.35
+                        if rgb(p["fill"]) == color
+                        and 0 < p["fill_opacity"] < 1
+                        and outer(p) > diameter - 0.05
                     ]
                 else:
                     points = [
                         p
                         for p in paths
-                        if rgb(p["color"]) == color and p["width"] == pytest.approx(0.5, abs=0.01)
+                        if rgb(p["color"]) == color
+                        and p["width"] == pytest.approx(0.25, abs=0.01)
+                        and outer(p) == pytest.approx(diameter, abs=0.02)
                     ]
                 assert len(points) == len(values)
                 for p in points:

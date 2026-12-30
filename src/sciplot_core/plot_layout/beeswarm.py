@@ -62,7 +62,36 @@ def diameter_mm(style):
     )
 
 
-def fit_boxes(layer, dataset, frame, scales):
+def _fit_points(style, columns, layer, sy, height, width):
+    """Estimate the busiest strip one marker high, on the resolved response scale."""
+    from sciplot_core.plot_grammar.mark_geometry import fraction
+
+    groups = defaultdict(list)
+    xs, ys = (columns[layer["mappings"][k]]["values"] for k in "xy")
+    for x, y in zip(xs, ys, strict=True):
+        groups[x].append(height * fraction(y, sy))
+    for values in groups.values():
+        values.sort()
+
+    for diameter in (None, 1.6, 1.45, 1.3):
+        if diameter is not None:
+            style.update(marker_size_pt=(diameter - 0.25) / 2, marker_line_width_pt=0.25)
+        pitch = diameter_mm(style)
+        busiest = 1
+        for values in groups.values():
+            start = 0
+            for end, y in enumerate(values):
+                while y - values[start] >= pitch:
+                    start += 1
+                busiest = max(busiest, end - start + 1)
+        # Alternate adjacent observations between the two sides.
+        required = 2 * ((busiest + 1) // 2) * pitch
+        if required <= width:
+            break
+    return required
+
+
+def fit_boxes(layer, dataset, frame, scales, binding):
     """Reserve two side lanes on the resolved view, never in the bound table."""
     from collections import Counter
     from sciplot_core.plot_grammar.mark_geometry import fraction
@@ -71,6 +100,8 @@ def fit_boxes(layer, dataset, frame, scales):
     if not point:
         return
     boxes = [m for m in layer["marks"] if m["type"] == "boxplot"]
+    if not boxes:
+        return
     sx, sy = (scales[layer[k + "_scale"]] for k in "xy")
     diameter = diameter_mm(point["style"])
     if "point_dodge" not in layer:
@@ -87,9 +118,21 @@ def fit_boxes(layer, dataset, frame, scales):
         layer["point_dodge"] = "beeswarm"
     unit = frame[2] / (sx["domain"][1] - sx["domain"][0])
     slot = layer.get("slot_width", 0.92)
+    room = 2 * diameter
+    if layer["box_point_layout"] == "adaptive":
+        from sciplot_core.rendering_contract.projection import specimen_style
+
+        style = point["style"]
+        default = specimen_style(binding)
+        if all(style[k] == default[k] for k in ("marker_size_pt", "marker_line_width_pt")):
+            stroke = max(b["style"]["border_width_pt"] for b in boxes) * PT_MM
+            # Never narrow the box further than a quarter of the category slot.
+            room = _fit_points(
+                style, dataset["columns"], layer, sy, frame[3], 0.75 * slot * unit - stroke - 0.2
+            )
     for box in boxes:
         stroke = box["style"]["border_width_pt"] * PT_MM
-        available = slot - (2 * diameter + stroke + 0.2) / unit
+        available = slot - (room + stroke + 0.2) / unit
         box["width_data"] = min(box["width_data"], max(slot / 4, available))
 
 
@@ -131,7 +174,7 @@ def project(ir, layer, data):
     start = layer.get("swarm_start", 0.0)
     limit = max(0.0, slot * (0.5 * layer.get("slot_width", 0.92) - start) - diameter / 2)
     boxes = {}
-    if layer.get("box_point_layout") == "auto":
+    if layer.get("box_point_layout") in {"auto", "adaptive"}:
         for mark in layer["marks"]:
             if mark["type"] == "boxplot":
                 center = mark["position"] + mark.get("category_offset", 0)

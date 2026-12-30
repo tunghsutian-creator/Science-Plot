@@ -59,9 +59,16 @@ def test_flat_group_keeps_a_clear_center_and_original_rows(tmp_path, count):
     assert [v[1] for v in list(public_data.sheet(fig).rows())[2:]] == values["B"]
     box, point = layers[1]["marks"]
     assert box["summary"] == req["bindings"]["stats"]["boxes"]["B"]
-    assert point["style"]["marker_size_pt"] * 2 + point["style"][
-        "marker_line_width_pt"
-    ] == pytest.approx(2.4)
+    style = point["style"]
+    diameter = style["marker_size_pt"] * 2 + style["marker_line_width_pt"]
+    if count == 12:
+        assert diameter == 2.4
+    else:
+        assert layers[1]["box_point_layout"] == "adaptive"
+        assert style["marker_line_width_pt"] == 0.25
+        assert 1.3 <= diameter <= 1.6
+    sparse = layers[0]["marks"][-1]["style"]
+    assert sparse["marker_size_pt"] * 2 + sparse["marker_line_width_pt"] == pytest.approx(2.4)
     assert box["style"]["border_width_pt"] == pytest.approx(0.75)
     half = (box["width_data"] * slot + box["style"]["border_width_pt"] * MM) / 2
     radius = (diameter_mm(point["style"]) - 0.15) / 2
@@ -86,7 +93,7 @@ def test_final_box_ink_clear_of_all_350_diamonds(tmp_path):
             assert [page.rect.width * MM, page.rect.height * MM] == pytest.approx(
                 [60, 55], abs=0.02
             )
-            paths = geometry(page)
+            paths = geometry(page, specimen_pen=0.25)
             frame = bounds(paths)
             cx = frame.x0 + frame.width * 0.75
             lines = [
@@ -117,9 +124,13 @@ def test_final_box_ink_clear_of_all_350_diamonds(tmp_path):
                 p
                 for p in paths
                 if (
-                    rgb(p["fill"]) == "#a63a54" and p["type"] == "f" and outer(p) > 2.35
+                    rgb(p["fill"]) == "#a63a54"
+                    and p["type"] == "f"
+                    and outer(p) == pytest.approx(1.05 + 0.25 * 2**0.5, abs=0.01)
                     if ext == "pdf"
-                    else rgb(p["color"]) == "#a63a54" and p["width"] == pytest.approx(0.5, abs=0.01)
+                    else rgb(p["color"]) == "#a63a54"
+                    and p["width"] == pytest.approx(0.25, abs=0.01)
+                    and outer(p) == pytest.approx(1.3, abs=0.02)
                 )
             ]
             assert len(dots) == 350
@@ -223,3 +234,40 @@ def test_dense_grouped_categories_respect_each_condition_slot(tmp_path):
             offsets = [abs(v - x) for v in data["x"][start : start + 40]]
             assert len(offsets) == 40
             assert mark["width_data"] / 2 < min(offsets) < max(offsets) < layer["slot_width"] / 2
+
+
+def test_dense_boxes_replay_prior_layout_and_keep_explicit_size(tmp_path):
+    from sciplot_core.study.preferences import style
+
+    req, _ = unequal_boxes(tmp_path, 100)
+    fig = build(req)
+    view = fig["spec"]["views"][0]
+    for layer in view["layers"]:
+        layer["box_point_layout"] = "auto"
+    point = figure.compile_plot(fig)["views"][0]["layers"][-1]["marks"][-1]
+    assert 2 * point["style"]["marker_size_pt"] + point["style"]["marker_line_width_pt"] == 2.4
+    for layer in view["layers"]:
+        layer["box_point_layout"] = "adaptive"
+    assert style(view, fig, "marker_diameter_pt", 3.2)
+    point = figure.compile_plot(fig)["views"][0]["layers"][-1]["marks"][-1]
+    assert 2 * point["style"]["marker_size_pt"] + point["style"]["marker_line_width_pt"] == 3.2
+
+
+def test_flat_box_advice_depends_on_print_height(tmp_path):
+    from sciplot_core.current import print_review
+
+    req, _ = unequal_boxes(tmp_path, 50)
+    req["views"][0]["limits"] = {"y": [0, 300]}
+    for size, expected in (("60x55", True), ("120x110", False)):
+        fig = build(dict(req, panel_size=size))
+        findings = [
+            w
+            for w in print_review.advice(fig, preflight=True)
+            if w["code"] == "collapsed_boxplot_iqr"
+        ]
+        assert bool(findings) == expected
+        if findings:
+            [warning] = findings
+            h = figure.compile_plot(fig)["layout"]["panels"][0]["plot_mm"][3]
+            assert warning["sample_id"] == "B"
+            assert warning["iqr_pt"] == pytest.approx(h / MM * 3 / 300, abs=0.001)

@@ -3,7 +3,7 @@
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, groupby
 from math import floor, hypot, isfinite
 from typing import Any
 
@@ -110,8 +110,8 @@ class _Candidate:
     selected: bool
 
 
-def _extrema(centers, height):
-    """Compare each turn with the local chord in projected paper coordinates."""
+def _archived_turns(centers, height):
+    """Original v2 selector, required for frozen projects."""
     for i in range(1, len(centers) - 1):
         a, b, c = centers[i - 1 : i + 2]
         if a.run_index != c.run_index or (b.y_mm - a.y_mm) * (c.y_mm - b.y_mm) >= 0:
@@ -121,6 +121,41 @@ def _extrema(centers, height):
         prominence = abs(b.y_mm - baseline)
         if prominence > 0.03 * height + 1e-12:
             yield prominence, i
+
+
+def _basins(values):
+    """Minimum reached before meeting a higher peak, in one linear pass."""
+    stack = []
+    for y in values:
+        floor_y = y
+        while stack and stack[-1][0] <= y:
+            floor_y = min(floor_y, stack.pop()[1])
+        stack.append((y, floor_y))
+        yield floor_y
+
+
+def _prominent_turns(centers, height):
+    """Physical topographic prominence on each finite run, for both polarities."""
+    for _, run in groupby(enumerate(centers), key=lambda pair: pair[1].run_index):
+        # A plateau owns one measured centre. Never bridge a missing interval.
+        turns = []
+        for y, flat in groupby(run, key=lambda pair: pair[1].y_mm):
+            indices = [i for i, _ in flat]
+            turns.append((indices[len(indices) // 2], y))
+        for sign in (1, -1):
+            values = [sign * y for _, y in turns]
+            left = list(_basins(values))
+            right = list(_basins(reversed(values)))[::-1]
+            top, bottom = max(values), min(values)
+            for i in range(1, len(values) - 1):
+                y = values[i]
+                if not values[i - 1] < y > values[i + 1]:
+                    continue
+                # The surviving global extremum has no higher neighbour.
+                # Its persistence spans the run, including a truncated shoulder.
+                base = bottom if y == top > max(values[0], values[-1]) else max(left[i], right[i])
+                if y - base >= 0.03 * height:
+                    yield y - base, turns[i][0]
 
 
 def _clear(c, radius, name, occupied):
@@ -140,7 +175,7 @@ def _candidates(
 ) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     series, occupied = [], []
-    current = view.get("curve_policy") == "v2"
+    current = "curve_policy" in view
     for layer in view["layers"]:
         if not layer.get("visible", True):
             continue
@@ -217,11 +252,12 @@ def _candidates(
     dense = sorted((s for s in series if len(s[4]) < len(s[3])), key=lambda s: s[0])
     if current:
         # Endpoints are already occupied. Reserve prominent observed turns before arc fill.
+        extrema = _prominent_turns if view["curve_policy"] == "v3" else _archived_turns
         turns = sorted(
             (-height, rank, i)
             for rank, (_, _, mark, centers, _, _, _, _) in enumerate(dense)
             if "min_separation_diameters" not in mark
-            for height, i in _extrema(centers, plot_mm[3])
+            for height, i in extrema(centers, plot_mm[3])
         )
         for _, rank, i in turns:
             _, _, mark, centers, required, chosen, radius, _ = dense[rank]
@@ -304,10 +340,9 @@ def marker_occurrence(
 ) -> MarkerSelection:
     """Round-robin selection inside one native plot rectangle.
 
-    Exact co-locations share a glyph; distinct mandatory endpoints remain
-    painted even if they collide, and their exception carries both original
-    indices. Authored manual marks are never suppressed and are obstacles for
-    adaptive fill. Uniquely selected marks stay at their saved measured point.
+    Exact co-locations on a layer share a glyph. Automatic symbols compete for
+    space in the final frame, including short and instrument-flagged runs.
+    Manual marks remain obstacles. Selected marks stay on acquired coordinates.
     """
     if plot_mm is None:
         plot_mm = next(
@@ -373,8 +408,11 @@ def marker_occurrence(
     # sacrificed for a greedy optional marker placed earlier in the series.
     # High-density warning runs may turn back onto an earlier endpoint.
     # Retain the underlying line but suppress crowded glyphs at the actual print size.
+    stagger = view.get("curve_policy") == "v3"
+    # Keep every instrument status within a short run. Dense warning runs
+    # alone need a separate within-run thinning distance.
     minimum = {
-        m["id"]: m["min_separation_diameters"]
+        m["id"]: 0 if stagger and not m.get("sparse") else m["min_separation_diameters"]
         for layer in view["layers"]
         for m in layer["marks"]
         if "min_separation_diameters" in m
@@ -384,6 +422,19 @@ def marker_occurrence(
         * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS, *minimum.values())
         * max(m.radius for m in candidates)
     )
+    if stagger:
+        # Give status marks first choice, then rotate competing traces by
+        # observed row so the first label cannot monopolize a convergence.
+        def priority_row(row):
+            ref = row[0].representative
+            return ref.mark_id not in minimum, ref.index
+
+        rotated = []
+        for (_, i), run in groupby(sorted(seeds, key=priority_row), key=priority_row):
+            peers = list(run)
+            offset = i % len(peers)
+            rotated.extend(peers[offset:] + peers[:offset])
+        seeds = rotated
     cells: dict[tuple[int, int], list[tuple[MarkerGlyph, bool]]] = {}
     glyphs: list[MarkerGlyph] = []
     collisions: list[dict[str, Any]] = []
@@ -398,11 +449,12 @@ def marker_occurrence(
                         distance = hypot(glyph.x_mm - other.x_mm, glyph.y_mm - other.y_mm)
                         if distance == 0 and manual and other_manual:
                             continue
-                        # Crossings should not deprive a second trace of its markers.
                         same = glyph.representative.layer_id == other.representative.layer_id
                         pitch = (
                             MARKER_SEPARATION_DIAMETERS
                             if same
+                            else 1.0
+                            if stagger
                             else BETWEEN_SERIES_SEPARATION_DIAMETERS
                         )
                         required = (max(pitch, limit) if same else pitch) * (
@@ -410,6 +462,15 @@ def marker_occurrence(
                         )
                         if distance < required:
                             obstructed.append((other, distance, required))
+            if (
+                stagger
+                and not manual
+                and any(
+                    glyph.representative.layer_id != other.representative.layer_id
+                    for other, _, _ in obstructed
+                )
+            ):
+                continue
             if limit and any(
                 glyph.representative.layer_id == other.representative.layer_id
                 for other, _, _ in obstructed

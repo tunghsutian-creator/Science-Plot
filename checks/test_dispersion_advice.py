@@ -105,7 +105,10 @@ def advice(root, values, *, other=(5, 7, 9), sem=False, quantity="Strength", flo
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
-        ([1, 2, 3], False),  # Exactly 0.5.
+        ([3, 5, 7], False),  # Exactly 0.40.
+        ([1, 2, 3], True),  # 0.50.
+        ([-0.5, 5, 10], True),  # Exactly 5% below the instrument zero.
+        ([-0.51, 5, 10], False),
         ([0, 2, 4], True),  # High CV, lower endpoint exactly zero.
         ([1, 3], False),  # Only two, no crossing.
         ([0, 3], True),  # A crossing is informative even with two observations.
@@ -120,6 +123,9 @@ def test_sd_thresholds(tmp_path, values, expected):
 def test_group_signs_and_interval_meanings_are_not_guessed(tmp_path):
     mixed = advice(tmp_path, [0, 0, 3], other=[-1, 5, 8], floor=-3)
     assert not {NEGATIVE_AXIS, SPREAD, "nonnegative_error_clipped"} & mixed.keys()
+    drift = advice(tmp_path, [-0.11, 2, 65.53], quantity="Stress at break", floor=-10)
+    assert SPREAD in drift and not {NEGATIVE_AXIS, "nonnegative_error_clipped"} & drift.keys()
+    assert SPREAD not in advice(tmp_path, [-0.11, 2, 65.53], quantity="Stress change")
     assert SPREAD not in advice(tmp_path, [0, 0, 3], sem=True)
     assert SPREAD not in advice(tmp_path, [0, 0, 3], box=True)
     signed = advice(tmp_path, [0, 0, 3], quantity="Stress change", floor=-2)

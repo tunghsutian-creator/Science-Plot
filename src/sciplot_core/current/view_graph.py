@@ -289,7 +289,7 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
             for m in layer["marks"]
         )
     ):
-        view["curve_policy"] = "v2"
+        view["curve_policy"] = "v3"
     for scale in scales:
         old = scale["id"]
         scale["id"] = "scale:" + name + ":" + scale["dimension"]
