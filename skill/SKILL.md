@@ -11,7 +11,7 @@ description: Prepare, revise and deliver scientific figures from local measureme
 
 已有课题先看 `sciplot_study_brief` 的批注、锁、漂移和候选。新课题先按实验记录统一 `paper.samples` 的样品 ID、名称、顺序和色形，再用 `sciplot_study_init` 初始化。只合并有依据的别名。
 
-同一配方跨图复用 `sample_id`。厚度等工况用 `condition`，试样号用 `specimen_id`。工艺阶段、组分和未标组的试样各按原义保留。
+同一配方复用 `sample_id`。有序梯度用 `paper.palette`，勿手填颜色覆盖色阶。厚度等工况用 `condition`，试样号用 `specimen_id`。工艺阶段、组分和未标组的试样各按原义保留。
 
 ## 按研究问题画图
 
@@ -27,7 +27,7 @@ description: Prepare, revise and deliver scientific figures from local measureme
 
 新图或改版用 `sciplot_study_preflight` 带 `measure=true` 量测，不带 `return_preview`。处理净距和单位问题后，去掉 `measure`，用同一内容提交 `sciplot_study_propose`。
 
-查看 `soft_warnings` 和成套预览。按印刷尺寸逐图检查颜色、顺序、轴向、压底曲线、扁箱和重叠标记。必要时调整并复看。只在明确要求时拼版或加角标。
+查看 `soft_warnings` 和成套预览。按印刷尺寸逐图检查颜色、顺序、轴向、压底曲线、扁箱和重叠标记。待审时不重复提交，状态变动先重查 brief。只在明确要求时拼版或加角标。
 
 默认自动唤起工作台。仅 `workbench_opened` 为真才说已打开。否则用 `sciplot_open_workbench` 核实并给出 `workbench_url` 或 `sciplot serve <目录>`。见 `first_review_guide` 时用三行中文介绍工作台。
 

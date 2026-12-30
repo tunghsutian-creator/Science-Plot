@@ -6,9 +6,9 @@
 
 按实验记录确定 `paper.samples`，沿用既有顺序和色卡。可为每个 ID 给出 `color` 和 `marker`。默认点形依次为圆、方、上三角、菱形、下三角、六边形。
 
-黑对照配递进蓝或红时，`paper.palette` 可选 `control_plus_cobalt` 或 `control_plus_crimson`。显式样品色优先。
+黑对照配递进蓝或红用 `control_plus_cobalt` 或 `control_plus_crimson`，省略样品 color。
 
-批次前缀相似先核实。同名不同材料应保留不同 ID。图中缺组时保持剩余组的相对顺序和原色。条件用 `condition`，试样用 `specimen_id`。组分占比和工艺阶段只在本图分类。
+批次前缀相似先核实。同名不同材料保留不同 ID。缺组保持相对顺序和原色。组分占比和工艺阶段仅本图分类。
 
 ## 比较连续曲线
 
