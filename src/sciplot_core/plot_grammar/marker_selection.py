@@ -108,6 +108,7 @@ class _Candidate:
     landmark: bool
     manual: bool
     selected: bool
+    isolated: bool = False
 
 
 def _archived_turns(centers, height):
@@ -328,6 +329,8 @@ def _candidates(
                 i in required and not manual,
                 manual,
                 i in selected,
+                (i == 0 or centers[i - 1].run_index != center.run_index)
+                and (i + 1 == len(centers) or centers[i + 1].run_index != center.run_index),
             )
 
 
@@ -422,12 +425,15 @@ def marker_occurrence(
         * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS, *minimum.values())
         * max(m.radius for m in candidates)
     )
+    # An isolated acquisition has no line underneath it. If two such symbols
+    # cannot fit, report their collision instead of silently losing a reading.
+    isolated = {c.reference for c in candidates if stagger and c.isolated}
     if stagger:
         # Give status marks first choice, then rotate competing traces by
         # observed row so the first label cannot monopolize a convergence.
         def priority_row(row):
             ref = row[0].representative
-            return ref.mark_id not in minimum, ref.index
+            return (ref not in isolated, ref.mark_id not in minimum), ref.index
 
         rotated = []
         for (_, i), run in groupby(sorted(seeds, key=priority_row), key=priority_row):
@@ -465,15 +471,20 @@ def marker_occurrence(
             if (
                 stagger
                 and not manual
+                and glyph.representative not in isolated
                 and any(
                     glyph.representative.layer_id != other.representative.layer_id
                     for other, _, _ in obstructed
                 )
             ):
                 continue
-            if limit and any(
-                glyph.representative.layer_id == other.representative.layer_id
-                for other, _, _ in obstructed
+            if (
+                limit
+                and glyph.representative not in isolated
+                and any(
+                    glyph.representative.layer_id == other.representative.layer_id
+                    for other, _, _ in obstructed
+                )
             ):
                 continue
             collisions.extend(

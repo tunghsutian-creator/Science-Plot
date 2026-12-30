@@ -271,3 +271,15 @@ def test_flat_box_advice_depends_on_print_height(tmp_path):
             h = figure.compile_plot(fig)["layout"]["panels"][0]["plot_mm"][3]
             assert warning["sample_id"] == "B"
             assert warning["iqr_pt"] == pytest.approx(h / MM * 3 / 300, abs=0.001)
+
+
+def test_saturated_wing_uses_available_space_without_erasing_rank():
+    from math import dist
+    from itertools import combinations
+    from sciplot_core.plot_layout.beeswarm import _packed_wing
+
+    heights = [i // 9 * 0.45 for i in range(54)]
+    xs = _packed_wing(heights, 0.55, 4.0)
+    assert len(xs) == len(heights) and min(xs) == 0 and max(xs) == 4.0
+    assert min(dist(a, b) for a, b in combinations(zip(xs, heights, strict=True), 2)) >= 0.44
+    assert len(set(_packed_wing([2] * 50, 0.55, 4.0))) == 50

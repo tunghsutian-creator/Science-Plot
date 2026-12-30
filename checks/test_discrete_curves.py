@@ -315,3 +315,23 @@ def test_short_cross_series_stagger_uses_actual_observations(tmp_path):
         )
     view["curve_policy"] = "v2"
     assert physical_marker_occurrence(ir, view).counts["painted"] == 36
+
+
+def test_isolated_instrument_warnings_never_disappear(tmp_path):
+    path = tmp_path / "status.csv"
+    path.write_text(
+        "Angular frequency (rad/s),tan δ (1),tan δ (1),Status\n1,10,10.01,WMa\n2,8,6,ok\n3,4,2,ok\n"
+    )
+    req = dict(
+        name="Loss",
+        rule_id=RULE,
+        series=[
+            dict(source=str(path.resolve()), x=0, y=i, sample_id=s) for i, s in enumerate("AB", 1)
+        ],
+    )
+    ir = figure.compile_plot(make(req)[1])
+    view = ir["views"][0]
+    result = physical_marker_occurrence(ir, view)
+    flags = [g for g in result.glyphs if "flagged" in g.representative.layer_id]
+    assert len(flags) == 2 and all(g.representative.index == 0 for g in flags)
+    assert any(c["distance_mm"] < c["required_mm"] for c in result.collisions)

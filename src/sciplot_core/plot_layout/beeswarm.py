@@ -136,7 +136,30 @@ def fit_boxes(layer, dataset, frame, scales, binding):
         box["width_data"] = min(box["width_data"], max(slot / 4, available))
 
 
-def _side_offsets(heights, diameter, start, limit):
+def _packed_wing(heights, diameter, width):
+    """Maximise the common lane pitch without changing any response coordinate."""
+
+    # In height order each lane needs to clear only its last occupant.
+    # With k lanes the nearest possible repeat is k observations later.
+    # More lanes increase vertical clearance but reduce horizontal clearance.
+    def clearance(k):
+        return min((b - a for a, b in zip(heights, heights[k:], strict=False)), default=diameter)
+
+    low, high = 1, len(heights)
+    while low < high:
+        mid = (low + high) // 2
+        if clearance(mid) < min(diameter, width / mid):
+            low = mid + 1
+        else:
+            high = mid
+    lanes = low
+    # A dispersed lane order avoids drawing a false diagonal trend in dense data.
+    step = (sqrt(5) - 1) / 2
+    order = sorted(range(lanes), key=lambda i: i * step % 1)
+    return [width * order[i % lanes] / max(1, lanes - 1) for i in range(len(heights))]
+
+
+def _side_offsets(heights, diameter, start, limit, *, adaptive=False):
     """Alternate neighbours by height, packing outwards without reordering rows."""
     order = sorted(range(len(heights)), key=heights.__getitem__)
     result = [0.0] * len(order)
@@ -148,8 +171,11 @@ def _side_offsets(heights, diameter, start, limit):
         if len(rows) > 2 and max(positions) >= width > 0:
             # Once the band fills, compressing a height-ordered queue draws a false slope.
             # Interleave nearby observations with a deterministic low-discrepancy sequence.
-            step = (sqrt(5) - 1) / 2
-            positions = [width * ((i * step) % 1) for i in range(len(rows))]
+            if adaptive:
+                positions = _packed_wing([heights[i] for i in rows], diameter, width)
+            else:
+                step = (sqrt(5) - 1) / 2
+                positions = [width * ((i * step) % 1) for i in range(len(rows))]
         for i, delta in zip(rows, positions, strict=True):
             result[i] = sign * (start + delta)
     return result
@@ -187,7 +213,9 @@ def project(ir, layer, data):
     for x, indices in groups.items():
         heights = [signed_height * fraction(data[other][i], sy) for i in indices]
         if x in boxes:
-            moves = _side_offsets(heights, diameter, boxes[x], limit)
+            moves = _side_offsets(
+                heights, diameter, boxes[x], limit, adaptive=layer["box_point_layout"] == "adaptive"
+            )
         else:
             moves = offsets(heights, diameter, limit, right=right)
         for i, delta in zip(indices, moves, strict=True):
