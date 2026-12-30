@@ -6,7 +6,7 @@
 
 ## 从数据到候选图
 
-保留 raw/ 原件，脚本和表格分别放在 scripts/、prepared/。用相对路径登记真实输入输出。已有表可直接检查，诊断为空后再用列映射。工作表另传 sheet，列从 0 计，原始行号从 1 计。
+保留 raw/ 原件，脚本和表格分别放在 scripts/、prepared/。登记相对路径。已有表先检查。工作表另传 sheet，列从 0 计，行号从 1 计。
 
 ```json
 {"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
@@ -16,19 +16,19 @@
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
 ```
 
-先统一样品和色形，再按[日常建图](figure-authoring.md)填 figures。同一组图一次提交。新建或改变布局先把 op 改成 preflight，增加 measure=true，省去 return_preview。核对 layout_issues、未报单位及 soft_warnings 后，用原提案提交。
+按[日常建图](figure-authoring.md)填 figures。同组一次提交。新建或改版先换 op=preflight，加 measure=true，省去 return_preview。核对 layout_issues、单位和 soft_warnings。
 
 ```json
 {"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-按首页指引交审，先看随提案返回的预览。仅当 brief 仍列出待审 ID 时才用 sciplot_proposal_preview 补看局部。
+先看提案预览，仅对待审 ID 用 sciplot_proposal_preview 补看局部。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。见 first_review_guide 按首页三行中文介绍候选图、Shift 量距、Box-Pin、「复制 AI 返修指令」、1:1、采纳和投稿。
 
 ## 按批注返修
 
 1. 查 `sciplot_study_brief(scope="revision_queue")`，核对整图意见、驳回原因和 Pin。跳过 locked_panels。按 proposal_id 分组，查看、预检和提案均传该 ID。
 2. 用 `sciplot_panel_inspect` 查 panel 和 resolved_target，按 target 读取当前属性。框选看 at_mm 与可用的数据区间。优先只改命中对象，核对漂移。
-3. resolve_pins 只列处理过的 ID，空数组保留全部。新候选生成后沿用新的 ID，不必先采纳。已有待审提案时不要重复提交。遇锁或并发改动先重新查询。
+3. resolve_pins 只列处理过的 ID，空数组保留全部。沿用最新 ID。遇锁或并发改动先重新查询。
 
 **改显示**。多个目标合在 edits 里。增删图层或插图用 panel 和 ops，先 add_binding 再 add_layer 或 add_view。删除视图用 remove_view。
 
