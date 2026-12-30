@@ -1,6 +1,6 @@
 # 日常建图
 
-`figures` 里每项是一张独立分图。先按研究问题选图，再读相应小节。提交和返修见[课题工作流](study-workflow.md)。
+`figures` 里每项是一张独立分图。提交和返修见[课题工作流](study-workflow.md)。
 
 ## 全套先用一张样品表
 
@@ -19,8 +19,8 @@
 ]}
 ```
 
-- 拉伸、松弛、热分析和光谱保留连续实线与测序。遇近零长尾或边界跳零，核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
-- DSC 按程序选稳定升、降温段，保留峰区和方向依据。用 `exotherm` 标明已核实的放热方向。比较重叠峰位可设 `waterfall={}` 做显示偏移，原始热流保持不动。
+- 拉伸、松弛、热分析和光谱保留连续实线与测序。近零长尾或边界跳零时核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
+- DSC 按程序选稳定升、降温段，保留峰区和方向依据。用 `exotherm` 标明已核实的放热方向。重叠峰可设 `waterfall={}` 做显示偏移，原始热流保持不动。
 - FTIR 的波数默认降序。`ordinary_xy`、`waterfall`、专用规则和 `views` 都可用 `x_direction="descending"`。上、下限按数值递增填写。`x_scale`、`y_scale`、`limits`、`ticks` 和轴标题按需给出。
 - 先核对 `unit_candidates`。确实未报时用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。在 `unresolved_units` 核对待确认项。不要用无量纲 1 占位。
 
@@ -73,7 +73,7 @@
 
 ## 按需找模板
 
-用 `sciplot_rules_catalog` 的 `query` 查关键词，`rule_id` 查契约，`archetype` 取短模板。以本机返回的字段为准。
+用 `sciplot_rules_catalog` 的 `query` 查关键词，`rule_id` 查契约，照抄概览中的 ID 到 `archetype` 取短模板。table_inspect 首次探表只传来源，选列时用测量规则查 x/y，网格规则才传 z。
 
 | 任务 | 查询入口 |
 | --- | --- |
@@ -81,6 +81,8 @@
 | 极坐标、桑基图、矩阵、分面 | `orientation_rose`、`alluvial_flow`、`matrix_plot`、`facet_grid` |
 | 三元相图、等高线、多边形、图像、显著性 | 查询 `ternary`、`contour`、`polygon`、`media_view`、`bracket` |
 | 放大、共轴、共享图例 | `step_area_zoom` 或 `multi_view` 契约中的 `share_scales`、`shared_legend` |
+
+Ashby 图给实验绑定标明真实 sample_id，文献绑定用 series_role=literature，映射 reference 列，文献点不计入实验 n。包络 polygon 由外部计算，附 derived 上游。引线用 point_labels 的 mode=leader。
 
 多视图把列选择写在具名 `bindings`，各视图引用 ID。自由图层只在 `mappings` 选列。插图 `placement` 给父视图、尺寸和锚点，`margins_mm` 按左、上、右、下排列。
 
