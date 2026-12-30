@@ -1,5 +1,7 @@
 """Preflight must exercise the Study paths and never publish an unreviewed fragment."""
 
+from pathlib import Path
+
 import pytest
 from PIL import Image
 
@@ -55,11 +57,23 @@ def test_media_problems_together_before_freeze(tmp_path, monkeypatch):
     monkeypatch.setattr(Renderer, "paint", lambda *a, **kw: pytest.fail("paint"))
     from sciplot_core.current import media
 
-    monkeypatch.setattr(media, "freeze", lambda *a, **kw: pytest.fail("freeze"))
+    freeze = media.freeze
+    frozen = []
+
+    def freeze_primary(key, raw, cache, resources):
+        assert Path(raw["source"]).name == "multi.jpg"
+        result = freeze(key, raw, cache, resources)
+        frozen.append((result["file"], result["intrinsic"]["format"]))
+        return result
+
+    monkeypatch.setattr(media, "freeze", freeze_primary)
     report = handle(tmp_path, dict(op="preflight", kind="create", figures=rows))
     issues = {row["panel_id"]: row for row in report["issues"]}
-    assert set(issues) == {r["name"] for r in rows}
-    for n, fmt in enumerate(("TIFF", "PNG", "MPO")):
+    assert frozen == [("multi.jpg", "JPEG")]
+    assert report["panels"]["A2"]["status"] == "ready"
+    assert set(issues) == {r["name"] for r in rows} - {"A2"}
+    for n, fmt in enumerate(("TIFF", "PNG")):
+        assert issues[f"A{n}"]["code"] == "multiple_frames"
         assert issues[f"A{n}"]["actual"]["frames"] == 2
         assert issues[f"A{n}"]["actual"]["format"] == fmt
     assert "64 MiB" in issues["A5"]["message"]
