@@ -268,6 +268,7 @@ def test_recipe_builds(tmp_path, name, monkeypatch):
     item = mcp.rules(dict(archetype=name))
     headers = item["columns"]
     if name == "joint_plot":
+        assert "area_fill" in " ".join(item["switches"])
         headers = headers["data.csv"]
         (root / "bins.csv").write_text("Load (N),Count\n0.1,1\n0.2,1\n0.3,1\n")
         (root / "density.csv").write_text("Time (s),Density\n1,0.2\n2,0.5\n3,0.2\n")

@@ -33,7 +33,10 @@ def _joint(req):
         main = key == "main"
         kind = part.pop("marks", "point" if main else "line")
         if kind not in (("point", "line") if main else ("bar", "line")):
-            raise ValueError("Use main points or lines and external line or bar marginals.")
+            raise ValueError(
+                "Use points or lines for the main view and lines or bars for the margins. "
+                "For filled lines use marks='line' with area_fill=true."
+            )
         channels = ("x", "y", "color") if main else ("x", "y")
         raw = bindings[key] = {
             k: part.pop(k)

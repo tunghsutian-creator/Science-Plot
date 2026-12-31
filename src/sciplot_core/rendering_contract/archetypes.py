@@ -191,7 +191,12 @@ def recipe(name):
             "bins.csv": ["Load (N)", "Count"],
             "density.csv": ["Time (s)", "Density"],
         }
-        switches = ["bind both prepared marginal tables", "marginal_ratio", "gap_mm"]
+        switches = [
+            "bind both prepared marginal tables",
+            "line options include area_fill=true and interpolation",
+            "marginal_ratio",
+            "gap_mm",
+        ]
     elif name == "facet_grid":
         spec = dict(
             xy,

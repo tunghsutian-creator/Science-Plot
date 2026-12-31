@@ -149,6 +149,16 @@ def test_inconsistent_marginals_fail(tmp_path, bad):
         build(req)
 
 
+def test_filled_marginal_is_a_line_option(tmp_path):
+    req = joint(tmp_path)
+    margin = req["joint_plot"]["top"]
+    margin["marks"] = "area"
+    with pytest.raises(ValueError, match="line.*area_fill"):
+        build(req)
+    margin.update(marks="line", area_fill=True)
+    assert figure.compile_plot(build(req))["views"]
+
+
 def study_joint(root):
     req = joint(root)
     for key in ("main", "top", "right"):
