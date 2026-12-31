@@ -272,7 +272,7 @@ def test_loss_axis_requires_positive_decade_and_two_low_traces(tmp_path):
         assert make(dict(req, **option))[1]["spec"]["scales"][1]["transform"] == "linear"
 
 
-def test_compression_measured_in_study_with_author_axis(tmp_path):
+def test_compression_measured_in_study_with_author_axis(tmp_path, monkeypatch):
     from test_study_consistency import warnings
     from test_scale_groups import op
 
@@ -281,8 +281,18 @@ def test_compression_measured_in_study_with_author_axis(tmp_path):
     for s in req["series"]:
         s["source"] = "prepared/loss.csv"
     figures = [req, dict(req, name="Linear", y_scale="linear")]
+    compile_plot = figure.compile_plot
+    compiled = []
+
+    def trace(fig):
+        compiled.append(fig["name"])
+        return compile_plot(fig)
+
+    monkeypatch.setattr(figure, "compile_plot", trace)
     for operation in ("preflight", "propose"):
         result = op(tmp_path, operation, kind="create", figures=figures)
+        assert sorted(compiled) == sorted(f["name"] for f in figures)
+        compiled.clear()
         [notice] = warnings(result, "multi_series_linear_compression")
         assert notice["low_series"] == ["B", "C"]
         assert "multi_series_linear_compression" in {

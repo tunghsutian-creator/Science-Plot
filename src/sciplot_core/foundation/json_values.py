@@ -8,6 +8,8 @@ from typing import Any
 
 
 def json_safe(value: Any) -> Any:
+    if value is None or type(value) in (str, bool, int, float):
+        return value
     if is_dataclass(value) and not isinstance(value, type):
         return json_safe(asdict(value))
     if isinstance(value, Mapping):

@@ -176,9 +176,9 @@ def _seal(op, path, request):
 
 
 def finalize(doc):
-    from .linked import preflight
+    from .linked import validate_links
 
-    preflight(doc)
+    validate_links(doc)
     used = project.referenced_scripts(doc["figures"])
     doc["scripts"] = {k: v for k, v in doc["scripts"].items() if k in used}
 

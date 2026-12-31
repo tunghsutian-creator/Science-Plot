@@ -13,12 +13,12 @@ TINT_KEYS = {
 }
 
 
-def journal_review(fig, name):
+def journal_review(fig, name, ir=None):
     from sciplot_core.rendering_contract.journals import profile
     from .figure import compile_plot
 
     policy = profile(name)
-    ir = compile_plot(fig)
+    ir = ir if ir is not None else compile_plot(fig)
     w, h = (ir["layout"][k] for k in ("width_mm", "height_mm"))
     if [w, h] != policy.get("toc") and (
         w not in policy["widths_mm"]
@@ -66,10 +66,10 @@ def journal_review(fig, name):
                     )
 
 
-def canvas(fig):
+def canvas(fig, ir=None):
     name = fig["spec"].get("journal", "house")
     if name != "house":
-        return list(journal_review(fig, name))
+        return list(journal_review(fig, name, ir))
     if "fixed_width_mm" not in fig:
         return []
     spec = fig["spec"]
@@ -143,7 +143,7 @@ def _compression(fig, view, scales, frame, curves):
         )
 
 
-def _physical(fig):
+def _physical(fig, ir=None):
     """Use the resolved plot rectangle, including inset margins and scale direction."""
     from .figure import compile_plot
     from sciplot_core.plot_layout.decorations import PT_MM
@@ -162,7 +162,7 @@ def _physical(fig):
     if radars or any("quality_flag" in src for src in fig["sources"]):
         from sciplot_core.plot_grammar.marker_selection import marker_spacing
 
-        ir = compile_plot(fig)
+        ir = ir if ir is not None else compile_plot(fig)
         frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
         projected = {s["id"]: s for s in ir["scales"]}
         for drawing in ir["views"]:
@@ -203,7 +203,9 @@ def _physical(fig):
         if not boxes and len(curves) < 2:
             continue
         if frames is None:
-            frames = {p["view_id"]: p["plot_mm"] for p in compile_plot(fig)["layout"]["panels"]}
+            frames = {
+                p["view_id"]: p["plot_mm"] for p in (ir or compile_plot(fig))["layout"]["panels"]
+            }
         frame = frames[view["id"]]
         if len(curves) >= 2:
             yield from _compression(fig, view, scales, frame, curves)
@@ -224,12 +226,12 @@ def _physical(fig):
                 )
 
 
-def advice(fig, *, preflight=False):
+def advice(fig, *, preflight=False, ir=None):
     from . import perceptual_review
 
     if preflight:
-        return [*_physical(fig), *perceptual_review.review(fig, curve_advice_only=True)]
-    return [*canvas(fig), *_physical(fig), *perceptual_review.review(fig)]
+        return [*_physical(fig, ir), *perceptual_review.review(fig, curve_advice_only=True)]
+    return [*canvas(fig, ir), *_physical(fig, ir), *perceptual_review.review(fig)]
 
 
 def dpi_warnings(media):

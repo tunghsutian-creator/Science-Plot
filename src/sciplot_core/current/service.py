@@ -9,7 +9,7 @@ from .publication import Panel
 from .panel import data_layers, set_size, set_references
 
 from . import project, external_stats
-from .linked import expand, profiles, preflight, register, repeat
+from .linked import expand, profiles, preflight, register, repeat, validate_links
 from .figure import build, summary, fit, change_kinds, token as revision_token
 from .prepare import only_keys, measurements, archive_script, COLUMNS
 from .contracts import rule_for, axis_policy, axis_title
@@ -60,7 +60,7 @@ def inspect(path, plot_id=None, *, full=False, index=False):
     figs = [project.select(doc, plot_id)] if plot_id else doc["figures"]
     if not index:
         return report(path, doc, gen, figs, full=full)
-    preflight(doc)
+    validate_links(doc)
     return {
         "project_file": str(project.project_path(path)),
         "project_id": doc["project_id"],
@@ -273,7 +273,7 @@ def assemble(
 
     unused = coverage(cache, doc.get("paper", {}).get("samples", {}))
     external_stats.bind_dependencies(doc, added, origin)
-    preflight(doc)
+    validate_links(doc)
     return added, unused, cache
 
 
@@ -575,7 +575,7 @@ def export(
     path, doc, gen = open_source(path)
     guards = {path: gen}
     fig = project.select(doc, plot_id)
-    preflight(doc)
+    validate_links(doc)
     external_stats.require_current(doc, [fig])
     if (revision is not None and revision != fig["revision"]) or expected_generation not in {
         None,

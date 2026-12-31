@@ -119,7 +119,7 @@ def accessibility_warnings(fig):
         yield from accessibility_review.review(view, spec["guides"], inks)
 
 
-def review(fig, doc):
+def review(fig, doc, *, ir=None):
     spec = fig["spec"]
     resolver = StyleResolver(spec)
     use_v5 = unified(resolver.binding)
@@ -133,7 +133,7 @@ def review(fig, doc):
     bg = spec["theme"].get("background_color", "#ffffff")
     colors = []
     warnings = []
-    soft = advice(fig)
+    soft = advice(fig, ir=ir)
     palette = PaletteReview(resolver.binding)
     for view in spec["views"]:
         inks = []

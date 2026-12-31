@@ -142,7 +142,7 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
     ir = figure.compile_plot(fig)
     from sciplot_core.current import color_review, display_gaps, media, print_review, thermal
 
-    advice = color_review.review(fig, doc)["soft_warnings"] + print_review.dpi_warnings(
+    advice = color_review.review(fig, doc, ir=ir)["soft_warnings"] + print_review.dpi_warnings(
         media.manifest(ir)
     )
     advice.extend(thermal.warnings(fig))

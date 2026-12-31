@@ -129,3 +129,22 @@ def test_warm_style_lookup_cannot_mask_a_changed_binding():
     binding["content_hash"] = "f" * 64
     with pytest.raises(ValueError, match="版本不兼容"):
         style_provenance("bar", binding=binding)
+
+
+def test_custom_style_cache_bound_to_complete_input(monkeypatch):
+    from sciplot_core.rendering_contract.palettes import bind_palette
+
+    binding = bind_palette(styles.contract_binding(), ["#123456", "#987654"])
+    calls = []
+    schema = styles.binding_schema
+    monkeypatch.setattr(styles, "binding_schema", lambda: calls.append(1) or schema())
+    styles.require_binding(binding)["properties"].clear()
+    assert styles.contract_value("palette.colors", binding) == ["#123456", "#987654"]
+    assert len(calls) <= 1
+    with pytest.raises(ValidationError):
+        styles.require_binding(dict(binding, extra=False))
+    with pytest.raises(ValueError):
+        styles.require_binding(dict(binding, contract_id="sciplot-custom-v4"))
+    binding["snapshot"]["properties"]["palette.colors"][0] = "#000000"
+    with pytest.raises(ValueError, match="digest"):
+        styles.contract_value("palette.colors", binding)

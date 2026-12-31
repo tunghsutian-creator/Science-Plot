@@ -1,14 +1,12 @@
 """Read a named profile once, freeze its physical contract, then replay offline."""
 
-from functools import lru_cache
-import json
 from pathlib import Path
 import re
 
 from jsonschema import Draft202012Validator
 from sciplot_core.foundation.strict_json import decode_json
 from .projection import tint
-from .registry import CUSTOM_ID, CUSTOM_IDS, HOUSE_ID, PRESETS, content_hash, load_contract, unified
+from .registry import CUSTOM_ID, HOUSE_ID, PRESETS, content_hash, load_contract, unified
 from .schema import rendering_contract_schema
 
 BUILTINS = {"default": HOUSE_ID, **{cid.split("-")[1]: cid for cid in PRESETS}}
@@ -85,16 +83,3 @@ def freeze_properties(data, name, profile):
     data["content_hash"] = content_hash(data)
     Draft202012Validator(rendering_contract_schema()).validate(data)
     return dict(contract_id=data["contract_id"], content_hash=data["content_hash"], snapshot=data)
-
-
-@lru_cache(maxsize=24)
-def embedded(data, digest):
-    snap = json.loads(data)
-    Draft202012Validator(rendering_contract_schema()).validate(snap)
-    if (
-        snap["contract_id"] not in CUSTOM_IDS
-        or content_hash(snap) != digest
-        or snap["content_hash"] != digest
-    ):
-        raise ValueError("The archived style does not match its digest.")
-    return snap

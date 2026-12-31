@@ -6,7 +6,7 @@ from typing import Any
 
 from sciplot_core.plot_document.errors import fail
 from sciplot_core.style_values import luminance
-from sciplot_core.rendering_contract import contract_value, require_binding
+from sciplot_core.rendering_contract import contract_value
 from sciplot_core.rendering_contract.registry import render_value, unified
 from sciplot_core.plot_layout import (
     resolve_axis_text,
@@ -295,7 +295,7 @@ def fit_figure_width(
 
 def _panel_label_style(view, resolver, result):
     trace = resolver.trace[view["id"] + ":panel-label"]
-    contract = require_binding(resolver.binding)
+    contract = resolver.snapshot
     for field, property_key in (
         ("font_weight", "panel_label.weight"),
         ("font_size_pt", "panel_label.font_size_pt"),

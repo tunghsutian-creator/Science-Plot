@@ -1271,7 +1271,7 @@ def stage_accept(study, state, base, obj, folder, renderer, restore):
     doc = base
     if obj["generation"] and obj["generation"] != obj["base_generation"]:
         doc, raw = candidate_document(study, obj)
-        linked.preflight(doc)
+        linked.validate_links(doc)
         files[study.file] = raw
     validate_grid(obj["grid"], doc)
     if obj["kind"] in ("create", "replace"):

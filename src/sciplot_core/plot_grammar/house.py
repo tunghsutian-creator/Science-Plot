@@ -92,10 +92,7 @@ class StyleResolver:
 def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, float] | None]:
     if "rendering_contract" not in spec:
         return spec["layout"], None
-    binding = spec["rendering_contract"]
-
-    def value(key: str) -> Any:
-        return contract_value(key, binding=binding)
+    values = require_binding(spec["rendering_contract"])["properties"]
 
     multi = spec["composition"]["kind"] != "single"
     if multi and "composition_policy" not in spec:
@@ -105,12 +102,11 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
             "/composition_policy",
             "policy_identity",
         )
-    width, height = float(value("canvas.width_mm")), float(value("canvas.height_mm"))
+    width, height = float(values["canvas.width_mm"]), float(values["canvas.height_mm"])
     gap_x = gap_y = 0.0
     if multi:
-        require_binding(spec["composition_policy"])
-        gap_x = float(contract_value("gap_x_mm", spec["composition_policy"]))
-        gap_y = float(contract_value("gap_y_mm", spec["composition_policy"]))
+        gaps = require_binding(spec["composition_policy"])["properties"]
+        gap_x, gap_y = float(gaps["gap_x_mm"]), float(gaps["gap_y_mm"])
     # Every supplied number is an explicit layout override. Omission uses the
     # pinned house panel, never an unrecorded beautification heuristic.
     rows, columns = spec["composition"]["rows"], spec["composition"]["columns"]
@@ -126,7 +122,7 @@ def resolved_layout_input(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[st
     defaults.update(deepcopy(spec["layout"]))
     defaults.pop("resolved_margins_mm", None)
     margins = {
-        side: float(value("frame." + side + "_mm")) for side in ("left", "right", "top", "bottom")
+        side: float(values["frame." + side + "_mm"]) for side in ("left", "right", "top", "bottom")
     }
     return defaults, margins
 

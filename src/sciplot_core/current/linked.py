@@ -654,8 +654,13 @@ def check_units(fig, units):
 def preflight(doc):
     from .color_review import preflight_colors
 
+    return {**validate_links(doc), "color_review": preflight_colors(doc)}
+
+
+@domains.scoped("doc")
+def validate_links(doc):
     if "paper" not in doc:
-        return {"color_review": preflight_colors(doc)}
+        return {}
     from .contracts import validate_labels
 
     policy = doc["paper"]
@@ -678,7 +683,6 @@ def preflight(doc):
         "linked_plots": checked,
         "independent_plots": independent,
         "units": units,
-        "color_review": preflight_colors(doc),
     }
 
 

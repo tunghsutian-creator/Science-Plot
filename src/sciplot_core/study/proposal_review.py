@@ -143,6 +143,7 @@ class Report(Review):
             media_preflight.overflow(self, list(self.ready), self.capacity)
 
     def finish(self, renderer):
+        print_notes = {}
         if (
             self.measure
             and self.ready
@@ -158,6 +159,7 @@ class Report(Review):
                             # Include native text/mark intersections as well as structural
                             # clipping. Use the selected placement, including any repairs.
                             ir = figure.compile_plot(fig)
+                            print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                             for code in feedback.layout_issues(
                                 dict(
                                     warnings=publication.layout_warnings(ir, info),
@@ -183,7 +185,8 @@ class Report(Review):
         elif not self.measure:
             for name, fig in self.ready.items():
                 try:
-                    figure.compile_plot(fig)
+                    ir = figure.compile_plot(fig)
+                    print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                 except INVALID as exc:
                     self.problem(name, exc)
         for issue in self.issues:
@@ -200,7 +203,7 @@ class Report(Review):
             rows = list(thermal.warnings(fig))
             if name not in blocked:
                 rows.extend(color_review.accessibility_warnings(fig))
-                rows.extend(print_review.advice(fig, preflight=True))
+                rows.extend(print_notes.get(name, ()))
             if rows:
                 soft[name] = rows
         for name, rows in self.consistency.items():

@@ -97,44 +97,25 @@ def writer_binding() -> dict[str, str]:
     return contract_binding()
 
 
-@lru_cache(maxsize=len(_DIGESTS))
-def _preset(contract_id, digest):
-    # Only a validated, immutable built-in identity can fill a cache slot.
-    return _validate_binding(dict(contract_id=contract_id, content_hash=digest))
-
-
 def _bound(binding):
-    if (
-        type(binding) is dict
-        and len(binding) == 2
-        and type(binding.get("contract_id")) is str
-        and type(binding.get("content_hash")) is str
-        and binding["contract_id"] in _DIGESTS
-    ):
-        return _preset(binding["contract_id"], binding["content_hash"])
-    return _validate_binding(binding)
+    # Key by the full input. A caller can edit the snapshot without updating its digest.
+    return _validate_binding(json.dumps(binding, sort_keys=True, allow_nan=False))
 
 
-def _validate_binding(binding):
+@lru_cache(maxsize=24)
+def _validate_binding(data):
     from jsonschema import Draft202012Validator
 
+    binding = json.loads(data)
     Draft202012Validator(binding_schema()).validate(binding)
     if binding["contract_id"] in CUSTOM_IDS:
-        from .profiles import embedded
-
-        if (
-            "snapshot" not in binding
-            or binding["snapshot"].get("contract_id") != binding["contract_id"]
-        ):
+        snap = binding.get("snapshot")
+        if not snap or snap.get("contract_id") != binding["contract_id"]:
             raise ValueError("A named style needs its embedded contract.")
-        data = json.dumps(
-            binding["snapshot"],
-            sort_keys=True,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-        return embedded(data, binding["content_hash"])
+        Draft202012Validator(rendering_contract_schema()).validate(snap)
+        if not content_hash(snap) == snap["content_hash"] == binding["content_hash"]:
+            raise ValueError("The archived style does not match its digest.")
+        return snap
     if "snapshot" in binding:
         raise ValueError("Only named styles may embed a contract.")
     return _snapshot(binding["contract_id"], binding["content_hash"])

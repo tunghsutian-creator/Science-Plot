@@ -640,7 +640,7 @@ def cascade(study, state, doc, obj, folder, files, renderer, restore):
 
 
 def proof_panels(doc, gen):
-    from sciplot_core.current.linked import preflight, panel_code, check_units
+    from sciplot_core.current.linked import validate_links, panel_code, check_units
     from sciplot_core.current.external_stats import require_current
     from sciplot_core.current.samples import identities
     from sciplot_core.current.figure import compile_plot
@@ -651,7 +651,7 @@ def proof_panels(doc, gen):
     panels, units, profiles, names, labels, seen = {}, {}, {}, {}, {}, set()
     chosen = previews.panels(doc)
     require_current(doc, chosen.values())
-    preflight(doc)
+    validate_links(doc)
     for key, value in doc.get("paper", {}).get("units", {}).items():
         if units.setdefault(key, canonical_unit(value)) != canonical_unit(value):
             raise ValueError(f"Conflicting paper unit declarations for {key}.")
