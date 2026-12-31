@@ -402,6 +402,7 @@ def dictionary(doc):
                         and cat is None
                         and not src.get("statistic_role")
                         and "specimen_id" not in src
+                        and "condition" not in src
                     ):
                         current["legend_label"] = (
                             layer.get("legend", {}).get("label")
@@ -425,7 +426,7 @@ def dictionary(doc):
                     if (
                         color
                         and src.get("statistic_role") != "replicates"
-                        and not layer.keys() & {"specimen_tint", "local_color"}
+                        and not layer.keys() & {"specimen_tint", "condition_tint", "local_color"}
                     ):
                         current["color"] = color
                     if (

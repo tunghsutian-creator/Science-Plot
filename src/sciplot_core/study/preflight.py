@@ -42,7 +42,9 @@ def conflicts(doc, palette):
                         encoding = (kind, kind == "bar" and single)
                         key = (
                             sid,
-                            link.get("condition", layer.get("condition_name")),
+                            link.get(
+                                "condition", src.get("condition", layer.get("condition_name"))
+                            ),
                             role,
                             encoding,
                             field,

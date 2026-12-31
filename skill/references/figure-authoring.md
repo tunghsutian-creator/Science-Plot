@@ -61,7 +61,7 @@
 
 四分位数按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，箱内收至箱边，保留离群点。用工作台和 Source Data.xlsx 核对。仅有外部统计用 `summary` 或 `boxes`，不反推试样。
 
-**条件比较**。长表按样品和 Condition 分组，同一样品深浅区分条件，图例呈现两档。只有明确按条件着色时才设 `color_by="condition"`。
+**条件比较**。柱箱线点按样品着色，条件按自然顺序由浅至深。长表用 Condition 列，曲线或散点在 `series` 设 `condition="Wet"`，试样号仅溯源和标图例。首次可用 `paper.conditions=["Wet","Dry"]` 固定跨图顺序（MCP 用 `paper_config.conditions`）。分类图按条件换色用 `color_by="condition"`。
 
 ```json
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","panel_size":"90x55","legend_columns":2,"order":["A","B"]}

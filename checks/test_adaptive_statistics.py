@@ -208,6 +208,8 @@ def specimens(paths):
 @pytest.mark.parametrize("mode", ["palette", "profiles", "condition"])
 def test_same_group_ink_and_clearance(tmp_path, mode, renderer):
     req = joint(tmp_path) if mode == "condition" else independent(tmp_path)
+    if mode == "condition":
+        req["views"][0]["color_by"] = "condition"
     paper = {"palette": ["#1968A1", "#972744"]}
     if mode == "profiles":
         paper = {

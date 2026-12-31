@@ -344,6 +344,8 @@ def source(table, indices, rows, key, columns, record, quantity, options, group,
         statistic_id=group,
         statistic_role=role,
     )
+    if "condition" in record:
+        src["condition"] = record["condition"]
     if role in ("summary", "replicates", "x_summary", "x_replicates", "y_summary", "y_replicates"):
         missing = {
             field: table.headers[idx]
@@ -447,8 +449,6 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
             )
             if kind == "summary" and not wide:
                 src["input_role"] = "replicates"
-            if grouped:
-                src["condition"] = label
             data[key] = ds
             sources.append(src)
             ident = "layer:" + key

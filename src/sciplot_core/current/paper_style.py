@@ -9,14 +9,17 @@ from sciplot_core.plot_grammar.styles import POINT_MARKERS
 from sciplot_core.rendering_contract.quantities import catalog, header, unit_suffix
 from sciplot_core.rendering_contract.registry import contract_value
 from sciplot_core.rendering_contract.projection import tint, specimen_style
+from sciplot_core.rendering_contract.palettes import condition_order, condition_tint, natural_order
 from .contracts import _check_axis, axis_title, quantity
 from .series import style_parts
 
 
-def assign_roles(view, sources, profiles, color_by, conditions):
-    """Freeze the hue owner. Only identified specimens share a material swatch."""
-    from sciplot_core.rendering_contract.palettes import condition_tint, local_colors
+def assign_roles(view, sources, profiles, color_by, declared):
+    """Sample owns the hue. A condition takes precedence over a specimen number."""
+    from sciplot_core.rendering_contract.palettes import local_colors
 
+    names = {s["condition"] for s in sources if "condition" in s}
+    conditions = condition_order(names, declared) if names else []
     if not conditions and not any("specimen_id" in src for src in sources):
         return
     if conditions and color_by not in (None, "sample", "condition"):
@@ -27,8 +30,8 @@ def assign_roles(view, sources, profiles, color_by, conditions):
     for layer in view["layers"]:
         src = by_data[layer["dataset_id"]]
         sid = src.get("sample_id")
-        if "condition_name" in layer:
-            index = conditions[layer["condition_name"]]
+        if "condition" in src:
+            index = conditions.index(src["condition"])
             if sid in profiles and color_by != "condition":
                 layer["condition_tint"] = condition_tint(index, len(conditions))
             else:
@@ -38,11 +41,7 @@ def assign_roles(view, sources, profiles, color_by, conditions):
     for group in specimens.values():
         if len(group) < 2:
             continue
-
-        def order(name):
-            return tuple((1, int(x)) if x.isdigit() else (0, x) for x in re.split(r"(\d+)", name))
-
-        for i, key in enumerate(sorted(group, key=order)):
+        for i, key in enumerate(sorted(group, key=natural_order)):
             for layer in group[key]:
                 layer["specimen_tint"] = 0.42 * i / (len(group) - 1)
 
@@ -53,6 +52,8 @@ def mark_style(kind, profile, contract, layer, *, auto_error=False):
         base = tint(base, layer["specimen_tint"])
     if "condition_tint" in layer:
         fill = tint(base, layer["condition_tint"])
+        if kind == "line":
+            return dict(line_color=fill)
         if kind == "boxplot":
             return dict(border_color=base, line_color=base, fill_color=fill)
         if kind == "bar":
@@ -204,7 +205,9 @@ class _PaperStyle:
     def _colors(self, src, layer, style):
         sid = src["sample_id"]
         condition = src["link"].get("condition")
-        color = style["color"] if condition is None else style["conditions"][condition]
+        color = style.get("conditions", {}).get(condition, style["color"])
+        if "condition_tint" in layer:
+            color = tint(style["color"], layer["condition_tint"])
         binding = src["link"]
         role = src.get("series_role", "data")
         base_color = color
@@ -390,25 +393,35 @@ class _PaperStyle:
             )
         return bar, box
 
-    def apply(self, src, layer, i):
+    def apply(self, src, layer, i, conditions):
         sid = src["sample_id"]
         binding = src["link"]
         style = self.styles[sid]
-        (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)
+        name = binding.get("condition")
+        shades = style.get("conditions", {})
         if (
-            (self.creating or self.restyle)
-            and "part" in binding
+            self.creating
+            and name is not None
             and unified(self.contract)
-            and "component" not in binding
             and not condition_encoding(binding)
+            and "axes" not in binding
+            and not binding.get("grouped_legend")
+            and src.get("series_role") not in ("masked", "flagged", "baseline")
         ):
-            from sciplot_core.rendering_contract.palettes import condition_tint
-
-            step = condition_tint(binding["part"], binding["parts"])
-            if color == tint(style["color"], step) and not style.get("appearance"):
+            order = conditions or condition_order(shades)
+            step = condition_tint(order.index(name), len(order))
+            if name not in shades or (
+                shades[name] == tint(style["color"], step) and not style.get("appearance")
+            ):
                 layer["condition_tint"] = step
-            else:
-                layer.pop("condition_tint", None)
+        if (
+            self.restyle
+            and "condition_tint" in layer
+            and name in shades
+            and shades[name] != tint(style["color"], layer["condition_tint"])
+        ):
+            layer.pop("condition_tint")
+        (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)
         self._labels(src, layer, style, i)
         self._check_identity(src, layer, color, marker, owner)
         point = self._point(style, binding, layer, color, marker, palette_entry)
@@ -493,7 +506,7 @@ def _validate_axes(fig, view, publication):
             raise ValueError(f"{fig['name']}: typography differs from the bound title {actual}.")
 
 
-def style_panel(fig, styles, link=None, *, restyle=False):
+def style_panel(fig, styles, link=None, *, restyle=False, conditions=None):
     """Project a shared style before fitting, then enforce it on later edits."""
     from .themes import profiles
 
@@ -512,7 +525,7 @@ def style_panel(fig, styles, link=None, *, restyle=False):
         if "z" in src["link"]:
             _grid_labels(fig, view, src, layer, styles, paper.write)
         else:
-            paper.apply(src, layer, i)
+            paper.apply(src, layer, i, conditions)
     if paper.used or any("z" in src.get("link", {}) for src in fig["sources"]):
         for view in fig["spec"]["views"]:
             _validate_axes(fig, view, paper.publication)

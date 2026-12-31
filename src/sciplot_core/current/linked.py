@@ -56,15 +56,18 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
     from . import themes
     from sciplot_core.rendering_contract.palettes import (
         bind_palette,
+        condition_order,
         condition_shades,
         sample_style,
     )
 
-    only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette"})
+    only_keys(config, {"samples", "tables", "units", "theme", "journal", "palette", "conditions"})
     styles = config.get("samples", {})
     if not isinstance(styles, dict):
         raise ValueError("Declare paper sample IDs and styles.")
-    order = _sample_order(tables, cache if cache is not None else {}) if tables else {}
+    if cache is None:
+        cache = {}
+    order = _sample_order(tables, cache) if tables else {}
     if order and panels and cache.get("normalize_sample_ids"):
         from .samples import binding_order
 
@@ -89,11 +92,11 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
             if not isinstance(style, dict):
                 raise ValueError(f"Declare a style object for {key}.")
             defaults = sample_style(contract, i)
-            if key not in prior and order.get(key):
+            if key not in prior and order.get(key) and not cache.get("paper_conditions"):
                 # Only explicitly declared conditions can become profiles.
                 # Never promote an unknown condition encountered in a data row.
                 defaults["conditions"] = condition_shades(
-                    style.get("color", defaults["color"]), order[key]
+                    style.get("color", defaults["color"]), condition_order(order[key])
                 )
             if (
                 key not in prior
@@ -263,6 +266,7 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
     if doc["figures"]:
         contract = doc["figures"][0]["spec"]["rendering_contract"]
     cache["normalize_sample_ids"] = not contract or unified(contract)
+    cache["paper_conditions"] = doc.get("paper", {}).get("conditions")
     saved = doc["paper"].setdefault("tables", {})
     tables, by_path = {}, {}
     for name, item in supplied.items():
@@ -352,7 +356,7 @@ def pair(table, rule, sample, link, cache):
     return dict(source=table, sample_row=2, unit_row=1, **cols, **link.get("units", {}))
 
 
-def _groups(req, tables, styles, *, is_grid, records, normalize_ids):
+def _groups(req, tables, styles, *, is_grid, records, normalize_ids, paper_conditions):
     if "groups" in req and GROUP_FIELDS.intersection(req):
         raise ValueError("Put the table and samples in each group.")
     groups = req.get("groups", [{k: req[k] for k in GROUP_FIELDS if k in req}])
@@ -419,7 +423,7 @@ def _groups(req, tables, styles, *, is_grid, records, normalize_ids):
                     sid not in styles
                     or components is None
                     and condition is not None
-                    and condition not in styles[sid].get("conditions", {})
+                    and condition not in (paper_conditions or styles[sid].get("conditions", {}))
                 ):
                     raise ValueError(f"Undeclared sample or condition: {sid}, {condition}.")
         yield (
@@ -502,6 +506,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         tables,
         styles,
         is_grid=is_grid,
+        paper_conditions=cache.get("paper_conditions"),
         normalize_ids=cache.get("normalize_sample_ids", False),
         records=categorical
         or is_grid

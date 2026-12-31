@@ -412,3 +412,34 @@ def test_more_samples_use_the_theme_marker_cycle(frequency):
         out.write("R5,1,3,2,0.25\nR5,2,4,3,0.31\n")
     doc, _ = build(frequency, sweep(x="omega", y="g1", legend=False))
     assert doc["paper"]["samples"]["R5"] == dict(color="#D9822B", marker="triangledown")
+
+
+def test_named_records_share_paper_shades_and_keep_explicit_strokes(tmp_path):
+    from sciplot_core.current import figure, themes
+    from sciplot_core.rendering_contract.palettes import condition_shades
+
+    p = tmp_path / "runs.csv"
+    p.write_text(
+        "Sample,Condition,ω (rad/s),tan δ (1)\nA,cold,1,0.2\nA,cold,2,0.3\nA,hot,1,0.4\nA,hot,2,0.6\n"
+    )
+    order = ["hot", "cold"]
+    doc, _ = build(
+        p,
+        sweep(x=2, y=3, line_only=True, line_style="dashed"),
+        settings=dict(conditions=order[::-1]),
+        conditions=order,
+    )
+    for switch in (False, True):
+        if switch:
+            themes.switch_palette(doc, "nature_npg", [])
+        replay, _ = project.unpack(project.pack(doc)[0])
+        [fig] = replay["figures"]
+        shades = condition_shades(replay["paper"]["samples"]["A"]["color"], order)
+        for layer, src in zip(
+            figure.compile_plot(fig)["views"][0]["layers"], fig["sources"], strict=True
+        ):
+            style = layer["marks"][0]["style"]
+            assert style["line_color"] == shades[src["link"]["condition"]]
+            assert style["line_style"] == "dashed"
+    with pytest.raises(ValueError, match="paper.conditions"):
+        service.assemble(doc, dict(paper=dict(conditions=order[::-1])), [])

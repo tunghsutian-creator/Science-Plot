@@ -128,7 +128,7 @@ def measured_sources(fig):
 def sample_fields(src):
     fields = {"Sample": src.get("sample_id", src["sample"])}
     for name in ("condition", "component"):
-        value = src.get("link", {}).get(name)
+        value = src.get("link", src).get(name)
         if value is not None and str(value).strip():
             fields[name.title()] = value
     return fields
@@ -210,6 +210,7 @@ def origin_key(src, ref):
             src.get("relative_path", src.get("source_group", src["file"])),
             src.get("sample_id"),
             src.get("specimen_id"),
+            src.get("condition"),
             ref["sha256"],
             ref["table_selection"]["sheet"],
             ref["column_indices"],
@@ -222,6 +223,12 @@ def _name(fig, src, layer):
     profile = fig.get("sample_contract", {}).get(sid, {})
     # One material can have several explicitly named measurements, for example
     # temperatures. The paper-level color identity is not a series identifier.
+    if (
+        "condition" in src
+        and not src.keys() & {"categories", "statistic_id"}
+        and layer.get("label")
+    ):
+        return layer["label"]
     if sid and not ({"specimen_id", "statistic_id", "link"} & src.keys()):
         from sciplot_core.rendering_contract.registry import unified
 
@@ -515,6 +522,7 @@ def covered_observations(fig, ids):
                     for k in (
                         "sample_id",
                         "specimen_id",
+                        "condition",
                         "relative_path",
                         "source_group",
                         "file",
@@ -644,7 +652,7 @@ def trace_graph_rows(fig):
         key = src["binding_id"]
         ds = fig["datasets"][src["dataset_id"]]
         record = fig["statistics"].get(src.get("statistic_id"), {})
-        context = record or src.get("link", {})
+        context = record or src.get("link", src)
         columns = (
             channels(ds, src)
             if src["y_quantity"] == "offset_heat_flow"

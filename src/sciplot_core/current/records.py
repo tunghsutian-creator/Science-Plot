@@ -311,7 +311,8 @@ def coverage(cache, profiles):
                 sid not in profiles
                 or condition is not None
                 and _field(key_table.headers, "Component") is None
-                and condition not in profiles[sid].get("conditions", {})
+                and condition
+                not in (cache.get("paper_conditions") or profiles[sid].get("conditions", {}))
             ):
                 raise ValueError(
                     f"{key[1]} row {rows[0] + 1}: undeclared sample or condition {sid} / {condition}."

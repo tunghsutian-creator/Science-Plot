@@ -147,7 +147,7 @@ def _panel(fig, stage, mapping, doc, contract, harmonize):
         if "link" in src:
             continue
         paper_style.apply_profile(layer, profiles[sid], contract)
-        if "condition_name" in layer:
+        if "condition" in src:
             continue
         profile = profiles[sid]
         title = profile["legend_label"]

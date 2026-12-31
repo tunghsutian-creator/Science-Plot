@@ -107,6 +107,19 @@ def local_colors(profiles, count):
     return result
 
 
+def natural_order(name):
+    return tuple((1, int(x)) if x.isdigit() else (0, x) for x in re.split(r"(\d+)", name)), name
+
+
+def condition_order(names, declared=None):
+    """A paper order fixes shades even in a view containing only a subset."""
+    if declared is None:
+        return sorted(set(names), key=natural_order)
+    if missing := set(names).difference(declared):
+        raise ValueError(f"Conditions not in paper.conditions: {sorted(missing)}.")
+    return declared
+
+
 def condition_tint(index, count):
     """From pale to dark, leaving the material outline at full strength."""
     return 0.72 - 0.56 * index / (count - 1) if count > 1 else 0.0

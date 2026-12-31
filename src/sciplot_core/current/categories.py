@@ -436,7 +436,7 @@ def component(options, bindings, contract, cache):
             if not str(table.rows[ur][ids["y"]] or "").strip():
                 src["missing_unit_cells"] = ["y"]
         src.update(categories=cats)
-        if grouped:
+        if grouped or "condition" in raw:
             src["condition"] = label
         data[key] = ds
         sources.append(src)

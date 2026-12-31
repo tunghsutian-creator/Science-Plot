@@ -819,7 +819,7 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
     if link is not None:
         from .paper_style import style_panel
 
-        style_panel(fig, doc["paper"]["samples"], link)
+        style_panel(fig, doc["paper"]["samples"], link, conditions=doc["paper"].get("conditions"))
     return fig
 
 

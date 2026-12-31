@@ -76,7 +76,7 @@ def proposal_tools():
         paper_config=dict(
             OBJECT,
             description=(
-                "Paper-wide palette (ID or 2–16 #RRGGBB), tables, samples, scale_groups and color_groups. Each explicit paper sample "
+                "Paper-wide palette (ID or 2–16 #RRGGBB), ordered conditions (light to dark), tables, samples, scale_groups and color_groups. Each explicit paper sample "
                 "may override the style inferred from table samples or the records Sample column. "
                 "Without tables, give marker and color or a palette. "
                 "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."

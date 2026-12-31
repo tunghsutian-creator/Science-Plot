@@ -64,12 +64,17 @@ def test_records(tmp_path, kind):
         }
     req = request(tmp_path, rows, condition=1, y=2, marks=kind, **opts)
     fig = build(req)
-    assert len(
-        marks(
-            fig,
-            {"grouped_bars": "bar", "grouped_boxes": "boxplot", "grouped_points": "point"}[kind],
+    assert (
+        len(
+            marks(
+                fig,
+                {"grouped_bars": "bar", "grouped_boxes": "boxplot", "grouped_points": "point"}[
+                    kind
+                ],
+            )
         )
-    ) == (4 if kind == "grouped_boxes" else 2)
+        == 4
+    )
     assert figure.compile_plot(fig)["views"][0]["axes"][0]["tick_labels"] == ["A", "B"]
     render(fig, tmp_path)
 
@@ -123,11 +128,11 @@ def test_joint_binding_addresses_and_conditions(tmp_path):
     bars = marks(fig, "bar")
     assert [d["x"][0] for _, _, d in bars] == pytest.approx([0.81, 1.19, 2.19, 1.81])
     assert len({layer["id"] for layer, _, _ in bars}) == 4
-    assert (
-        bars[0][1]["style"]["fill_color"]
-        == bars[3][1]["style"]["fill_color"]
-        != bars[1][1]["style"]["fill_color"]
+    assert len({mark["style"]["fill_color"] for _, mark, _ in bars}) == 4
+    assert [layer["condition_tint"] for layer, _, _ in bars] == pytest.approx(
+        [0.72, 0.16, 0.16, 0.72]
     )
+    assert [m["style"]["border_color"] for _, m, _ in bars] == ["#164880"] * 2 + ["#bc5046"] * 2
     render(fig, tmp_path)
     raw = tmp_path / "raw.csv"
     raw.write_text(raw.read_text().replace("A,Air,A0,4", "A,Water,A0,4"))
@@ -359,7 +364,8 @@ def test_auto_headroom_keeps_key_and_comparison_readable(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["grouped_bars", "grouped_boxes", "grouped_points"])
-def test_condition_lightness_and_sample_outlines(tmp_path, kind):
+@pytest.mark.parametrize("declared", [True, False])
+def test_condition_lightness_and_sample_outlines(tmp_path, kind, declared):
     rows = "Sample,Condition,Stress (MPa)\nA,Air,3\nB,Air,5\nA,Water,4\nB,Water,7\n"
     options = {}
     if kind == "grouped_boxes":
@@ -370,7 +376,8 @@ def test_condition_lightness_and_sample_outlines(tmp_path, kind):
         }
     req = request(tmp_path, rows, condition=1, y=2, marks=kind, **options)
     doc = project.new()
-    [fig], _, _ = service.assemble(doc, dict(paper=dict(samples={"A": {}, "B": {}})), [req])
+    config = dict(paper=dict(samples={"A": {}, "B": {}})) if declared else {}
+    [fig], _, _ = service.assemble(doc, config, [req])
     form = {"grouped_bars": "bar", "grouped_boxes": "boxplot", "grouped_points": "point"}[kind]
     profiles = doc["paper"]["samples"]
     colors = {}
@@ -432,3 +439,101 @@ def test_replacing_grouped_records_keeps_material_binding(tmp_path):
     figure.fit(fig)
     assert list(public_data.sheet(fig).rows())[-2:] == [["A", 3, 4], ["B", 5, 9]]
     assert len(marks(fig, "bar")) == 4
+
+
+def condition_example(root, names):
+    source = root / "paired.csv"
+    source.write_text("Strain (%),Tensile stress (MPa)\n0,0\n1,5\n2,7\n")
+    return dict(
+        name="Lines",
+        rule_id="tensile_curve",
+        series=[
+            dict(source=str(source), x=0, y=1, sample_id="A", condition=c, specimen_id="8")
+            for c in names
+        ],
+    )
+
+
+def test_same_specimen_in_two_conditions_is_order_independent(tmp_path):
+    from sciplot_core.current import observations
+
+    colors = {}
+    for conditions in (["2 h", "10 h"], ["10 h", "2 h"]):
+        req = condition_example(tmp_path, conditions)
+        doc = project.new()
+        [fig], _, _ = service.assemble(doc, {}, [req])
+        assert set(fig["sample_contract"]) == {"A"}
+        assert list(public_data.sheet(fig).rows())[0][::2] == [f"A {c} #8" for c in conditions]
+        trace = list(observations.trace_graph_rows(fig))[1:]
+        assert [row[2:4] for row in trace] == [["8", c] for c in conditions for _ in range(3)]
+        for (layer, mark, _), src in zip(marks(fig, "line"), fig["sources"], strict=True):
+            c = observations.sample_fields(src)["Condition"]
+            assert src["specimen_id"] == "8" and c in layer["label"] and "8" in layer["label"]
+            assert mark["style"]["line_style"] == "solid"
+            color = mark["style"]["line_color"]
+            assert colors.setdefault(c, color) == color
+    assert colors["2 h"] != colors["10 h"]
+
+
+def test_paper_condition_order_across_marks_subsets_and_recolor(tmp_path):
+    from sciplot_core.current import themes
+    from sciplot_core.rendering_contract.palettes import condition_shades
+    from sciplot_core.study import consistency, preflight
+
+    order = ["Wet", "Dry"]
+    path = tmp_path / "measurements.csv"
+    path.write_text(
+        "Sample,Condition,Specimen,Value (MPa)\n"
+        "A,Dry,1,4\nA,Dry,2,6\nA,Dry,3,8\nA,Wet,1,3\nA,Wet,2,4\nA,Wet,3,5\n"
+    )
+    line = condition_example(tmp_path, order)
+    dots = dict(condition_example(tmp_path, order[::-1]), name="Dots", marks="point")
+    for item in dots["series"]:
+        item.pop("specimen_id")
+    stats = dict(quantity="Strength", replicates=dict(source=str(path)))
+    doc = project.new()
+    service.assemble(
+        doc,
+        dict(paper=dict(conditions=order)),
+        [
+            line,
+            dots,
+            dict(stats, name="Bars", marks="grouped_bars"),
+            dict(stats, name="Boxes", marks="grouped_boxes"),
+        ],
+    )
+    doc, _ = project.unpack(project.pack(doc)[0])
+    service.assemble(doc, {}, [dict(condition_example(tmp_path, ["Wet"]), name="Subset")])
+    for switch in (False, True):
+        if switch:
+            themes.switch_palette(doc, "nature_npg", [])
+        replay, _ = project.unpack(project.pack(doc)[0])
+        assert replay["paper"]["conditions"] == order
+        expected = condition_shades(replay["paper"]["samples"]["A"]["color"], order)
+        assert not preflight.conflicts(replay, replay["paper"]["samples"])
+        assert len({ink for _, _, ink, *_ in consistency.observations(replay)}) == 1
+        for fig, kind, channel in zip(
+            replay["figures"],
+            ["line", "point", "bar", "boxplot", "line"],
+            ["line_color", "marker_fill_color", "fill_color", "fill_color", "line_color"],
+            strict=True,
+        ):
+            sources = {s["dataset_id"]: s for s in fig["sources"]}
+            colors = {
+                sources[layer["dataset_id"]]["condition"]: mark["style"][channel]
+                for layer, mark, _ in marks(fig, kind)
+            }
+            assert colors == ({"Wet": expected["Wet"]} if fig["name"] == "Subset" else expected)
+            if kind in ("line", "point") and fig["name"] != "Subset":
+                ir = figure.compile_plot(fig)
+                assert {e["marks"][0]["style"][channel] for e in ir["guides"][0]["entries"]} == set(
+                    expected.values()
+                )
+
+
+@pytest.mark.parametrize("bad", ["Wet", [], ["Wet", "Wet"], [" "], [1], ["Dry", "Other"]])
+def test_condition_order_rejects_invalid_or_undeclared_names(tmp_path, bad):
+    with pytest.raises(ValueError, match="paper.conditions"):
+        service.assemble(
+            project.new(), dict(paper=dict(conditions=bad)), [condition_example(tmp_path, ["Wet"])]
+        )

@@ -105,6 +105,20 @@ def assemble(
             and active(doc, cache)["contract_id"] == HOUSE_ID
         ):
             request = dict(request, paper=dict(config, palette=DEFAULT_PALETTE))
+    if "conditions" in request.get("paper", {}):
+        names = request["paper"]["conditions"]
+        if (
+            not isinstance(names, list)
+            or not names
+            or any(not isinstance(c, str) or not c or c.strip() != c for c in names)
+            or len(set(names)) != len(names)
+        ):
+            raise ValueError("Supply paper.conditions as an ordered list of distinct names.")
+        if (doc["figures"] or replacing) and names != doc.get("paper", {}).get("conditions"):
+            raise ValueError("Keep the frozen paper.conditions order.")
+        doc.setdefault("paper", dict(samples={}, units=request["paper"].get("units", {})))[
+            "conditions"
+        ] = names
     if "paper" in request and "journal" in request["paper"]:
         from sciplot_core.rendering_contract.journals import profile
 
@@ -119,8 +133,15 @@ def assemble(
         swatches(value)
         if doc["figures"] and value != doc.get("paper", {}).get("palette"):
             raise ValueError("Use one frozen palette for the whole paper.")
-    if "paper" in request and set(request["paper"]) <= {"theme", "journal", "palette"}:
-        if doc["figures"] and ("palette" not in request["paper"] or "theme" in request["paper"]):
+    if "paper" in request and set(request["paper"]) <= {
+        "theme",
+        "journal",
+        "palette",
+        "conditions",
+    }:
+        if doc["figures"] and (
+            "theme" in request["paper"] or not request["paper"].keys() & {"palette", "conditions"}
+        ):
             raise ValueError("Switch the whole paper with revise.")
         doc.setdefault("paper", dict(samples={}, units={}))
         if "theme" in request["paper"]:

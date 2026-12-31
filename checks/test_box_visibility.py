@@ -223,17 +223,19 @@ def test_dense_grouped_categories_respect_each_condition_slot(tmp_path):
         boxes={s: {c: box(5) for c in ("Dry", "Wet")} for s in "AB"},
     )
     ir = figure.compile_plot(build(req))
-    for layer in ir["views"][0]["layers"]:
+    layers = ir["views"][0]["layers"]
+    assert {(s["sample_id"], s["condition_name"]) for s in layers} == {
+        (s, c) for s in "AB" for c in ("Dry", "Wet")
+    }
+    assert len(layers) == 4
+    for layer in layers:
         data = coordinates(ir, layer)
-        assert len(data["y"]) == 80
-        for mark in layer["marks"]:
-            if mark["type"] != "boxplot":
-                continue
-            x = mark["position"] + layer["category_offset"]
-            start = (mark["position"] - 1) * 40
-            offsets = [abs(v - x) for v in data["x"][start : start + 40]]
-            assert len(offsets) == 40
-            assert mark["width_data"] / 2 < min(offsets) < max(offsets) < layer["slot_width"] / 2
+        assert data["y"] == [4, 5, 6, 5] * 10
+        [mark] = [m for m in layer["marks"] if m["type"] == "boxplot"]
+        x = mark["position"] + layer["category_offset"]
+        offsets = [abs(v - x) for v in data["x"]]
+        assert len(offsets) == 40
+        assert mark["width_data"] / 2 < min(offsets) < max(offsets) < layer["slot_width"] / 2
 
 
 def test_dense_boxes_replay_prior_layout_and_keep_explicit_size(tmp_path):

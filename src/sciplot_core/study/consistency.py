@@ -68,9 +68,10 @@ def observations(doc):
                     None,
                 )
                 if color:
-                    if "specimen_tint" in layer and sid in fig["sample_contract"]:
+                    amount = layer.get("condition_tint", layer.get("specimen_tint"))
+                    if amount is not None and sid in fig["sample_contract"]:
                         base = fig["sample_contract"][sid]["color"]
-                        if tint(base, layer["specimen_tint"]) == color:
+                        if tint(base, amount) == color:
                             color = base
                     yield fig["name"], sid, color, view, scales[layer["y_scale"]]
 

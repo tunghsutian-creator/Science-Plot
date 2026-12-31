@@ -16,7 +16,10 @@ def _source(mark, field, trace, src, profile, shared, publication, use_v5, layer
         return trace.get("contract_property", trace["source"])
     if "local_color" in layer:
         return "local_color"
-    if "condition_tint" in layer and field in {"fill_color", "marker_fill_color"}:
+    if "condition_tint" in layer and (
+        field in {"fill_color", "marker_fill_color"}
+        or (mark["type"] == "line" and field == "line_color")
+    ):
         return "condition_tint"
     if "specimen_tint" in layer:
         return "specimen_tint"

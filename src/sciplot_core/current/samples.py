@@ -326,6 +326,26 @@ def binding_order(panels, tables):
                 yield identity(raw["sample_id"])
 
 
+def condition_samples(part):
+    """Explicit identities and long Sample/Condition tables own material hues."""
+    from .tables import normal
+
+    for src in part["sources"]:
+        if "condition" not in src or "series_role" in src:
+            continue
+        if "sample_id" in src:
+            yield src["sample_id"]
+        elif "categories" in src:
+            data = part["datasets"][src["dataset_id"]]
+            # Wide response headings alone do not establish a Sample/Condition relation.
+            fields = data["provenance"]["sources"][0]["column_indices"]
+            if "condition" in fields and normal(data["columns"]["x"]["label"]) in (
+                "sample",
+                "sample_id",
+            ):
+                yield from src["categories"]
+
+
 def reserve(doc, contract, keys):
     """Allocate shared styles in declared binding order, never in category row order."""
     from sciplot_core.rendering_contract.palettes import sample_style
@@ -389,6 +409,9 @@ def enroll(doc, fig, definition):
                         for mark in spec.get("marks", []):
                             if isinstance(mark, dict) and "marker" in mark.get("style", {}):
                                 profile["marker"] = mark["style"]["marker"]
+        if "condition" in src:
+            apply_profile(layer, profile, contract, creating=True)
+            continue
         label = raw.get("label")
         if label and profile["legend_label"] == sid and "specimen_id" not in src:
             profile["legend_label"] = label

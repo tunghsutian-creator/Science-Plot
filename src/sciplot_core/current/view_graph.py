@@ -83,9 +83,15 @@ def _source_options(raw, profiles, cache, contract):
         raw = selected(raw, cache)
     only_keys(raw, COLUMNS | {"derived"})
     result = {k: v for k, v in raw.items() if k in COLUMNS}
-    if unified(contract) and raw.get("sample_id") and "series_role" not in raw:
+    if unified(contract) and raw.get("sample_id") and raw.get("series_role", "data") == "data":
         label = profiles.get(raw["sample_id"], {}).get("legend_label", raw["sample_id"])
-        result.setdefault("label", raw.get("specimen_id", label))
+        if "condition" in raw:
+            label = f"{label} {raw['condition']}"
+            if "specimen_id" in raw:
+                label += " #" + str(raw["specimen_id"]).lstrip("#")
+            result.setdefault("label", label)
+        else:
+            result.setdefault("label", raw.get("specimen_id", label))
     elif raw.get("sample_id") in profiles and "series_role" not in raw:
         result["label"] = raw.get("specimen_id", profiles[raw["sample_id"]]["legend_label"])
     return result
@@ -225,7 +231,8 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
         }
     }
     if options.get("implicit_series"):
-        opts.update(bindings[keys[0]])
+        raw = bindings[keys[0]]
+        opts.update(_source_options(raw, profiles, cache, contract) if "condition" in raw else raw)
     else:
         opts["series"] = [
             dict(
@@ -271,6 +278,11 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
             and not src["binding_id"].startswith("source:")
         ):
             src["sample"] = raw["sample_id"]
+        if "condition" in raw and "links" not in options:
+            name = raw["condition"]
+            if not isinstance(name, str) or not name or name.strip() != name:
+                raise ValueError("Supply a nonempty condition name.")
+            src["condition"] = name
         if "specimen_id" in raw:
             if not isinstance(raw["specimen_id"], str) or not raw["specimen_id"].strip():
                 raise ValueError("Invalid specimen ID.")
@@ -312,7 +324,7 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
         if (
             "statistic_id" not in source
             and "specimen_id" not in source
-            and "condition_name" not in layer
+            and "condition" not in source
             and "link" not in source
             and "series_role" not in source
             and source.get("sample_id") in profiles
@@ -815,22 +827,16 @@ def bind_views(req, doc, cache):
                             meta["input"]["columns"] = entry["mappings"]
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
-                if part["rule_id"] == "categorical" and unified(contract) and "links" not in item:
-                    if cache.get("author_samples") and any(
-                        "condition" in r for r in part.get("statistics", {}).values()
-                    ):
-                        from .samples import reserve
+                if unified(contract) and "links" not in item:
+                    from .samples import condition_samples, reserve
 
-                        reserve(
-                            doc,
-                            contract,
-                            dict.fromkeys(r["sample_id"] for r in part["statistics"].values()),
-                        )
-                        for sid, profile in _contract(req, doc, contract).items():
-                            profiles.setdefault(sid, profile)
-                    from .categories import inherit_samples
+                    if ids := dict.fromkeys(condition_samples(part)):
+                        reserve(doc, contract, ids)
+                        profiles.update(_contract(req, doc, contract))
+                    if part["rule_id"] == "categorical":
+                        from .categories import inherit_samples
 
-                    inherit_samples(part, profiles, legend=bool(item.get("legend")))
+                        inherit_samples(part, profiles, legend=bool(item.get("legend")))
                 view = sole_view(part["spec"])
                 if encoded.get(name) is not None:
                     continuous.bind(view, part["datasets"], encoded[name])
@@ -884,7 +890,13 @@ def bind_views(req, doc, cache):
             if conditions:
                 item.setdefault("legend", True)
             if unified(contract):
-                assign_roles(view, part["sources"], profiles, item.get("color_by"), conditions)
+                assign_roles(
+                    view,
+                    part["sources"],
+                    profiles,
+                    item.get("color_by"),
+                    doc.get("paper", {}).get("conditions"),
+                )
             if "decorations" in view:
                 from .categories import bracket_positions
 
@@ -1269,7 +1281,9 @@ def validate_graph(fig):
             for mark in layer["marks"]:
                 if mark["type"] == "boxplot":
                     expected = bound_box(
-                        record, fig["bindings"][binding_key(key)]["input"], source.get("condition")
+                        record,
+                        fig["bindings"][binding_key(key)]["input"],
+                        layer.get("condition_name"),
                     )
                     if mark["summary"] != expected:
                         raise ValueError("Box projection differs from the supplied summary.")
@@ -1641,7 +1655,7 @@ def restyle_profiles(fig, doc, changed):
             continue
         style = profiles[sid]
         apply_profile(layer, style, contract)
-        if "condition_name" in layer:
+        if "condition" in src:
             continue
         if "specimen_id" not in layer:
             layer["label"] = layer["legend"]["label"] = style["legend_label"]

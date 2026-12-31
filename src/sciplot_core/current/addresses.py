@@ -30,7 +30,7 @@ def layer_key(layer, source, declared, siblings, dataset):
         name = "bars" if source["statistic_role"] == "summary" else "points"
         suffix = "-" + slug(source["condition"]) if "condition" in source else ""
         return name + "-" + slug(source["sample_id"]) + suffix
-    if "condition" in source:
+    if "condition" in source and "categories" in source:
         return slug(binding)
     if binding in declared:
         return declared[binding]
