@@ -132,6 +132,11 @@ def fit_aspect(view, frame, scales):
     frame["plot_mm"] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
 
 
+def inset_padding(rule):
+    default = 1.5 if "size_mm" in rule else 2.6
+    return rule.get("padding_mm", rule.get("resolved_padding_mm", default))
+
+
 def insert_children(layout, views, scales=None, resolved_margins_mm=None):
     frames = {p["view_id"]: p for p in layout["panels"]}
     align_cells(frames, views)
@@ -147,16 +152,37 @@ def insert_children(layout, views, scales=None, resolved_margins_mm=None):
             if parent not in frames:
                 continue
             px, py, pw, ph = inset_bounds(frames[parent])
-            if len({"box", "box_mm", "size_mm"} & rule.keys()) != 1:
-                raise ValueError("Declare one inset box, box_mm or size_mm.")
-            if ("anchor" in rule or "padding_mm" in rule) and "size_mm" not in rule:
-                raise ValueError("Specify anchor or padding only with size_mm.")
-            if "size_mm" in rule:
-                w, h = rule["size_mm"]
-                gap = rule.get("padding_mm", 1.5)
+            boxed = "box" in rule or "box_mm" in rule
+            if len({"box", "box_mm", "size_mm"} & rule.keys()) > 1 or (
+                boxed and ("anchor" in rule or "padding_mm" in rule)
+            ):
+                raise ValueError(
+                    "Choose one inset box or an anchor with optional size_mm and padding_mm."
+                )
+            # Keep the saved, dimensioned placement defaults for v4 replays.
+            compact = "zoom_of" in view and not boxed and "size_mm" not in rule
+            default = [9, 2, 3, 6] if compact else [13, 2, 2, 10]
+            left, top, right, bottom = rule.get(
+                "margins_mm", (resolved_margins_mm or {}).get(key, default)
+            )
+            if any("coupled_x" in a and a["visible"] for a in view["axes"]):
+                if "margins_mm" not in rule:
+                    top = max(top, bottom, 12)
+            if not boxed:
+                gap = inset_padding(rule)
+                if "size_mm" in rule:
+                    w, h = rule["size_mm"]
+                elif "anchor" in rule:
+                    # Resolve only missing dimensions, keeping room for actual axes.
+                    reserve = 2 * rule.get("padding_mm", 2.6)
+                    w = min(pw - reserve, max(30 if compact else 36, left + right + 12))
+                    h = min(ph - reserve, max(16 if compact else 24, top + bottom + 8))
+                else:
+                    raise ValueError("Declare one inset box, box_mm, size_mm or anchor.")
                 anchor = rule.get("anchor", "bottom-right")
                 if anchor == "auto":
-                    anchor = rule["resolved_anchor"]
+                    # A newly added view may be fitted before the first native trial.
+                    anchor = rule.get("resolved_anchor", CORNERS[0])
                 x = pw - w - gap if anchor.endswith("right") else gap
                 y = ph - h - gap if anchor.startswith("bottom") else gap
             elif "box" in rule:
@@ -165,11 +191,6 @@ def insert_children(layout, views, scales=None, resolved_margins_mm=None):
                 x, y, w, h = rule["box_mm"]
             if min(x, y) < -1e-8 or x + w > pw + 1e-8 or y + h > ph + 1e-8:
                 raise InsetSizeError(f"{key} lies outside {parent} at the selected physical size.")
-            left, top, right, bottom = rule.get(
-                "margins_mm", (resolved_margins_mm or {}).get(key, [13, 2, 2, 10])
-            )
-            if any("coupled_x" in a and a["visible"] for a in view["axes"]):
-                top = max(top, bottom, 12)
             if min(left, top, right, bottom) < 0 or min(w - left - right, h - top - bottom) < 4:
                 raise ValueError(f"{key} leaves insufficient space for its axes.")
             frames[key] = dict(

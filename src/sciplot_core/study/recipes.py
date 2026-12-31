@@ -188,6 +188,7 @@ def view_recipe(view, ast, requirements):
         ),
     )
     item["placement"].pop("resolved_anchor", None)
+    item["placement"].pop("resolved_padding_mm", None)
     item["layers"] = [styles(layer) for layer in view["layers"]]
     if "media" in view:
         if view["media"].get("annotations"):

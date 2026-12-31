@@ -40,6 +40,63 @@ def regions(frame, canvas, margins, first, with_key, column, plan=None):
     return margins, side
 
 
+def standard_frame(spec, view):
+    """The v5 single Cartesian template has one fixed frame per house grid size."""
+    from sciplot_core.rendering_contract.registry import unified
+
+    layout = spec["layout"]
+    binding = spec.get("rendering_contract")
+    if (
+        not unified(binding)
+        or spec.get("journal") not in (None, "house")
+        or len(spec["composition"]["cells"]) != 1
+        or {"placement", "coordinate", "media", "aspect", "axis_break", "continuous", "bubble"}
+        & view.keys()
+        or any({"spokes", "key_group", "facet"} & layer.keys() for layer in view["layers"])
+        or any(
+            a["side"] in ("right", "top") or len(a.get("label_lines", [])) > 1 for a in view["axes"]
+        )
+    ):
+        return False
+    first, step, last = contract_value("canvas.auto_width_mm", binding)
+    height = contract_value("canvas.height_mm", binding)
+    return layout["width_mm"] in range(first, last + 1, step) and layout["height_mm"] in (
+        height,
+        2 * height + 2.5,
+    )
+
+
+def reserve_fixed_grid(fig):
+    """Reserve a uniform exponent lane on new fully enumerated categorical grids."""
+    spec = fig["spec"]
+    layout = spec["layout"]
+    if len(spec["views"]) != 1 or {"outer_margins_mm", "resolved_margins_mm"} & layout.keys():
+        return
+    view = spec["views"][0]
+    axes = {axis["side"]: axis for axis in view["axes"]}
+    if (
+        "tick_labels" not in axes.get("bottom", {})
+        or axes.get("left", {}).get("ticks_mode") != "fixed"
+        or not axes["left"]["ticks"]
+        or "tick_labels" in axes["left"]
+    ):
+        return
+    binding = spec["rendering_contract"]
+    canvas = dict(
+        width_mm=fig.get("fixed_width_mm", contract_value("canvas.width_mm", binding)),
+        height_mm=fig["height_mm"],
+    )
+    if standard_frame(dict(spec, layout=canvas), view):
+        # The same allowance for every magnitude. Freeze it before the first fit
+        # so that both the planning and rendering paths use that exact frame.
+        margins = [
+            contract_value("frame." + side + "_mm", binding)
+            for side in ("left", "top", "right", "bottom")
+        ]
+        margins[0] += 6.0
+        layout["resolved_margins_mm"] = {view["id"]: margins}
+
+
 def projection(spec, properties, *, view, plot_size=None):
     """Return (axis lengths, low/high insets). Keep explicit per-axis policies intact."""
     if not spec.get("publication_spacing"):

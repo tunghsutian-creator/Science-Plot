@@ -456,7 +456,7 @@ def measure_views(ir, report, observations, ink):
             max(b[1] + b[3] for b in boxes) - y,
         ]
 
-    def compare(a, b, kind, actual, threshold):
+    def compare(a, b, kind, actual, threshold, **details):
         deficit = max(0.0, threshold - actual)
         row = dict(
             semantic_id=a,
@@ -468,7 +468,7 @@ def measure_views(ir, report, observations, ink):
         )
         pairs.append(row)
         if deficit > 1e-6:
-            report["hard"].append(dict(code="view_clearance", **row))
+            report["hard"].append(dict(code="view_clearance", **row, **details))
 
     for key, owner in ink.items():
         x, y, w, h = inset_bounds(panels[key])
@@ -486,6 +486,7 @@ def measure_views(ir, report, observations, ink):
                     "axis" if radius else "boundary",
                     distances[side] - radius,
                     owner.edge if radius else 0.0,
+                    edge=side,
                 )
             for ident, shape in obstacles:
                 compare(child, ident, "mark", shape.gaps(rect)[1], owner.gap)

@@ -1118,6 +1118,8 @@ def record_panel(
     name = f["name"]
     before, after = f"before/{slug}.png", f"after/{slug}.png"
     pdf, image, receipt = output
+    receipt = dict(receipt)
+    correction = receipt.pop("layout_repair", None)
     # Reused previews may have had other peers or a different panel name.
     soft = [
         w
@@ -1148,8 +1150,8 @@ def record_panel(
         record["panels"][name]["zoom_layers"] = zoom_layers
     from sciplot_core.current.clearance import resolution as resolved
 
-    if correction := resolved(f["spec"]):
-        record["panels"][name]["layout_repair"] = correction
+    if repair_record := correction or resolved(f["spec"]):
+        record["panels"][name]["layout_repair"] = repair_record
     if proof:
         original, targets, grid, old_image = proof
         report = invariance.proof(original, f, targets, grid, record["grid"], old_image, image)
@@ -1183,6 +1185,9 @@ def render_candidate(study, doc, f, lane, dest, kind, formats):
         return paint()
     except NativeLayoutConflict as exc:
         if not repair(f, lane, figure.compile_plot(f), exc.issues):
+            from sciplot_core.current.clearance import describe
+
+            describe(f["spec"], exc.issues)
             raise
         return paint()
 

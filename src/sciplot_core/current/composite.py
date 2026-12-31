@@ -249,13 +249,11 @@ def desugar_composite(req):
         only_keys(inset, {"x", "y", "position", "box", "highlight", "container"})
         if "box" in inset and "position" in inset:
             raise ValueError("Choose box or position.")
-        placement = dict(parent_view="main", margins_mm=[9, 2, 3, 6])
+        placement = dict(parent_view="main")
         if "box" in inset:
             placement.update(box=inset["box"])
         else:
-            placement.update(
-                anchor=inset.get("position", "top-right"), size_mm=[30, 16], padding_mm=2.6
-            )
+            placement["anchor"] = inset.get("position", "auto")
         out["views"].append(
             dict(
                 id="main-zoom",

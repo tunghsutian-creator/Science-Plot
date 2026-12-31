@@ -323,6 +323,16 @@ def assign(ast, target, obj, fields, binding=None):
                     origins["frame_closed"] = origins["inset.frame_closed"] = "panel"
                 if first == "container" and (not rest or rest == "background"):
                     origins["inset.background"] = "panel"
+            if first == "placement":
+                if not rest and not isinstance(value, dict):
+                    raise ValueError("Specify placement as an object.")
+                supplied = {rest} if rest else value.keys()
+                if {"resolved_padding_mm", "resolved_anchor"} & supplied:
+                    raise ValueError("The planner owns resolved_anchor and resolved_padding_mm.")
+                if "anchor" in supplied:
+                    obj["placement"].pop("resolved_anchor", None)
+                if {"anchor", "box", "box_mm", "size_mm", "padding_mm"} & supplied:
+                    obj["placement"].pop("resolved_padding_mm", None)
             if first == "placement" and (
                 key == "placement.box_mm" or isinstance(value, dict) and "box_mm" in value
             ):
@@ -438,6 +448,10 @@ def component(study, doc, fig, raw, pending, cache):
 
     view = deepcopy(raw)
     placement = view.pop("placement", {})
+    if not isinstance(placement, dict):
+        raise ValueError("Specify placement as an object.")
+    if {"resolved_padding_mm", "resolved_anchor"} & placement.keys():
+        raise ValueError("The planner owns resolved_anchor and resolved_padding_mm.")
     if "zoom" in view:
         return zoom_component(fig["declaration"], view, placement)
     keys = view.get("bindings") or [entry["binding_id"] for entry in view.get("layers", [])]

@@ -187,6 +187,10 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
         publication_qa="passed",
         warnings=layout_warnings(ir, receipt["publication_qa"]) + list(crossing_warnings(ir)),
     )
+    from sciplot_core.current.clearance import resolution
+
+    if correction := resolution(fig["spec"], ir, receipt["publication_qa"].get("legend_clearance")):
+        evidence["layout_repair"] = correction
     if note := display_gaps.quality_note(fig):
         evidence["quality_notes"] = note
     if tiff:

@@ -731,8 +731,8 @@ def bind_views(req, doc, cache):
                 )
             item["bindings"] = [entry["binding_id"] for entry in entries]
         placement = dict(item.get("placement", {}))
-        if "resolved_anchor" in placement:
-            raise ValueError("The planner owns resolved_anchor.")
+        if {"resolved_anchor", "resolved_padding_mm"} & placement.keys():
+            raise ValueError("The planner owns resolved_anchor and resolved_padding_mm.")
         if "kind" in placement:
             hint = placement.pop("kind")
             if hint not in (("inset",) if "parent_view" in placement else ("root", "cell")):
@@ -1142,6 +1142,9 @@ def assemble_views(req, doc, cache, *, before_fit=None):
     spec = fig["spec"]
     from sciplot_core.plot_layout.placements import candidates, resolve
 
+    from sciplot_core.plot_layout.physical import reserve_fixed_grid
+
+    reserve_fixed_grid(fig)
     options = candidates(spec)
     for i, choice in enumerate(options):
         resolve(spec, choice)

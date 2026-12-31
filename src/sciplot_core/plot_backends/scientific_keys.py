@@ -502,7 +502,7 @@ class _PanelKeys:
             limit = self.width - (self.group_width + 1.5 if self.groups and not self.wide else 0)
             if left < 0.1 or left + extent > limit - 0.1:
                 raise ValueError(
-                    "Radar outer values exceed their slot. Shorten units or use 120x55."
+                    "Radar outer values exceed their slot. Review unit notation or measure a wider panel."
                 )
             if self.polar and len(spokes) == 5 and not x and len(lines) > 2:
                 raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
