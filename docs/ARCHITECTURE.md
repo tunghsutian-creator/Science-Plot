@@ -52,16 +52,16 @@
 - 灯箱由 viewer.js 统一切换查看、量尺和批注。Shift 拖动优先量距，批注时保留悬停读数。批注模式下，指针移动不足 5 个屏幕像素记为点，达到 5 像素则框选。前端按整图归一化坐标保存框和中心，记录与框相交的至多 16 个不同目标。完整包含时附带父视图相对位置。可反算的笛卡尔净绘图区至少覆盖框面积的一半时，按线性或对数标度及轴向反算交集，升序输出数据界限。断轴仅在整框位于同一连续段时提供此项，瀑布图省略。拖动只添加批注。
 - `study/regions.py` 校验空间字段。`study/inspection.py` 按最新画布尺寸返回毫米框和框内目标的浅层配置。队列和分图详情共用此投影。调整时 `add_view` 可直接引用冻结父视图做局部放大，沿用原绑定。
 - adjust、replace、revise 提案按 ID 冻结每条意见摘要。resolve_pins 可限制归档的 Pin，省略时包含所有发生变更的分图上已审阅的 Pin，空列表保留全部。采纳在同一事务内归档摘要仍匹配的意见和备注。独立提案续期保留原范围，自动重建和偏好提案不清空 Pin。
-- 工作台切换主题时复用 revise，明确冻结空的意见处理范围。仅传 `resolve_pins=[]` 仍会处理整图意见与驳回原因。人工切换主题、色卡和偏好均保留三类意见。comparison.js 的原地预览只绑定本次请求返回的 proposal_id，应用和取消分别复用该 ID 的采纳与驳回事务。其他候选独立待审。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
+- 工作台切换主题时复用 revise，通过内部参数标明这次只改主题。冻结旁证后，按 `plot_id` 核对分图集合及每图的 `scientific_hash`。发现差异时列出分图，要求先单独审阅来源更新，不发布主题候选。普通 revise 仍可更新科学来源。工作台主题提案明确冻结空的意见处理范围。仅传 `resolve_pins=[]` 仍会处理整图意见与驳回原因。人工切换主题、色卡和偏好均保留三类意见。comparison.js 的原地预览只绑定本次请求返回的 proposal_id，应用和取消分别复用该 ID 的采纳与驳回事务。其他候选独立待审。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
 - `study/preferences.py` 处理 23 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
-- `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
+- `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。简报与返修队列的短文本保留 Pin 身份、位置与意见，完整配置在结构化结果中。分图概览的短文本按 axes、layers 的键和 other_targets 列出全部地址，结构化 targets 列表不变。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 
 ## 预检和交付状态
 
 `study/table_inspect.py` 与建图复用 `current/prepare.bound_axis`。量名、单位和未报标志按来源绑定，标签、方向、变换、范围和刻度归视图所有。专用规则与通用规则共享 `current/contracts.py` 的坐标选项。显式方向优先，缺省读取本体中的物理量方向。分类标题可用任意非空名称。分类统计与分组比较共用 `categories.categorical_spec`。瀑布简写降为普通 XY 加显示偏移，原始行序和值不变。x、y、z 只做试绑，mapping 只作输出。原表顺序和每组内部的折返次数分别报告。按列索引保留分组剖面的位置，分组键和全非数字列以 null 占位。预检和实测曲线复用 `current/perceptual_review.py` 的连续常值提示。提示保留样品、数值、起点和点数，判断原因和处理数据的责任留在课题外部。
 
-表检未指定规则时，`applicable_rules` 从 `current/guide.py` 的量名匹配和 `rendering_contract/archetypes.py` 的专用模板中提示候选。`missing_roles` 列出待选字段，`unresolved_units` 给出待核单位的零起列号。`binding` 沿用 `kind="create"`、`figures` 和可选 `paper_config`。只有 `binding_ready=true` 才可将其展开作为 `study_preflight` 参数。`mapping` 中按列位置试配的结果不能单独确认绑定。表检在同一份内存快照上调用 `normalize_panel` 与 `bind_views`，绑定失败的原因放在 `binding_hint`，表格诊断保持原义。带 Sample 的长表可引用 `layout="records"` 保留样品分组。明细或摘要仅提示可补全的来源，统计方法、配对和试样身份由作者确认。
+表检未指定规则时，`applicable_rules` 从 `current/guide.py` 的量名匹配和 `rendering_contract/archetypes.py` 的专用模板中提示候选。`missing_roles` 列出待选字段，`unresolved_units` 给出待核单位的零起列号。`binding` 沿用 `kind="create"`、`figures` 和可选 `paper_config`。只有 `binding_ready=true` 才可将其展开作为 `study_preflight` 参数。`mapping` 中按列位置试配的结果不能单独确认绑定。表检在同一份内存快照上调用 `normalize_panel` 与 `bind_views`，绑定失败的原因放在 `binding_hint`，表格诊断保持原义。带 Sample 的长表可引用 `layout="records"` 保留样品分组。自动表 ID 由 `prepared/` 下相对路径和可选表页组成。两部分各自对 `%`、`#` 和首尾空白作百分号编码，再以 `#` 连接。原始路径与表页仍保存在表配置中。明细或摘要仅提示可补全的来源，统计方法、配对和试样身份由作者确认。
 
 表检的 x、y 仅供通用测量规则试选，网格可加 z。专用规则先传 `source` 和 `rule_id`，在 `figures[]` 选择矩阵的 `row_var/col_var/value`、三维的 `x/y/z`、路径的 `x/y` 和可选 `kind_column`、流图的 `source_node/target_node/value`。方阵给出 `value_label`，曲面矩阵使用 `matrix=true`。骨架省略样式，正式预检与提案继续按课题偏好和显式设置处理。
 
@@ -234,7 +234,7 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 
 `current/print_review.py` 产生独立的 `soft_warnings`。显式画幅宽 > 180 mm 或高 > 112.5 mm 时提示常用尺寸。用契约字号的标称高度（pt × 25.4 / 72）除以画布高度，低于 2% 提醒核对印刷比例。该比值只衡量物理比例，不评价墨迹覆盖率或留白。`color_review` 复用图元样式来源，比对工程绑定的色卡和多边形填充默认值，区分契约派生色与显式色。媒体按实际内容框计算有效 DPI，低于 300 时同步保留原 `warnings` 提示。Study 预检复用当前图形的观测、期刊约束和媒体内容框，原生测量时按选定布局检查。工作台与提案回执保留完整提示。提示不参与计划摘要、科学判定、采纳或交付拦截。图元透明度上限、数据一致性和原生净距仍按原契约校验。
 
-`study/mcp_results.py` 的 `warning_summary` 供 MCP 预检、提案和默认简报共用。结构化结果保留科学与期刊提示，色觉和灰度只列图层、模拟模式和色差或明度差，偏离色板按图元和通道列色值。仅省略通用画幅、字高比和多边形填充透明度偏好。简报 `scope=full` 可查看审定图的完整记录。CLI 以同名 MCP 工具作 `op` 时沿用此分流。
+`study/mcp_results.py` 的 `warning_summary` 供 MCP 预检、提案和默认简报共用。结构化结果保留科学与期刊提示。色觉和灰度逐对列图层、模拟模式和色差或明度差，偏离色板按图元和通道列色值。每份回执按类别各保留一次配色建议，保留实测与拟合线型，并提醒无需为这些建议重提待审稿。仅省略通用画幅、字高比和多边形填充透明度偏好。简报 `scope=full` 可查看审定图的完整记录。CLI 以同名 MCP 工具作 `op` 时沿用此分流。
 
 新建 v5 house 标准单格直角坐标图使用契约的自动宽度档和单排、双排高度。分类横轴和手工枚举数值纵轴组合的模板在首次拟合前统一多留 6 mm 给科学计数法。相同模板下主绘图区不因刻度数值或轴标题改变边距，原生文字越界时阻断。旧工程保留已封存的边距，自定义尺寸、期刊和特殊布局沿用原有预算。插图的 `placement.margins_mm` 独立于父图的 `outer_margins_mm`。只给 `anchor` 时，在父框内按轴所需的空间补齐插图尺寸和内边距。放大图简写省略位置时走自动选角。指定角落、几何框、尺寸、内边距或间距时逐项保留。仅允许在锚点一侧的父轴或边框净距不足时增加未指定的间距。配方不携带上次求出的角落与间距。
 

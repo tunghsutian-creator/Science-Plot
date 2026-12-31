@@ -721,8 +721,24 @@ def palette_request(data):
     )
 
 
+def _check_theme_science(base, doc):
+    def science(document):
+        return {f["plot_id"]: figure.token(f)["scientific_hash"] for f in document["figures"]}
+
+    before, after = science(base), science(doc)
+    if before != after:
+        changed = {
+            f["name"]
+            for document in (base, doc)
+            for f in document["figures"]
+            if before.get(f["plot_id"]) != after.get(f["plot_id"])
+        }
+        names = "、".join(sorted(changed))
+        raise ValueError(f"切换主题会改变以下分图的科学来源或成员：{names}。请先单独审阅来源更新。")
+
+
 def propose(
-    study, req, renderer=None, *, renew=None, rebuild=None, review=None, preserve_comments=False
+    study, req, renderer=None, *, renew=None, rebuild=None, review=None, workbench_theme=False
 ):
     state, ctx, base, gen = study.snapshot(readonly=review is not None)
     body = req.get("request", req)
@@ -815,6 +831,9 @@ def propose(
         if imported
         else derivation.freeze(study, state, base, doc, tables, affected, req["kind"])
     )
+    if workbench_theme:
+        # A re-registered method can change the evidence even when measurements match.
+        _check_theme_science(base, doc)
     affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     moves = lifecycle.moves_by_id(base, doc)
     reuse = bool(moves and lifecycle.renames(base, doc))
@@ -889,7 +908,7 @@ def propose(
         else:
             # An explicit empty scope also excludes notes and rejection feedback.
             # Omitting resolution would trigger the legacy whole-panel fallback.
-            scope = () if preserve_comments else affected.keys() - cascade.keys()
+            scope = () if workbench_theme else affected.keys() - cascade.keys()
             record["resolution"] = revisions.freeze(ctx, scope, resolution)
     if req["kind"] == "batch":
         record["steps"] = steps

@@ -21,8 +21,12 @@ def test_inspect_scope_and_pin_projection(tmp_path):
     root = tmp_path / "study"
     with Renderer() as worker:
         seed(root, worker, "pin")
-        brief, _ = call(root, worker, "study_brief")
-        pin = brief["context"]["panel_pins"]["Fig1a"][0]["resolved_target"]
+        brief, text = call(root, worker, "study_brief")
+        full, short = [r["context"]["panel_pins"]["Fig1a"][0] for r in (brief, text)]
+        for key in ("id", "text", "target", "at_mm"):
+            assert short[key] == full[key]
+        assert "config" not in short["resolved_target"]
+        pin = full["resolved_target"]
         config = pin["config"]
         assert config["placement"]["box_mm"] == [81, 40, 48, 26]
         assert set(config["children"]["layers"]) == {
@@ -33,7 +37,10 @@ def test_inspect_scope_and_pin_projection(tmp_path):
         def inspect(**options):
             return call(root, worker, "panel_inspect", panel="Fig1a", **options)[0]
 
-        compact = inspect()
+        compact, text = call(root, worker, "panel_inspect", panel="Fig1a")
+        addresses = [*text["axes"], *text["layers"], *text["other_targets"]]
+        assert sorted(addresses) == sorted(compact["targets"])
+        assert "targets" not in text
         assert compact["views"]["view:bar"]["parent_view"] == "main"
         assert compact["axes"]["axis:main:x"]["domain"] == [-0.5, 10.5]
         assert compact["layers"]["layer:main:a"]["sample_id"] == "A"

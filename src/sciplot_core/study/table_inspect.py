@@ -2,6 +2,8 @@
 
 from hashlib import sha256
 from pathlib import Path
+import re
+from urllib.parse import quote
 
 from sciplot_core.current import contracts, curve_review, prepare, tables
 from sciplot_core.current.perceptual_review import constant_runs
@@ -423,6 +425,17 @@ def _verify_binding(spec, table):
     view_graph.bind_views(panel, doc, cache)
 
 
+def _table_id(source, sheet):
+    """Split on the single literal # before unquoting the relative path and optional tab."""
+
+    def escape(part):
+        # Table IDs disallow outer whitespace. Keep ordinary spaces and Unicode readable.
+        return re.sub(r"[%#]|^\s|\s\Z", lambda m: quote(m[0]), part)
+
+    key = escape(Path(source).relative_to("prepared").as_posix())
+    return key if sheet is None else key + "#" + escape(sheet)
+
+
 def _binding(result, request, table, rule, selected, uncertain, series, group):
     from sciplot_core.current import unit_review
 
@@ -457,10 +470,7 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
                 if (group is None or names[group] == "sample") and not (
                     result["sample_row"] or result["unit_row"]
                 ):
-                    # Keep separate sources and workbook tabs distinct in a shared proposal.
-                    key = source["source"].removeprefix("prepared/")
-                    if table.sheet is not None:
-                        key += "#" + table.sheet
+                    key = _table_id(source["source"], table.sheet)
                     spec["table"] = key
                     body["paper_config"] = dict(tables={key: dict(source, layout="records")})
                 else:

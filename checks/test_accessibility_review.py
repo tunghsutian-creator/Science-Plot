@@ -193,16 +193,34 @@ def test_default_mcp_keeps_color_evidence_and_one_pending_solid_pair(tmp_path, s
     assert review["panels"]["Fig1a"]["soft_warnings"] == full
     colors = [row for row in full if "vision_modes" in row]
     assert [r["vision_modes"] for r in colors] == [["deuteranopia"], ["grayscale"]]
-    assert all(r["suggestion"] for r in colors)
+    assert "CVD-safe palette" in colors[0]["suggestion"]
+    assert "lightness contrast in grayscale" in colors[1]["suggestion"]
     for reply in (check, submit):
         rows = reply["structuredContent"]["soft_warnings"]["Fig1a"]
         facts = [r for r in rows if "vision_modes" in r]
-        assert [{k: v for k, v in r.items() if k != "suggestion"} for r in facts] == [
-            {k: v for k, v in r.items() if k != "suggestion"} for r in colors
-        ]
-        [note] = [r["suggestion"] for r in facts if "suggestion" in r]
-        assert "Review only" in note and "Keep measured line styles" in note
-        assert "Never resubmit pending" in note
+        assert [{k: v for k, v in r.items() if k != "message"} for r in facts] == colors
+        [note] = [r["message"] for r in facts if "message" in r]
+        assert "Review only" in note and "resubmit a pending proposal" in note
     assert check["content"][0]["text"].count(note) == 1
     text = submit["content"][0]["text"]
     assert "CVD advisory" in text and "Gray advisory" in text
+
+
+def test_repeated_color_advice_preserves_pairs_and_full_receipts(tmp_path):
+    from sciplot_core.study.mcp_results import warning_summary
+
+    doc, fig = make(pair(tmp_path))
+    rows = color_review.review(fig, doc)["soft_warnings"]
+    full = {"Left": rows, "Right": list(reversed(rows))}
+    before = deepcopy(full)
+    summary = warning_summary(full)
+    assert full == before
+    for name, warnings in full.items():
+        expected = [w for w in warnings if "vision_modes" in w]
+        actual = [w for w in summary[name] if "vision_modes" in w]
+        assert [w["layers"] for w in actual] == [w["layers"] for w in expected]
+        assert [w["vision_modes"] for w in actual] == [w["vision_modes"] for w in expected]
+    suggestions = [
+        w["suggestion"] for group in summary.values() for w in group if "suggestion" in w
+    ]
+    assert suggestions == [w["suggestion"] for w in rows if "vision_modes" in w]

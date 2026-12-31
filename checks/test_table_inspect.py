@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from urllib.parse import unquote
 
 from openpyxl import Workbook
 import pytest
@@ -296,6 +297,67 @@ def test_long_binding_preserves_sample_rows_without_inventing_ids(paper):
     fig["name"], body["figures"][1]["name"] = "Fig1a", "Fig1b"
     combined = handle(paper, dict(op="study_preflight", **body))
     assert combined["status"] == "ready", combined
+
+
+def test_merged_bindings_keep_workbook_and_literal_hash_csv_separate(paper):
+    book = Workbook()
+    page = book.active
+    page.title = "B.csv"
+    page.append(["Sample", "Time (s)", "Force (N)"])
+    for row in [("A", 1, 4), ("B", 1, 5), ("A", 2, 6), ("B", 2, 7)]:
+        page.append(row)
+    book.save(paper / "prepared/A.xlsx")
+    (paper / "prepared/A.xlsx#B.csv").write_text(
+        "Sample,Time (s),Force (N)\nA,1,14\nB,1,15\nA,2,16\nB,2,17\n"
+    )
+    sources = [("prepared/A.xlsx", "B.csv"), ("prepared/A.xlsx#B.csv", None)]
+    tables, figures = {}, []
+    for source, sheet in sources:
+        options = {"sheet": sheet} if sheet is not None else {}
+        result = inspect(paper, source, rule_id="ordinary_xy", x=1, y=2, **options)
+        assert result["binding_ready"]
+        body = result["binding"]
+        tables.update(body["paper_config"]["tables"])
+        figures.append(dict(body["figures"][0], name=f"Fig{len(figures) + 1}"))
+    handle(paper, dict(op="init"))
+    request = dict(kind="create", figures=figures, paper_config=dict(tables=tables))
+    assert handle(paper, dict(op="study_preflight", **request))["status"] == "ready"
+    bound = [tables[f["table"]] for f in figures]
+    assert [(t["source"], t.get("sheet")) for t in bound] == sources
+    assert figures[0]["table"] == "A.xlsx#B.csv"
+
+
+def test_generated_table_ids_round_trip_paths_and_tabs(paper):
+    book = Workbook()
+    book.remove(book.active)
+    rows = "Sample,Time (s),Force (N)\nA,1,4\nA,2,5\nB,1,6\nB,2,7\n"
+    for name in ("测量 1", "B#C", "B%23C", "B%25C", "B "):
+        page = book.create_sheet(name)
+        for row in rows.splitlines():
+            page.append(row.split(","))
+    prepared = paper / "prepared"
+    book.save(prepared / "A.xlsx")
+    identities = set()
+    for folder in ("first", "second", "A#B", "A%23B", " A"):
+        (prepared / folder).mkdir()
+        for file in ("data.csv", "data#1.csv", "data%231.csv", "data%251.csv"):
+            path = prepared / folder / file
+            path.write_text(rows)
+            identities.add((f"{folder}/{file}", None))
+        (prepared / folder / "A.xlsx").write_bytes((prepared / "A.xlsx").read_bytes())
+        identities.update((f"{folder}/A.xlsx", name) for name in book.sheetnames)
+    keys = set()
+    for path, sheet in sorted(identities):
+        options = {"sheet": sheet} if sheet is not None else {}
+        result = inspect(paper, f"prepared/{path}", rule_id="ordinary_xy", x=1, y=2, **options)
+        assert result["binding_ready"]
+        key = result["binding"]["figures"][0]["table"]
+        assert key == key.strip() and key not in keys
+        keys.add(key)
+        file, separator, tab = key.partition("#")
+        assert "#" not in tab
+        assert (unquote(file), unquote(tab) if separator else None) == (path, sheet)
+    assert {"first/data.csv", "second/A.xlsx#测量 1"} <= keys
 
 
 @pytest.mark.parametrize(

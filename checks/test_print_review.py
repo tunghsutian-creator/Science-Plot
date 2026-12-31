@@ -152,7 +152,7 @@ def test_review_accept_and_deliver(tmp_path, study_home):
     assert study(tmp_path, dict(op="deliver"))["verified"] == 1
 
 
-def test_default_proposal_and_focus_keep_palette_facts_only(tmp_path, study_home):
+def test_default_proposal_and_focus_keep_palette_facts_and_optional_advice(tmp_path, study_home):
     from test_entrypoint_parity import stdio
     from test_mcp_results import parsed
 
@@ -177,12 +177,13 @@ def test_default_proposal_and_focus_keep_palette_facts_only(tmp_path, study_home
     check_advice(original)
     [ink] = [w for w in original if w["code"] == "off_palette_color"]
     for result in (reply, focus):
-        assert parsed(result)["soft_warnings"] == {"Fig1a": ["off_palette_color"]}
+        assert parsed(result)["soft_warnings"] == {"Fig1a": ["Palette advisory"]}
         [fact] = result["structuredContent"]["soft_warnings"]["Fig1a"]
         assert fact["code"] == ink["code"] and fact["palette_id"] == ink["palette_id"]
         assert fact["layers"] == [ink["layer_id"]]
         assert fact["marks"] == {ink["mark_id"]: dict.fromkeys(ink["channels"], ink["color"])}
-        assert not fact.keys() & {"message", "suggestion"}
+        assert "paper_config.palette" in fact["message"] and "Review only" in fact["message"]
+        assert "resubmit a pending proposal" in fact["message"]
 
 
 def test_native_preflight_and_submission_keep_science_journal_and_dpi(tmp_path, study_home):

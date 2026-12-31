@@ -3,11 +3,12 @@
 from hashlib import sha256
 import json
 from math import sqrt
-
+from urllib.error import HTTPError
 
 import pytest
 from sciplot_core.current import project, figure
 from sciplot_core.study import Study, handle, mcp
+from test_study_workbench import request, running
 
 pytestmark = pytest.mark.usefixtures("study_home")
 
@@ -263,6 +264,44 @@ def test_summary_only(tmp_path, low, n, problem):
     assert op(tmp_path, "rebuild")["status"] == "blocked"
     accept(tmp_path, kind="replace", figures=[f])
     assert not op(tmp_path, "brief")["drift"]
+
+
+def test_workbench_theme_rejects_reregistered_method_before_publication(tmp_path):
+    figures, manifest, data, reg = setup(tmp_path)
+    gen = accept(tmp_path, kind="create", figures=figures)
+    draft = op(tmp_path, "propose", kind="adjust", panel="Bars", patch={"panel.size": "120x55"})
+    op(tmp_path, "reject", proposal_id=draft["proposal_id"], reason="check scale")
+    op(
+        tmp_path,
+        "context",
+        selected_panel="Bars",
+        note="units",
+        add_pin=dict(x=0.3, y=0.2, text="SD"),
+    )
+    data["method"]["title"] = "New method"
+    manifest.write_text(json.dumps(data))
+    op(tmp_path, "register", **reg)
+    assert any(d["code"] == "derivation_stale" for d in op(tmp_path, "brief")["drift"])
+
+    def snapshot():
+        # Includes the accepted project, comments, pending queue, history and public files.
+        return {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    with running(tmp_path) as server:
+        before = snapshot()
+        with pytest.raises(HTTPError) as failed:
+            request(server, "theme", dict(theme="minimal", base_generation=gen))
+        error = json.load(failed.value)
+        assert not error["ok"] and "Bars" in error["message"] and "Trace" not in error["message"]
+        assert "审阅来源更新" in error["message"]
+        assert snapshot() == before
+
+    # The same title, agent and theme on a regular revision confer no workbench semantics.
+    accept(tmp_path, kind="revise", agent="SciPlot", title="全稿风格 · minimal", theme="minimal")
+    assert not op(tmp_path, "brief")["drift"]
+    bars = Study(tmp_path).view_document()[0]["figures"][1]
+    [record] = bars["derivations"].values()
+    assert json.loads(record["text"])["method"] == data["method"]
 
 
 def test_never_trust_rewritten_manifest_or_new_hash(tmp_path):

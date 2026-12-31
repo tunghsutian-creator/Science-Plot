@@ -9,6 +9,7 @@ BUDGET = 2**20 - 512
 COLOR_ADVICE = {
     "cvd_indistinguishable_series": "CVD advisory",
     "grayscale_indistinguishable_series": "Gray advisory",
+    "off_palette_color": "Palette advisory",
 }
 
 
@@ -198,7 +199,19 @@ def bounded(result, op, cursor, *, paper):
 def warning_summary(by_panel):
     """Project print advice for the agent without editing the full receipt."""
     out = {}
-    color_note = {"suggestion": "Review only. Keep measured line styles. Never resubmit pending."}
+    advised = set()
+
+    def color_hint(row):
+        # Keep each distinct suggestion once per response, and every measured pair.
+        code = row["code"]
+        if code in advised:
+            return {k: v for k, v in row.items() if k not in {"message", "suggestion"}}
+        if not advised:
+            note = "Review only. No need to resubmit a pending proposal."
+            row = dict(row, message=note + (" " + row["message"] if row.get("message") else ""))
+        advised.add(code)
+        return row
+
     for panel, rows in by_panel.items():
         groups = {}
         hints = []
@@ -206,23 +219,23 @@ def warning_summary(by_panel):
             code = row["code"]
             if code in {"nonstandard_canvas", "small_type_ratio", "polygon_fill_opacity"}:
                 continue
-            if code in COLOR_ADVICE:
-                facts = {k: v for k, v in row.items() if k not in {"message", "suggestion"}}
-                hints.append(facts | color_note)
-                color_note = {}  # One advisory per response, even for many pairs.
-                continue
             if code != "off_palette_color":
-                hints.append(row)
+                hints.append(color_hint(row) if code in COLOR_ADVICE else row)
                 continue
             layers, colors = groups.setdefault(row["palette_id"], (set(), {}))
             layers.add(row["layer_id"])
             colors.setdefault(row["mark_id"], {}).update(
                 dict.fromkeys(row["channels"], row["color"])
             )
-        hints.extend(
-            dict(code="off_palette_color", palette_id=key, layers=sorted(layers), marks=colors)
-            for key, (layers, colors) in groups.items()
-        )
+        for key, (layers, colors) in groups.items():
+            palette = dict(
+                code="off_palette_color",
+                palette_id=key,
+                layers=sorted(layers),
+                marks=colors,
+                message="Consider inherited colors or paper_config.palette.",
+            )
+            hints.append(color_hint(palette))
         if hints:
             out[panel] = hints
     return out
@@ -264,6 +277,10 @@ def panel_answer(data):
         if data.get(k)
     }
     if "layers" in data:
+        # Axis and layer keys already give those exact edit addresses in the text.
+        body["other_targets"] = [
+            t for t in body.pop("targets") if t not in data["layers"] and t not in data["axes"]
+        ]
         body["layers"] = {
             k: [v["label"], v["sample_id"], *v["marks"]] for k, v in data["layers"].items()
         }
@@ -326,23 +343,24 @@ def table_answer(data):
     return summarized(data, body)
 
 
+def _pin_location(pin):
+    brief = {
+        k: v for k, v in pin.items() if k not in {"targets_config", "created_at", "resolved_target"}
+    }
+    resolved = pin.get("resolved_target")
+    if resolved:
+        brief["resolved_target"] = {
+            k: v for k, v in resolved.items() if k != "config" and v is not None
+        }
+    return brief
+
+
 def revision_answer(data):
     """Text clients need actionable locations and IDs. Configs remain inspectable."""
 
-    def location(pin):
-        brief = {
-            k: v
-            for k, v in pin.items()
-            if k not in {"targets_config", "created_at", "resolved_target"}
-        }
-        resolved = pin.get("resolved_target")
-        if resolved:
-            brief["resolved_target"] = {
-                k: v for k, v in resolved.items() if k != "config" and v is not None
-            }
-        return brief
-
-    rows = [dict(row, pins=[location(p) for p in row["pins"]]) for row in data["revision_queue"]]
+    rows = [
+        dict(row, pins=[_pin_location(p) for p in row["pins"]]) for row in data["revision_queue"]
+    ]
     return summarized(data, dict(data, revision_queue=rows))
 
 
@@ -392,6 +410,10 @@ def review_answer(data):
     # Empty selection and absent notes need no duplicate text. Structured
     # clients still receive the exact selection (including explicit nulls).
     if context := {k: v for k, v in data.get("context", {}).items() if v}:
+        if pins := context.get("panel_pins"):
+            context["panel_pins"] = {
+                name: [_pin_location(pin) for pin in items] for name, items in pins.items()
+            }
         body["context"] = context
     # Only an explicit publication profile needs a reminder in compact
     # text. Full structured data includes the house default and drawer.

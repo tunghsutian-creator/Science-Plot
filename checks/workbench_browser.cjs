@@ -517,6 +517,7 @@ async function printAdvice(){
     await advice.locator('summary').click()
     assert.match(await advice.innerText(),/7 pt/)
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    assert.deepEqual((await call('study_brief',{paper:root})).structuredContent.soft_warnings,q.soft_warnings)
     const full=(await call('study_brief',{paper:root,scope:'full'})).structuredContent
     assert.deepEqual(full.soft_warnings.Fig1a.map(w=>w.code),['nonstandard_canvas','small_type_ratio'])
 
@@ -533,6 +534,9 @@ async function printAdvice(){
     const hints=pending.soft_warnings.Traces.filter(w=>w.vision_modes)
     assert.deepEqual(hints,ready.soft_warnings.Traces)
     assert.deepEqual(hints.map(w=>w.code),['cvd_indistinguishable_series','grayscale_indistinguishable_series'])
+    assert.match(hints[0].suggestion,/CVD-safe palette/)
+    assert.match(hints[1].suggestion,/lightness contrast in grayscale/)
+    assert(hints.every(w=>w.suggestion.includes('Preserve line styles for data and fits')))
     await p.reload()
     await p.click('[data-tab=reviews]')
     const review=p.locator('[data-review-panel=Traces] .print-advice')
@@ -549,6 +553,7 @@ async function printAdvice(){
       assert(text.includes('ΔE₀₀ '+hints[0].min_delta_e00))
       assert(text.includes('ΔL* '+hints[1].delta_l_star))
       assert.match(text,lang==='zh'?/灰度印刷/:/grayscale print/)
+      assert.match(text,lang==='zh'?/保留实测与拟合线型/:/line styles/i)
       assert(await p.isEnabled('[data-action=accept]'))
     }
   }finally{
