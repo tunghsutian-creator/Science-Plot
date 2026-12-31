@@ -144,3 +144,37 @@ def test_old_flags_replay_verbatim(tmp_path):
     assert len(display_gaps.flagged(fig["sources"][0])) == 30
     mark = figure.compile_plot(fig)["views"][0]["layers"][0]["marks"][-1]
     assert mark["style"]["marker_density"] == "manual"
+
+
+def test_close_status_runs_are_visible_and_reported_at_print_size(tmp_path):
+    from sciplot_core.current.print_review import advice
+
+    series = []
+    for sample, delta in zip("ABC", (0, 2, 4), strict=True):
+        source = tmp_path / f"{sample}.csv"
+        source.write_text(
+            "Temperature (°C),G′ (Pa),Status\n"
+            f"10,10,OK\n20,{60 + delta},WMa\n30,{70 + delta},WMa\n40,100,OK\n"
+        )
+        series.append(dict(source=str(source), x=0, y=1, sample_id=sample, label=sample))
+    from test_paper_ink import build
+
+    fig = build(
+        dict(name="Sweep", rule_id=RULE, series=series, y_scale="linear", panel_size="90x55")
+    )
+    ir = figure.compile_plot(fig)
+    view = ir["views"][0]
+    selection = physical_marker_occurrence(ir, view)
+    statuses = [
+        m for layer in view["layers"] for m in layer["marks"] if "min_separation_diameters" in m
+    ]
+    assert len(statuses) == 3
+    assert [selection.indices(m["id"]) for m in statuses] == [(1, 2)] * 3
+    assert all(
+        m["style"]["marker_opacity"] == 1 and m["style"]["marker_fill_color"] == "#ffffff"
+        for m in statuses
+    )
+    assert any(
+        item["code"] == "crowded_markers" and item["distance_mm"] < 1
+        for item in advice(fig, preflight=True)
+    )

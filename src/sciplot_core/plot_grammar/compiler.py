@@ -497,10 +497,55 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
     return layout_input, panel_margins, side_key, frame, scalar_grids
 
 
+def _fit_points(view, frame, scales, resolver, datasets):
+    from sciplot_core.plot_layout.decorations import PT_MM
+    from .mark_geometry import data_coordinates, fraction
+    from .marker_selection import status_spacing
+
+    def update(mark, **style):
+        mark["style"].update(style)
+        for key, value in style.items():
+            resolver.trace[mark["id"]][key] = dict(value=value, source="print clearance")
+
+    if view.get("curve_policy") == "v3":
+        statuses, gap = status_spacing(view, datasets, scales, frame)
+        if gap is not None:
+            for mark in statuses:
+                # Leave paper between adjacent outlines. Never disappear at a tie.
+                radius = min(mark["style"]["marker_size_pt"], max(0.6, 0.4 * gap - 0.2))
+                update(mark, marker_size_pt=radius, marker_opacity=1.0, marker_line_width_pt=0.4)
+    for layer in view["layers"]:
+        marks = {m["type"]: m for m in layer["marks"]}
+        if not {"point", "errorbar"} <= marks.keys():
+            continue
+        point = marks["point"]
+        style = point["style"]
+        radius = (style["marker_size_pt"] + style["marker_line_width_pt"] / 2) * PT_MM
+        data = data_coordinates(datasets, layer)
+        for d, span in zip("xy", frame[2:], strict=True):
+            scale = scales[layer[d + "_scale"]]
+            if any(
+                abs(fraction(v, scale) - fraction(end, scale)) * span < radius
+                for suffix in ("_low", "_high")
+                if d + suffix in data
+                for v, end in zip(data[d], data[d + suffix], strict=True)
+                if v is not None and end is not None
+            ):
+                update(
+                    point,
+                    marker_fill_color="#ffffff",
+                    marker_size_pt=min(1.0, style["marker_size_pt"]),
+                    marker_line_width_pt=min(0.5, style["marker_line_width_pt"]),
+                )
+                break
+
+
 def _limit_mark_widths(views, layout, scales, frame, resolver, datasets):
     frames = {p["view_id"]: p for p in layout["panels"]}
     for view in views:
         panel = frames[view["id"]]
+        if unified(resolver.binding):
+            _fit_points(view, panel["plot_mm"], scales, resolver, datasets)
         for layer in view["layers"]:
             for mark in layer["marks"]:
                 if mark["type"] == "bar":

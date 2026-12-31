@@ -108,7 +108,51 @@ class _Candidate:
     landmark: bool
     manual: bool
     selected: bool
-    isolated: bool = False
+    protected: bool = False
+
+
+def nearby(traces, pitch=2.0):
+    """Only compare centres in neighbouring cells of the final panel."""
+    from sciplot_core.plot_layout.decorations import PT_MM
+
+    cells = {}
+    closest = pitch
+    for trace in traces:
+        # Compare to prior traces only. A dense trace is never compared to itself.
+        points = {(x / PT_MM, y / PT_MM) for x, y in trace}
+        for x, y in points:
+            col, row = floor(x / pitch), floor(y / pitch)
+            for a in range(col - 1, col + 2):
+                for b in range(row - 1, row + 2):
+                    for u, v in cells.get((a, b), ()):
+                        closest = min(closest, hypot(x - u, y - v))
+                        if closest == 0:
+                            return 0.0
+        for x, y in points:
+            cells.setdefault((floor(x / pitch), floor(y / pitch)), []).append((x, y))
+    return closest if closest < pitch else None
+
+
+def status_spacing(view, datasets, scales, frame):
+    """Measure short instrument traces before changing their display diameter."""
+    from .mark_geometry import data_coordinates
+
+    marks, traces = [], []
+    for layer in view["layers"]:
+        if not layer.get("visible", True):
+            continue
+        for mark in layer["marks"]:
+            if "min_separation_diameters" not in mark or mark.get("sparse"):
+                continue
+            marks.append(mark)
+            centers = paired_marker_centers(
+                data_coordinates(datasets, layer),
+                scales[layer["x_scale"]],
+                scales[layer["y_scale"]],
+                frame,
+            )
+            traces.append([(p.x_mm, p.y_mm) for p in centers])
+    return marks, nearby(traces, 4.0) if len(marks) > 1 else None
 
 
 def _archived_turns(centers, height):
@@ -176,6 +220,7 @@ def _candidates(
 ) -> Iterator[_Candidate]:
     scales = {scale["id"]: scale for scale in ir["scales"]}
     series, occupied = [], []
+    protected = set()
     current = "curve_policy" in view
     for layer in view["layers"]:
         if not layer.get("visible", True):
@@ -217,14 +262,16 @@ def _candidates(
                         True,
                     )
                 continue
-            required = {
-                i
-                for i, c in enumerate(centers)
-                if i == 0
-                or i + 1 == len(centers)
-                or centers[i - 1].run_index != c.run_index
-                or centers[i + 1].run_index != c.run_index
-            }
+            # Short status runs stay protected even beside a dense run.
+            required = set()
+            limit = 5 if "min_separation_diameters" in mark else 1
+            for _, run in groupby(enumerate(centers), key=lambda pair: pair[1].run_index):
+                indices = [i for i, _ in run]
+                if view.get("curve_policy") == "v3" and len(indices) <= limit:
+                    required.update(indices)
+                    protected.update((mark["id"], i) for i in indices)
+                else:
+                    required.update((indices[0], indices[-1]))
             # Stable scientific identity, independent of the order-derived layer IDs.
             adaptive = not manual and (mark.get("sparse") or len(centers) > 25)
             if (
@@ -329,8 +376,7 @@ def _candidates(
                 i in required and not manual,
                 manual,
                 i in selected,
-                (i == 0 or centers[i - 1].run_index != center.run_index)
-                and (i + 1 == len(centers) or centers[i + 1].run_index != center.run_index),
+                (mark["id"], i) in protected,
             )
 
 
@@ -344,7 +390,7 @@ def marker_occurrence(
     """Round-robin selection inside one native plot rectangle.
 
     Exact co-locations on a layer share a glyph. Automatic symbols compete for
-    space in the final frame, including short and instrument-flagged runs.
+    space in the final frame, preserving short status runs and isolated readings.
     Manual marks remain obstacles. Selected marks stay on acquired coordinates.
     """
     if plot_mm is None:
@@ -425,15 +471,13 @@ def marker_occurrence(
         * max(MARKER_SEPARATION_DIAMETERS, BETWEEN_SERIES_SEPARATION_DIAMETERS, *minimum.values())
         * max(m.radius for m in candidates)
     )
-    # An isolated acquisition has no line underneath it. If two such symbols
-    # cannot fit, report their collision instead of silently losing a reading.
-    isolated = {c.reference for c in candidates if stagger and c.isolated}
+    protected = {c.reference for c in candidates if c.protected}
     if stagger:
         # Give status marks first choice, then rotate competing traces by
         # observed row so the first label cannot monopolize a convergence.
         def priority_row(row):
             ref = row[0].representative
-            return (ref not in isolated, ref.mark_id not in minimum), ref.index
+            return (ref not in protected, ref.mark_id not in minimum), ref.index
 
         rotated = []
         for (_, i), run in groupby(sorted(seeds, key=priority_row), key=priority_row):
@@ -469,20 +513,12 @@ def marker_occurrence(
                         if distance < required:
                             obstructed.append((other, distance, required))
             if (
-                stagger
-                and not manual
-                and glyph.representative not in isolated
+                not manual
+                and glyph.representative not in protected
                 and any(
-                    glyph.representative.layer_id != other.representative.layer_id
-                    for other, _, _ in obstructed
-                )
-            ):
-                continue
-            if (
-                limit
-                and glyph.representative not in isolated
-                and any(
-                    glyph.representative.layer_id == other.representative.layer_id
+                    limit
+                    if glyph.representative.layer_id == other.representative.layer_id
+                    else stagger
                     for other, _, _ in obstructed
                 )
             ):

@@ -521,3 +521,59 @@ def test_dense_linked_boxes_keep_swatch_and_opacity_on_reopen(tmp_path):
         assert layer.get("point_dodge") == "beeswarm"
         assert point["style"]["marker_color"] == box["style"]["border_color"]
         assert 0 < point["style"]["marker_opacity"] <= 0.45
+
+
+def test_specimens_clear_narrow_bar_edges_and_retain_group_ink(tmp_path, renderer):
+    req = joint(tmp_path)
+    req["panel_size"] = "55x55"
+    [fig], _, _ = service.assemble(project.new(), {}, [req])
+    ir = figure.compile_plot(fig)
+    unit = ir["layout"]["panels"][0]["plot_mm"][2] / 2
+    layers = ir["views"][0]["layers"]
+    for stats, raw in zip(layers[::2], layers[1::2], strict=True):
+        bar = stats["marks"][0]
+        center = coordinates(ir, stats)["x"][0]
+        dots = coordinates(ir, raw)
+        assert len(dots["x"]) == 3
+        for x in dots["x"]:
+            assert abs(abs(x - center) - bar["width_data"] / 2) * unit > 1.2 * MM
+    publication.render(fig, tmp_path, False, renderer, svg=True)
+    for ext in ("pdf", "svg"):
+        with pymupdf.open(tmp_path / f"figure.{ext}") as doc:
+            paths = doc[0].get_drawings()
+            assert len(specimens(paths)) == 12
+            assert (
+                len(
+                    [
+                        p
+                        for p in paths
+                        if p["color"] == (1, 1, 1)
+                        and 1.8 < p["rect"].width < 2.0
+                        and p["width"] > 0.5
+                    ]
+                )
+                == 12
+            )
+
+
+@pytest.mark.parametrize("lo,hi,small", [(3, 6, False), (3.999, 6, True), (3, 4.001, True)])
+def test_range_point_opens_only_if_either_cap_would_be_hidden(tmp_path, lo, hi, small):
+    from test_current_contracts import compile_table
+
+    fig = compile_table(
+        tmp_path,
+        "categorical",
+        f"Sample,Strength (MPa),Low (MPa),High (MPa)\nA,4,{lo},{hi}\nB,9,8,10",
+        x=0,
+        y=1,
+        low=2,
+        high=3,
+        marks="point",
+    )
+    ir = figure.compile_plot(fig)
+    layer = ir["views"][0]["layers"][0]
+    dot, cap = layer["marks"]
+    assert cap["type"] == "errorbar"
+    assert (dot["style"].get("marker_fill_color") == "#ffffff") is small
+    assert (dot["style"]["marker_size_pt"] < 1.525) is small
+    assert coordinates(ir, layer)["y_high"] == [hi, 10]

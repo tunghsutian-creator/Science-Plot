@@ -203,6 +203,24 @@ def mark_geometry(
                 "yData": display_dataset_name(mark["id"], "y"),
             }
         ]
+    if kind == "point" and layer.get("specimens") and unified(ir.get("rendering_contract")):
+        from sciplot_core.plot_grammar.boxplots import specimen_summary
+
+        if "bar" in specimen_summary(view, layer):
+            # The native white under-stroke uses the same audited observation positions.
+            data = coordinates(ir, layer)
+            dots = dict(xData=data["x"], yData=data["y"])
+            return [
+                dots,
+                {
+                    **dots,
+                    "MarkerFill/hide": True,
+                    "MarkerLine/color": "#ffffff",
+                    "MarkerLine/width": number_unit(
+                        mark["style"]["marker_line_width_pt"] + 0.5, "pt"
+                    ),
+                },
+            ]
     if kind == "point" and ("category_offset" in layer or "point_dodge" in layer):
         data = coordinates(ir, layer)
         return [dict(xData=data["x"], yData=data["y"])]

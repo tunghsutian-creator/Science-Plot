@@ -110,32 +110,9 @@ def canvas(fig):
     return out
 
 
-def _nearby(traces):
-    """Only compare centres in neighbouring two-point cells of the final panel."""
-    from math import floor, hypot
-    from sciplot_core.plot_layout.decorations import PT_MM
-
-    cells = {}
-    closest = 2.0
-    for trace in traces:
-        # Compare to prior traces only. A dense trace is never compared to itself.
-        points = {(p.x_mm / PT_MM, p.y_mm / PT_MM) for p in trace}
-        for x, y in points:
-            col, row = floor(x / 2), floor(y / 2)
-            for a in range(col - 1, col + 2):
-                for b in range(row - 1, row + 2):
-                    for u, v in cells.get((a, b), ()):
-                        closest = min(closest, hypot(x - u, y - v))
-                        if closest == 0:
-                            return 0.0
-        for x, y in points:
-            cells.setdefault((floor(x / 2), floor(y / 2)), []).append((x, y))
-    return closest if closest < 2 else None
-
-
 def _compression(fig, view, scales, frame, curves):
     from .authoring import low_branches
-    from sciplot_core.plot_grammar.marker_selection import paired_marker_centers
+    from sciplot_core.plot_grammar.marker_selection import paired_marker_centers, nearby
 
     groups = {}
     for layer in curves:
@@ -153,7 +130,7 @@ def _compression(fig, view, scales, frame, curves):
         if min(mins) <= 0:
             continue
         low = low_branches(peaks, scales[key]["domain"])
-        distance = _nearby(traces)
+        distance = nearby([(p.x_mm, p.y_mm) for p in trace] for trace in traces)
         if len(low) < 2 and distance is None:
             continue
         yield dict(
@@ -176,6 +153,22 @@ def _physical(fig):
 
     spec = fig["spec"]
     frames = None
+    if any("quality_flag" in src for src in fig["sources"]):
+        from sciplot_core.plot_grammar.marker_selection import status_spacing
+
+        ir = compile_plot(fig)
+        frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+        for drawing in ir["views"]:
+            _, distance = status_spacing(
+                drawing, ir["datasets"], {s["id"]: s for s in ir["scales"]}, frames[drawing["id"]]
+            )
+            if distance is not None:
+                yield dict(
+                    code="crowded_markers",
+                    view_id=drawing["id"],
+                    distance_mm=round(distance * PT_MM, 3),
+                    message="Instrument warnings are close at print size. Check the hollow markers or enlarge the panel.",
+                )
     scales = {s["id"]: s for s in spec["scales"]}
     for view in spec["views"]:
         if view.keys() & {

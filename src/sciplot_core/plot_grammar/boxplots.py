@@ -51,6 +51,18 @@ def jitter(xs, width, ys=None, *, span=None):
     return result
 
 
+def specimen_summary(view, layer):
+    if not layer.get("binding_id", "").endswith(":replicates"):
+        return {}
+    key = layer["binding_id"].removesuffix(":replicates") + ":summary"
+    return {
+        m["type"]: m
+        for peer in view["layers"]
+        if peer.get("visible", True) and peer["binding_id"] == key
+        for m in peer["marks"]
+    }
+
+
 def specimen_positions(ir, layer, values):
     """Pack sampled heights in final millimetres. Only display x may move."""
     from math import hypot
@@ -73,26 +85,17 @@ def specimen_positions(ir, layer, values):
     xs = ir["datasets"][layer["dataset_id"]]["columns"][layer["mappings"][dims[0]]]["values"]
     # Only the matching, visible summary can reserve space for its error shaft and caps.
     clearance = 0
-    if unified(ir.get("rendering_contract")) and layer["binding_id"].endswith(":replicates"):
-        key = layer["binding_id"].removesuffix(":replicates") + ":summary"
-        error = next(
-            (
-                m["style"]
-                for peer in view["layers"]
-                if peer["binding_id"] == key and peer.get("visible", True)
-                for m in peer["marks"]
-                if m["type"] == "errorbar"
-            ),
-            None,
-        )
-        if error:
-            clearance = (
-                diameter + max(error["line_width_pt"], error["cap_width_pt"]) * PT_MM
-            ) / 2 + 0.10
+    summary = specimen_summary(view, layer) if unified(ir.get("rendering_contract")) else {}
+    if "errorbar" in summary:
+        error = summary["errorbar"]["style"]
+        clearance = (
+            diameter + max(error["line_width_pt"], error["cap_width_pt"]) * PT_MM
+        ) / 2 + 0.10
+    pitch = diameter + (0.5 * PT_MM if "bar" in summary else 0)
     result = list(xs)
     for x in dict.fromkeys(xs):
         indices = sorted((i for i, v in enumerate(xs) if v == x), key=values.__getitem__)
-        if len(indices) == 1:
+        if len(indices) == 1 and not summary:
             continue
         if x in boxes:
             half = boxes[x]["width_data"] * slot / 2
@@ -103,6 +106,15 @@ def specimen_positions(ir, layer, values):
         else:
             limit = render_value("specimen.offset_fraction", ir.get("rendering_contract")) * slot
         room = max(0, slot * layer.get("slot_width", 1) / 2 - diameter / 2 - 0.08)
+        if "bar" in summary:
+            # Reserve the finished bar edge and the white specimen outline.
+            edge = summary["bar"]["width_data"] * slot / 2
+            outside = edge + diameter / 2 + 0.15
+            if outside <= room or edge - clearance < diameter / 2 + 0.15:
+                clearance = max(clearance, outside)
+                limit = room
+            else:
+                limit = min(limit, edge - diameter / 2 - 0.15)
         if clearance:
             limit = min(room, max(limit, clearance))
         # A value equal to a quartile or the median must keep its measured height.
@@ -141,7 +153,7 @@ def specimen_positions(ir, layer, values):
                         else [0.0]
                     )
             y = h * fraction(values[i], sy)
-            placed = [(d, v) for d, v in placed if y - v < diameter]
+            placed = [(d, v) for d, v in placed if abs(y - v) < pitch]
             reserve = max(
                 (reach for level, reach in protected if abs(level - y) < margin), default=0
             )
@@ -154,12 +166,12 @@ def specimen_positions(ir, layer, values):
                     for sign in (-1, 1)
                 ]
 
-            def score(d, y=y, placed=placed, right=reserve and j % 2):
-                gap = min((hypot(d - u, y - v) for u, v in placed), default=diameter)
-                return min(diameter, gap), -abs(d), d if right else -d
+            def score(d, y=y, placed=placed, right=(reserve or "bar" in summary) and j % 2):
+                gap = min((hypot(d - u, y - v) for u, v in placed), default=pitch)
+                return min(pitch, gap), -abs(d), d if right else -d
 
             offset = max(choices, key=score)
-            if not reserve:
+            if not reserve and "bar" not in summary:
                 lanes.remove(offset)
             placed.append((offset, y))
             result[i] = x + offset / slot
