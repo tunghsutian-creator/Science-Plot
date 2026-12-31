@@ -67,7 +67,7 @@
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","panel_size":"90x55","legend_columns":2,"order":["A","B"]}
 ```
 
-簇状箱图和点图分别用 `grouped_boxes` 和 `grouped_points`。单个工艺过程用 `categorical`，`x_label` 可直接写 Stage。按编号比较时用 `ordinary_xy` 与 `marks="point"`，按已有文本分系列并显示图例，空白组单列。
+簇状箱图或点图用 `categorical` 的 `grouped_boxes` 或 `grouped_points`。带上下界查后者的长表示例。按编号比较用 `ordinary_xy` 的 point，按文本分组，空白组单列。
 
 ## 纸面复核
 
@@ -75,10 +75,11 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 用 query 搜索，rule_id 查契约，archetype 按概览 ID 取短模板。table_inspect 首次探表只传来源，选列时用测量规则查 x/y，网格规则才传 z。
+`sciplot_rules_catalog` 用 query 搜索，rule_id 查契约与示例，archetype 取模板。table_inspect 先传来源，选列查 x/y，网格才传 z。
 
 | 任务 | 查询入口 |
 | --- | --- |
+| 五轴缺值雷达、位置热图、阴影 | `performance_radar`、`slope_map`、`modulus_profile` |
 | 三维曲面、垂幕、反应路径 | `surface_3d`、`waterfall_3d`、`energy_pathway` |
 | 极坐标、桑基图、矩阵、分面 | `orientation_rose`、`alluvial_flow`、`matrix_plot`、`facet_grid` |
 | 三元相图、等高线、多边形、图像、显著性 | 查询 `ternary`、`contour`、`polygon`、`media_view`、`bracket` |

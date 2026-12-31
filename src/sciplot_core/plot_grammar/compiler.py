@@ -500,7 +500,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
 def _fit_points(view, frame, scales, resolver, datasets):
     from sciplot_core.plot_layout.decorations import PT_MM
     from .mark_geometry import data_coordinates, fraction
-    from .marker_selection import status_spacing
+    from .marker_selection import marker_spacing
 
     def update(mark, **style):
         mark["style"].update(style)
@@ -508,7 +508,7 @@ def _fit_points(view, frame, scales, resolver, datasets):
             resolver.trace[mark["id"]][key] = dict(value=value, source="print clearance")
 
     if view.get("curve_policy") == "v3":
-        statuses, gap = status_spacing(view, datasets, scales, frame)
+        statuses, gap = marker_spacing(view, datasets, scales, frame)
         if gap is not None:
             for mark in statuses:
                 # Leave paper between adjacent outlines. Never disappear at a tie.

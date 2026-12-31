@@ -153,21 +153,31 @@ def _physical(fig):
 
     spec = fig["spec"]
     frames = None
-    if any("quality_flag" in src for src in fig["sources"]):
-        from sciplot_core.plot_grammar.marker_selection import status_spacing
+    radars = {
+        v["id"]
+        for v in spec["views"]
+        if v.get("coordinate", {}).get("kind") == "radar"
+        or any("spokes" in layer for layer in v["layers"])
+    }
+    if radars or any("quality_flag" in src for src in fig["sources"]):
+        from sciplot_core.plot_grammar.marker_selection import marker_spacing
 
         ir = compile_plot(fig)
         frames = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
+        projected = {s["id"]: s for s in ir["scales"]}
         for drawing in ir["views"]:
-            _, distance = status_spacing(
-                drawing, ir["datasets"], {s["id"]: s for s in ir["scales"]}, frames[drawing["id"]]
+            radar = drawing["id"] in radars
+            _, distance = marker_spacing(
+                drawing, ir["datasets"], projected, frames[drawing["id"]], radar=radar
             )
             if distance is not None:
                 yield dict(
                     code="crowded_markers",
                     view_id=drawing["id"],
                     distance_mm=round(distance * PT_MM, 3),
-                    message="Instrument warnings are close at print size. Check the hollow markers or enlarge the panel.",
+                    message="Radar markers are close at print size. Check material identities at each spoke."
+                    if radar
+                    else "Instrument warnings are close at print size. Check the hollow markers or enlarge the panel.",
                 )
     scales = {s["id"]: s for s in spec["scales"]}
     for view in spec["views"]:

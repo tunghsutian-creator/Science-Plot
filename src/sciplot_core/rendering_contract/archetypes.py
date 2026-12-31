@@ -262,3 +262,55 @@ def recipe(name):
     template = ",\n".join(rows) + "\n}"
     result = dict(archetype=name, columns=columns, switches=switches, template=template)
     return result
+
+
+def rule_example(name):
+    """Include a runnable Study example only when this rule is requested."""
+    fig = dict(name="Fig1", rule_id=name, panel_size="90x55")
+    example = dict(figures=[fig])
+    if name in ("performance_radar", "slope_map"):
+        fig.update(table="obs", panel_size="120x55")
+        example["paper"] = dict(
+            samples={"A": {}, "B": {}},
+            tables={"obs": dict(source="prepared/data.csv", layout="records")},
+        )
+    else:
+        fig.update(source="prepared/data.csv", x=0, y=1)
+    if name == "performance_radar":
+        axes = [
+            dict(name=key, unit=unit, scale_min=0, scale_max=outer, direction=direction)
+            for key, unit, outer, direction in (
+                ("Density", "g cm⁻³", 2, "lower_is_better"),
+                ("Force", "N", 40, "higher_is_better"),
+                ("Depth", "mm", 10, "higher_is_better"),
+                ("Strength", "MPa", 80, "higher_is_better"),
+                ("Specific impact strength", "kJ m⁻² cm³ g⁻¹", 70, "higher_is_better"),
+            )
+        ]
+        fig.update(axes=axes)
+        headers = ",".join(f"{a['name']} ({a['unit']})" for a in axes)
+        csv = f"Sample,{headers}\nA,0.9,25,6,45,60\nB,1.2,,4,53,\n"
+        description = "One row per Sample. Match each header, unit and scale. Leave missing cells blank. Only complete samples close. Check nearby markers at print size."
+    elif name == "slope_map":
+        fig.update(
+            x=0, y=1, z=2, x_label="Distance from mold wall (mm)", z_label="S (decades mm⁻¹)"
+        )
+        csv = "Distance from mold wall (mm),Sample,S (decades/mm)\n0,A,2\n1,A,3\n2,A,4\n0,B,4\n1,B,3\n2,B,1\n"
+        description = "Position in x, Sample rows in y, measured slope in z. Keep the measured coordinate origin."
+    elif name == "modulus_profile":
+        fig.update(decorations=[dict(type="region", axis="x", range=[-2, -1.6], label="Edge")])
+        csv = (
+            "Thickness position (mm),Storage modulus (Pa)\n-2,1500\n-1,700\n0,800\n1,900\n2,1400\n"
+        )
+        description = "Use decorations for a region (alias span) or a rule. Neither adds a series to the legend."
+    elif name == "categorical":
+        fig.update(condition=1, y=2, low=3, high=4, marks="grouped_points")
+        csv = "Sample,Condition,Strength (MPa),Low (MPa),High (MPa)\nA,Dry,4,3,6\nA,Wet,3,2,4\nB,Dry,7,5,9\nB,Wet,5,4,6\n"
+        description = (
+            "Use a row per sample and condition. Omit low and high for single measurements. "
+            "For stacks use label on each component and sample IDs on rows. "
+            "Summary tables accept Sample, Condition, Mean (unit), SD (unit), n."
+        )
+    else:
+        return {}
+    return dict(description=description, csv=csv, example=example)

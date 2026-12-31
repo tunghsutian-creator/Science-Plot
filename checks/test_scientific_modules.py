@@ -48,6 +48,7 @@ def test_radar_evidence(tmp_path, size):
     styles = deepcopy(STYLES)
     styles["B"].update(role="reference", material="Foam type B", group="Foams")
     rows = "Sample,Mass (g),Force (N),Depth (mm)\nA,6,3,8\nB,2,,\n"
+    styles["A"]["radar"] = dict(allow_missing=False)
     for bad in (rows.replace(",6,", ",11,"), rows.replace(",6,", ",,")):
         with pytest.raises(ValueError, match="out of range"):
             make(tmp_path, {"p": bad}, [panel], styles)
@@ -506,3 +507,19 @@ def frozen_proof(file, stage):
     digest = exports.write_proof(dict(renders=renders, grid=grid), doc, gen, stage, False, None)
     assert exports.SUMMARY in exports.receipt(stage, digest)["files"]
     return dict(exports.receipt(stage, digest), manifest_sha256=digest)
+
+
+def test_sparse_sample_needs_no_per_material_policy(tmp_path):
+    from sciplot_core.current.print_review import advice
+
+    axes = [
+        dict(name=k, unit=u, scale_min=0, scale_max=10, direction="higher_is_better")
+        for k, u in [("Force", "N"), ("Depth", "mm"), ("Mass", "g")]
+    ]
+    rows = "Sample,Force (N),Depth (mm),Mass (g)\nA,3,6,8\nB,3.01,,4\n"
+    panel = dict(name="Radar", rule_id="performance_radar", table="p", axes=axes)
+    _, (fig,) = make(tmp_path, {"p": rows}, [panel])
+    a, b = figure.compile_plot(fig)["views"][0]["layers"]
+    assert a["closed"] and not b["closed"]
+    assert Panel(fig).overview()["physical_values"]["B"] == [3.01, None, 4]
+    assert any(w["code"] == "crowded_markers" for w in advice(fig, preflight=True))

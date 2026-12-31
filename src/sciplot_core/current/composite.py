@@ -75,7 +75,7 @@ def desugar_composite(req):
     categorical = any(item["type"] in ("box", "span_bar") for item in req["layers"])
     for item in req["layers"]:
         kind = item["type"]
-        if kind in ("rule", "region", "annotation", "bracket", "iso_line"):
+        if kind in ("rule", "region", "span", "annotation", "bracket", "iso_line"):
             decorations.append(deepcopy(item))
             continue
         extra = {

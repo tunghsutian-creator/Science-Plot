@@ -133,8 +133,8 @@ def nearby(traces, pitch=2.0):
     return closest if closest < pitch else None
 
 
-def status_spacing(view, datasets, scales, frame):
-    """Measure short instrument traces before changing their display diameter."""
+def marker_spacing(view, datasets, scales, frame, *, radar=False):
+    """Measure cross-series gaps between visible status or radar markers in points."""
     from .mark_geometry import data_coordinates
 
     marks, traces = [], []
@@ -142,7 +142,10 @@ def status_spacing(view, datasets, scales, frame):
         if not layer.get("visible", True):
             continue
         for mark in layer["marks"]:
-            if "min_separation_diameters" not in mark or mark.get("sparse"):
+            if radar:
+                if mark["type"] != "point" or not mark.get("visible", True):
+                    continue
+            elif "min_separation_diameters" not in mark or mark.get("sparse"):
                 continue
             marks.append(mark)
             centers = paired_marker_centers(
@@ -152,7 +155,7 @@ def status_spacing(view, datasets, scales, frame):
                 frame,
             )
             traces.append([(p.x_mm, p.y_mm) for p in centers])
-    return marks, nearby(traces, 4.0) if len(marks) > 1 else None
+    return marks, nearby(traces, 2.0 if radar else 4.0) if len(marks) > 1 else None
 
 
 def _archived_turns(centers, height):

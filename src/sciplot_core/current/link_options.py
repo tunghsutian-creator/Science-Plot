@@ -153,7 +153,9 @@ def _channels(req, name, rule, categorical, is_grid):
         req.get("marks", rule["marks"])
         not in (("point",) if rule["marks"] == "point" else ("bar", "box", "point"))
     ):
-        raise ValueError("Use the declared categorical mark, switching only between bar and box.")
+        raise ValueError(
+            "Use the declared categorical mark. For grouped_points use rule_id=categorical with Sample, Condition and a response column."
+        )
     base = dict(x=x, y=y)
     return base
 
@@ -245,12 +247,9 @@ def _limits_and_segments(req, name, rule, categorical, is_grid):
 
 def _radar_axes(req, name, base):
     if name == "performance_radar":
-        if (
-            not isinstance(req.get("axes"), list)
-            or not 3 <= len(req["axes"]) <= 8
-            or any(not isinstance(a, dict) or not {"unit", "name"} <= a.keys() for a in req["axes"])
-        ):
-            raise ValueError("Declare 3–8 ordered performance axes with name and unit.")
+        from .radar import validate_axes
+
+        validate_axes(dict(kind="radar", axes=req.get("axes")), max_axes=8)
         if req.get("marks", "point") != "point" or any(
             k in req
             for k in (

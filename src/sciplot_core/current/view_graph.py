@@ -645,6 +645,35 @@ def bind_views(req, doc, cache):
             if "bindings" in item:
                 raise ValueError("Declare a media view by asset_id.")
             item["bindings"] = [item["asset_id"]]
+        if item.get("coordinate", {}).get("kind") == "radar":
+            from .radar import validate_axes
+
+            if item.get("rule_id") not in (None, "geometry", "performance_radar"):
+                raise ValueError("Use performance_radar with the radar coordinate.")
+            validate_axes(item["coordinate"])
+            item.pop("rule_id", None)
+            if "bindings" in item:
+                kinds = item.pop("marks", "point_line")
+                if kinds not in ("point", "point_line"):
+                    raise ValueError("Use point or point_line for radar bindings.")
+                item["layers"] = []
+                for key in item.pop("bindings"):
+                    source = bindings[key]
+                    if source.keys() & {"spoke", "value"}:
+                        if "columns" in source or not {"spoke", "value"} <= source.keys():
+                            raise ValueError("Declare spoke and value together, once per binding.")
+                        source["columns"] = {k: source.pop(k) for k in ("spoke", "value")}
+                    item["layers"].append(
+                        dict(
+                            binding_id=key,
+                            mappings=source.get("columns", dict(spoke=0, value=1)),
+                            marks=["point"] if kinds == "point" else ["polygon", "point"],
+                        )
+                    )
+        elif item.get("rule_id") == "performance_radar" and "layers" in item:
+            raise ValueError(
+                "performance_radar needs coordinate.kind=radar and spoke/value mappings."
+            )
         if "layers" in item:
             entries = item.pop("layers")
             if "bindings" in item or not isinstance(entries, list):

@@ -5,6 +5,23 @@ from itertools import pairwise
 from .coordinates import triangular, direction
 
 
+def radar_radii(axes, values, *, unit=None, allow_missing=True):
+    """Project each physical scale independently, retaining empty spoke slots."""
+    from sciplot_core.rendering_contract.quantities import canonical_unit
+
+    for axis, v in zip(axes, values, strict=True):
+        lo, hi = axis["scale_min"], axis["scale_max"]
+        if unit is not None and canonical_unit(axis["unit"]) != unit:
+            raise ValueError(f"{axis['name']}: radar unit differs from the value column.")
+        if hi <= lo or not (
+            v is None and allow_missing or type(v) in (int, float) and lo <= v <= hi
+        ):
+            raise ValueError(f"{axis['name']}: missing or out of range {v}, expected [{lo}, {hi}].")
+        if axis["direction"] == "lower_is_better":
+            lo, hi = hi, lo
+        yield None if v is None else (v - lo) / (hi - lo)
+
+
 def positions(cols, coordinate, connected):
     kind = coordinate["kind"]
     x, y = (cols[d]["values"] for d in "xy")
@@ -40,28 +57,20 @@ def positions(cols, coordinate, connected):
             )
             for a, r in zip(angles, y, strict=True)
         ]
+    from sciplot_core.rendering_contract.quantities import header
+
     axes = coordinate["axes"]
-    if x != list(range(1, len(axes) + 1)) or len({s["name"] for s in axes}) != len(axes):
-        raise ValueError("Bind the ordered radar spokes as 1..N with unique names.")
+    if any(v not in range(1, len(axes) + 1) for v in x) or any(a >= b for a, b in pairwise(x)):
+        raise ValueError("Bind increasing integer radar spokes from 1..N. Gaps are allowed.")
+    if connected and (len(x) != len(axes) or None in y):
+        raise ValueError("Only complete radar series can be connected.")
+    selected = [axes[int(v) - 1] for v in x]
+    column = cols["y"]
+    unit = column["unit"] or ("" if header(column["label"])[1] else None)
     pts = []
-    for i, (axis, v) in enumerate(zip(axes, y, strict=True)):
-        lo, hi = axis["scale_min"], axis["scale_max"]
-        if (
-            hi <= lo
-            or v is not None
-            and not lo <= v <= hi
-            or cols["y"]["unit"]
-            and axis["unit"] != cols["y"]["unit"]
-        ):
-            raise ValueError("Radar measurement outside its declared range or unit.")
-        if v is None:
-            pts.append((None, None))
-            continue
-        r = (v - lo) / (hi - lo)
-        if axis["direction"] == "lower_is_better":
-            r = 1 - r
-        theta = radians(coordinate.get("origin_deg", 90)) + tau * i / len(axes)
-        pts.append((r * cos(theta), r * sin(theta)))
+    for spoke, r in zip(x, radar_radii(selected, y, unit=unit), strict=True):
+        theta = radians(coordinate.get("origin_deg", 90)) + tau * (spoke - 1) / len(axes)
+        pts.append((None, None) if r is None else (r * cos(theta), r * sin(theta)))
     return pts
 
 

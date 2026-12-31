@@ -304,3 +304,17 @@ def test_daily_single_table_and_specimen_examples(tmp_path):
     curves, boxes, bars = study.document()[0]["figures"]
     assert [s["specimen_id"] for s in curves["sources"]] == ["7", "3"]
     assert len(boxes["statistics"]) == 1 and len(bars["statistics"]) == 4
+
+
+@pytest.mark.parametrize(
+    "rule", ["performance_radar", "slope_map", "categorical", "modulus_profile"]
+)
+def test_catalog_examples_run_through_study(tmp_path, rule):
+    contract = mcp.rules({"rule_id": rule})["rules"][0]["contract"]
+    example = contract["example"]
+    handle(tmp_path, dict(op="init"))
+    (tmp_path / "prepared/data.csv").write_text(contract["csv"])
+    result = handle(tmp_path, dict(op="preflight", measure=True, kind="create", **example))
+    assert result["status"] == "ready", result
+    if rule == "performance_radar":
+        assert len(example["figures"][0]["axes"]) == 5 and ",," in contract["csv"]

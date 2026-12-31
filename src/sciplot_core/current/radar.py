@@ -1,51 +1,40 @@
 """Physical values stay in the source record. Project only observed vertices."""
 
 from dataclasses import replace
-from math import cos, sin, tau, isfinite
+from math import cos, sin, tau
 
 from sciplot_core.rendering_contract.quantities import canonical_unit, header
 from .tables import number
 
 
+def validate_axes(coord, *, max_axes=32):
+    from sciplot_core.plot_document.validation import validate_wire
+    from sciplot_core.plot_grammar.schema import radar_schema
+    from .contracts import compatible_unit
+
+    validate_wire(coord, radar_schema(max_axes), code="radar_axes")
+    if len({s["name"] for s in coord["axes"]}) != len(coord["axes"]):
+        raise ValueError("Use distinct radar axis names.")
+    for axis in coord["axes"]:
+        if not compatible_unit(axis["name"], canonical_unit(axis["unit"])):
+            raise ValueError(f"{axis['name']}: incompatible radar unit {axis['unit']!r}.")
+
+
 def project(axes, values, role, policy=None):
+    from sciplot_core.plot_grammar.coordinate_views import radar_radii
+
     policy = policy or {}
-    if not isinstance(axes, list) or not 3 <= len(axes) <= 8:
-        raise ValueError("Declare 3–8 ordered performance axes.")
-    seen, vertices, spokes = set(), [], []
-    for i, (a, v) in enumerate(zip(axes, values, strict=True)):
-        if set(a) != {"name", "unit", "scale_min", "scale_max", "direction"}:
-            raise ValueError(
-                "Each radar axis requires name, unit, scale_min, scale_max and direction."
-            )
-        name, unit, direction = a["name"], a["unit"], a["direction"]
-        lo, hi = a["scale_min"], a["scale_max"]
-        if (
-            not all(isinstance(s, str) and s.strip() == s and s for s in (name, unit))
-            or name in seen
-        ):
-            raise ValueError("Use distinct named performance axes with explicit units.")
-        if (
-            not all(type(x) in (int, float) and isfinite(x) for x in (lo, hi))
-            or hi <= lo
-            or direction not in ("higher_is_better", "lower_is_better")
-        ):
-            raise ValueError(f"{name}: invalid scale or direction.")
-        seen.add(name)
-        if direction == "lower_is_better":
-            lo, hi = hi, lo
-        spokes.append(dict(name=name, unit=unit, outer=hi))
-        if v is None and policy.get("allow_missing", role == "reference"):
-            continue
-        if type(v) not in (int, float) or not min(lo, hi) <= v <= max(lo, hi):
-            raise ValueError(
-                f"{name}: missing or out of range {v}, expected [{min(lo, hi)}, {max(lo, hi)}]."
-            )
-        r = (v - lo) / (hi - lo)
-        vertices.append([-r * sin(tau * i / len(axes)), r * cos(tau * i / len(axes))])
+    radii = radar_radii(axes, values, allow_missing=policy.get("allow_missing", True))
+    vertices, spokes = [], []
+    for i, (axis, r) in enumerate(zip(axes, radii, strict=True)):
+        outer = axis["scale_max" if axis["direction"] == "higher_is_better" else "scale_min"]
+        spokes.append(dict(name=axis["name"], unit=axis["unit"], outer=outer))
+        if r is not None:
+            vertices.append([-r * sin(tau * i / len(axes)), r * cos(tau * i / len(axes))])
     if not vertices:
         raise ValueError("Each radar series needs at least one measured axis.")
     if len(vertices) != len(axes) and policy.get("connect", False):
-        raise ValueError("Missing axes cannot form a closed polygon.")
+        raise ValueError(f"Missing axes cannot form a closed {role} polygon.")
     return vertices, spokes
 
 
@@ -78,6 +67,8 @@ def select_radar(table, sid, link, rows):
 
 def check(fig, src, layer, style, write):
     link = src["link"]
+    if src is fig["sources"][0] and not write:
+        validate_axes(dict(kind="radar", axes=link["axes"]), max_axes=8)
     vertices, spokes = project(link["axes"], src["radar_values"], link["role"], link.get("radar"))
     cols = fig["datasets"][src["dataset_id"]]["columns"]
     if (

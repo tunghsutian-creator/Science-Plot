@@ -100,6 +100,13 @@ def _display_title(key, title):
 GENERAL_RULES = ("ordinary_xy", "categorical")
 
 
+def _qualified_base(title):
+    # Strip descriptive qualifiers only. Specific, normalized, storage and
+    # loss change scientific identity and must still match the whole name.
+    base = re.sub(r"^(?:apparent|initial|final|mean|peak|effective)\s+", "", title, flags=re.I)
+    return re.sub(r"^(cell density),?\s+N[₀0]$", r"\1", base, flags=re.I)
+
+
 def _term_key(name, selector):
     key = normal(selector)
     if name in GENERAL_RULES:
@@ -174,6 +181,11 @@ def quantity(name, selector, unit=None):
             ratios = [q for q in config["axes"] if _display_title(q, title)]
             if len(ratios) == 1:
                 return ratios[0]
+    base = _qualified_base(title)
+    if base != title:
+        family = quantity(name, base, unit)
+        if family in config["axes"]:
+            return family
     if "," in title:
         parts = {quantity(name, part, unit) for part in title.split(",")}
         if len(parts) == 1 and parts <= config["axes"].keys():
@@ -395,7 +407,11 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         label = rule.get("axis_labels", {}).get(chosen, label)
         # Do not relabel E as G or change the stated reference instant.
         symbol = column.rsplit(",", 1)[-1].strip()
-        if "(" in symbol and _display_title(chosen, symbol):
+        if _qualified_base(column) != column or (
+            chosen == "thickness_position" and observed_key == chosen and column != label
+        ):
+            label = column
+        elif "(" in symbol and _display_title(chosen, symbol):
             label = symbol
     default = rule.get("unit_defaults", {}).get(chosen, default)
     accepted = None if custom else allowed_units(literal or chosen, general=bool(term))
@@ -466,6 +482,15 @@ def _matches(name, key, title):
     return _display_title(key, title) or quantity(name, title) == key
 
 
+def compatible_unit(title, unit):
+    """Use the literal quantity family before a more specific specialist alias."""
+    key = quantity("ordinary_xy", title, unit)
+    term = _general_term("ordinary_xy", title, key)
+    if term or key in catalog()["axes"]:
+        return unit in allowed_units(term or key, general=bool(term))
+    return unit in catalog()["units"]
+
+
 def _check_axis(name, scale, axis):
     """Only a recognized name for each bound quantity may replace a scientific title."""
     label = axis["label"].strip()
@@ -489,7 +514,13 @@ def _check_axis(name, scale, axis):
             "Convert the prepared values and intervals before creating a plot in another unit."
         )
     keys = scale.get("quantity_members", [scale["quantity"]])
-    if len(keys) == 1 and (keys[0] not in catalog()["axes"] or _matches(name, keys[0], title)):
+    if len(keys) == 1 and keys[0] not in catalog()["axes"]:
+        # An unregistered column may have a free title. A known replacement
+        # still needs a compatible physical unit.
+        if unit and not compatible_unit(title, unit):
+            raise ValueError(f"Axis {axis['id']} cannot use {unit!r} for {title!r}.")
+        return
+    if len(keys) == 1 and _matches(name, keys[0], title):
         return  # A single quantity can have both a name and its symbol.
     parts = [part.strip() for part in title.split(",")]
     if len(parts) != len(keys) or not all(
@@ -519,6 +550,19 @@ def validate_labels(fig):
             )
         ):
             raise ValueError("Nyquist plots require equal aspect and identical impedance units.")
+        if rule.get("marks") == "grid":
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if "z_label" in mark:
+                        z = fig["datasets"][layer["dataset_id"]]["columns"][layer["mappings"]["z"]]
+                        label = mark["z_label"]
+                        if header(label)[1] is None:
+                            label += unit_suffix(z["unit"])
+                        _check_axis(
+                            name,
+                            dict(quantity=rule.get("z", "custom"), unit=z["unit"]),
+                            dict(id="axis:z", label=label),
+                        )
         if "x_range" in rule:
             low, high = rule["x_range"]
             for layer in view["layers"]:

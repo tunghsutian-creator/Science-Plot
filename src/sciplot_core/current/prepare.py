@@ -71,6 +71,7 @@ FIGURE = COLUMNS | {
     "interpolation",
     "area_fill",
     "color_range",
+    "z_label",
     "field_palette",
     "marks",
     "script",
@@ -615,7 +616,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         if stacking and not table.selection and i and labels != categories:
             raise ValueError("Use the same ordered categories on every stack component.")
         if (grid or labels and not table.selection and not stacking) and i:
-            raise ValueError("Use one prepared categorical or heatmap table per figure.")
+            raise ValueError(
+                "Use one prepared categorical or heatmap table per figure. For groups use rule_id=categorical with Sample, Condition and a response column."
+            )
         rows = list(range(start, region["data_end_row"]))
         details = {"dictionaries": dictionaries} if dictionaries else {}
         if table.selection:
@@ -671,7 +674,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 or labels
                 and not table.selection
             ):
-                raise ValueError("Use a nonempty sample_id on a curve or a scalar field.")
+                raise ValueError(
+                    "Use a nonempty sample_id on a curve or a scalar field. For categories bind sample IDs on rows and label each component."
+                )
             details["sample_id"] = identifier
         if "category_ids" in request:
             ids = request["category_ids"]

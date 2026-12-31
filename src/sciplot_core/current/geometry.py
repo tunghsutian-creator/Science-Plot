@@ -447,6 +447,17 @@ def component(options, bindings, contract, cache):
             ):
                 raise ValueError("Declare an existing overlay target below this layer.")
             links["overlay_of"] = target
+        primitives = marks(entry, src, cols, contract)
+        if options.get("coordinate", {}).get("kind") == "radar":
+            values = cols["y"]["values"]
+            if all(v is None for v in values):
+                raise ValueError("Each radar series needs at least one measured axis.")
+            if {m["type"] for m in primitives} - {"line", "point", "polygon"}:
+                raise ValueError("Use point, line or polygon on radar axes.")
+            if None in values or len(values) != len(options["coordinate"]["axes"]):
+                primitives = [m for m in primitives if m["type"] == "point"] or [
+                    dict(type="point", style={})
+                ]
         layers.append(
             dict(
                 id="layer:" + key,
@@ -475,7 +486,7 @@ def component(options, bindings, contract, cache):
                     }
                     or (spatial and a == "z")
                 },
-                marks=marks(entry, src, cols, contract),
+                marks=primitives,
                 style={},
                 z_order=entry.get("z_order", len(layers)),
                 visible=entry.get("visible", True),

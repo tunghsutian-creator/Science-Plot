@@ -222,6 +222,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
             fields["orientation"] = {"enum": ["vertical", "horizontal"]}
         elif kind == "scalar_grid":
             fields["grid"] = scalar_centres_schema()
+            fields["z_label"] = {**TEXT, "minLength": 1}
             fields["color_scale_id"] = IDENTIFIER
             fields["colorbar_visible"] = BOOL
             fields["colorbar_location"] = {"enum": ["top-right", "right", "bottom-right"]}
@@ -256,6 +257,7 @@ def mark_schema(*, resolved: bool = False) -> dict[str, Any]:
                         "paired",
                         "head_width_mm",
                         "field_palette",
+                        "z_label",
                         "color_scale_id",
                         "colorbar_visible",
                         "colorbar_location",
@@ -315,6 +317,28 @@ def media_schema():
     )
 
 
+def radar_schema(max_axes=32):
+    label = {**TEXT, "minLength": 1, "pattern": r"^\S(?:.*\S)?$"}
+    spoke = closed(
+        dict(
+            name=label,
+            unit=label,
+            scale_min=NUMBER,
+            scale_max=NUMBER,
+            direction={"enum": ["higher_is_better", "lower_is_better"]},
+        )
+    )
+    return closed(
+        dict(
+            scale_id=IDENTIFIER,
+            kind={"const": "radar"},
+            axes={"type": "array", "minItems": 3, "maxItems": max_axes, "items": spoke},
+            origin_deg=NUMBER,
+        ),
+        ["kind", "axes"],
+    )
+
+
 def coordinate_schema():
     label = {**TEXT, "minLength": 1}
     spatial_axis = closed(
@@ -328,15 +352,6 @@ def coordinate_schema():
             categories={"type": "array", "items": label, "minItems": 1, "uniqueItems": True},
         ),
         ["quantity", "unit", "label", "scale", "direction"],
-    )
-    spoke = closed(
-        dict(
-            name=label,
-            unit=label,
-            scale_min=NUMBER,
-            scale_max=NUMBER,
-            direction={"enum": ["higher_is_better", "lower_is_better"]},
-        )
     )
     return {
         "oneOf": [
@@ -400,15 +415,7 @@ def coordinate_schema():
                 ),
                 ["kind", "labels"],
             ),
-            closed(
-                dict(
-                    scale_id=IDENTIFIER,
-                    kind={"const": "radar"},
-                    axes={"type": "array", "minItems": 3, "maxItems": 32, "items": spoke},
-                    origin_deg=NUMBER,
-                ),
-                ["kind", "axes"],
-            ),
+            radar_schema(),
         ]
     }
 
@@ -1035,7 +1042,13 @@ def primitives():
                         ["type", "axis", "value"],
                     ),
                     closed(
-                        dict(id=IDENTIFIER, type={"const": "region"}, axis=axis, range=PAIR),
+                        dict(
+                            id=IDENTIFIER,
+                            type={"const": "region"},
+                            axis=axis,
+                            range=PAIR,
+                            label={**TEXT, "minLength": 1},
+                        ),
                         ["type", "axis", "range"],
                     ),
                     closed(

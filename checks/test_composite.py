@@ -278,3 +278,35 @@ def test_closed_marker_paths():
     assert closed_marker(circle) == circle + "Z"
     for path in ("m0,1l2,1l-2,0l2,1", "m0,1l0,2m0,2l0,-2", circle + "Z"):
         assert closed_marker(path) == path
+
+
+def test_region_spellings_share_a_decoration_and_no_series(paper):
+    regions = [
+        dict(type="region", axis="x", low=1, high=2),
+        dict(kind="span", x=[1, 2]),
+        dict(type="region", axis="x", range=[1, 2]),
+    ]
+    proposal = handle(
+        paper,
+        dict(
+            op="propose",
+            kind="create",
+            figures=[
+                dict(
+                    name=f"Fig1{letter}",
+                    rule_id="ordinary_xy",
+                    source=BASE["source"],
+                    x=0,
+                    y=1,
+                    decorations=[dict(r, label="Edge")],
+                )
+                for letter, r in zip("abc", regions, strict=True)
+            ],
+        ),
+    )
+    handle(paper, dict(op="accept", proposal_id=proposal["proposal_id"]))
+    figures = Study(paper).document()[0]["figures"]
+    views = [fig["spec"]["views"][0] for fig in figures]
+    assert all(v["decorations"] == views[0]["decorations"] and len(v["layers"]) == 1 for v in views)
+    with pymupdf.open(paper / "figures/Fig1a.pdf") as doc:
+        assert doc[0].get_text().count("Edge") == 1

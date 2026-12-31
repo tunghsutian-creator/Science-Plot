@@ -109,6 +109,9 @@ def header(value):
     """Split only a unit suffix. Attached unknown arguments belong to the title."""
     if "exo" in value.lower() and _EXO.search(value):
         value = re.sub(r"[\s,;]+([\]\)])", r"\1", _EXO.sub("", value)).strip(" ,;")
+    title, sep, unit = value.rpartition(" in ")
+    if sep and title.strip() and unit in _axis_units():
+        return title.strip(), unit
     match = re.fullmatch(r"(.+)(?:\(([^()]*)\)|\[([^\[\]]*)\])", value)
     if match:
         prefix, token, bracket = match.groups()

@@ -65,6 +65,14 @@ def details(panel, exc, **fields):
         fields["actual"] = exc.actual
     for row in getattr(exc, "issues", None) or [{}]:
         values = {**fields, **row}
+        if (
+            "path" in row
+            and "constraint" in row
+            and row.keys() & {"expected", "missing", "unsupported"}
+        ):
+            from sciplot_core.plot_document.validation import issue_message
+
+            values.setdefault("message", issue_message(row))
         yield problem(panel, values.pop("code", code), values.pop("message", message), **values)
 
 

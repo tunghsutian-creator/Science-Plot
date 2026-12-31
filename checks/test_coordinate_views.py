@@ -118,7 +118,7 @@ def coordinate(root, kind):
                         scale_max=100,
                         direction="higher_is_better",
                     )
-                    for name in ("Yield", "Life", "Flow", "Purity", "Impact", "Flex")
+                    for name in ("Yield", "Life", "Flow", "Purity", "Rating", "Flex")
                 ],
             )
             rows = list(
@@ -315,3 +315,132 @@ def test_field_legend_cell_and_empty_mask(tmp_path):
         _, fig = make(req)
         report, svg, _ = render(fig, worker)
         assert b"Marginals" in svg and report["publication_qa"] == "passed"
+
+
+def test_performance_radar_sparse_spokes_stay_at_their_indices(tmp_path):
+    from sciplot_core.plot_grammar.mark_geometry import coordinates
+
+    req = coordinate(tmp_path, "radar")
+    main = req["views"][0]
+    req["panel_size"] = "180x80"
+    main["rule_id"] = "performance_radar"
+    axes = main["coordinate"]["axes"]
+    axes[0].update(name="Density", unit="g cm⁻³", direction="lower_is_better")
+    axes[1].update(name="Force", unit="N")
+    axes[2].update(name="Strength", unit="MPa")
+    b = Path(req["bindings"]["b"]["source"])
+    b.write_text("Spoke,Value\n1,40\n2,\n3,75\n4,\n5,\n6,25\n")
+    a = Path(req["bindings"]["a"]["source"])
+    a.write_text(a.read_text().replace("Score", "Value"))
+    fig = make(req)[1]
+    ir = figure.compile_plot(fig)
+    full, part = ir["views"][0]["layers"]
+    assert [m["type"] for m in full["marks"]] == ["polygon", "point"]
+    assert [m["type"] for m in part["marks"]] == ["point"]
+    xy = coordinates(ir, part)
+    assert xy["y"][0] == pytest.approx(0.6)
+    assert xy["y"][2] == pytest.approx(-0.375)
+    assert [i for i, x in enumerate(xy["x"]) if x is None] == [1, 3, 4]
+    assert ir["datasets"][part["dataset_id"]]["columns"]["y"]["values"] == [
+        40,
+        None,
+        75,
+        None,
+        None,
+        25,
+    ]
+    with publication.worker() as worker:
+        render(fig, worker)
+
+
+def test_radar_oneof_names_the_rejected_field_and_allowed_values(tmp_path):
+    from sciplot_core.plot_document.validation import validate_wire
+    from sciplot_core.plot_document.errors import DocumentError
+    from sciplot_core.plot_grammar.schema import coordinate_schema
+
+    coord = coordinate(tmp_path, "radar")["views"][0]["coordinate"]
+    coord["axes"][2]["direction"] = "ascending"
+    with pytest.raises(DocumentError) as exc:
+        validate_wire(coord, coordinate_schema(), code="coordinate")
+    assert exc.value.issues == [
+        dict(
+            path="/axes/2/direction",
+            constraint="enum",
+            expected=["higher_is_better", "lower_is_better"],
+        )
+    ]
+    del coord["axes"][0]["unit"]
+    with pytest.raises(DocumentError) as exc:
+        validate_wire(coord, coordinate_schema(), code="coordinate")
+    assert any(
+        issue.get("missing") == ["unit"] and issue["path"] == "/axes/0"
+        for issue in exc.value.issues
+    )
+
+
+def test_radar_bound_columns_take_precedence_over_column_order(tmp_path):
+    req = coordinate(tmp_path, "radar")
+    main = req["views"][0]
+    main.pop("layers")
+    main.update(rule_id="performance_radar", bindings=["a", "b"], marks="point")
+    for key in main["bindings"]:
+        binding = req["bindings"][key]
+        binding.update(spoke=1, value=2)
+        file = Path(binding["source"])
+        file.write_text("ID," + file.read_text().replace("\n", "\nX,").removesuffix("X,"))
+    fig = make(req)[1]
+    layer = fig["spec"]["views"][0]["layers"][0]
+    assert fig["datasets"][layer["dataset_id"]]["columns"]["y"]["values"][0] == 77
+
+
+def test_radar_sparse_rows_use_original_spoke_numbers(tmp_path):
+    from sciplot_core.plot_grammar.mark_geometry import coordinates
+
+    req = coordinate(tmp_path, "radar")
+    source = Path(req["bindings"]["b"]["source"])
+    source.write_text("Spoke,Score\n1,40\n3,75\n6,25\n")
+    ir = figure.compile_plot(make(req)[1])
+    part = ir["views"][0]["layers"][1]
+    assert [mark["type"] for mark in part["marks"]] == ["point"]
+    assert coordinates(ir, part)["y"] == pytest.approx([0.4, -0.375, 0.125])
+    for bad in ("1,40\n1,60", "1,40\n7,60", "1,40\n2.5,60"):
+        source.write_text("Spoke,Score\n" + bad + "\n")
+        with pytest.raises(ValueError, match="spokes"):
+            figure.compile_plot(make(req)[1])
+
+
+def test_radar_preflight_explains_each_invalid_field(tmp_path):
+    from sciplot_core.current.radar import validate_axes
+    from sciplot_core.plot_document.errors import DocumentError
+    from sciplot_core.study.proposal_review import details
+
+    coord = coordinate(tmp_path, "radar")["views"][0]["coordinate"]
+    del coord["axes"][0]["unit"]
+    coord["axes"][1]["direction"] = "higher"
+    with pytest.raises(DocumentError) as exc:
+        validate_axes(coord)
+    issues = list(details("Panel", exc.value))
+    assert any("/axes/0" in row["repair"] and "unit" in row["repair"] for row in issues)
+    assert any(
+        "/axes/1/direction" in row["repair"] and "lower_is_better" in row["repair"]
+        for row in issues
+    )
+
+
+@pytest.mark.parametrize("unit", ["g", "unknown", "%"])
+def test_radar_cannot_relabel_density_with_an_unrelated_unit(tmp_path, unit):
+    req = coordinate(tmp_path, "radar")
+    req["views"][0]["coordinate"]["axes"][0].update(name="Density", unit=unit)
+    with pytest.raises(ValueError, match="incompatible radar unit"):
+        make(req)
+
+
+def test_radar_generic_energy_and_specific_impact_are_distinct(tmp_path):
+    from sciplot_core.current.radar import validate_axes
+
+    coord = coordinate(tmp_path, "radar")["views"][0]["coordinate"]
+    coord["axes"][0].update(name="Impact", unit="J")
+    validate_axes(coord)
+    coord["axes"][0].update(name="Impact strength")
+    with pytest.raises(ValueError, match="incompatible radar unit"):
+        validate_axes(coord)

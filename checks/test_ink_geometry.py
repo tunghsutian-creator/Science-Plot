@@ -291,13 +291,14 @@ def test_default_palette_replays_without_live_catalog(tmp_path, monkeypatch):
 @pytest.mark.parametrize("key", [True, False])
 def test_radar_fixed_frames(tmp_path, renderer, count, size, key):
     labels = ["Density", "Force", "Mass", "Depth", "Gauge", "Proof", "Weight", "Yield"][:count]
+    units = ["g cm⁻³", "N", "g", "mm", "mm", "N", "g", "%"][:count]
     axes = [
-        dict(name=k, unit="g", direction="higher_is_better", scale_min=0, scale_max=10)
-        for k in labels
+        dict(name=k, unit=u, direction="higher_is_better", scale_min=0, scale_max=10)
+        for k, u in zip(labels, units, strict=True)
     ]
     rows = (
         "Sample,"
-        + ",".join(f"{k} (g)" for k in labels)
+        + ",".join(f"{k} ({u})" for k, u in zip(labels, units, strict=True))
         + "\n"
         + "".join(
             s + "," + ",".join(str((i + j) % 10) for i in range(count)) + "\n"
@@ -339,3 +340,28 @@ def test_space_separated_labels_do_not_expand_a_clear_frame(tmp_path):
         layer["legend"]["label"] = label
     resolved = resolve_current_view(spec, fig["datasets"])
     assert resolved["scales"][1]["domain"] == spec["scales"][1]["domain"]
+
+
+def test_profile_map_binds_sample_rows_position_and_color_units(tmp_path):
+    rows = "Distance from mold wall (mm),Sample,S (decades/mm)\n" + "".join(
+        f"{x},{s},{x + j}\n" for j, s in enumerate(STYLES) for x in [0, 0.25, 2]
+    )
+    panel = dict(
+        name="Grid",
+        rule_id="slope_map",
+        table="p",
+        x=0,
+        y=1,
+        z=2,
+        x_label="Distance from mold wall (mm)",
+        z_label="S (decades mm⁻¹)",
+        panel_size="120x55",
+    )
+    _, (fig,) = make(tmp_path, {"p": rows}, [panel])
+    (grid,) = figure.compile_plot(fig)["scalar_grids"].values()
+    assert grid["z_label"] == "S (decades mm⁻¹)"
+    for i, invalid in enumerate(["S (mm)", "Mass (decades mm⁻¹)"]):
+        dest = tmp_path / str(i)
+        dest.mkdir()
+        with pytest.raises(ValueError, match="axis:z"):
+            make(dest, {"p": rows}, [dict(panel, z_label=invalid)])

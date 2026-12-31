@@ -501,6 +501,8 @@ def rules(args):
                     contract,
                     description="Check domain_window_hint. Declare exotherm up or down (Exo 放热方向) from instrument evidence.",
                 )
+            if requested == name and (example := archetypes.rule_example(name)):
+                contract = dict(contract, **example)
             category = contract.get("marks", "line")
             summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
             key = " ".join(

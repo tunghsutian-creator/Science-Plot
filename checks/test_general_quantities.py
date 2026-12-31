@@ -358,3 +358,63 @@ def test_statistical_report_retains_canonical_unit_spelling(tmp_path):
     fig = build(tmp_path, "statistics", "Viscosity (Pa s)", None)
     assert figure.compile_plot(fig)["views"][0]["axes"][1]["label"] == "Viscosity (Pa s)"
     assert set(statistical_report.audit_panel(fig, "Fig 1a", []).units) == {"Viscosity (Pa·s)"}
+
+
+@pytest.mark.parametrize(
+    "title,unit,relabel",
+    [
+        ("Molar mass", "g/mol", "Apparent molar mass"),
+        ("Cell density", "cells/cm³", "Initial cell density N₀"),
+        ("Cell density", "cells/cm³", "Initial cell density, N₀"),
+        ("Thickness position", "mm", "Distance from mold wall"),
+        ("Storage modulus", "Pa", "Apparent storage modulus"),
+    ],
+)
+def test_qualified_titles_preserve_the_measured_family(tmp_path, title, unit, relabel):
+    fig = compile_table(
+        tmp_path, "ordinary_xy", f"Time (s),{title} ({unit})\n1,2\n3,4", x=0, y=1, y_label=relabel
+    )
+    axis = fig["spec"]["views"][0]["axes"][1]
+    assert axis["label"] == relabel + unit_suffix(contracts.canonical_unit(unit))
+    with pytest.raises(ValueError, match="Axis"):
+        compile_table(
+            tmp_path,
+            "ordinary_xy",
+            f"Time (s),{title} ({unit})\n1,2\n3,4",
+            x=0,
+            y=1,
+            y_label=f"Initial loss modulus ({unit})",
+        )
+
+
+@pytest.mark.parametrize(
+    "title,unit,wrong",
+    [
+        ("Specific impact strength", "kJ m⁻² cm³ g⁻¹", "kJ m⁻²"),
+        ("Specific flexural strength", "MPa cm³ g⁻¹", "MPa"),
+        ("Specific flexural modulus", "GPa cm³ g⁻¹", "GPa"),
+        ("Initial cell density N₀", "cells cm⁻³", "g cm⁻³"),
+        ("Apparent molar mass", "g mol⁻¹", "g"),
+    ],
+)
+def test_scientific_headers_cannot_bypass_units(tmp_path, title, unit, wrong):
+    with pytest.raises(ValueError, match="units"):
+        build(tmp_path, "ordinary_xy", title, wrong)
+    fig = compile_table(
+        tmp_path, "ordinary_xy", f"Additive loading (phr),{title} ({unit})\n0,2\n3,4", x=0, y=1
+    )
+    assert [s["unit"] for s in fig["spec"]["scales"]] == ["phr", unit]
+    assert fig["spec"]["views"][0]["axes"][1]["label"] == title + unit_suffix(unit)
+    assert not unit_review.pending([fig])
+
+
+def test_formulation_loading_cannot_be_displayed_as_time(tmp_path):
+    with pytest.raises(ValueError, match="Axis"):
+        compile_table(
+            tmp_path,
+            "ordinary_xy",
+            "Additive loading in phr,Mass (g)\n1,2\n3,4",
+            x=0,
+            y=1,
+            x_label="Time (phr)",
+        )

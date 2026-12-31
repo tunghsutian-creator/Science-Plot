@@ -164,7 +164,7 @@ def resolve_scalar_grids(
                 if profiles:
                     result[mark["id"]]["profile_rows"] = True
                 result[mark["id"]].update(
-                    z_label=normalize_label(z["label"] or "Z", unit=z["unit"]),
+                    z_label=normalize_label(mark.get("z_label", z["label"] or "Z"), unit=z["unit"]),
                     z_unit=z["unit"],
                     color_range=mark["color_range"],
                     colormap_name=palette,

@@ -405,6 +405,20 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
             pos.setdefault("kind", "inset")
         view.setdefault("axes", view.pop("axis_layout", {}))
         view.setdefault("decorations", [])
+        for item in view["decorations"]:
+            if item.get("type", item.get("kind")) not in ("region", "span"):
+                continue
+            if "type" in item and "kind" in item:
+                raise ValueError("Supply a region type only once.")
+            item.pop("kind", None)
+            item["type"] = "region"
+            for dim in ("x", "y"):
+                if dim in item:
+                    if "axis" in item or "range" in item:
+                        raise ValueError("Supply one region axis and range.")
+                    item.update(axis=dim, range=item.pop(dim))
+            if "low" in item and "high" in item and "range" not in item:
+                item["range"] = [item.pop("low"), item.pop("high")]
         addresses.decorations(view)
         if "layers" in view:
             if "bindings" in view or not isinstance(view["layers"], list):

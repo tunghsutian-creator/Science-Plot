@@ -288,7 +288,12 @@ def ornaments(ir, view, panel, graphs, foreground):
             continue
         i = "xy".index(d["axis"])
         if d["type"] == "region":
-            lo, hi = [fraction(t, scales[i]) for t in d["range"]]
+            lo, hi = sorted(fraction(t, scales[i]) for t in d["range"])
             lo, hi = max(0, lo), min(1, hi)
             if lo < hi:
                 rect(name, *([0, 1 - hi, 1, 1 - lo] if i else [lo, 0, hi, 1]), False)
+                if "label" in d:
+                    mid = (lo + hi) / 2
+                    pos = [x + w / 2, y + h * (1 - mid)] if i else [x + mid * w, y + h - 2.5]
+                    label(name, d["label"], pos, role="annotation")
+                    foreground[-1]["decoration_target"] = address

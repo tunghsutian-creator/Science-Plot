@@ -128,6 +128,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
             {
                 "id": "mark:scalar",
                 "type": "scalar_grid",
+                **({"z_label": options["z_label"]} if "z_label" in options else {}),
                 "style": {},
                 "grid": grid,
                 **palette,
@@ -445,7 +446,8 @@ def _drawing_request(req, name, rule, link):
         req = {"panel_size": "120x55", **req}
     if rule.get("z") and rule["y"] == "category" and not link:
         raise ValueError(
-            "Use a named records table for sample profiles, with explicit sample IDs and colour quantity."
+            "Use a named records table for sample profiles: paper.tables with layout=records, "
+            "x=position, y=Sample, z=measurement. Use z_label for the colour title."
         )
     if (
         rule.get("x") == "category"
@@ -453,6 +455,8 @@ def _drawing_request(req, name, rule, link):
         and req.get("marks", "point") != "point"
     ):
         raise ValueError("Use one plotted point for each sample in this comparison.")
+    if "z_label" in req and rule.get("marks") != "grid":
+        raise ValueError("Only scalar grids have a z_label.")
     if "color_range" in req and rule.get("marks") != "grid":
         raise ValueError("Only scalar grids have a color range.")
     return req, _panel_width(req, rule)

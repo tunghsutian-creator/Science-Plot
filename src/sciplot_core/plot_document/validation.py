@@ -78,10 +78,30 @@ _extend_validator: Callable[[type[Validator], Mapping[str, _Keyword]], type[Vali
 _DocumentValidator = _extend_validator(Draft202012Validator, {"items": _numeric_items})
 
 
+def _issues(errors):
+    """Limit tagged oneOf errors to the selected alternative."""
+    for error in errors:
+        if error.validator == "oneOf" and isinstance(error.instance, dict):
+            matches = [
+                i
+                for i, branch in enumerate(error.validator_value)
+                if any(
+                    "const" in field and error.instance.get(key) == field["const"]
+                    for key, field in branch.get("properties", {}).items()
+                )
+            ]
+            if len(matches) == 1:
+                children = [e for e in error.context if e.schema_path[0] == matches[0]]
+                if children:
+                    yield from _issues(children)
+                    continue
+        yield error
+
+
 def validate_schema(value: Any, schema: dict[str, Any], *, code: str) -> None:
     """Check structure after the caller has captured its finite JSON value."""
     issues: list[dict[str, Any]] = []
-    for error in _DocumentValidator(schema).iter_errors(value):
+    for error in _issues(_DocumentValidator(schema).iter_errors(value)):
         issue: dict[str, Any] = {
             "path": "/" + "/".join(pointer_part(part) for part in error.absolute_path),
             "constraint": error.validator,
@@ -111,8 +131,19 @@ def validate_schema(value: Any, schema: dict[str, Any], *, code: str) -> None:
             "maxItems",
         }:
             issue["expected"] = error.validator_value
-        issues.append(issue)
+        if issue not in issues:
+            issues.append(issue)
         if len(issues) == 8:
             break
     if issues:
-        raise DocumentError(code, "The document contract rejected these fields.", issues=issues)
+        raise DocumentError(code, issue_message(issues[0]), issues=issues)
+
+
+def issue_message(issue):
+    if "expected" in issue:
+        return f"{issue['path']} requires {issue['expected']}."
+    if "missing" in issue:
+        return f"{issue['path']} requires {', '.join(issue['missing'])}."
+    if "unsupported" in issue:
+        return f"{issue['path']} accepts {', '.join(issue['allowed'])}."
+    return "The document contract rejected these fields."

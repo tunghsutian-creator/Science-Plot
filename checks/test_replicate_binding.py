@@ -262,3 +262,19 @@ def test_reopened_summary_follows_group_order_across_double_digits(tmp_path):
         assert [r[:2] for r in rows[3:]] == [(s, c) for s in desired for c in ("Wet", "Dry")]
     finally:
         wb.close()
+
+
+def test_summary_default_columns_are_unambiguous_and_unit_checked(tmp_path):
+    table = tmp_path / "summary.csv"
+    options = dict(quantity="Cell diameter", summary=dict(source=str(table)))
+    rows = "Sample,Condition,Mean (µm),SD (µm),n\nA,Dry,23,2,5\nA,Wet,24,3,6\n"
+    table.write_text(rows)
+    groups, _, _ = join(options, {})
+    assert [(g["condition"], g["mean"], g["sd"], g["n"], g["unit"]) for g in groups] == [
+        ("Dry", 23, 2, 5, "µm"),
+        ("Wet", 24, 3, 6, "µm"),
+    ]
+    for bad in ("SD (mm)", "Mean (µm)"):
+        table.write_text(rows.replace("SD (µm)", bad))
+        with pytest.raises(ValueError):
+            join(options, {})

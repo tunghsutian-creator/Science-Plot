@@ -131,12 +131,17 @@ def bound_box(record, binding, condition):
     return box_summary(record["values"], record["mean"])
 
 
-def _long_columns(table):
+def _long_columns(table, *, summary=False):
+    roles = (
+        (*KEYS, "mean", "sd", "sem", "low", "high", "n")
+        if summary
+        else ("sample_id", "specimen_id", "value", "condition")
+    )
     for i, name in enumerate(table.headers):
         key = header(name)[0].casefold()
         if key in ("sample", "specimen"):
             key += "_id"
-        if key in ("sample_id", "specimen_id", "value", "condition"):
+        if key in roles:
             yield key, i
 
 
@@ -153,11 +158,11 @@ def repeated_values(req, cache):
     return len({tuple(row[j] for j in keys) for row in table.rows[1:]}) < len(table.rows) - 1
 
 
-def _long_table(options, cache):
+def _long_table(options, cache, *, summary=False):
     """Only the declared long-table vocabulary has implicit selectors."""
     table = snapshot(options["source"], options.get("sheet"), cache)
     selectors = dict(options)
-    for key, index in _long_columns(table):
+    for key, index in _long_columns(table, summary=summary):
         if key in options:
             continue
         if key in selectors:
@@ -206,6 +211,9 @@ def _join(binding, cache):
         if replicates is None:
             raise ValueError("Bind replicates or a summary table.")
         replicates = _long_table(replicates, cache)
+    elif not summary.keys() & {"mean", "sample_id"}:
+        summary = _long_table(summary, cache, summary=True)
+        binding = dict(binding, summary=summary)
     if "quantity" not in binding:
         source = replicates or summary
         table = snapshot(source["source"], source.get("sheet"), cache)
