@@ -102,7 +102,7 @@ const english={
   "主体信号受挤压，建议放大纵轴区间或使用断轴": "Most observations are compressed. Consider an inset or a Y-axis break to focus on",
   "建议在外部脚本中同步换算数值和区间": "Consider converting values and intervals together in an external script.",
   "可考虑色觉友好配色，保留实测与拟合线型": "Consider a CVD-safe palette. Preserve line styles for data and fits.",
-  "核对灰度明度差，保留实测与拟合线型": "Check lightness contrast in grayscale. Preserve line styles for data and fits.",
+  "灰度印刷时核对明度差，保留实测与拟合线型": "For grayscale print, check lightness contrast. Preserve line styles for data and fits.",
   "仅供参考": "Advisory only",
   "超出常用论文画幅，建议优先考虑": "Larger than typical paper panels. Consider",
   "字号占画布高度": "Type size as a share of canvas height",
