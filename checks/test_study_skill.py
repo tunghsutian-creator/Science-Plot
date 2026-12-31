@@ -318,3 +318,11 @@ def test_catalog_examples_run_through_study(tmp_path, rule):
     assert result["status"] == "ready", result
     if rule == "performance_radar":
         assert len(example["figures"][0]["axes"]) == 5 and ",," in contract["csv"]
+        assert example["paper"]["samples"]["B"] == dict(role="reference", group="Literature")
+        fig = example["figures"][0]
+        fig["groups"] = [dict(table=fig.pop("table"), literature=True)]
+        issue = handle(tmp_path, dict(op="preflight", kind="create", **example))["issues"][0]
+        assert all(
+            key in issue["repair"]
+            for key in ("paper.samples.<id>.role", "paper.samples.<id>.group")
+        )

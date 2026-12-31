@@ -416,7 +416,7 @@ def test_more_samples_use_the_theme_marker_cycle(frequency):
 
 def test_named_records_share_paper_shades_and_keep_explicit_strokes(tmp_path):
     from sciplot_core.current import figure, themes
-    from sciplot_core.rendering_contract.palettes import condition_shades
+    from sciplot_core.rendering_contract.projection import tint
 
     p = tmp_path / "runs.csv"
     p.write_text(
@@ -434,7 +434,8 @@ def test_named_records_share_paper_shades_and_keep_explicit_strokes(tmp_path):
             themes.switch_palette(doc, "nature_npg", [])
         replay, _ = project.unpack(project.pack(doc)[0])
         [fig] = replay["figures"]
-        shades = condition_shades(replay["paper"]["samples"]["A"]["color"], order)
+        base = replay["paper"]["samples"]["A"]["color"]
+        shades = {"hot": tint(base, 0.42), "cold": tint(base, 0)}
         for layer, src in zip(
             figure.compile_plot(fig)["views"][0]["layers"], fig["sources"], strict=True
         ):

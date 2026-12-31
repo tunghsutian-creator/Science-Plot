@@ -363,6 +363,15 @@ def _groups(req, tables, styles, *, is_grid, records, normalize_ids, paper_condi
     if not isinstance(groups, list) or not groups:
         raise ValueError("Supply one or more table groups.")
     for group in groups:
+        if (
+            req["rule_id"] == "performance_radar"
+            and isinstance(group, dict)
+            and (extra := group.keys() - GROUP_FIELDS)
+        ):
+            raise ValueError(
+                f"Unsupported groups[] fields: {', '.join(sorted(extra))}. "
+                'Set paper.samples.<id>.role="reference" and paper.samples.<id>.group for literature.'
+            )
         only_keys(group, GROUP_FIELDS)
         name = group["table"]
         if not isinstance(name, str) or name not in tables:

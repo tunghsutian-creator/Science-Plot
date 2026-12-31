@@ -494,6 +494,8 @@ def component(options, bindings, contract, cache):
             if unified(contract):
                 extra["palette_slot"] = i
                 for symbol in symbols:
+                    if kind == "point" and symbol["type"] == "errorbar":
+                        symbol["auto_contrast"] = True
                     if symbol.get("auto_contrast"):
                         symbol["style"].pop("line_color", None)
         if options.get("endpoint_labels") == "auto" and kind == "span_bar":

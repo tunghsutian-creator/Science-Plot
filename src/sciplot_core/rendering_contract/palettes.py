@@ -120,9 +120,13 @@ def condition_order(names, declared=None):
     return declared
 
 
-def condition_tint(index, count):
-    """From pale to dark, leaving the material outline at full strength."""
-    return 0.72 - 0.56 * index / (count - 1) if count > 1 else 0.0
+def condition_tint(index, count, *, line=False):
+    """Bare strokes need more contrast on white than outlined fills."""
+    if count <= 1:
+        return 0.0
+    if line:
+        return 0.42 * (1 - index / (count - 1))
+    return 0.72 - 0.56 * index / (count - 1)
 
 
 def condition_shades(color, names):

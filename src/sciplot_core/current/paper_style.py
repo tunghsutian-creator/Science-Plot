@@ -14,6 +14,11 @@ from .contracts import _check_axis, axis_title, quantity
 from .series import style_parts
 
 
+def _set_condition(layer, index, count):
+    line = any(m["type"] == "line" for m in layer["marks"])
+    layer["condition_tint"] = condition_tint(index, count, line=line)
+
+
 def assign_roles(view, sources, profiles, color_by, declared):
     """Sample owns the hue. A condition takes precedence over a specimen number."""
     from sciplot_core.rendering_contract.palettes import local_colors
@@ -33,7 +38,7 @@ def assign_roles(view, sources, profiles, color_by, declared):
         if "condition" in src:
             index = conditions.index(src["condition"])
             if sid in profiles and color_by != "condition":
-                layer["condition_tint"] = condition_tint(index, len(conditions))
+                _set_condition(layer, index, len(conditions))
             else:
                 layer["local_color"] = local[index]
         elif sid and "specimen_id" in src and "series_role" not in src and "link" not in src:
@@ -409,16 +414,21 @@ class _PaperStyle:
             and src.get("series_role") not in ("masked", "flagged", "baseline")
         ):
             order = conditions or condition_order(shades)
-            step = condition_tint(order.index(name), len(order))
+            index = order.index(name)
             if name not in shades or (
-                shades[name] == tint(style["color"], step) and not style.get("appearance")
+                shades[name] == tint(style["color"], condition_tint(index, len(order)))
+                and not style.get("appearance")
             ):
-                layer["condition_tint"] = step
+                _set_condition(layer, index, len(order))
         if (
             self.restyle
             and "condition_tint" in layer
             and name in shades
             and shades[name] != tint(style["color"], layer["condition_tint"])
+            and shades[name]
+            != tint(
+                style["color"], condition_tint(condition_order(shades).index(name), len(shades))
+            )
         ):
             layer.pop("condition_tint")
         (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)

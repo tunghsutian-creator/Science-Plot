@@ -292,10 +292,11 @@ def rule_example(name):
                 ("Specific impact strength", "kJ m⁻² cm³ g⁻¹", 70, "higher_is_better"),
             )
         ]
+        example["paper"]["samples"]["B"].update(role="reference", group="Literature")
         fig.update(axes=axes)
         headers = ",".join(f"{a['name']} ({a['unit']})" for a in axes)
         csv = f"Sample,{headers}\nA,0.9,25,6,45,60\nB,1.2,,4,53,\n"
-        description = "One row per Sample. Match each header, unit and scale. Leave missing cells blank. Only complete samples close. Check nearby markers at print size."
+        description = "One row per Sample. Match each header, unit and scale. Put role and group in paper.samples, not groups[]. Leave missing cells blank. Only complete samples can close. Check nearby markers at print size."
     elif name == "slope_map":
         fig.update(
             x=0, y=1, z=2, x_label="Distance from mold wall (mm)", z_label="S (decades mm⁻¹)"

@@ -12,7 +12,7 @@
 
 ## 比较连续曲线
 
-优先用专用规则。`source` 填课题相对路径，列填唯一表头或零起列号，多页指定 `sheet`。代表试样须有依据，同轴比较并保留编号。
+`source` 填课题相对路径，列填唯一表头或零起列号，多页指定 `sheet`。代表试样须有依据，同轴比较并保留编号。
 
 ```json
 {"name":"Fig1a","rule_id":"tensile_curve","series":[
@@ -21,7 +21,7 @@
 ]}
 ```
 
-- 实测按采集顺序用实线。拟合用 `series_role="fit"`。仅按作者要求在 `series` 或分组设 `line_style`（`solid`、`dashed`、`dotted`、`dashdot`）。长尾、跳零核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
+- 实测按采集顺序用实线，同图统一线宽，勿单独加粗浅线。拟合用 `series_role="fit"`。仅按作者要求在 `series` 或分组设 `line_style`（`solid`、`dashed`、`dotted`、`dashdot`）。长尾、跳零核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
 - DSC 选稳定升降温段，保留峰区与依据，核实 `exotherm` 方向。重叠峰用 `waterfall={}` 偏移显示，保留原热流。
 - FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。按需设 `x_scale`、`y_scale`、`ticks` 和轴标题。
 - 查 `unit_candidates`。未报时用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。在 `unresolved_units` 核对待确认项。不要用无量纲 1 占位。
@@ -75,7 +75,7 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 按 rule_id 查契约和示例，query 搜索，archetype 取模板。雷达逐轴注明单位和优劣方向。`table_inspect` 先传来源，选列查 x/y，网格才传 z。
+`sciplot_rules_catalog` 按 rule_id 查契约和示例，query 搜索，archetype 取模板。雷达逐轴注明单位和优劣方向。文献在 `paper.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 先传来源，选列查 x/y，网格才传 z。
 
 | 任务 | 查询入口 |
 | --- | --- |

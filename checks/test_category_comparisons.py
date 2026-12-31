@@ -454,6 +454,34 @@ def condition_example(root, names):
     )
 
 
+def test_grouped_ranges_inherit_marker_ink_on_reopen_and_recolor(tmp_path):
+    from sciplot_core.current import themes
+
+    req = request(
+        tmp_path,
+        "Sample,Condition,Strength (MPa),Low (MPa),High (MPa)\n"
+        "A,Dry,3,2,4\nA,Wet,4,2,4.1\nB,Dry,5,4,7\nB,Wet,3,2,6\n",
+        condition=1,
+        y=2,
+        low=3,
+        high=4,
+        marks="grouped_points",
+    )
+    doc = project.new()
+    service.assemble(doc, dict(paper=dict(samples={"A": {}, "B": {}})), [req])
+    for switch in (False, True):
+        if switch:
+            themes.switch_palette(doc, "nature_npg", [])
+        replay, _ = project.unpack(project.pack(doc)[0])
+        [fig] = replay["figures"]
+        intervals = marks(fig, "errorbar")
+        assert len(intervals) == 4
+        for layer, error, _ in intervals:
+            point = next(m for m in layer["marks"] if m["type"] == "point")
+            base = fig["sample_contract"][layer["sample_id"]]["color"]
+            assert error["style"]["line_color"] == point["style"]["marker_color"] == base
+
+
 def test_same_specimen_in_two_conditions_is_order_independent(tmp_path):
     from sciplot_core.current import observations
 
@@ -477,7 +505,7 @@ def test_same_specimen_in_two_conditions_is_order_independent(tmp_path):
 
 def test_paper_condition_order_across_marks_subsets_and_recolor(tmp_path):
     from sciplot_core.current import themes
-    from sciplot_core.rendering_contract.palettes import condition_shades
+    from sciplot_core.rendering_contract.projection import tint
     from sciplot_core.study import consistency, preflight
 
     order = ["Wet", "Dry"]
@@ -509,7 +537,7 @@ def test_paper_condition_order_across_marks_subsets_and_recolor(tmp_path):
             themes.switch_palette(doc, "nature_npg", [])
         replay, _ = project.unpack(project.pack(doc)[0])
         assert replay["paper"]["conditions"] == order
-        expected = condition_shades(replay["paper"]["samples"]["A"]["color"], order)
+        base = replay["paper"]["samples"]["A"]["color"]
         assert not preflight.conflicts(replay, replay["paper"]["samples"])
         assert len({ink for _, _, ink, *_ in consistency.observations(replay)}) == 1
         for fig, kind, channel in zip(
@@ -523,6 +551,8 @@ def test_paper_condition_order_across_marks_subsets_and_recolor(tmp_path):
                 sources[layer["dataset_id"]]["condition"]: mark["style"][channel]
                 for layer, mark, _ in marks(fig, kind)
             }
+            pale, dark = (0.42, 0.0) if kind == "line" else (0.72, 0.16)
+            expected = {"Wet": tint(base, pale), "Dry": tint(base, dark)}
             assert colors == ({"Wet": expected["Wet"]} if fig["name"] == "Subset" else expected)
             if kind in ("line", "point") and fig["name"] != "Subset":
                 ir = figure.compile_plot(fig)
