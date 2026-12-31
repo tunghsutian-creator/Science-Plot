@@ -26,6 +26,21 @@ def native():
             app.quit()
 
 
+@pytest.mark.parametrize("level", [0, 1])
+def test_native_styles_are_private_per_document(native, level):
+    first, second = native.Document(), native.Document()
+    first.setCompatLevel(level)
+    second.setCompatLevel(level)
+    a, b = (doc.basewidget.settings.StyleSheet for doc in (first, second))
+    original = b.saveText(True, rootname="")
+    assert a.saveText(True, rootname="") == original
+    a.get("xy").get("PlotLine").get("width").set("8pt")
+    assert a.saveText(True, rootname="") != original
+    assert b.saveText(True, rootname="") == original
+    first.setCompatLevel(level)
+    assert first.basewidget.settings.StyleSheet.saveText(True, rootname="") == original
+
+
 def scene(native, ir):
     loaded = native.Document()
     apply_plan(native.CommandInterface(loaded), ir)

@@ -175,18 +175,13 @@ class Root(widget.Widget):
                 klass.addSettings(classset)
                 klass.addSettingsCompatLevel(classset, compatlevel)
 
-                # copy formatting settings to stylesheet
-                for name in classset.setnames:
-                    # might become recursive
-                    if name == 'StyleSheet':
-                        continue
-
-                    sett = classset.setdict[name]
-                    # skip non formatting settings
-                    #if hasattr(sett, 'formatting') and not sett.formatting:
-                    #    continue
-                    newsett.add( sett.copy() )
-
+                # Keep scalar copy semantics (some settings reset their
+                # defaults). Move fresh groups intact instead of recursively
+                # cloning the entire tree just before discarding its parent.
+                for item in classset.getList():
+                    if item.name != 'StyleSheet':
+                        newsett.add(item if isinstance(item, setting.Settings)
+                                    else item.copy())
                 stylesheet.add(newsett)
 
 # allow the factory to instantiate this
