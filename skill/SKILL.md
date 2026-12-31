@@ -11,7 +11,7 @@ description: Create, review and revise scientific figures with SciPlot Study.
 
 先查 `sciplot_study_brief` 的批注、锁、漂移和候选。新课题用 `sciplot_study_init`。按记录统一 `paper.samples` 的 ID、名称、顺序和色形。只合并已确认别名。
 
-同配方复用 `sample_id`，试样号用 `specimen_id`。梯度沿用 `paper.palette` 色阶。工况用 `condition`，跨图用 `paper.conditions` 固定浅至深顺序。阶段、组分和未分组试样保留原义。
+同配方复用 `sample_id`，试样号用 `specimen_id`。有序梯度用 `paper.palette`，勿手填颜色覆盖色阶。工况用 `condition`，跨图用 `paper.conditions` 固定浅至深顺序。阶段、组分和未分组试样保留原义。
 
 ## 按研究问题画图
 
