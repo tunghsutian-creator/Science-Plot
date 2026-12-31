@@ -61,6 +61,7 @@ def test_distinct_modes_and_safe_black_white(tmp_path, a, b, mode):
         [warning] = color
         assert mode in warning["vision_modes"] and "grayscale" not in warning["vision_modes"]
         assert warning["min_delta_e00"] < 9.5
+    assert "preserve" in warning["suggestion"].lower() and "line styles" in warning["suggestion"]
     assert warning["view_id"] == "view:main"
     assert warning["layers"] == ["layer:main:a", "layer:main:b"]
     assert bool(gray) is (mode != "protanopia")

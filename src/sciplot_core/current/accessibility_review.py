@@ -214,7 +214,7 @@ def review(view, guides, inks):
                 layers=[a.layer_id, b.layer_id],
                 vision_modes=modes,
                 min_delta_e00=round(min(distances.values()), 3),
-                suggestion="Consider a CVD-safe palette or distinct line styles.",
+                suggestion="Consider a CVD-safe palette. Preserve line styles for data and fits.",
             )
         # Separately report color distinctions lost in a neutral print.
         lightness = abs(normal_a[0] - normal_b[0])
@@ -225,5 +225,5 @@ def review(view, guides, inks):
                 layers=[a.layer_id, b.layer_id],
                 vision_modes=["grayscale"],
                 delta_l_star=round(lightness, 3),
-                suggestion="For grayscale print, consider greater lightness contrast or distinct line styles.",
+                suggestion="Check lightness contrast in grayscale. Preserve line styles for data and fits.",
             )
