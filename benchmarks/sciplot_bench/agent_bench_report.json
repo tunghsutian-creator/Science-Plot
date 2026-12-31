@@ -5,15 +5,15 @@
   "unintended_change_rate": 0.0,
   "local_tasks": 11,
   "token_and_latency_budget": {
-    "payload_tokens": 99719,
-    "median_latency_ms": 370.154,
-    "base_payload_tokens": 21341,
+    "payload_tokens": 100057,
+    "median_latency_ms": 330.87,
+    "base_payload_tokens": 21553,
     "encoding": "o200k_base",
-    "legacy_25_payload_tokens": 63831,
-    "legacy_30_payload_tokens": 68315,
-    "legacy_42_payload_tokens": 75167,
-    "legacy_43_payload_tokens": 79670,
-    "legacy_48_payload_tokens": 91119
+    "legacy_25_payload_tokens": 64398,
+    "legacy_30_payload_tokens": 69052,
+    "legacy_42_payload_tokens": 75867,
+    "legacy_43_payload_tokens": 80382,
+    "legacy_48_payload_tokens": 91480
   },
   "passed": true,
   "tasks": [
@@ -40,8 +40,8 @@
         "inventory",
         "unit_conflict"
       ],
-      "payload_tokens": 1605,
-      "latency_ms": 876.269
+      "payload_tokens": 1599,
+      "latency_ms": 679.497
     },
     {
       "case": "pin",
@@ -63,8 +63,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3151,
-      "latency_ms": 324.19
+      "payload_tokens": 3200,
+      "latency_ms": 323.833
     },
     {
       "case": "toughness",
@@ -85,8 +85,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 3028,
-      "latency_ms": 381.287
+      "payload_tokens": 3071,
+      "latency_ms": 339.975
     },
     {
       "case": "annotations",
@@ -105,8 +105,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2299,
-      "latency_ms": 323.228
+      "payload_tokens": 2366,
+      "latency_ms": 337.907
     },
     {
       "case": "review",
@@ -134,8 +134,8 @@
         "prepared_changed",
         "statistics_pending"
       ],
-      "payload_tokens": 2391,
-      "latency_ms": 263.713
+      "payload_tokens": 2381,
+      "latency_ms": 297.885
     },
     {
       "case": "cycles",
@@ -156,8 +156,8 @@
       "events": [
         "two_turns"
       ],
-      "payload_tokens": 890,
-      "latency_ms": 134.846
+      "payload_tokens": 873,
+      "latency_ms": 166.4
     },
     {
       "case": "axes",
@@ -176,8 +176,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1426,
-      "latency_ms": 417.367
+      "payload_tokens": 1420,
+      "latency_ms": 234.905
     },
     {
       "case": "pair",
@@ -197,8 +197,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2334,
-      "latency_ms": 999.268
+      "payload_tokens": 2378,
+      "latency_ms": 693.686
     },
     {
       "case": "calibration",
@@ -218,8 +218,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 1921,
-      "latency_ms": 212.104
+      "payload_tokens": 1922,
+      "latency_ms": 196.838
     },
     {
       "case": "remove",
@@ -238,8 +238,8 @@
       "local": true,
       "completed": true,
       "events": [],
-      "payload_tokens": 2296,
-      "latency_ms": 147.78
+      "payload_tokens": 2343,
+      "latency_ms": 135.276
     },
     {
       "case": "derivation_audit",
@@ -265,8 +265,8 @@
         "registered",
         "strength_table"
       ],
-      "payload_tokens": 3124,
-      "latency_ms": 154.585
+      "payload_tokens": 3120,
+      "latency_ms": 124.708
     },
     {
       "case": "clone_cross_study",
@@ -287,8 +287,8 @@
       "events": [
         "recipe"
       ],
-      "payload_tokens": 2874,
-      "latency_ms": 263.449
+      "payload_tokens": 2960,
+      "latency_ms": 258.478
     },
     {
       "case": "custom_domain_offline",
@@ -315,7 +315,7 @@
         "offline"
       ],
       "payload_tokens": 1749,
-      "latency_ms": 958.015
+      "latency_ms": 827.473
     },
     {
       "case": "batch_pin_queue",
@@ -337,8 +337,8 @@
         "left_2mm",
         "pin"
       ],
-      "payload_tokens": 3725,
-      "latency_ms": 1476.301
+      "payload_tokens": 3831,
+      "latency_ms": 1228.325
     },
     {
       "case": "ledger_fact_check",
@@ -360,8 +360,8 @@
           "Fig2a"
         ],
         "renamed": {
-          "Fig2a": "Fig1b",
-          "Fig1b": "Fig2a"
+          "Fig1b": "Fig2a",
+          "Fig2a": "Fig1b"
         },
         "verified_comparisons": 2
       },
@@ -369,8 +369,8 @@
         "ledger_checked",
         "ledger_read"
       ],
-      "payload_tokens": 3936,
-      "latency_ms": 8.933
+      "payload_tokens": 3903,
+      "latency_ms": 6.873
     },
     {
       "case": "arrhenius_top_axis",
@@ -394,8 +394,8 @@
         "max_relative_error": 0.0
       },
       "events": [],
-      "payload_tokens": 918,
-      "latency_ms": 214.888
+      "payload_tokens": 924,
+      "latency_ms": 233.544
     },
     {
       "case": "xrd_reference_sticks",
@@ -417,8 +417,8 @@
       "events": [
         "measurements_only"
       ],
-      "payload_tokens": 1459,
-      "latency_ms": 211.178
+      "payload_tokens": 1458,
+      "latency_ms": 183.413
     },
     {
       "case": "cross_panel_scale_lock",
@@ -457,8 +457,8 @@
         "group_linked",
         "linked_scale_sync"
       ],
-      "payload_tokens": 1390,
-      "latency_ms": 1898.189
+      "payload_tokens": 1403,
+      "latency_ms": 1479.289
     },
     {
       "case": "illustrator_live_link",
@@ -479,8 +479,8 @@
       "events": [
         "protected_svg"
       ],
-      "payload_tokens": 1350,
-      "latency_ms": 239.172
+      "payload_tokens": 1330,
+      "latency_ms": 177.022
     },
     {
       "case": "rebuttal_milestone_diff",
@@ -517,8 +517,8 @@
         "rebuttal_isolated",
         "reply_created"
       ],
-      "payload_tokens": 6370,
-      "latency_ms": 708.342
+      "payload_tokens": 6360,
+      "latency_ms": 636.828
     },
     {
       "case": "perceptual_self_check",
@@ -545,8 +545,8 @@
         "preview",
         "svg_audited"
       ],
-      "payload_tokens": 11072,
-      "latency_ms": 774.906
+      "payload_tokens": 11186,
+      "latency_ms": 755.961
     },
     {
       "case": "ashby_literature_map",
@@ -571,8 +571,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 758,
-      "latency_ms": 382.277
+      "payload_tokens": 761,
+      "latency_ms": 265.474
     },
     {
       "case": "operando_vertical_profile",
@@ -592,8 +592,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 549,
-      "latency_ms": 240.132
+      "payload_tokens": 545,
+      "latency_ms": 242.638
     },
     {
       "case": "composition_stacked_ribbons",
@@ -621,8 +621,8 @@
         "invalid_total_rejected",
         "svg_audited"
       ],
-      "payload_tokens": 999,
-      "latency_ms": 235.319
+      "payload_tokens": 1093,
+      "latency_ms": 237.52
     },
     {
       "case": "statistical_reporting_summary",
@@ -640,7 +640,7 @@
       "local": false,
       "completed": true,
       "facts": {
-        "sha256": "d428e83eef978dbd52f05f9f4ca3a56bd42be54a29c8092c40df3620f2b087b2",
+        "sha256": "f4c4aecdda4aaaa218fac39ba112a743fda3579d5c2e7ff1078f0af406204ba4",
         "n": [
           5,
           6
@@ -657,8 +657,8 @@
         "summary",
         "svg_audited"
       ],
-      "payload_tokens": 2217,
-      "latency_ms": 28.493
+      "payload_tokens": 2222,
+      "latency_ms": 36.609
     },
     {
       "case": "screenshot_palette_grouped_archetype",
@@ -689,8 +689,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 636,
-      "latency_ms": 551.648
+      "payload_tokens": 628,
+      "latency_ms": 416.626
     },
     {
       "case": "window_span_and_raincloud",
@@ -715,8 +715,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 720,
-      "latency_ms": 359.02
+      "payload_tokens": 714,
+      "latency_ms": 278.675
     },
     {
       "case": "bubble_4d_tradeoff_cross",
@@ -741,8 +741,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 569,
-      "latency_ms": 456.169
+      "payload_tokens": 763,
+      "latency_ms": 338.657
     },
     {
       "case": "parametric_curves_step_zoom_callout",
@@ -767,8 +767,8 @@
       "events": [
         "svg_audited"
       ],
-      "payload_tokens": 599,
-      "latency_ms": 939.605
+      "payload_tokens": 596,
+      "latency_ms": 865.945
     },
     {
       "case": "box_pin_spatial_revision",
@@ -794,8 +794,8 @@
         "box_queue",
         "svg_audited"
       ],
-      "payload_tokens": 1960,
-      "latency_ms": 212.631
+      "payload_tokens": 1953,
+      "latency_ms": 269.668
     },
     {
       "case": "waterfall_3d_operando_spectra",
@@ -821,8 +821,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 430,
-      "latency_ms": 250.546
+      "payload_tokens": 411,
+      "latency_ms": 226.397
     },
     {
       "case": "surface_3d_floor_contour",
@@ -848,8 +848,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 465,
-      "latency_ms": 440.539
+      "payload_tokens": 471,
+      "latency_ms": 397.144
     },
     {
       "case": "scatter_3d_wall_shadows",
@@ -874,8 +874,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 442,
-      "latency_ms": 357.38
+      "payload_tokens": 446,
+      "latency_ms": 316.584
     },
     {
       "case": "reaction_free_energy_pathway",
@@ -905,8 +905,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 677,
-      "latency_ms": 217.985
+      "payload_tokens": 669,
+      "latency_ms": 198.166
     },
     {
       "case": "polar_orientation_rose",
@@ -932,8 +932,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 428,
-      "latency_ms": 169.965
+      "payload_tokens": 431,
+      "latency_ms": 184.507
     },
     {
       "case": "triangle_correlation_matrix",
@@ -959,8 +959,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 420,
-      "latency_ms": 469.477
+      "payload_tokens": 419,
+      "latency_ms": 409.976
     },
     {
       "case": "joint_marginal_coupling",
@@ -985,8 +985,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 500,
-      "latency_ms": 222.372
+      "payload_tokens": 499,
+      "latency_ms": 341.692
     },
     {
       "case": "facet_grid_ghost_traces",
@@ -1012,8 +1012,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 437,
-      "latency_ms": 553.852
+      "payload_tokens": 444,
+      "latency_ms": 1111.24
     },
     {
       "case": "mirror_spectra_and_multibreak",
@@ -1038,8 +1038,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 503,
-      "latency_ms": 1036.364
+      "payload_tokens": 511,
+      "latency_ms": 1296.365
     },
     {
       "case": "alluvial_energy_conservation",
@@ -1068,8 +1068,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 558,
-      "latency_ms": 227.23
+      "payload_tokens": 553,
+      "latency_ms": 186.875
     },
     {
       "case": "parallel_coordinates_screening",
@@ -1095,8 +1095,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 520,
-      "latency_ms": 430.504
+      "payload_tokens": 508,
+      "latency_ms": 367.186
     },
     {
       "case": "batch_and_whole_paper_retarget",
@@ -1130,8 +1130,8 @@
         "source_data_audited",
         "svg_audited"
       ],
-      "payload_tokens": 1472,
-      "latency_ms": 1948.754
+      "payload_tokens": 1453,
+      "latency_ms": 2101.855
     },
     {
       "case": "dirty_rheometer_records_and_relaxation",
@@ -1167,8 +1167,8 @@
         "svg_audited",
         "tail_detected"
       ],
-      "payload_tokens": 4503,
-      "latency_ms": 1609.774
+      "payload_tokens": 4515,
+      "latency_ms": 1401.152
     },
     {
       "case": "raw_utf16_multiblock_rheometer",
@@ -1202,8 +1202,8 @@
         "first_guide",
         "raw_ranges_verified"
       ],
-      "payload_tokens": 3390,
-      "latency_ms": 813.05
+      "payload_tokens": 3372,
+      "latency_ms": 799.069
     },
     {
       "case": "six_curve_ordered_palette_compact_legend",
@@ -1222,21 +1222,8 @@
       "local": false,
       "completed": true,
       "facts": {
-        "color_warnings": 4,
+        "color_warnings": 3,
         "color_review": [
-          {
-            "code": "grayscale_indistinguishable_series",
-            "view_id": "view:main",
-            "layers": [
-              "layer:main:PA6-83bf36997f",
-              "layer:main:PA6-GF-40175711ea-b8cddec785"
-            ],
-            "vision_modes": [
-              "grayscale"
-            ],
-            "delta_l_star": 8.58,
-            "suggestion": "For grayscale print, consider greater lightness contrast or distinct line styles."
-          },
           {
             "code": "cvd_indistinguishable_series",
             "view_id": "view:main",
@@ -1247,8 +1234,8 @@
             "vision_modes": [
               "tritanopia"
             ],
-            "min_delta_e00": 9.396,
-            "suggestion": "Consider a CVD-safe palette or distinct line styles."
+            "min_delta_e00": 5.075,
+            "suggestion": "Consider a CVD-safe palette. Preserve line styles for data and fits."
           },
           {
             "code": "grayscale_indistinguishable_series",
@@ -1260,8 +1247,8 @@
             "vision_modes": [
               "grayscale"
             ],
-            "delta_l_star": 9.641,
-            "suggestion": "For grayscale print, consider greater lightness contrast or distinct line styles."
+            "delta_l_star": 5.954,
+            "suggestion": "Check lightness contrast in grayscale. Preserve line styles for data and fits."
           },
           {
             "code": "cvd_indistinguishable_series",
@@ -1274,7 +1261,7 @@
               "tritanopia"
             ],
             "min_delta_e00": 8.344,
-            "suggestion": "Consider a CVD-safe palette or distinct line styles."
+            "suggestion": "Consider a CVD-safe palette. Preserve line styles for data and fits."
           }
         ],
         "series": 6,
@@ -1284,8 +1271,8 @@
       "events": [
         "first_guide"
       ],
-      "payload_tokens": 2002,
-      "latency_ms": 277.444
+      "payload_tokens": 1930,
+      "latency_ms": 254.982
     },
     {
       "case": "group_meeting_png_and_onboarding",
@@ -1315,8 +1302,8 @@
       "events": [
         "first_guide"
       ],
-      "payload_tokens": 879,
-      "latency_ms": 130.504
+      "payload_tokens": 875,
+      "latency_ms": 122.18
     },
     {
       "case": "consolidate_three_group_meetings_to_paper",
@@ -1345,8 +1332,8 @@
         "first_guide",
         "inventory_verified"
       ],
-      "payload_tokens": 3272,
-      "latency_ms": 2358.125
+      "payload_tokens": 2983,
+      "latency_ms": 1840.89
     },
     {
       "case": "workbench_palette_switch_roundtrip",
@@ -1370,8 +1357,8 @@
         "rollback_verified": true
       },
       "events": [],
-      "payload_tokens": 1906,
-      "latency_ms": 1503.409
+      "payload_tokens": 1938,
+      "latency_ms": 1372.545
     },
     {
       "case": "blind_raw_study_mechanics_foam_dsc",
@@ -1397,8 +1384,8 @@
         "verified_comparisons": 8
       },
       "events": [],
-      "payload_tokens": 5252,
-      "latency_ms": 4026.42
+      "payload_tokens": 5228,
+      "latency_ms": 3952.61
     },
     {
       "case": "blind_raw_study_viscoelastic_suite",
@@ -1424,8 +1411,8 @@
         "verified_comparisons": 3
       },
       "events": [],
-      "payload_tokens": 3348,
-      "latency_ms": 2863.608
+      "payload_tokens": 3349,
+      "latency_ms": 2677.777
     }
   ],
   "mode": "reference",
@@ -1435,19 +1422,19 @@
   "paired_original_48": {
     "values": {
       "v14.0.0": [
-        89357,
-        89342,
-        89387
+        89197,
+        89149,
+        89179
       ],
-      "v15.0.0": [
-        91027,
-        91181,
-        91119
+      "v15.0.1": [
+        91469,
+        91548,
+        91480
       ]
     },
     "median": {
-      "v14.0.0": 89357,
-      "v15.0.0": 91119
+      "v14.0.0": 89179,
+      "v15.0.1": 91480
     },
     "median_round": 3,
     "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median 50-task payload."
@@ -1455,23 +1442,23 @@
   "paired_all_50": {
     "values": {
       "v14.0.0": [
-        98898,
-        98870,
-        98934
+        98731,
+        98672,
+        98695
       ],
-      "v15.0.0": [
-        99631,
-        99780,
-        99719
+      "v15.0.1": [
+        100029,
+        100149,
+        100057
       ]
     },
     "median": {
-      "v14.0.0": 98898,
-      "v15.0.0": 99719
+      "v14.0.0": 98695,
+      "v15.0.1": 100057
     },
     "median_round": 3,
     "policy": "Original v14.0.0 client and release candidate client, same Mac, Python dependencies, working directory and o200k_base encoding. Alternating order. Report the complete candidate run at the median 50-task payload."
   },
-  "zip_sha256": "540a896fc78360cf42ace91c42d2f5e3b1f540d46f4e9bd828c3aa53b5d723c3",
-  "package_sha256": "e4a22b6c0d380070beea5d02bda8c08267a2548dc4ebf895c85317dbc0258b1a"
+  "zip_sha256": "e5d84f03bbfc85c0d991a0515d46576b6b86cb0a14e7f150945cbf586e2d53b0",
+  "package_sha256": "913f45b88f9df209841b217f391135a466ae889ae9779108d361deec34a559b3"
 }
