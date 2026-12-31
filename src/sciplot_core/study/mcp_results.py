@@ -271,6 +271,10 @@ def table_answer(data):
             "sheets",
             "sheet",
             "selection_required",
+            "applicable_rules",
+            "missing_roles",
+            "unresolved_units",
+            "binding_hint",
             "row_count",
             "diagnostics",
             "mapping",
@@ -284,7 +288,15 @@ def table_answer(data):
         )
         if data.get(k)
     }
+    if data.get("binding_ready"):
+        body.pop("mapping", None)
+        body.pop("sheet", None)
+        body.update(binding_ready=True, binding=data["binding"])
+    elif "mapping" in body:
+        body["binding_ready"] = False
     if "columns" in data:
+        from sciplot_core.rendering_contract.quantities import header
+
         body["columns"] = [
             {
                 k: c[k]
@@ -300,6 +312,10 @@ def table_answer(data):
             }
             for c in data["columns"]
         ]
+        for col in body["columns"]:
+            # The raw heading already states an unchanged unit. Keep conversions and row units.
+            if col.get("canonical_unit") == header(col["raw_header"].strip())[1]:
+                col.pop("canonical_unit", None)
     return summarized(data, body)
 
 

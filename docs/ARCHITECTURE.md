@@ -61,6 +61,10 @@
 
 `study/table_inspect.py` 与建图复用 `current/prepare.bound_axis`。量名、单位和未报标志按来源绑定，标签、方向、变换、范围和刻度归视图所有。专用规则与通用规则共享 `current/contracts.py` 的坐标选项。显式方向优先，缺省读取本体中的物理量方向。分类标题可用任意非空名称。分类统计与分组比较共用 `categories.categorical_spec`。瀑布简写降为普通 XY 加显示偏移，原始行序和值不变。x、y、z 只做试绑，mapping 只作输出。原表顺序和每组内部的折返次数分别报告。按列索引保留分组剖面的位置，分组键和全非数字列以 null 占位。预检和实测曲线复用 `current/perceptual_review.py` 的连续常值提示。提示保留样品、数值、起点和点数，判断原因和处理数据的责任留在课题外部。
 
+表检未指定规则时，`applicable_rules` 从 `current/guide.py` 的量名匹配和 `rendering_contract/archetypes.py` 的专用模板中提示候选。`missing_roles` 列出待选字段，`unresolved_units` 给出待核单位的零起列号。`binding` 沿用 `kind="create"`、`figures` 和可选 `paper_config`。只有 `binding_ready=true` 才可将其展开作为 `study_preflight` 参数。`mapping` 中按列位置试配的结果不能单独确认绑定。表检在同一份内存快照上调用 `normalize_panel` 与 `bind_views`，绑定失败的原因放在 `binding_hint`，表格诊断保持原义。带 Sample 的长表可引用 `layout="records"` 保留样品分组。明细或摘要仅提示可补全的来源，统计方法、配对和试样身份由作者确认。
+
+表检的 x、y 仅供通用测量规则试选，网格可加 z。专用规则先传 `source` 和 `rule_id`，在 `figures[]` 选择矩阵的 `row_var/col_var/value`、三维的 `x/y/z`、路径的 `x/y` 和可选 `kind_column`、流图的 `source_node/target_node/value`。方阵给出 `value_label`，曲面矩阵使用 `matrix=true`。骨架省略样式，正式预检与提案继续按课题偏好和显式设置处理。
+
 正式交付先检查采纳状态，再查上游变更和统计复核。未采纳、输入漂移与待复核分别返回 `no_accepted_figures`、`upstream_drift`、`statistics_pending`。账本分别列出是否存在已采纳分图、待审数量。待审提案不会替代定稿。临时目录下的课题不写入最近访问记录。
 
 内置样式只复用通过校验的契约 ID 和内容摘要组合，出现其他字段或嵌入快照时仍走完整校验。样式来源投影只复制使用的值，公开读取仍返回独立副本。

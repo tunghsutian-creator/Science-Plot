@@ -71,6 +71,7 @@ def test_workbook_inventory_and_contracts(paper, monkeypatch):
     monkeypatch.setattr(Path, "read_bytes", count)
     listing = inspect(paper, "prepared/a.xlsx")
     assert listing["sheets"] == ["wrong", "measured"] and listing["selection_required"]
+    assert not listing["binding_ready"] and listing["missing_roles"] == ["sheet"]
     assert listing["sheet_rows"] == {"wrong": 2, "measured": 5}
     assert reads == [file]
     bad = inspect(paper, "prepared/a.xlsx", sheet="wrong", rule_id="tensile_curve")
@@ -90,6 +91,8 @@ def test_workbook_inventory_and_contracts(paper, monkeypatch):
     assert ok["mapping"] == {"x": 1, "y": 0} and not ok["diagnostics"]
     assert ok["row_count"] == 2 and ok["columns"][0]["sample"] == "A"
     assert ok["columns"][0]["all_positive"] and ok["columns"][0]["unit"] == "MPa"
+    assert ok["binding"]["figures"][0]["sheet"] == "measured"
+    check_binding(paper, ok)
 
 
 @pytest.mark.parametrize(
@@ -219,3 +222,275 @@ def test_same_preflight_through_cli_and_mcp_stdio(paper):
     assert via_mcp["mapping"] == dict(x=0, y=1) and all(via_cli[k] == v for k, v in via_mcp.items())
     assert sorted(p.name for p in paper.iterdir()) == ["prepared"]
     assert not (Path.home() / ".sciplot").exists()
+
+
+def check_binding(paper, result):
+    assert result["binding_ready"], result
+    assert not result.get("missing_roles") and not result.get("unresolved_units")
+    assert not (paper / ".sciplot").exists()
+    handle(paper, dict(op="init"))
+    reply = handle(paper, dict(op="study_preflight", **result["binding"]))
+    assert reply["status"] == "ready", reply
+    assert not reply.get("unresolved_units")
+    assert not (paper / "Paper.sciplot").exists()
+
+
+def test_wide_binding_reuses_the_selected_pair_and_explicit_scales(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("Stress,Strain,Stress\nMPa,%,MPa\nB,A,A\n1,1,4\n2,2,6\n")
+    args = dict(rule_id="tensile_curve", sample_row=2, x_scale="log")
+    report = inspect(paper, **args)
+    assert not report["binding_ready"] and "y" in report["missing_roles"]
+    assert report["diagnostics"][0]["candidates"] == [0, 2]
+    assert "y" not in report["binding"]["figures"][0]
+    mismatch = inspect(paper, y=0, **args)
+    assert not mismatch["binding_ready"] and "sample" in mismatch["binding_hint"]
+    selected = inspect(paper, y=2, **args)
+    [spec] = selected["binding"]["figures"]
+    assert spec == dict(source="prepared/a.csv", x=1, y=2, unit_row=1, **args)
+    check_binding(paper, selected)
+
+
+@pytest.mark.parametrize(
+    "csv,options,missing,units",
+    [
+        ("Time (s),Output (V)\n1,4\n2,8", {}, ["x", "y"], []),
+        ("X,Mass\n1,2\n2,3", {}, [], [0, 1]),
+        ("X,Temperature\n1,2\n2,3", dict(x_unit_unreported=True), [], [0, 1]),
+        ("X (s),Y (N),Specimen\n1,4,A\n2,8,B", dict(group_by="Specimen"), ["sample_id"], []),
+        ("X (s),Y (N),Sample\n1,4,A\n2,8,", {}, ["sample_id"], []),
+        ("X (s),Y (N)\n1,4", {}, [], []),
+    ],
+)
+def test_trial_mapping_alone_is_not_confirmation(paper, csv, options, missing, units):
+    (paper / "prepared/a.csv").write_text(csv + "\n")
+    report = inspect(paper, rule_id="ordinary_xy", **options)
+    assert not report["binding_ready"]
+    assert set(missing) <= set(report.get("missing_roles", []))
+    assert report.get("unresolved_units", []) == units
+    [fig] = report["binding"]["figures"]
+    assert not set(missing) & fig.keys()
+    assert not {"x_unit", "y_unit", "sample_id", "group_by"} & fig.keys()
+    assert report.get("binding_hint") or missing or units
+
+
+def test_long_binding_preserves_sample_rows_without_inventing_ids(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("Sample,Force (N),Time (s)\nB,4,1\nA,5,1\nB,5,2\nA,7,2\n")
+    report = inspect(paper, rule_id="ordinary_xy", x=2, y=1)
+    body = report["binding"]
+    [fig] = body["figures"]
+    assert fig == dict(rule_id="ordinary_xy", x=2, y=1, table=fig["table"])
+    assert body["paper_config"]["tables"][fig["table"]] == dict(
+        layout="records", source="prepared/a.csv"
+    )
+    check_binding(paper, report)
+    other = paper / "prepared/b.csv"
+    other.write_text(path.read_text().replace("A,7,2", "A,8,2"))
+    second = inspect(paper, "prepared/b.csv", rule_id="ordinary_xy", x=2, y=1)
+    assert second["binding_ready"]
+    second = second["binding"]
+    assert fig["table"] != second["figures"][0]["table"]
+    body["paper_config"]["tables"].update(second["paper_config"]["tables"])
+    body["figures"].extend(second["figures"])
+    fig["name"], body["figures"][1]["name"] = "Fig1a", "Fig1b"
+    combined = handle(paper, dict(op="study_preflight", **body))
+    assert combined["status"] == "ready", combined
+
+
+@pytest.mark.parametrize(
+    "csv,key",
+    [
+        ("Sample,Specimen,Value (MPa)\nA,1,3\nA,2,5\nB,1,4\nB,2,6", "replicates"),
+        ("Sample,Mean (MPa),SD (MPa),n\nA,4,1,2\nB,5,1,2", "summary"),
+    ],
+)
+def test_statistics_stay_explicit_and_reuse_existing_selectors(paper, csv, key):
+    (paper / "prepared/a.csv").write_text(csv + "\n")
+    report = inspect(paper)
+    assert not report["binding_ready"] and "quantity" in report["missing_roles"]
+    assert "categorical" in report["applicable_rules"]
+    [spec] = report["binding"]["figures"]
+    assert set(spec) == {key} and spec[key]["source"] == "prepared/a.csv"
+    handle(paper, dict(op="init"))
+    spec["quantity"] = "Strength"
+    assert handle(paper, dict(op="study_preflight", **report["binding"]))["status"] == "ready"
+
+
+def test_rule_hints_do_not_choose_the_experiment(paper):
+    (paper / "prepared/a.csv").write_text("ω (rad/s),G′ (Pa)\n1,1\n2,3\n")
+    report = inspect(paper)
+    assert "rheology_frequency_sweep" in report["applicable_rules"]
+    assert "rule_id" in report["missing_roles"] and not report["binding_ready"]
+    assert not report["mapping"] and "rule_id" not in report["binding"]["figures"][0]
+
+
+@pytest.mark.parametrize(
+    "name,csv,fields",
+    [
+        (
+            "matrix_plot",
+            "Col,Row,Estimate (1)\nA,A,1\nB,A,0\nA,B,0\nB,B,1",
+            dict(row_var=1, col_var=0, value=2),
+        ),
+        ("scatter_3d", "Y (N),Z (V),X (s)\n2,3,1\n3,4,2\n5,8,3", dict(x=2, y=0, z=1)),
+        (
+            "energy_pathway",
+            "Step,StateKind,Energy (eV)\nP,state,1\nQ,state,2",
+            dict(x=0, kind_column=1, y=2),
+        ),
+        (
+            "alluvial_flow",
+            "value (g),source_node,target_node\n3,A,B\n3,B,C",
+            dict(source_node=1, target_node=2, value=0),
+        ),
+    ],
+)
+def test_specialist_fields_belong_in_the_figure(paper, name, csv, fields):
+    (paper / "prepared/a.csv").write_text(csv + "\n")
+    discovery = inspect(paper)
+    assert name in discovery["applicable_rules"]
+    assert not discovery["binding_ready"] and "rule_id" in discovery["missing_roles"]
+    if name != "scatter_3d":
+        assert not {"x", "y"} & set(discovery["missing_roles"])
+    report = inspect(paper, rule_id=name)
+    assert report["mapping"] == {}
+    [spec] = report["binding"]["figures"]
+    assert spec == dict(source="prepared/a.csv", rule_id=name, **fields)
+    with pytest.raises(ValueError) as exc:
+        inspect(paper, rule_id=name, x=0, y=1)
+    message = str(exc.value)
+    assert name in message and "figures" in message and all(k in message for k in fields)
+    check_binding(paper, report)
+
+
+def test_no_positional_xyz_guess_or_partial_flow(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("Force (N),Time (s),Temperature (K)\n1,2,3\n4,5,6\n")
+    result = inspect(paper, rule_id="surface_3d")
+    assert not result["binding_ready"] and set("xyz") <= set(result["missing_roles"])
+    assert not set("xyz") & result["binding"]["figures"][0].keys()
+    path.write_text("source_node,target_node,value (g)\nA,B,1\nB,A,1\n")
+    flow = inspect(paper, rule_id="alluvial_flow")
+    assert not flow["binding_ready"] and flow["binding_hint"]
+    path.write_text("sample,amount\nA,1\nB,2\n")
+    missing = inspect(paper, rule_id="alluvial_flow")
+    assert set(missing["missing_roles"]) >= {"source_node", "target_node", "value"}
+
+
+def test_specialist_input_error_reaches_mcp_before_lookup(paper):
+    with pytest.raises(ValueError) as exc:
+        mcp.validated(
+            "sciplot_table_inspect",
+            dict(paper=str(paper), rule_id="matrix_plot", row_var=0, col_var=1),
+        )
+    message = str(exc.value)
+    for key in ("source", "figures", "row_var", "col_var", "value"):
+        assert key in message
+
+
+def test_declaring_a_scale_preserves_the_source_unit_review(paper):
+    (paper / "prepared/a.csv").write_text("X,Y\n1,4\n2,8\n")
+    report = inspect(paper, x=0, y=1, x_unit="s", y_unit="V", y_direction="descending")
+    assert not report["binding_ready"] and report["unresolved_units"] == [0, 1]
+    [spec] = report["binding"]["figures"]
+    assert (spec["x_unit"], spec["y_unit"], spec["y_direction"]) == ("s", "V", "descending")
+
+
+def test_records_never_collapse_into_a_single_spatial_series(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("Sample,X (s),Y (N),Z (V)\nA,1,2,3\nB,2,3,4\n")
+    report = inspect(paper, rule_id="scatter_3d")
+    assert not report["binding_ready"] and "sample_id" in report["missing_roles"]
+    path.write_text("sample,X (s),Y (N),Z (V)\nA,1,2,3\nB,2,3,4\n")
+    report = inspect(paper, rule_id="scatter_3d")
+    assert not report["binding_ready"] and "sample_id" in report["missing_roles"]
+    path.write_text("Sample,Value (MPa)\nA,4\nA,5\n")
+    report = inspect(paper)
+    assert not report["binding_ready"] and "replicates" not in report["binding"]["figures"][0]
+    category = inspect(paper, rule_id="categorical")
+    assert not category["binding_ready"]
+    assert "replicates" not in category.get("missing_roles", [])
+    assert "Sample" in category["binding_hint"] and "Value" in category["binding_hint"]
+
+
+@pytest.mark.parametrize("rule", ["heatmap", "slope_map"])
+def test_grid_records_bind_the_sample_dimension(paper, rule):
+    (paper / "prepared/a.csv").write_text(
+        "Sample,Thickness position (mm),S (decades/mm)\nA,0,1\nB,0,2\nA,1,4\nB,1,3\n"
+    )
+    report = inspect(paper, rule_id=rule, x=1, y=0, z=2)
+    assert report["mapping"] == dict(x=1, y=0, z=2)
+    check_binding(paper, report)
+
+
+def test_matrix_variants_and_parallel_axes_need_the_authors_choices(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("ID,A,B\nA,1,0\nB,0,1\n")
+    matrix = inspect(paper, rule_id="matrix_plot")
+    assert not matrix["binding_ready"] and matrix["missing_roles"] == ["value_label"]
+    assert "value_label" in matrix["binding_hint"]
+    path.write_text("Y/X,1,2\n5,7,9\n6,8,10\n")
+    surface = inspect(paper, rule_id="surface_3d")
+    assert not surface["binding_ready"] and "matrix" in surface["binding_hint"]
+    path.write_text("Sample,Time (s),Power,Mass (g),Force (N)\nA,1,2,3,4\nB,5,6,7,8\n")
+    parallel = inspect(paper, rule_id="parallel_coordinates")
+    assert not parallel["binding_ready"] and parallel["missing_roles"] == ["axes"]
+    assert parallel["unresolved_units"] == [2]
+    assert "axes" not in parallel["binding"]["figures"][0]
+
+
+def test_only_confirmed_binding_reaches_compact_text(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("X (s),Y (V)\n1,4\n2,8\n")
+    args = dict(paper=str(paper), rule_id="ordinary_xy", source="prepared/a.csv")
+
+    def call():
+        result = mcp.call(None, None, dict(name="sciplot_table_inspect", arguments=args))
+        return result["structuredContent"], json.loads(result["content"][0]["text"])
+
+    report, text = call()
+    assert text["binding_ready"] and text["binding"] == report["binding"]
+    path.write_text("X (s),Y\n1,4\n2,8\n")
+    report, text = call()
+    assert text["unresolved_units"] == [1] and text["binding_ready"] is False
+    assert "binding" not in text and not report["binding_ready"]
+
+
+def test_correct_both_misplaced_fields_and_missing_selectors(paper):
+    (paper / "prepared/a.csv").write_text("X (s),Y (V)\n1,4\n2,8\n")
+    with pytest.raises(ValueError) as exc:
+        inspect(paper, x="time", y="signal")
+    assert "time" in str(exc.value) and "signal" in str(exc.value)
+    report = inspect(paper, rule_id="ordinary_xy")
+    for op in ("study_preflight", "study_propose"):
+        with pytest.raises(ValueError) as wrong:
+            handle(paper, dict(op=op, binding=report["binding"]))
+        assert all(k in str(wrong.value) for k in ("binding", "kind", "figures"))
+    assert not (paper / ".sciplot").exists()
+
+
+def test_no_automatic_statistics_or_unbound_condition(paper):
+    path = paper / "prepared/a.csv"
+    path.write_text("Condition,X (s),Y (V)\nWet,1,2\nDry,2,3\n")
+    report = inspect(paper, rule_id="ordinary_xy")
+    assert not report["binding_ready"] and "condition" in report["missing_roles"]
+    path.write_text("Sample,Mean (N),SD (N),SEM (N)\nA,1,2,3\nB,2,3,4\n")
+    report = inspect(paper)
+    assert not report["binding_ready"] and "summary" in report["missing_roles"]
+    assert report["binding"]["figures"] == [{"source": "prepared/a.csv"}]
+    path.write_text("Sample,Specimen,Value (N),Mean (N)\nA,1,4,3\nA,2,2,3\n")
+    report = inspect(paper)
+    assert not report["binding_ready"]
+    assert report["binding"]["figures"] == [{"source": "prepared/a.csv"}]
+    assert "summary" in report["binding_hint"] and "replicates" in report["binding_hint"]
+    path.write_text("Sample,Group,Value (N)\nA,Gold,1\nB,Silver,2\n")
+    report = inspect(paper, rule_id="categorical", x=1, y=2)
+    assert not report["binding_ready"] and "sample_id" in report["missing_roles"]
+
+
+def test_specialist_does_not_ignore_an_explicit_axis_choice(paper):
+    (paper / "prepared/a.csv").write_text("Step,Energy (eV)\nP,1\nQ,2\n")
+    report = inspect(paper, rule_id="energy_pathway", y_scale="log")
+    assert not report["binding_ready"]
+    assert "linear" in report["binding_hint"]

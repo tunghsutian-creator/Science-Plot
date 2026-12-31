@@ -269,9 +269,10 @@ TOOLS = [
     dict(
         tool(
             "table_inspect",
-            "Read a relative prepared/ table without changing the study. Choose a workbook sheet, "
-            "check units and turns (zero turns omitted in compact text). Test x/y[/z] by header or zero-based column with rule_id, x_quantity/y_quantity and explicit units or unit_unreported. "
-            "Use group_by for series (defaults to repeated Sample). Rows are zero-based.",
+            "Read a prepared/ source. Check sheet, units and turns (zero omitted in text). "
+            "Test rule_id with x/y by header or zero-based index, z only for grids. "
+            "Specialist selectors belong in figures[]. Rows are zero-based. group_by defaults to Sample. "
+            "Only binding_ready=true confirms the binding for study_preflight.",
             dict(
                 source=STRING,
                 sheet=STRING,
@@ -796,10 +797,27 @@ def validated(name, args):
         raise ValueError("Unknown tool.")
     error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
     if error:
-        if name == "sciplot_table_inspect" and isinstance(args, dict) and "mapping" in args:
+        if name == "sciplot_table_inspect" and isinstance(args, dict):
+            from .table_inspect import selector_hint
+
+            hint = selector_hint(args.get("rule_id"))
+            detail = error.message
+            if "mapping" in args:
+                detail = "mapping is a result field."
+            elif "binding" in args or "figures" in args:
+                detail = (
+                    "Pass binding as study_preflight arguments. Put source at the top level here."
+                )
             raise ValueError(
-                "sciplot_table_inspect.mapping is a result field. Supply source and optionally "
-                "rule_id and x/y (plus z for grids) by header or zero-based column."
+                f"{name} requires source under prepared/. {detail} {hint} {schema_example(name)}"
+            )
+        if (
+            name in ("sciplot_study_propose", "sciplot_study_preflight")
+            and isinstance(args, dict)
+            and "binding" in args
+        ):
+            raise ValueError(
+                "Pass table_inspect.binding contents at the top level with kind, figures and any paper_config."
             )
         if name == "sciplot_study_propose" and isinstance(args, dict):
             try:

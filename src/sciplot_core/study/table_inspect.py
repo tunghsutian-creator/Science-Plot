@@ -87,12 +87,19 @@ def _select(name, rule, names, issues, selectors, group):
         issues.append(
             dict(code="layer_bindings_required", message="Select a measurement rule per layer.")
         )
-        return {}
+        return {}, []
     roles = ("x", "y", "z") if rule.get("marks") == "grid" else ("x", "y")
     if "z" in selectors and "z" not in roles:
         raise ValueError("Use z only for a grid rule.")
     keys = [contracts.quantity(name, *header(n)) for n in names]
-    chosen = {r: tables.index_for(names, selectors[r]) for r in roles if r in selectors}
+    chosen, errors = {}, []
+    for role, column in selectors.items():
+        try:
+            chosen[role] = tables.index_for(names, column)
+        except ValueError as exc:
+            errors.append(f"{role}: {exc}")
+    if errors:
+        raise ValueError(" ".join(errors))
     if len(set(chosen.values())) != len(chosen) or group in chosen.values():
         raise ValueError("Choose distinct measurement and grouping columns.")
     missing = []
@@ -147,7 +154,8 @@ def _select(name, rule, names, issues, selectors, group):
                     message=f"Select {role} for {name} from {names}.",
                 )
             )
-    return chosen
+    # Keep the legacy positional trial in mapping, never promote an arbitrary order.
+    return chosen, missing if len(missing) > 1 else []
 
 
 def _validate(table, name, rule, selected, columns, unit_row, issues, request):
@@ -267,6 +275,253 @@ def _review(result, table, groups, x, y):
     result["diagnostics"].extend(curve_review.windows(mode, traces))
 
 
+def _special(name):
+    """Take role names and example headings from the catalog, never its example positions."""
+    from sciplot_core.current import record_plot, rose, spatial
+    from sciplot_core.rendering_contract import archetypes
+
+    if name in spatial.RULES:
+        recipe = archetypes.match(name) or "scatter_3d"
+    elif name in (*record_plot.RULES, *rose.RULES, "matrix_plot", "energy_pathway"):
+        recipe = archetypes.match(name)
+    else:
+        return {}
+    selectors, columns = archetypes.table_example(recipe)
+    roles = {}
+    for key, index in selectors.items():
+        if name in spatial.RULES or key == "axes":
+            roles[key] = key
+        else:
+            roles[key] = "Energy" if key == "y" else header(columns[index])[0]
+    return roles
+
+
+def selector_hint(name):
+    roles = _special(name) if isinstance(name, str) else {}
+    if not roles:
+        return "Test x/y by header or zero-based index, plus z only for grids."
+    detail = {
+        "matrix_plot": " For a square matrix omit selectors and give value_label with units.",
+        "surface_3d": " For an X-header/Y-first-column matrix use matrix=true without x/y/z.",
+        "energy_pathway": " Use x for steps, y for energy column(s), optional kind_column, records=true for long paths.",
+        "parallel_coordinates": " Choose 4–12 ordered axes with a column each.",
+    }.get(name, "")
+    return f"Inspect {name} with source and rule_id. Put {', '.join(roles)} in figures[] at preflight.{detail}"
+
+
+def _special_columns(name, names, table, spec, missing):
+    roles = _special(name)
+    if (
+        name == "matrix_plot"
+        and len(table.rows) == len(names)
+        and {str(row[0]).strip() for row in table.rows[1:]} == set(table.headers[1:])
+    ):
+        # A wide square matrix has no field for the unit in the measured cells.
+        missing.append("value_label")
+        return {i: i for i in range(1, len(names))}
+    if name == "energy_pathway" and ("pathway" in names or "sample" in names):
+        spec["records"] = True
+        if "pathway" in names and "sample" in names:
+            missing.append("pathway")
+    for field, example in roles.items():
+        # Physical axes need a deliberate choice of order. Spatial axes have
+        # no prescribed quantities, so never assign Time, Load, etc. by analogy.
+        if field == "axes":
+            missing.append(field)
+            continue
+        allowed = {tables.normal(example)}
+        if name != "energy_pathway":
+            allowed.add(field)
+        found = [i for i, title in enumerate(names) if title in allowed]
+        if len(found) == 1:
+            spec[field] = found[0]
+        elif found or field != "kind_column":
+            missing.append(field)
+    if "axes" in roles:
+        return {i: i for i in range(len(names)) if i != spec.get("sample_id")}
+    text = {"row_var", "col_var", "source_node", "target_node", "sample_id", "kind_column"}
+    if name == "energy_pathway":
+        text.add("x")
+    return {k: spec[k] for k in roles.keys() - text if k in spec}
+
+
+def _suggest(result, table, names, source, spec, series, missing):
+    """Without a requested rule, offer compatible shapes but never choose a method."""
+    from sciplot_core.current.guide import guide
+    from sciplot_core.current.statistical_binding import _long_columns
+
+    series = [
+        i for i in series if names[i] not in {"sample", "sample_id", "specimen", "specimen_id", "n"}
+    ]
+    for kind, value in (("summary", "mean"), ("replicates", "value")):
+        fields = list(_long_columns(table, summary=kind == "summary"))
+        keys = dict(fields)
+        if not {"sample_id", value} <= keys.keys():
+            continue
+        if kind == "replicates" and "specimen_id" not in keys:
+            continue
+        result["applicable_rules"] = ["categorical"]
+        missing.append("quantity")
+        if kind == "summary" and "value" in names:
+            spec.update(source)
+            result["binding_hint"] = (
+                "Choose replicates for observations or summary for supplied statistics."
+            )
+            return {i: i for i in series}
+        if len(fields) != len(keys) or {"sd", "sem"} <= keys.keys():
+            spec.update(source)
+            missing.append(kind)
+        else:
+            # The existing statistical binder already recognizes these exact headers.
+            spec[kind] = source
+        return {k: j for k, j in fields if k in ("mean", "value", "sd", "sem", "low", "high")}
+
+    spec.update(source)
+    candidates = []
+    for name in ("matrix_plot", "energy_pathway", "alluvial_flow", "orientation_rose"):
+        absent = []
+        _special_columns(name, names, table, {}, absent)
+        if not absent:
+            candidates.append(name)
+    if candidates:
+        result["applicable_rules"] = candidates
+        missing.append("rule_id")
+        return {i: i for i in series}
+
+    if len(series) == 2:
+        x, y = (table.headers[i] for i in series)
+        if all(h and h.isprintable() and len(h) <= 128 for h in (x, y)):
+            candidates = guide(dict(x=x, y=y), candidates=True).get("matches", [])
+    if len(series) >= 2:
+        candidates.append("ordinary_xy")
+    if "sample" in names:
+        candidates.append("categorical")
+    if set("xyz") <= set(names):
+        candidates.extend(["heatmap", "scatter_3d", "surface_3d"])
+    result["applicable_rules"] = candidates
+    missing.extend(["rule_id", "x", "y"])
+    return {i: i for i in series}
+
+
+def _verify_binding(spec, table):
+    """Run the actual binding stage on this snapshot, stopping before layout or rendering."""
+    from sciplot_core.current import declaration, linked, project, records, themes, view_graph
+
+    doc = project.new()
+    cache = {(table.path.resolve(), table.sheet): table, "normalize_sample_ids": True}
+    contract = themes.active(doc, cache)
+    links = None
+    if "table" in spec:
+        data = {spec["table"]: dict(source=table, layout="records", sheet=table.sheet)}
+        styles = linked.profiles({}, data, cache, contract=contract)
+        doc["paper"] = dict(samples=styles, units={})
+        spec, links = linked.expand(spec, data, styles, cache)
+        records.coverage(cache, styles)
+    else:
+        spec = dict(spec, source=table.path)
+    panel = declaration.normalize_panel(spec, dict(contract=contract, links=links), cache=cache)
+    view_graph.bind_views(panel, doc, cache)
+
+
+def _binding(result, request, table, rule, selected, uncertain, series, group):
+    from sciplot_core.current import unit_review
+
+    name = result.get("rule_id")
+    source = dict(source=result["source"])
+    if table.sheet is not None:
+        source["sheet"] = table.sheet
+    missing = []
+    spec = {}
+    body = result["binding"] = dict(kind="create", figures=[spec])
+    names = [tables.normal(c["title"]) for c in result["columns"]]
+    if not name:
+        measured = _suggest(result, table, names, source, spec, series, missing)
+    else:
+        spec.update(rule_id=request.get("rule_id", name))
+        spec.update({k: request[k] for k in request if k in _OPTIONS})
+        if rule is None:
+            spec.update(source)
+            measured = _special_columns(name, names, table, spec, missing)
+            if (group is not None or "sample" in names) and not (
+                spec.get("records") or "sample_id" in spec
+            ):
+                missing.append("sample_id")
+            if missing:
+                result["binding_hint"] = selector_hint(name)
+        else:
+            roles = "xyz" if rule.get("marks") == "grid" else "xy"
+            missing.extend(k for k in roles if k not in selected or k in uncertain)
+            spec.update({k: v for k, v in selected.items() if k not in missing})
+            measured = {k: v for k, v in selected.items() if rule.get(k) != "category"}
+            if group is not None or rule.get("y") == "category":
+                if (group is None or names[group] == "sample") and not (
+                    result["sample_row"] or result["unit_row"]
+                ):
+                    # Keep separate sources and workbook tabs distinct in a shared proposal.
+                    key = source["source"].removeprefix("prepared/")
+                    if table.sheet is not None:
+                        key += "#" + table.sheet
+                    spec["table"] = key
+                    body["paper_config"] = dict(tables={key: dict(source, layout="records")})
+                else:
+                    missing.append("sample_id")
+            if "table" not in spec:
+                spec.update(source)
+                if result["unit_row"]:
+                    spec["unit_row"] = result["unit_row"]
+                if name == "categorical" and prepare.statistical_request(
+                    dict(spec, source=table.path), {(table.path.resolve(), table.sheet): table}
+                ):
+                    result["binding_hint"] = (
+                        "Repeated Sample/Value rows. Select distinct categories or confirm "
+                        "replicates and choose the quantity and statistical display."
+                    )
+                if "sample" in names and (
+                    rule["x"] != "category" or selected.get("x") != names.index("sample")
+                ):
+                    missing.append("sample_id")
+
+        if set(names) & {"sample_id", "specimen", "specimen_id"} or any(
+            d["code"] == "missing_group" for d in result["diagnostics"]
+        ):
+            missing.append("sample_id")
+        if "condition" in names and "table" not in spec:
+            missing.append("condition")
+
+    unresolved = set()
+    for role, i in measured.items():
+        col = result["columns"][i]
+        axis = result.get("axes", {}).get(role, {})
+        if (
+            contracts.unit_unreported(request, str(role))
+            or unit_review.issue(
+                col["raw_header"],
+                axis.get("unit", ""),
+                axis.get("quantity"),
+                metadata=bool(result["unit_row"] and col["unit"]),
+            )
+            or col["canonical_unit"] not in catalog()["units"]
+        ):
+            unresolved.add(i)
+    for issue in result["diagnostics"]:
+        if issue["code"] == "unit_conflict":
+            unresolved.add(issue["index"])
+        if issue["code"] == "quantity_ambiguous":
+            missing.append(issue["axis"] + "_quantity")
+    if unresolved:
+        result["unresolved_units"] = sorted(unresolved)
+    if missing:
+        result["missing_roles"] = list(dict.fromkeys(missing))
+    if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
+        return
+    try:
+        _verify_binding(spec, table)
+    except ValueError as exc:
+        result["binding_hint"] = str(exc)
+    else:
+        result["binding_ready"] = True
+
+
 def inspect_table(study, request):
     name = request.get("rule_id")
     generic = (
@@ -285,26 +540,25 @@ def inspect_table(study, request):
         return _inspect(study, request)
 
 
+_OPTIONS = {
+    "unit_row",
+    "sample_row",
+    "endotherm",
+    "exotherm",
+    *contracts.AXIS_INPUTS,
+    *contracts.AXIS_DISPLAY,
+}
+
+
 def _inspect(study, request):
     prepare.only_keys(
-        request,
-        {
-            "op",
-            "source",
-            "sheet",
-            "rule_id",
-            "unit_row",
-            "sample_row",
-            "x",
-            "y",
-            "z",
-            "group_by",
-            "endotherm",
-            "exotherm",
-            *contracts.AXIS_INPUTS,
-            *contracts.AXIS_DISPLAY,
-        },
+        request, {"op", "source", "sheet", "rule_id", "x", "y", "z", "group_by", *_OPTIONS}
     )
+    name = request.get("rule_id")
+    selectors = {k: request[k] for k in ("x", "y", "z") if k in request}
+    special = name and _special(name)
+    if special and selectors:
+        raise ValueError(selector_hint(name))
     source = request.get("source")
     if not isinstance(source, str) or Path(source).is_absolute():
         raise ValueError("Supply a relative prepared/ source.")
@@ -318,10 +572,12 @@ def _inspect(study, request):
         sheets=list(rows),
         sheet_rows=rows,
         selection_required=bool(len(rows) > 1 and sheet is None),
+        binding_ready=False,
         mapping={},
         diagnostics=[],
     )
     if result["selection_required"]:
+        result["missing_roles"] = ["sheet"]
         return result
     sheet, cells = tables.read_rows(path, sheet, raw)
     if not cells or not cells[0]:
@@ -340,38 +596,32 @@ def _inspect(study, request):
             cells[i].extend([None] * max(0, expected - len(cells[i])))
     table = tables.Table(path, result["sha256"], sheet, cells)
     selected = {}
-    selectors = {k: request[k] for k in ("x", "y", "z") if k in request}
+    uncertain = []
     group = None
     headers = table.headers
     if "group_by" in request or "Sample" in headers:
         group = tables.index_for(headers, request.get("group_by", "Sample"))
     rule = None
-    if str(request.get("rule_id")).endswith("_3d"):
-        from sciplot_core.current.spatial import RULES
-
-        if request["rule_id"] not in RULES:
-            raise ValueError("Unknown spatial rule.")
-        # These are user-defined physical quantities. Profile every column, never infer XYZ.
-        result["rule_id"] = request["rule_id"]
-    elif request.get("rule_id") in (
-        "energy_pathway",
-        "matrix_plot",
-        "alluvial",
-        "alluvial_flow",
-        "parallel_coordinates",
-        "orientation_rose",
-        "polar_bar",
-        "rose_sector",
-    ):
-        result["rule_id"] = request["rule_id"]
+    if special:
+        result["rule_id"] = name
     elif "rule_id" in request or selectors or request.keys() & contracts.AXIS_INPUTS:
         name, rule = contracts.rule_for(request.get("rule_id", "ordinary_xy"))
         result["rule_id"] = name
         if rule["x"] == "category" and "group_by" not in request:
             group = None
-        selected = _select(name, rule, headers, result["diagnostics"], selectors, group)
-    if selectors and rule is None:
-        raise ValueError("Test x/y with a measurement rule or x/y/z with a grid rule.")
+        # A named records grid uses Sample itself as the categorical Y axis.
+        category_y = rule.get("y") == "category" or (
+            name == "heatmap"
+            and group is not None
+            and headers[group] == "Sample"
+            and "y" in selectors
+            and tables.index_for(headers, selectors["y"]) == group
+        )
+        if category_y:
+            rule = dict(rule, y="category")
+        selected, uncertain = _select(
+            name, rule, headers, result["diagnostics"], selectors, None if category_y else group
+        )
     indices = selected or dict(enumerate(range(len(table.headers))))
     options = request if len(cells) > 1 else {"unit_row": None}
     category = selected.get("x") if rule and rule["x"] == "category" else group
@@ -424,4 +674,5 @@ def _inspect(study, request):
 
         thermal.inspect(result, request, table, groups, **pair)
         _review(result, table, groups, **pair)
+    _binding(result, request, table, rule, selected, uncertain, series, group)
     return result

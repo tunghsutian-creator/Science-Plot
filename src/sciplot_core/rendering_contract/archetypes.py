@@ -1,4 +1,4 @@
-"""Compact drawing recipes. Load only for explicit visual catalog requests."""
+"""Compact drawing recipes. Share column roles between inspection and the visual catalog."""
 
 from json import dumps
 
@@ -42,12 +42,44 @@ def match(query):
     return next((key for key, words in NAMES.items() if word == key or word in words), None)
 
 
+def table_example(name):
+    """Return the column selectors and example headers without any presentation options."""
+    if name in ("scatter_3d", "waterfall_3d", "surface_3d"):
+        return dict(x=0, y=1, z=2), ["Time (s)", "Load (N)", "Voltage (V)"]
+    if name == "energy_pathway":
+        return dict(x=0, y=[2, 3], kind_column=1), ["Step", "StateKind", "A (eV)", "B (eV)"]
+    if name == "orientation_rose":
+        return dict(theta=0, r=1), ["Angle (°)", "Fraction (%)"]
+    if name == "matrix_plot":
+        return dict(row_var=0, col_var=1, value=2), ["Row", "Col", "Estimate"]
+    if name == "alluvial_flow":
+        return dict(source_node=0, target_node=1, value=2), ["source_node", "target_node", "value"]
+    if name == "parallel_coordinates":
+        axes = [
+            dict(column=i, name=label, unit=unit, limits="auto")
+            for i, (label, unit) in enumerate(
+                [("Force", "N"), ("Time", "s"), ("Power", "W"), ("Mass", "g")], 1
+            )
+        ]
+        return dict(sample_id=0, axes=axes), [
+            "Sample",
+            "Force (N)",
+            "Time (s)",
+            "Power (W)",
+            "Mass (g)",
+        ]
+    return {}, []
+
+
 def recipe(name):
     if name not in NAMES:
         raise ValueError("Select an archetype from the catalog overview.")
     path = "prepared/data.csv"
     cat = dict(rule_id="categorical", source=path, x=0)
     xy = dict(rule_id="ordinary_xy", source=path, x=0, y=1)
+    selectors, columns = table_example(name)
+    if selectors:
+        spec = dict(rule_id=name, source=path, **selectors)
     if name == "grouped_bars":
         spec = dict(cat, marks="grouped_bars", y=[1, 2])
         columns = ["Sample", "Cold (MPa)", "Hot (MPa)"]
@@ -143,8 +175,6 @@ def recipe(name):
         columns = ["Time (s)", "Potential (V)"]
         switches = ["orientation", "y_direction"]
     elif name in ("scatter_3d", "waterfall_3d", "surface_3d"):
-        spec = dict(rule_id=name, source=path, x=0, y=1, z=2)
-        columns = ["Time (s)", "Load (N)", "Voltage (V)"]
         switches = ["camera", "box_aspect"]
         if name == "scatter_3d":
             spec["wall_projections"] = dict(xy=True, xz=True, yz=True, drop_lines=True)
@@ -156,16 +186,13 @@ def recipe(name):
             spec["floor_contour"] = dict(enabled=True)
             switches.extend(["complete rectangular grid", "mesh_width_pt", "points"])
     elif name == "energy_pathway":
-        spec = dict(rule_id=name, source=path, x=0, y=[2, 3], kind_column=1, energy_labels="auto")
-        columns = ["Step", "StateKind", "A (eV)", "B (eV)"]
+        spec["energy_labels"] = "auto"
         switches = ["state or ts", "barriers", "records"]
     elif name == "orientation_rose":
-        spec = dict(rule_id=name, source=path, theta=0, r=1, span_deg=180)
-        columns = ["Angle (°)", "Fraction (%)"]
+        spec["span_deg"] = 180
         switches = ["radial_scaling", "inner_radius", "clockwise", "width_deg"]
     elif name == "matrix_plot":
-        spec = dict(rule_id=name, source=path, row_var=0, col_var=1, value=2, triangle="split")
-        columns = ["Row", "Col", "Estimate"]
+        spec["triangle"] = "split"
         switches = ["supply all cells", "diagonal", "size_value", "text", "field_palette"]
     elif name == "joint_plot":
 
@@ -218,8 +245,6 @@ def recipe(name):
         columns = ["Shift (cm⁻¹)", "Observed (V)", "Reference (V)"]
         switches = ["positive magnitudes", "axis x with left and right for category bars"]
     elif name == "alluvial_flow":
-        spec = dict(rule_id=name, source=path, source_node=0, target_node=1, value=2)
-        columns = ["source_node", "target_node", "value"]
         switches = [
             "positive flows on a 2–5 stage DAG",
             "stage_from and stage_to",
@@ -228,14 +253,6 @@ def recipe(name):
             "allow_unbalanced_nodes",
         ]
     elif name == "parallel_coordinates":
-        axes = [
-            dict(column=i, name=label, unit=unit, limits="auto")
-            for i, (label, unit) in enumerate(
-                [("Force", "N"), ("Time", "s"), ("Power", "W"), ("Mass", "g")], 1
-            )
-        ]
-        spec = dict(rule_id=name, source=path, sample_id=0, axes=axes)
-        columns = ["Sample", "Force (N)", "Time (s)", "Power (W)", "Mass (g)"]
         switches = [
             "4–12 axes with scale and direction",
             "highlight_samples",

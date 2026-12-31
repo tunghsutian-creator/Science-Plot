@@ -31,7 +31,7 @@ def _axis(name, rule, role, key, text):
     return fact, {role: text or key}
 
 
-def guide(req):
+def guide(req, *, candidates=False):
     """Return one dedicated figure specification or the next missing fact."""
     if (
         not isinstance(req, dict)
@@ -117,6 +117,8 @@ def guide(req):
             reason += " Check the quantity or convert values externally."
             return {"need": role, "reason": reason}
 
+    if candidates:
+        return {"matches": list(matches)}
     if len(matches) > 1:
         # Shared facts are safe even when the experiment family is not known.
         results = list(matches.values())
