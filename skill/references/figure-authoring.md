@@ -71,11 +71,11 @@
 
 ## 纸面复核
 
-默认 60 × 55 mm，多簇可拓至 85–120 mm，双排用 120 × 112.5 mm。核对配色、顺序、条件图例、轴向、警告点和观测数。`collapsed_boxplot_iqr` 表示箱体不足 1.5 pt。可加宽、放大或换标度，勿移动或删值。
+默认 60 × 55 mm，多簇可用 85–120 mm，双排 120 × 112.5 mm。`collapsed_boxplot_iqr` 指箱体不足 1.5 pt。`crowded_markers` 提醒实尺复查空心点和雷达近邻，勿移点或补缺。
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 用 query 搜索，rule_id 查契约与示例，archetype 取模板。table_inspect 先传来源，选列查 x/y，网格才传 z。
+`sciplot_rules_catalog` 按 rule_id 查契约和示例，query 搜索，archetype 取模板。雷达逐轴注明单位和优劣方向。`table_inspect` 先传来源，选列查 x/y，网格才传 z。
 
 | 任务 | 查询入口 |
 | --- | --- |
