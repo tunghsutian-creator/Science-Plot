@@ -86,7 +86,7 @@ def assemble(
     """Prepare one project in memory. Save or draw only after validation."""
     from .planning import Review
 
-    from .themes import canonical
+    from .themes import active, canonical
 
     validator = review or Review(figures, discover=False)
     cache, added = {"author_samples": bool(author)}, []
@@ -95,6 +95,16 @@ def assemble(
     if replacing and not doc["figures"]:
         cache["replaced_contract"] = next(iter(replacing.values()))["spec"]["rendering_contract"]
     tables = {}
+    if not doc["figures"] and not replacing:
+        from sciplot_core.rendering_contract.palettes import DEFAULT_PALETTE
+        from sciplot_core.rendering_contract.registry import HOUSE_ID
+
+        config = request.get("paper", {})
+        if (
+            not {"theme", "palette"} & (doc.get("paper", {}).keys() | config.keys())
+            and active(doc, cache)["contract_id"] == HOUSE_ID
+        ):
+            request = dict(request, paper=dict(config, palette=DEFAULT_PALETTE))
     if "paper" in request and "journal" in request["paper"]:
         from sciplot_core.rendering_contract.journals import profile
 
@@ -133,13 +143,9 @@ def assemble(
             policy["theme"] = canonical(config["theme"])
         if "palette" in config:
             policy["palette"] = config["palette"]
-        contract = None
         if tables:
-            from .themes import active
-
             cache["paper_tables"] = tables
             tables = register(doc, tables, cache, verified=verified, review=review)
-            contract = active(doc, cache)
         prior = policy["samples"]
         styles = (
             prior
@@ -149,7 +155,7 @@ def assemble(
                 tables,
                 cache,
                 existing=prior,
-                contract=contract,
+                contract=active(doc, cache),
                 panels=figures if author else (),
             )
         )

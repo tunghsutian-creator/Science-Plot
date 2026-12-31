@@ -255,7 +255,7 @@ def test_semantic_svg_and_pdf(paper):
                 for t in page.get_drawings()
                 if t["type"] == "f"
                 and t["rect"].width > 240
-                and t["fill"] == pytest.approx((34 / 255,) * 3)
+                and t["fill"] == pytest.approx((31 / 255, 36 / 255, 43 / 255))
             )
             edges = trace["items"][: len(vertices) - 1]
             outer = [edges[0][1], *[segment[2] for segment in edges]]

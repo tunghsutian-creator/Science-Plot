@@ -206,12 +206,8 @@ def switch_palette(doc, name, locked):
     if not any(f["name"] not in locked for f in doc["figures"]):
         raise ValueError("A palette preview needs an unlocked panel.")
     policy = doc.setdefault("paper", dict(samples={}, units={}))
-    current = current_palette(doc)
-    old = (
-        [c.upper() for c in swatches(current)]
-        if isinstance(current, str)
-        else [c.upper() for c in current]
-    )
+    # A named palette may have changed since this paper was saved.
+    old = [c.upper() for c in contract_value("palette.colors", active(doc, {}))]
     new = swatches(name)
     samples = policy["samples"]
     prior = deepcopy(samples)

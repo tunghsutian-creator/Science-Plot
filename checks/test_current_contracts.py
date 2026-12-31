@@ -229,7 +229,8 @@ def test_safe_save_old_file_and_conflicts(tmp_path, monkeypatch):
     with pytest.raises(project.Conflict):
         service.intent(file, other)
     doc, gen = project.read(file)
-    assert set(doc) == {"project_id", "figures", "scripts"} and gen != state["generation"]
+    assert set(doc) == {"project_id", "figures", "scripts", "paper"} and gen != state["generation"]
+    assert doc["paper"] == dict(samples={}, units={}, palette="refined_bright_8")
     assert len(doc["figures"]) == 1 and doc["figures"][0]["revision"] == 1
 
 

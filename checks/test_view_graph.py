@@ -70,7 +70,7 @@ def synthetic(root):
         id="bar",
         rule_id="categorical",
         bindings=["stats"],
-        projection=dict(error_color="#222222"),
+        projection=dict(error_color="#1f242b"),
         limits=dict(y=[0, 10]),
         ticks=dict(y=[0, 5, 10]),
         placement=dict(left, anchor="bottom-right", margins_mm=[13, 2, 2, 2]),
@@ -124,7 +124,7 @@ def synthetic(root):
         "column": case(main, size="89x55"),
         "wide": case(main, size="150x55"),
         "hidden": case(main, stats),
-        "shown": case(main, dict(stats, projection=dict(points=True, error_color="#222222"))),
+        "shown": case(main, dict(stats, projection=dict(points=True, error_color="#1f242b"))),
     }
 
 

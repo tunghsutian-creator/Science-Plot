@@ -44,7 +44,7 @@ def check_advice(items):
     assert ratio["type_height_ratio"] == pytest.approx(7 * 25.4 / 72 / 145)
     assert ratio["reference_ratio"] == 0.02
     sample = by_code["off_palette_color"]
-    assert sample["palette_id"] == "control_first_bright"
+    assert sample["palette_id"] == "refined_bright_8"
     assert sample["color"] == "#316992"
     assert set(sample["channels"]) == {"fill_color", "border_color"}
     assert sample["source"] == "figure.samples"

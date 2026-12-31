@@ -185,7 +185,7 @@ def check(root, before, events, panels):
         y = i + 2 if i < 4 else 2
         markers = set()
         for src, layer, color in zip(
-            f["sources"], view["layers"], ["#222222", "#3568C0", "#C83E4D", "#2A9D8F"], strict=True
+            f["sources"], view["layers"], ["#1F242B", "#2B5C8F", "#C83E4D", "#1E8E7E"], strict=True
         ):
             key = src["sample_id"]
             assert src["link"]["layout"] == "records" and src["link"]["table"]

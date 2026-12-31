@@ -16,7 +16,7 @@ from .paper_style import apply_profile, assign_roles
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
 from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
-from .prepare import only_keys, archive_script, COLUMNS
+from .prepare import only_keys, archive_script, COLUMNS, STROKE_FIELDS
 from . import intervals
 from .statistical_binding import statistical_view, bound_box, check_stats
 
@@ -793,6 +793,9 @@ def bind_views(req, doc, cache):
                     item["bindings"] = list(part["datasets"])
                 for k in item["bindings"]:
                     meta = dict(rule_id=part["rule_id"], input=_portable(bindings[k]))
+                    # A stroke belongs to the mark, never the scientific binding.
+                    for field in STROKE_FIELDS:
+                        meta["input"].pop(field, None)
                     if item.get("links"):
                         meta["input"] = dict(
                             table=next(

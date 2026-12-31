@@ -1,18 +1,18 @@
 # 日常建图
 
-`figures` 里每项是一张独立分图。提交和返修见[课题工作流](study-workflow.md)。
+`figures` 每项一图。[提交与返修](study-workflow.md)
 
 ## 全套先用一张样品表
 
-按实验记录确定 `paper.samples`，沿用既有顺序和色卡。可为每个 ID 给出 `color` 和 `marker`。默认点形依次为圆、方、上三角、菱形、下三角、六边形。
+`paper.samples` 沿用实验顺序和色卡，可指定 `color`、`marker`。默认圆、方、上三角、菱形、下三角、六边形。
 
-黑对照配递进蓝或红用 `control_plus_cobalt` 或 `control_plus_crimson`，省略样品 color。
+新课题默认 `refined_bright_8`。黑对照配蓝或红梯度用 `control_plus_cobalt` 或 `control_plus_crimson`，省略 color。
 
-批次前缀相似先核实。同名不同材料保留不同 ID。缺组保持相对顺序和原色。组分占比和工艺阶段仅本图分类。
+核实相似前缀。异材异 ID，缺组保序保色。组分和工艺阶段仅本图分类。
 
 ## 比较连续曲线
 
-优先用专用规则。`source` 是课题内相对路径，列用唯一表头或从零计数的列号，多页文件指定 `sheet`。每组选有依据的代表试样，在同一坐标系比较。图例保留编号。
+优先用专用规则。`source` 填课题相对路径，列填唯一表头或零起列号，多页指定 `sheet`。代表试样须有依据，同轴比较并保留编号。
 
 ```json
 {"name":"Fig1a","rule_id":"tensile_curve","series":[
@@ -21,18 +21,18 @@
 ]}
 ```
 
-- 拉伸、松弛、热分析和光谱保留连续实线与测序。近零长尾或边界跳零时核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
-- DSC 按程序选稳定升、降温段，保留峰区和方向依据。用 `exotherm` 标明已核实的放热方向。重叠峰可设 `waterfall={}` 做显示偏移，原始热流保持不动。
-- FTIR 的波数默认降序。`ordinary_xy`、`waterfall`、专用规则和 `views` 都可用 `x_direction="descending"`。上、下限按数值递增填写。`x_scale`、`y_scale`、`limits`、`ticks` 和轴标题按需给出。
+- 实测默认实线，保留测序。拟合用 `series_role="fit"`。`series` 或分组可设 `line_style`（`solid`、`dashed`、`dotted`、`dashdot`）。长尾、跳零核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
+- DSC 选稳定升降温段，保留峰区与依据，核实 `exotherm` 方向。重叠峰用 `waterfall={}` 偏移显示，保留原热流。
+- FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。按需设 `x_scale`、`y_scale`、`ticks` 和轴标题。
 - 查 `unit_candidates`。未报时用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。在 `unresolved_units` 核对待确认项。不要用无量纲 1 占位。
 
 ## 频扫与温扫
 
-流变和 DMA 默认点线。完整测序参与连线，稀疏标记按实尺避让并优先显示显著峰谷。保留逐行 Status，非标准警告列用 `quality_flag` 绑定。按 `quality_notes` 解释空心点和浅虚线，核对 `display_gaps`，避免跨断点连线。
+流变与 DMA 全程连线，稀疏标记优先峰谷。保留逐行 Status，其他警告列用 `quality_flag`。按 `quality_notes` 解释空心点和浅虚线，核对 `display_gaps` 防止跨断点连线。
 
-多支曲线压在底部时查看 `multi_series_linear_compression`。若响应均为正，可用 `{"y_scale":"log"}` 复核。含零或负值时保留原值，用线性轴或局部放大。
+出现 `multi_series_linear_compression` 且响应全正，可用 `{"y_scale":"log"}` 复核。非正值保留，用线性轴或放大。
 
-同一长表可在 `paper.tables` 命名一次。以下示例用 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa) 四列。两图合用首图图例，单独交付时各开图例。
+`paper.tables` 复用 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa) 长表。两图共享图例，单独交付时各开图例。
 
 ```json
 {"op":"propose","kind":"create",
@@ -45,9 +45,9 @@
 
 ## 一张明细表画统计图
 
-每行一条观测。默认表头为 Sample、Value (MPa)，可加 Condition 和 Specimen。其他表头用 `sample_id`、`condition`、`specimen_id` 和 `value` 选列。没有编号时按组内行序编号，独立重复数仍须作者确认。
+每行一条观测。默认 Sample、Value (MPa)，可加 Condition、Specimen。异名用 `sample_id`、`value`、`condition`、`specimen_id` 选列。缺号按组内行序编号，作者确认独立重复数。
 
-**均值与误差**。下表试样列名为 ID。每组至少两行，直接得到均值 ± 样本 SD。需要标准误时加 `error_definition="SEM"`。
+**均值与误差**。每组至少两行，默认均值 ± 样本 SD，标准误设 `error_definition="SEM"`。
 
 ```json
 {"name":"Fig2b","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"}}
@@ -59,7 +59,7 @@
 {"name":"Fig2c","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"},"projection":{"box":true}}
 ```
 
-四分位数按 (n−1)p 线性插值，须端取 1.5 IQR 内最远观测，落入箱内时收在箱边。保留全部离群点。在工作台和 Source Data.xlsx 核对原值与统计。无需另制汇总、抄写五数或附旁证。仅有外部统计时映射 `summary` 或给外部 `boxes`，不反推试样。
+四分位数按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，箱内收至箱边，保留离群点。用工作台和 Source Data.xlsx 核对。仅有外部统计用 `summary` 或 `boxes`，不反推试样。
 
 **条件比较**。长表按样品和 Condition 分组，同一样品深浅区分条件，图例呈现两档。只有明确按条件着色时才设 `color_by="condition"`。
 
@@ -71,7 +71,7 @@
 
 ## 纸面复核
 
-默认 60 × 55 mm。多簇或全景可拓至 85–120 mm。双排可用 120 × 112.5 mm。预览时逐一检查样品色、顺序、双条件图例、轴向和仪器警告点。留意 `collapsed_boxplot_iqr` 提示的小于 1.5 pt 的箱体。密集区可拓宽、局部放大或改用适合量程的标度。核对原观测数，不移动或删除测值。
+默认 60 × 55 mm，多簇可拓至 85–120 mm，双排用 120 × 112.5 mm。核对配色、顺序、条件图例、轴向、警告点和观测数。`collapsed_boxplot_iqr` 表示箱体不足 1.5 pt。可加宽、放大或换标度，勿移动或删值。
 
 ## 按需找模板
 

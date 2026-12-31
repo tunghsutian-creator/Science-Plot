@@ -27,7 +27,7 @@ from .panel import (
 from sciplot_core.rendering_contract.quantities import catalog
 from .contracts import rule_for, validate_labels, axis_policy
 from .series import slots as sample_slots, drawing
-from .prepare import archive_script, measurements
+from .prepare import STROKE_FIELDS, archive_script, measurements
 
 
 def axis_pair(role, coord, columns, policy, categories, grid):
@@ -610,6 +610,16 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                 mark["style"]["line_style"] = "dashed"
                 if role == "baseline":
                     mark["style"].update(line_color="#888888", line_style="dotted")
+        options = req["series"][i] if "series" in req else req
+        if fields := STROKE_FIELDS & options.keys():
+            from sciplot_core.style_values import normalize_line_style
+
+            if len(fields) != 1:
+                raise ValueError("Supply line_style or linestyle once.")
+            line = next((m for m in layers[-1]["marks"] if m["type"] == "line"), None)
+            if line is None:
+                raise ValueError("Use line_style only on a line series.")
+            line["style"]["line_style"] = normalize_line_style(options[fields.pop()])
     return layers
 
 

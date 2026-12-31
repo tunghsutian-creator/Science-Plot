@@ -180,3 +180,11 @@ def test_ten_linked_measurements_report_reused_swatches(tmp_path, palette):
             dict(paper=paper),
             [dict(name="Two", rule_id="tensile_curve", table="t", legend=False)],
         )
+
+
+def test_cobalt_steps_on_white_paper():
+    labs = [vision._appearance(c) for c in palettes.swatches("control_plus_cobalt")[:4]]
+    for left, right in pairwise(labs):
+        assert right[0][0] - left[0][0] >= 10
+        assert vision.delta_e00(left[0], right[0]) >= 19
+        assert min(vision.delta_e00(a, b) for a, b in zip(left, right, strict=True)) >= 10

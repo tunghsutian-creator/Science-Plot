@@ -62,7 +62,7 @@ def test_contours(project):
     ]
     assert len(faces) == 2
     assert faces[1]["style"]["fill_opacity"] == 0.34
-    assert faces[1]["style"]["fill_color"] == "#3568c0"
+    assert faces[1]["style"]["fill_color"] == "#2b5c8f"
     colors = {part["color"].lower() for part in faces[0]["parts"]}
     assert colors and colors <= {
         p.get("fill", "").lower()

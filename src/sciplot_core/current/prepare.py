@@ -10,7 +10,9 @@ from .contracts import AXIS_INPUTS, AXIS_DISPLAY, measurement_unit, quantity, re
 from . import intervals
 from .tables import ScopedSource, Table, dataset, index_for, normal, snapshot
 
+STROKE_FIELDS = {"line_style", "linestyle"}
 COLUMNS = {
+    *STROKE_FIELDS,
     *intervals.CHANNELS,
     *intervals.DEFINITIONS,
     "color_value",

@@ -2,10 +2,11 @@
 
 import re
 from sciplot_core.plot_grammar.styles import POINT_MARKERS
-from .prepare import FIGURE, COLUMNS, only_keys
+from .prepare import FIGURE, COLUMNS, STROKE_FIELDS, only_keys
 from .contracts import AXIS_INPUTS, AXIS_OPTIONS
 
 GROUP_FIELDS = {
+    *STROKE_FIELDS,
     "component",
     "components",
     "table",

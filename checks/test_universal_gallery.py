@@ -286,9 +286,9 @@ def check_distribution(ir, contract, marks):
 
 def check_appearance(case, doc, fig, ir, page, svg):
     contract = ir["rendering_contract"]
-    assert contract_value("palette.id", contract) == "control_first_bright"
+    assert contract_value("palette.id", contract) == "refined_bright_8"
     colors = [c.lower() for c in contract_value("palette.colors", contract)]
-    assert colors[:3] == ["#222222", "#3568c0", "#c83e4d"]
+    assert colors[:3] == ["#1f242b", "#2b5c8f", "#c83e4d"]
     assert (ir["layout"]["width_mm"], ir["layout"]["height_mm"]) == SIZES_MM[case]
     # Check physical text in the exported PDF, including coordinate guides.
     spans = [

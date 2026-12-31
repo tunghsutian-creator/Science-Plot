@@ -28,17 +28,17 @@ DEFAULT_LINE_STYLE_SEQUENCE = (
 )
 
 
-_LINE_STYLE_ALIASES = {"dash": "dashed", "dot": "dotted"}
+_LINE_STYLE_ALIASES = {"dash": "dashed", "dot": "dotted", "dashdot": "dash-dot"}
 LINE_STYLE_VALUES = (*DEFAULT_LINE_STYLE_SEQUENCE, *_LINE_STYLE_ALIASES)
 
 
 def normalize_line_style(value: Any) -> str:
     """Use the existing visible native patterns, retaining historical IR aliases."""
     if not isinstance(value, str):
-        raise ValueError("Use a supported visible line style.")
+        raise ValueError("Use a visible line_style such as solid, dashed, dotted or dashdot.")
     pattern = _LINE_STYLE_ALIASES.get(value, value)
     if pattern not in DEFAULT_LINE_STYLE_SEQUENCE:
-        raise ValueError("Use a supported visible line style.")
+        raise ValueError("Use a visible line_style such as solid, dashed, dotted or dashdot.")
     return pattern
 
 

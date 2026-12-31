@@ -7,9 +7,10 @@ from sciplot_core.style_values import luminance
 from .profiles import freeze_properties
 from .registry import contract_binding, contract_value, load_contract, require_binding, unified
 
+DEFAULT_PALETTE = "refined_bright_8"
 SWATCHES = {
     "refined_bright_8": "#1F242B #2B5C8F #C83E4D #1E8E7E #D9822B #6B4C9A #2E86AB #A23B72",
-    "control_plus_cobalt": "#1E2229 #12355B #1F5AA6 #2682B4 #2CA58D #6CC28A #A8D870",
+    "control_plus_cobalt": "#1E2229 #422F90 #0066C5 #0091A8 #2CA58D #6CC28A #A8D870",
     "control_plus_crimson": "#1E2229 #E09F3E #D96B27 #C83E4D #9E2A5B #641E5A #3B1245",
     "macromolecules_ordered": "#1E2229 #393676 #20699A #138777 #BD8420 #C45827 #8C2F2A",
     # Viridis indices 0, 42, 81, 116, 151, 194 and 230. Avoid the pale yellow tip.

@@ -18,7 +18,7 @@ CLI = Path(
 )
 SWEEP = "rheology_frequency_sweep"
 SAMPLES = ("R3", "R1", "R4", "R2")
-COLORS = ["#222222", "#3568C0", "#C83E4D", "#2A9D8F"]
+COLORS = ["#1F242B", "#2B5C8F", "#C83E4D", "#1E8E7E"]
 pytestmark = pytest.mark.usefixtures("study_home")
 
 
@@ -399,7 +399,7 @@ def test_declared_conditions_do_not_admit_unknown_rows(tmp_path):
     item = sweep(x=2, y=3)
     settings = dict(conditions=["cold", "hot"])
     doc, fig = build(p, item, settings=settings)
-    assert doc["paper"]["samples"]["A"]["conditions"] == dict(cold="#c1c1c1", hot="#454545")
+    assert doc["paper"]["samples"]["A"]["conditions"] == dict(cold="#c0c2c4", hot="#43474d")
     assert len(fig["sources"]) == 2
     with p.open("a") as out:
         out.write("A,unknown,3,0.4\n")
@@ -411,4 +411,4 @@ def test_more_samples_use_the_theme_marker_cycle(frequency):
     with frequency.open("a") as out:
         out.write("R5,1,3,2,0.25\nR5,2,4,3,0.31\n")
     doc, _ = build(frequency, sweep(x="omega", y="g1", legend=False))
-    assert doc["paper"]["samples"]["R5"] == dict(color="#D99A24", marker="triangledown")
+    assert doc["paper"]["samples"]["R5"] == dict(color="#D9822B", marker="triangledown")

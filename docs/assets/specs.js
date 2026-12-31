@@ -2191,6 +2191,7 @@ const requests = [
     ],
     "title": "Composite Films · Nine synthetic panels",
     "paper": {
+      "theme": "default",
       "samples": {
         "A": {
           "color": "#222222",

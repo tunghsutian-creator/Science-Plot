@@ -172,3 +172,95 @@ def test_legacy_ink_is_replayed_but_not_copied_to_new_panels(tmp_path):
     themes.switch_palette(doc, "refined_bright_8", [])
     for panel in previews.panels(doc).values():
         assert all(s["line_style"] == "solid" for s in traces(panel))
+
+
+def test_new_study_uses_distinct_hues_without_changing_measured_strokes(tmp_path):
+    study = Study(tmp_path)
+    study.init()
+    req = drawings(tmp_path, 4)[0]
+    draft = op(tmp_path, "propose", kind="create", figures=[req])
+    doc, _ = proposals.candidate_document(study, draft)
+    assert doc["paper"]["palette"] == "refined_bright_8"
+    styles = traces(doc["figures"][0])
+    assert [s["line_color"].upper() for s in styles] == palettes.swatches("refined_bright_8")[:4]
+    assert {s["line_style"] for s in styles} == {"solid"}
+
+
+def test_series_strokes_reach_legend_vectors_and_replay(tmp_path):
+    study = Study(tmp_path)
+    study.init()
+    req = drawings(tmp_path, 4)[0]
+    req["legend"] = True
+    for row, pattern in zip(req["series"], ["solid", "dashed", "dotted", "dashdot"], strict=True):
+        row["linestyle" if pattern == "dashed" else "line_style"] = pattern
+    draft = op(tmp_path, "propose", kind="create", figures=[req])
+    doc, _ = proposals.candidate_document(study, draft)
+    [fig] = doc["figures"]
+    expected = ["solid", "dashed", "dotted", "dash-dot"]
+    assert [s["line_style"] for s in traces(fig)] == expected
+    svg = ET.fromstring(proposals.candidate_svg(study, draft, fig["name"]))
+    dashes = []
+    for style in traces(fig):
+        ink = style["line_color"].lower()
+        paths = [p for p in svg.iter() if p.get("stroke", "").lower() == ink]
+        assert len(paths) >= 2
+        patterns = {p.get("stroke-dasharray") for p in paths}
+        assert len(patterns) == 1
+        dashes.append(patterns.pop())
+    assert dashes[0] is None and len(set(dashes)) == 4
+    themes.switch_palette(doc, "nature_npg", [])
+    replay, _ = project.unpack(project.pack(doc)[0])
+    assert [s["line_style"] for s in traces(replay["figures"][0])] == expected
+
+
+@pytest.mark.parametrize(
+    "options", [dict(line_style="hidden"), dict(line_style="solid", linestyle="dotted")]
+)
+def test_invalid_or_duplicate_series_stroke(tmp_path, options):
+    req = crossing(tmp_path, "tensile_curve", 2)
+    req["series"][0].update(options)
+    with pytest.raises(ValueError, match="line_style"):
+        service.assemble(project.new(), {}, [req])
+
+
+def test_named_binding_stroke_is_presentation_only(tmp_path):
+    source = tmp_path / "record.csv"
+    source.write_text("Strain (%),Tensile stress (MPa)\n0,0\n1,4\n2,6\n")
+    binding = dict(source=str(source), x=0, y=1, sample_id="A", series_role="fit")
+    req = dict(
+        name="Fit",
+        bindings={"trace": binding},
+        views=[dict(id="main", rule_id="tensile_curve", bindings=["trace"])],
+    )
+    [before], _, _ = service.assemble(project.new(), {}, [req])
+    binding["line_style"] = "solid"
+    [after], _, _ = service.assemble(project.new(), {}, [req])
+    assert traces(before)[0]["line_style"] == "dashed"
+    assert traces(after)[0]["line_style"] == "solid"
+    assert figure.token(before)["scientific_hash"] == figure.token(after)["scientific_hash"]
+
+
+def test_linked_stroke_and_frozen_palette_on_append(tmp_path, monkeypatch):
+    source = tmp_path / "curves.csv"
+    source.write_text("Sample,Strain (%),Tensile stress (MPa)\nA,0,1\nA,1,2\nB,0,4\nB,1,2\n")
+    palette = "control_plus_cobalt"
+    paper = dict(palette=palette, tables=dict(t=dict(source=str(source), layout="records")))
+    req = dict(
+        name="FromTable",
+        rule_id="tensile_curve",
+        groups=[
+            dict(table="t", samples=["A"]),
+            dict(table="t", samples=["B"], linestyle="dashdot"),
+        ],
+    )
+    doc = project.new()
+    with monkeypatch.context() as m:
+        m.setitem(palettes.SWATCHES, palette, "#1E2229 #12355B #1F5AA6 #2682B4")
+        service.assemble(doc, dict(paper=paper), [req])
+    old, _ = project.unpack(project.pack(doc)[0])
+    assert [s["line_style"] for s in traces(old["figures"][0])] == ["solid", "dash-dot"]
+    req = crossing(tmp_path, "tensile_curve", 1)
+    service.assemble(old, dict(paper=dict(samples=dict(M0={}))), [req])
+    assert old["paper"]["samples"]["M0"]["color"] == "#1F5AA6"
+    themes.switch_palette(old, "refined_bright_8", [])
+    assert [s["line_color"] for s in traces(old["figures"][0])] == ["#1f242b", "#2b5c8f"]

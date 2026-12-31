@@ -11,7 +11,7 @@ from sciplot_core.rendering_contract.quantities import (
     canonical_unit,
 )
 from .contracts import GENERAL_RULES, quantity, rule_for, unit_unreported
-from .prepare import only_keys
+from .prepare import STROKE_FIELDS, only_keys
 from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options, measured_key, normalize_legend
 from .paper_style import series_label, style_panel
 from .tables import snapshot, normal
@@ -429,6 +429,7 @@ def _groups(req, tables, styles, *, is_grid, records, normalize_ids):
             conditions,
             group.get("series_role", "data"),
             components is not None,
+            {k: group[k] for k in STROKE_FIELDS & group.keys()},
         )
 
 
@@ -509,7 +510,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         or "row_mask" in req
         or "segment_column" in req,
     )
-    for table, config, samples, conditions, role, components in groups:
+    for table, config, samples, conditions, role, components, stroke in groups:
         if components and (not categorical or base["form"] == "box" or not all(conditions)):
             raise ValueError("Components require named categorical parts.")
         binding = dict(base, table=table)
@@ -552,6 +553,7 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
                         ),
                         sample_id=sid,
                         series_role=role,
+                        **stroke,
                     )
                 )
                 links.append(link)

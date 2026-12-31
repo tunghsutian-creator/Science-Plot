@@ -54,7 +54,7 @@ def test_polygon_contract(tmp_path):
     ir = figure.compile_plot(fig)
     style = ir["views"][0]["layers"][1]["marks"][0]["style"]
     assert style["fill_opacity"] == contract_value("fill.maximum_opacity") == 0.45
-    assert style["border_color"] == style["fill_color"] == "#222222"
+    assert style["border_color"] == style["fill_color"] == "#1f242b"
     assert review(fig, doc)["colors"][0]["channels"]["fill_color"]["source"] == "palette.colors"
     for i, color in enumerate(contract_value("palette.colors")):
         projected = resolved_style_defaults("polygon", i)
