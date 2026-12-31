@@ -61,10 +61,10 @@ function caliperReadout(a,b){
 }
 
 export function dataProbe(points){
-  const photo=$('#photo'),frame=$('#viewport'),switcher=$('#caliper')
+  const photo=$('#photo'),frame=$('#viewport')
   const overlay=$('#probe'),ring=$('#probe-ring'),line=$('#probe-line'),card=$('#probe-card')
   const title=$('#probe-source'),value=$('#probe-value'),copy=$('#copy-point')
-  let map,ticket,panel,start,held,last,expiry,skip=false,active=false
+  let map,ticket,panel,start,held,last,expiry,skip=false
   card.addEventListener('pointerenter',()=>clearTimeout(expiry))
   card.addEventListener('pointerleave',()=>{if(overlay.hidden)clear()})
   function clear(){
@@ -72,16 +72,9 @@ export function dataProbe(points){
     overlay.hidden=card.hidden=true
     last=null
   }
-  function mode(on){
-    active=on
-    switcher.setAttribute('aria-pressed',String(on))
-    frame.classList.toggle('measuring',on)
-  }
-  switcher.onclick=()=>mode(!active)
   function cancel(){
-    const was=!!start||active
+    const was=!!start
     start=held=null
-    mode(false)
     clear()
     return was
   }
@@ -173,10 +166,12 @@ export function dataProbe(points){
   photo.addEventListener('pointerdown',e=>{
     skip=false
     clear()
-    if(!map||!e.isPrimary||e.button||!$('#pin-form').hidden||!(active||e.shiftKey))return
+    // Claim Shift at pointer-down, even while the point index is loading.
+    if(!e.isPrimary||e.button||!(frame.dataset.tool==='measure'||e.shiftKey))return
     e.stopImmediatePropagation()
     e.preventDefault()
     skip=true
+    if(!map||!$('#pin-form').hidden)return
     start=map.at(e,photo.getBoundingClientRect())
     held=e.pointerId
     photo.setPointerCapture(held)

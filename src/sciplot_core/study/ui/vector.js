@@ -213,7 +213,7 @@ export function canvasView(step,pins,onZoom,probe) {
     if(scale<=1.05+Number.EPSILON)zoom(1)
   })
   photo.onpointerdown=e=>{
-    if(e.button||!e.isPrimary||frame.classList.contains('pointing')||scale===1&&!printing)return
+    if(e.button||!e.isPrimary||frame.dataset.tool!=='view'||scale===1&&!printing)return
     photo.setPointerCapture(e.pointerId)
     drag={x,y,left:e.clientX,top:e.clientY}
   }

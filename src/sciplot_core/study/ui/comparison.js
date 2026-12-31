@@ -1,6 +1,6 @@
-import { t, reviewTitle } from './i18n.js'
+import { t, reviewTitle, withRestore } from './i18n.js'
 import { rulers } from './print.js'
-import {board,samePlateSize} from './composer.js'
+import {board,samePlateSize,paintBoard} from './composer.js'
 import { html, icon, sizes, url, printAdvice, reviewNames } from './common.js'
 const splits = new Map()
 document.addEventListener('input',({target}) => {
@@ -124,9 +124,10 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
     const report=info.invariance_report
     const overlay=report&&side==='after'?`<svg aria-hidden="true" class="highlights" viewBox="0 0 ${report.panel_mm.join(' ')}">${report.highlight_boxes_mm.map(([x,y,w,h])=>
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`:''
-    const inspect=side==='after'&&paper?` data-candidate="${html(name)}" role="button" tabindex="0"`:''
+    const image=src?`src="${html(src)}"`:`data-art="${html(name)}" data-side="${side}"`
+    const inspect=side==='after'&&paper&&src?` data-candidate="${html(name)}" role="button" tabindex="0"`:''
     return `<figure${unit}><figcaption>${caption}${label}</figcaption>
-      ${size?`<div class="proof-image" style="--pw:${w};--ph:${h}"><img${inspect} draggable="false" alt="${html(name)} ${caption}" src="${html(src)}">${overlay}${guides}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
+      ${size?`<div class="proof-image" style="--pw:${w};--ph:${h}"><img${inspect} draggable="false" alt="${html(name)} ${caption}" ${image}>${overlay}${guides}</div>`:`<div class="empty">${t('无此分图')}</div>`}</figure>`
   }
   const kind = info.change_kinds.includes('renamed') ? t('重命名分图') : !info.after_size ? t('将被移除') : !info.before_size ? t('新增分图') :
     info.change_kinds.includes('replaced') ? t('同名分图已替换') :
@@ -175,7 +176,8 @@ export function reviewMessages(p){
     '<p class="warning">'+html(w.panel+' · '+w.views.join(', ')+' · '+t('请核对新数据并重新提供标注'))+'</p>').join('')
   const steps=p.steps?'<ol class="card">'+p.steps.map(s=>'<li>'+html(s.kind)+' · '+html(s.panels.join(', ') || s.group || '')+'</li>').join('')+'</ol>':''
   const proof=p.retarget?'<div class="card">'+html(p.retarget.target_journal)+' · '+p.retarget.verified_panels+' ✓ '+t('测量数据未变')+'</div>':''
-  return status+steps+proof+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
+  const rollback=p.kind==='rollback'?'<p>'+t('回退将恢复历史图件、图组和拼版，合并可恢复的批注。移除分图时一并归档其意见。标准表保持不变。')+'</p>':''
+  return status+rollback+steps+proof+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
 
@@ -213,8 +215,9 @@ export function reviewSearch(root,jump,query){
   matches()
 }
 
-export function review(p,reviews,mode,feedback,spec,paper) {
+export function review(p,paper,mode,{reviews=[p],feedback,preview=false}) {
   if (!p) return `<section class="empty">${t('暂无待审方案')}</section>`
+  const spec=paper.plate_label
   const showAgent=reviews.some(q=>q.agent!==p.agent)
   const items = reviewNames(p,paper).map(name=>[name,p.panels[name]])
   const plates=p.plates||[]
@@ -226,23 +229,83 @@ export function review(p,reviews,mode,feedback,spec,paper) {
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
         `<option value="${q.proposal_id}" ${q===p ? 'selected' : ''}>${showAgent?html(q.agent)+' · ':''}${html(reviewTitle(q))}</option>`).join('')}</select>${icon('down')}</div>` : `<h2>${html(reviewTitle(p))}</h2>`}
       ${pairs.length || plates.length ? comparisonSwitch(mode,canSlide) : ''}</div>
-    ${items.length>1?`<div class="review-find">
+    ${!preview&&items.length>1?`<div class="review-find">
       <label class="row">${icon('search')}<input id="review-search" type="search" autocomplete="off"
         aria-label="${t('查找待审分图')}" placeholder="${t('输入图号跳转')}"></label>
       <div class="row" id="review-hits" aria-live="polite"></div></div>`:''}
     ${p.note ? `<p>${html(p.note)}</p>` : ''}
+    ${preview&&p.kind!=='rollback'?`<p>${t('保留现有批注和驳回意见。')}</p>`:''}
     ${reviewMessages(p)}
     ${groupChange(p)}
     ${plates.map(plate=>plateReview(plate,p,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
       mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p),
-      before:`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
-      after:`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
+      before:!preview&&`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
+      after:!preview&&`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}
-    <div class="footer"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
+    ${!preview?`<div class="footer"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
       <div class="row controls"><button class="reject" data-action="reject">${icon('cross')}${t('驳回')}</button>
-      <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button></div></div>
+      <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button></div></div>`:''}
   </section>`
+}
+
+// Only a successful response to this view's own command can open this dialog.
+// A refresh may invalidate the proposal, never substitute another one.
+export function changePreview(paper,id,source,decide,refresh){
+  const p=paper.reviews.find(item=>item.proposal_id===id)
+  if(!p||!id)throw Error(t('工程已更新，请重新选择版本'))
+  const dialog=document.createElement('dialog')
+  dialog.id='change-preview'
+  dialog.dataset.proposal=id
+  dialog.setAttribute('aria-label',t('本次变更'))
+  dialog.innerHTML=review(p,paper,'curtain',{preview:true})+
+    `<div class="row decisions"><p role="alert"></p>
+      <button value="cancel">${t('取消')}</button><button class="primary" value="apply" disabled>${t('应用')}</button></div>`
+  const error=dialog.querySelector('[role=alert]'), apply=dialog.querySelector('[value=apply]')
+  const scope=document.createElement('p'), names=reviewNames(p,paper)
+  scope.id='change-scope'
+  dialog.querySelector('.review-top').after(scope)
+  let busy=false, ready=false, latest=paper
+  dialog.sync=state=>{
+    latest=state
+    const current=state.reviews.find(r=>r.proposal_id===id)
+    if(state.project_file!==paper.project_file||!current)return dialog.close()
+    const locked=state.locked_panels
+    scope.textContent=t('涉及分图')+' ('+names.length+') · '+(names.join(', ')||t('无'))+
+      '　'+t('已锁定')+' ('+locked.length+') · '+(locked.join(', ')||t('无'))
+    if(current.stale)error.textContent=t('工程已更新，请重新选择版本')
+    apply.disabled=!ready||current.stale||names.some(n=>locked.includes(n))
+  }
+  async function finish(accept){
+    if(busy||accept&&apply.disabled)return
+    busy=true
+    dialog.querySelector('.decisions').inert=true
+    try{
+      const result=await withRestore(restore_missing=>decide(accept?'accept':'reject',id,restore_missing))
+      dialog.close()
+      refresh(result)
+    }catch(err){
+      error.textContent=err.message
+      busy=false
+      dialog.querySelector('.decisions').inert=false
+    }
+  }
+  dialog.onclick=e=>{
+    const b=e.target.closest('button')
+    if(b?.dataset.mode){
+      e.stopPropagation()
+      setComparison(dialog,b.dataset.mode)
+    }
+  }
+  apply.onclick=()=>finish(true)
+  dialog.querySelector('[value=cancel]').onclick=()=>finish(false)
+  dialog.oncancel=e=>{e.preventDefault();finish(false)}
+  dialog.onclose=()=>dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
+  dialog.sync(paper)
+  paintBoard(dialog,source,p).then(()=>Promise.all([...dialog.querySelectorAll('img')].map(img=>img.decode())))
+    .then(()=>{ready=true;dialog.sync(latest)}).catch(err=>{error.textContent=err.message})
 }
 
 export function plateReview(plate,p,spec,mode) {

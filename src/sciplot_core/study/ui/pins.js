@@ -90,8 +90,8 @@ export function locatePin(svg,element,x,y,width,height){
 }
 
 // Markers move with the artwork. The editor stays at screen size, inside the viewport.
-export function annotations(write) {
-  const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers'), point=$('#point')
+export function annotations(write,view) {
+  const frame=$('#viewport'), photo=$('#photo'), layer=$('#markers')
   const card=$('#pin-form'), text=$('#pin-text'), remove=$('#remove-pin')
   const badge=$('#pin-target')
   let size, panel, pins=[], active, focused, hide, located
@@ -100,11 +100,6 @@ export function annotations(write) {
     if(!selection)return
     selection.marker?.remove()
     selection=null
-  }
-  function mode(on) {
-    cancelSelection()
-    point.setAttribute('aria-pressed',on)
-    frame.classList.toggle('pointing',on)
   }
   function close() {
     clearTimeout(hide)
@@ -182,7 +177,7 @@ export function annotations(write) {
     if(pin.id) {
       b.onpointermove=e=>{
         clearTimeout(hide)
-        if(e.pointerType==='mouse'&&!focused&&active!==pin&&!frame.classList.contains('pointing'))open(pin,false)
+        if(e.pointerType==='mouse'&&!focused&&active!==pin&&frame.dataset.tool!=='pin')open(pin,false)
       }
       b.onpointerleave=leave
       b.onclick=()=>open(pin,true)
@@ -195,8 +190,7 @@ export function annotations(write) {
       text.focus({preventScroll:true})
       return
     }
-    close()
-    mode(false)
+    view()
     active=pin
     pending(saving===pin)
     located=locate
@@ -224,14 +218,14 @@ export function annotations(write) {
     const pin=pins.find(p=>p.id===id)
     if(pin)open(pin,false,true)
   }
-  let saving
+  let saving, writing
   function pending(busy){
     text.readOnly=remove.disabled=card.querySelector('.save').disabled=busy
     card.setAttribute('aria-busy',busy)
   }
   async function save(data) {
     const target=active
-    if(saving===target)return
+    if(saving===target)return writing
     const latest=target.id&&pins.find(p=>p.id===target.id)
     if(latest&&latest.text!==target.text){
       const action=data.remove_pin?t('删除这条批注？'):t('保存我的修改？')
@@ -240,7 +234,8 @@ export function annotations(write) {
     saving=target
     pending(true)
     try{
-      await write({selected_panel:panel,...data,...(latest?{base_pin_text:latest.text}:{})},()=>{if(active===target)close()})
+      writing=write({selected_panel:panel,...data,...(latest?{base_pin_text:latest.text}:{})},()=>{if(active===target)close()})
+      return await writing
     }finally{
       if(saving===target)saving=null
       if(active===target)pending(false)
@@ -253,7 +248,7 @@ export function annotations(write) {
     const value=text.value.trim()
     if(!value)return text.focus()
     const {id}=active
-    save(id?{update_pin:{id,text:value}}:{add_pin:{...active,text:value}})
+    return save(id?{update_pin:{id,text:value}}:{add_pin:{...active,text:value}})
   }
   text.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
@@ -264,12 +259,10 @@ export function annotations(write) {
   card.querySelector('.save').onclick=submit
   remove.onclick=()=>save({remove_pin:active.id})
   $('#cancel-pin').onclick=close
-  point.onclick=()=>{close();mode(!frame.classList.contains('pointing'))}
   function sync(name,rows,dimensions) {
     size=dimensions
     if(panel!==name){
       close()
-      mode(false)
       // An outgoing editor must never float over the next drawing.
       for(const motion of card.getAnimations())motion.cancel()
     }
@@ -301,7 +294,7 @@ export function annotations(write) {
   }
   photo.addEventListener('pointerdown',e=>{
     consumeClick=false
-    if(!frame.classList.contains('pointing')||e.button||!e.isPrimary||!photo.firstElementChild)return
+    if(frame.dataset.tool!=='pin'||e.button||!e.isPrimary||!photo.firstElementChild)return
     selection={id:e.pointerId,element:e.target,start:coordinates(e),x:e.clientX,y:e.clientY}
     photo.setPointerCapture(e.pointerId)
   })
@@ -341,15 +334,20 @@ export function annotations(write) {
     if(consumeClick){consumeClick=false;e.stopImmediatePropagation()}
   },true)
   function anchor(e) {
-    if(!frame.classList.contains('pointing'))return close()
+    if(frame.dataset.tool!=='pin')return close()
     const r=photo.getBoundingClientRect()
     open(locatePin(photo.querySelector('svg'),e.target,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,...size),true)
   }
   function dismiss() {
-    if(!active&&!frame.classList.contains('pointing'))return false
+    cancelSelection()
+    const was=!!active
     close()
-    mode(false)
-    return true
+    return was
   }
-  return {sync,anchor,dismiss,place,reveal,area}
+  function flush(){
+    if(saving)return writing
+    if(!active||active.id&&active.text===text.value.trim())return true
+    return submit()
+  }
+  return {sync,anchor,dismiss,place,reveal,area,flush}
 }

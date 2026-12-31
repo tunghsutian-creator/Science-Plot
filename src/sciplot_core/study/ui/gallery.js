@@ -354,10 +354,20 @@ export function revisionQueue(open,notify) {
     drawer.hidePopover()
     open(entry.dataset.comment,order,{...entry.dataset,queue:true,proposal_id:entry.closest('section').dataset.proposal||undefined})
   }
-  copy.onclick=async()=>{
+  function summary(){
+    const label=row=>row.name+(row.proposal_id?' ('+t('待审')+' · '+row.title+' · '+row.proposal_id.slice(0,8)+')':'')
+    const open=rows.filter(r=>!r.locked), skipped=rows.filter(r=>r.locked)
+    const count=open.reduce((sum,r)=>sum+Number(!!r.note)+Number(!!r.reason)+r.pins.length,0)
+    return [t('待改意见')+' ('+count+')',t('涉及分图')+' ('+open.length+')',open.map(label).join(', '),
+      skipped.length?t('跳过锁定分图')+' ('+skipped.length+') · '+skipped.map(label).join(', '):''].filter(Boolean).join(' · ')
+  }
+  async function copyPrompt(area,show){
+    area.hidden=true
+    const scope=summary()
+    if(!rows.some(r=>!r.locked))return show(scope)
     const path=JSON.stringify(paper)
     const command='sciplot_study_brief(scope="revision_queue", paper='+path+')'
-    const boxes=rows.some(row=>row.pins.some(pin=>pin.kind==='box'))
+    const boxes=rows.some(row=>!row.locked&&row.pins.some(pin=>pin.kind==='box'))
     const base=document.documentElement.lang==='en'?
       'Call '+command+'. Address open comments on unlocked panels only. Preserve other content. Submit grouped proposals with resolve_pins for the IDs handled and leave acceptance to me.':
       '调用 '+command+'。按待改意见返修，跳过锁定分图，保留其余内容。合并提交提案，resolve_pins 只列已处理的 ID，留给我采纳。'
@@ -365,25 +375,28 @@ export function revisionQueue(open,notify) {
     const geometry=document.documentElement.lang==='en'?
         ' For box pins use data_box for zoom limits, view_relative_box.box for placement, and check box_mm and targets_in_box.':
         ' 框选批注请用 data_box 确定放大范围，用 view_relative_box.box 放置插图，核对 box_mm 和 targets_in_box。'
-    const candidates=rows.some(row=>row.proposal_id)
+    const candidates=rows.some(row=>!row.locked&&row.proposal_id)
     const edit=document.documentElement.lang==='en'?
       ' Group pending edits by proposal_id. Use the same top-level ID for panel_inspect, preflight and propose. Choose adjust, replace, revise, rename, remove or a batch of these. Keep the revision pending.':
       ' 待审图按 proposal_id 分组，查图、预检和提交时均传同一顶层 ID。按需用 adjust、replace、revise、rename、remove 或组合 batch，返修后仍留待审。'
     const prompt=base+(candidates?edit:'')+(boxes?geometry:'')
     try {
       await navigator.clipboard.writeText(prompt)
-      if(target!==paper)return
-      if(drawer.matches(':popover-open'))drawer.hidePopover()
-      notify(t('已复制 AI 返修指令'))
     }catch{
-      if(target!==paper||!drawer.matches(':popover-open'))return
-      fallback.hidden=false
-      fallback.setAttribute('aria-label',t('请手动复制返修指令'))
-      fallback.value=prompt
-      fallback.select()
+      if(target!==paper)return
+      show(t('请手动复制返修指令')+' · '+scope)
+      area.hidden=false
+      area.setAttribute('aria-label',t('请手动复制返修指令'))
+      area.value=prompt
+      area.select()
+      return
     }
+    if(target!==paper)return
+    if(drawer.matches(':popover-open'))drawer.hidePopover()
+    show(t('已复制 AI 返修指令')+' · '+scope)
   }
-  return state=>{
+  copy.onclick=()=>copyPrompt(fallback,notify)
+  function update(state){
     const next=state.project_file.replace(/\/Paper\.sciplot$/,'')
     if(paper!==next&&drawer.matches(':popover-open'))drawer.hidePopover()
     paper=next
@@ -415,4 +428,5 @@ export function revisionQueue(open,notify) {
     copy.textContent=t('复制 AI 返修指令')
     if(drawer.matches(':popover-open'))count?draw():drawer.hidePopover()
   }
+  return {update,copyPrompt}
 }

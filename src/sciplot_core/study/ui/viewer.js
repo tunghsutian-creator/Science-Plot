@@ -9,10 +9,12 @@ function controls(files) {
   const button=(id,key,label)=>`<button type="button" id="${id}" title="${label}" aria-label="${label}">${icon(key)}</button>`
   return `<div class="viewer-bar glass row">
     ${button('exit-view','cross','关闭')}<h2 id="panel-title"></h2>
-    ${button('point','pin','轻点或拖框批注 (P)')}
+    <div class="row viewer-modes" role="group" aria-label="查看、量尺或批注">
+    ${button('view-mode','view','查看')}
     <button id="caliper" aria-pressed="false" title="量尺 (Shift)" aria-label="量尺 (Shift)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="m2 16 14-14 6 6-14 14zM6 12l3 3m1-7 2 2m2-6 3 3"/></svg>
     </button>
+    ${button('point','pin','批注 (P) · 点击 Pin，拖动 ≥5 px 框选，Shift 临时量距')}</div>
     <button id="finalize" role="switch" aria-label="锁定定稿"></button>
     ${files?`<i class="divider"></i><a id="open-pdf" title="打开 PDF" aria-label="打开 PDF" target="_blank" rel="noopener">PDF</a>
     <a id="get-svg" title="下载 SVG" aria-label="下载 SVG">SVG</a>${linkMenu("")}`:''}
@@ -24,6 +26,7 @@ function controls(files) {
       <button id="copy-point" type="button" title="复制测点和地址 (C)"></button>
     </div>
     <span id="image-loading" role="status" hidden><span data-label>正在加载图像…</span></span>
+    <div id="revision-result" class="glass" role="status" hidden><span></span><textarea readonly hidden rows="4"></textarea></div>
     <div id="pin-form" class="glass" hidden>
       <span id="pin-target" hidden></span>
       <textarea id="pin-text" rows="1" placeholder="给 AI 留批注…" aria-label="定点批注内容"></textarea>
@@ -43,7 +46,8 @@ function controls(files) {
       <button id="percent" aria-label="恢复 100%" title="恢复 100%">100%</button>
       <button id="print-size" aria-pressed="false"><span data-label>1:1 印刷</span></button>
     </div>
-    <div id="annotation" class="row">${icon('note')}<input id="note" aria-label="整图批注" placeholder="给 AI 留批注…" autocomplete="off" enterkeyhint="done">${button('clear-note','cross','清除整图批注')}</div>
+    <div class="row note-actions"><div id="annotation" class="row">${icon('note')}<input id="note" aria-label="整图批注" placeholder="给 AI 留批注…" autocomplete="off" enterkeyhint="done">${button('clear-note','cross','清除整图批注')}</div>
+      <button id="save-revisions" class="save"><span data-label>保存并复制返修指令</span></button></div>
   </div>`
 }
 
@@ -333,11 +337,10 @@ function evidencePanel(provenance,jump,report){
       add(body,'button',t('查看原始曲线')+' · '+name).onclick=()=>{close();jump(name)}
     }
   }
-  $('#point').addEventListener('click',close)
   photo.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY,e.target]})
   photo.addEventListener('click',async e=>{
     close()
-    if(!panel?.has_derivation||$('#viewport').classList.contains('pointing'))return
+    if(!panel?.has_derivation||$('#viewport').dataset.tool!=='view')return
     if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
     const el=start?.[2]||e.target, r=photo.getBoundingClientRect()
     const hit=locatePin(photo.querySelector('svg'),el,(e.clientX-r.left)/r.width,
@@ -384,7 +387,19 @@ export function reviewView(state,id){
     context:state.context.proposal_annotations?.[id]||{panel_notes:{},panel_pins:{}}}
 }
 
-export function lightbox({points,provenance,jump,write,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
+// A successful context reply contains the committed edit for this exact drawing.
+export function confirmAnnotation(data,result){
+  const {proposal_id,selected_panel:name,add_pin,update_pin}=data
+  const ctx=proposal_id?result.context?.proposal_annotations?.[proposal_id]:result.context
+  const pins=ctx?.panel_pins?.[name]||[]
+  if(result.ok===false || !result.context || 'note' in data&&(ctx?.panel_notes?.[name]??'')!==data.note ||
+     add_pin&&!pins.some(p=>p.id&&p.text===add_pin.text&&p.x===add_pin.x&&p.y===add_pin.y) ||
+     update_pin&&!pins.some(p=>p.id===update_pin.id&&p.text===update_pin.text)){
+    throw Error(result.message||t('请先重试保存批注'))
+  }
+}
+
+export function lightbox({points,provenance,jump,write,copyPrompt,step,image,report,closed,preview,canReturn=()=>true,files=false}) {
   const dialog=$('#viewer')
   dialog.innerHTML=controls(files)
   bindLabels(dialog)
@@ -404,7 +419,25 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
     revision=null
     if(restore)closed()
   },canReturn)
-  const pins=annotations(save), canvas=canvasView(step,pins,motion.changed,probe), drafts=new Map()
+  const frame=$('#viewport'), tools={view:$('#view-mode'),measure:$('#caliper'),pin:$('#point')}
+  const pins=annotations(save,()=>setTool('view')), canvas=canvasView(step,pins,motion.changed,probe), drafts=new Map()
+  function setTool(tool){
+    probe.cancel()
+    evidence.close()
+    pins.dismiss()
+    frame.dataset.tool=tool
+    for(const [key,button] of Object.entries(tools))button.setAttribute('aria-pressed',key===tool)
+  }
+  for(const [key,button] of Object.entries(tools)){
+    button.onclick=()=>setTool(frame.dataset.tool===key?'view':key)
+  }
+  function escape(){
+    if(probe.cancel()&&frame.dataset.tool!=='measure')return true
+    if(evidence.close()||pins.dismiss())return true
+    if(frame.dataset.tool==='view')return false
+    setTool('view')
+    return true
+  }
   $('#exit-view').onclick=motion.leave
   $('#previous').onclick=()=>step(-1)
   $('#following').onclick=()=>step(1)
@@ -437,10 +470,13 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
     compareNote()
   }
   function saveNote() {
-    if(!drafts.has(draftKey)||!conflict.hidden)return
+    if(!conflict.hidden)return false
+    if(!drafts.has(draftKey))return true
     const key=draftKey, draft=drafts.get(key), text=draft.text
+    if(draft.sending===text)return draft.pending
+    draft.sending=text
     // Freeze the edit now, but read its acknowledged predecessor when the queue sends it.
-    write({selected_panel:name,base_generation:generation,proposal_id,note:text.trim(),get base_note(){return draft.base}},()=>{
+    draft.pending=write({selected_panel:name,base_generation:generation,proposal_id,note:text.trim(),get base_note(){return draft.base}},()=>{
       draft.base=text.trim()
       if(drafts.get(key)!==draft||draft.text!==text)return
       drafts.delete(key)
@@ -450,8 +486,27 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
       $('#annotation > svg').outerHTML=icon('tick')
       clearTimeout(feedback)
       feedback=setTimeout(()=>{$('#annotation > svg').outerHTML=icon('note')},1100)
-    })
+    }).finally(()=>{if(draft.sending===text)delete draft.sending})
+    return draft.pending
   }
+  const send=$('#save-revisions'), result=$('#revision-result')
+  send.onpointerdown=e=>e.preventDefault() // Do not also submit the note via blur.
+  send.onclick=async()=>{
+    const owner=revision
+    send.disabled=true
+    result.hidden=true
+    try{
+      if(!await saveNote()||owner!==revision)return
+      if(!await pins.flush()||owner!==revision||drafts.has(draftKey))return
+      await copyPrompt(result.querySelector('textarea'),message=>{
+        if(owner!==revision)return
+        result.querySelector('span').textContent=message
+        result.hidden=false
+      })
+    }finally{send.disabled=false}
+  }
+  dialog.addEventListener('pointerdown',e=>{if(!result.contains(e.target))result.hidden=true})
+  dialog.addEventListener('input',()=>result.hidden=true)
   note.oninput=changed
   note.onblur=saveNote
   note.onkeydown=e=>{
@@ -468,11 +523,11 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
   }
   dialog.oncancel=e=>{
     e.preventDefault()
-    if(!probe.cancel()&&!evidence.close()&&!pins.dismiss())motion.leave()
+    if(!escape())motion.leave()
   }
   document.addEventListener('keydown',e=>{
     if(!dialog.open||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return
-    if(e.key==='Escape'&&(probe.cancel()||evidence.close()||pins.dismiss())){e.preventDefault();return}
+    if(e.key==='Escape'&&escape()){e.preventDefault();return}
     if(e.target.matches('textarea,#note'))return
     const key=e.key.toLowerCase()
     if(key==='p'&&!e.repeat){
@@ -550,6 +605,8 @@ export function lightbox({points,provenance,jump,write,step,image,report,closed,
     }
     if(key!==revision?.key) {
       // A second visit to the same panel must not reuse an earlier request.
+      result.hidden=true
+      setTool('view')
       revision={key,pin:destination?.pin}
       canvas.clear()
       probe.load(name,generation,proposal_id)

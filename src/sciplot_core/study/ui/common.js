@@ -29,6 +29,7 @@ const paths = {
   external:'M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M16 8h.1',
   trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   send:'M12 20V4m-6 6 6-6 6 6',
+  view:'M2 12Q12 -3 22 12Q12 27 2 12ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   pin:'M12 22v-6m-6-1 2-5V5L6 3h12l-2 2v5l2 5z',
   sheet:'M4 3h16v18H4zM4 12h16M12 3v9M10 12v9M16 12v9',
   gallery:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -67,7 +68,7 @@ export function quickGuide(){
   function renderGuide(){
     const items=[
       ['compare',t('审定提案'),t('点击候选图放大核查。确认后点「采纳」，将 PDF、分层 SVG 和 300 dpi PNG 写入 figures/。')],
-      ['pin',t('圈出修改处'),t('点 Pin 标记，拖框 Box-Pin 圈选区域。将「复制 AI 返修指令」的内容粘回对话。')],
+      ['pin',t('圈出修改处'),t('点击添加 Pin，拖动至少 5 像素画 Box-Pin。选「保存并复制返修指令」，粘回对话。')],
       ['search',t('直接核数'),t('灯箱悬停读冻结值和试样卡，按住 Shift 拖尺量间距与差值。无需 AI Token。')],
       ['sheet',t('拼版与投稿'),t('按 1:1 印刷尺寸检查色卡与拼版，在工作台导出 Source Data.xlsx 和 Statistical_Reporting_Summary.md。')]
     ]

@@ -2,7 +2,7 @@ import { t, languagePicker, bindLabels, applyLanguage, failure, reviewTitle } fr
 // Embedded workbench. The parent is the only transport, including for images.
 bindLabels($('header'))
 quickGuide()
-const updateQueue=revisionQueue(openDetail,message=>{
+const queue=revisionQueue(openDetail,message=>{
   const notice=$('#notice')
   $('#stage').before(notice)
   notice.textContent=message
@@ -81,6 +81,7 @@ window.addEventListener('message',e=>{
 })
 async function load(data) {
   const ticket=++transition, target=data.app.paper
+  $('#change-preview')?.close()
   presentApp.detach()
   const next=data.reviews?data:await tool('view',{},target)
   if(ticket!==transition)return
@@ -110,9 +111,21 @@ async function choosePalette(button,choice){
     const next=await tool('view',{},target)
     if(request!==transition)return
     study=next
-    reviewID=draft.proposal_id
     reviewGrid=study.grid_hash
-    show('review')
+    show(mode)
+    changePreview(study,draft.proposal_id,imageFor,
+      (action,proposal_id,restore_missing)=>tool(action,{proposal_id,restore_missing},target),
+      result=>{
+        if(request!==transition)return
+        imagesApp.clear()
+        tool('view',{},target).then(next=>{
+          if(request!==transition)return
+          study=next
+          reviewGrid=study.grid_hash
+          show(mode==='review'&&!study.reviews.length?'sheets':mode)
+          if(result.renewal_error||result.renewal_conflicts?.length)alertError(Error(t('已采纳，其他提案未能更新')))
+        }).catch(alertError)
+      })
   }catch(err){if(request===transition)alertError(err)}
   finally{deciding.delete(target);button.disabled=false}
 }
@@ -125,7 +138,7 @@ function show(next) {
   $('#notice').textContent=''
   $('h1').textContent=study.title
   paletteDrawer(study,choosePalette)
-  updateQueue(study)
+  queue.update(study)
   $('#review-count').textContent=study.reviews.length||''
   $('#review').hidden=!study.reviews.length
   for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.id===mode)
@@ -330,7 +343,7 @@ const presentApp=lightbox({
     return parts.join('')
   },
   report:message=>alertError(Error(message)),
-  write:writeApp, closed:closeDetail, preview:(name,id)=>id?imageFor(name,id,'after'):imageFor(name), canReturn:()=>!refreshCards
+  write:writeApp, copyPrompt:queue.copyPrompt, closed:closeDetail, preview:(name,id)=>id?imageFor(name,id,'after'):imageFor(name), canReturn:()=>!refreshCards
 })
 installGlass()
 function redrawCards(focus){
@@ -373,19 +386,24 @@ function writeApp(data,done){
   writeCount++
   writing=writing.then(async()=>{
     const result=await tool('context',data,target)
+    confirmAnnotation(data,result)
     done?.()
     if(target!==paper||request!==transition||reviewView(study,data.proposal_id)?.generation!==data.base_generation)return
     $('#notice').textContent=''
     study.context=result.context
     study.locked_panels=result.locked_panels
     paletteDrawer(study,choosePalette)
-    updateQueue(study)
+    queue.update(study)
     if(mode==='sheets' && (done||data.lock||data.unlock)){
       refreshCards=$('#viewer').open
       if(!refreshCards)redrawCards(document.activeElement.dataset)
     }
     if($('#viewer').open)presentApp.show(reviewView(study,appProposal),selected,slides)
-  }).catch(err=>appError(err,request)).catch(alertError).finally(()=>writeCount--)
+    return true
+  }).catch(async err=>{
+    await appError(err,request).catch(alertError)
+    return false
+  }).finally(()=>writeCount--)
   return writing
 }
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.id)

@@ -4,14 +4,14 @@ import { calibrate } from './print.js'
 import { menu, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
-import { review, setComparison, inspectCandidates, reviewSearch } from './comparison.js'
-import { lightbox, reviewView } from './viewer.js'
+import { review, setComparison, inspectCandidates, reviewSearch, changePreview } from './comparison.js'
+import { lightbox, reviewView, confirmAnnotation } from './viewer.js'
 import { $, url, icon, installGlass, quickGuide, displayGrid } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
 quickGuide()
 bindLabels($('#recent'))
-const updateQueue=revisionQueue(openPanel,notify)
+const queue=revisionQueue(openPanel,notify)
 const mountComposer=composer()
 const main = $('main')
 const viewer = $('#viewer')
@@ -248,6 +248,22 @@ $('#upstream').onclick=e=>{
     }
   })
 }
+const reviewImage=(name,id,side)=>id?`/api/proposal/${id}/${side}/${url(name)}.png`:preview(name)
+function previewChange(button,route,data={}){
+  if(settling)return
+  $('#options').hidePopover()
+  const {generation,grid_hash,study_epoch}=state
+  return perform(button,async()=>{
+    if(study_epoch!==state.study_epoch)return
+    const draft=await api(route,{...data,base_generation:generation,base_grid_hash:grid_hash})
+    return ()=>changePreview(state,draft.proposal_id,reviewImage,
+      (action,id,restore_missing)=>api('proposal/'+id+'/'+action,{restore_missing},study_epoch),
+      result=>{
+        if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
+        sync()
+      })
+  })
+}
 function render(focus = document.activeElement.dataset,relocate=false) {
   const field = document.activeElement
   const previous = visible
@@ -259,17 +275,13 @@ function render(focus = document.activeElement.dataset,relocate=false) {
   $('[data-tab=reviews]').hidden = !reviews.length
   if(!$('#options').matches(':popover-open'))$('#options').innerHTML=menu(state)
   paletteDrawer(state,(button,choice)=>{
-    const {generation,grid_hash,study_epoch}=state
-    perform(button,async()=>{
-      if(study_epoch!==state.study_epoch)return
-      const route=choice.level?'preferences':choice.history_id?'history/'+choice.history_id+'/rollback':'palette'
-      const draft=await api(route,{...choice,base_generation:generation,base_grid_hash:grid_hash})
-      return ()=>choose(draft.proposal_id)
-    })
+    const route=choice.level?'preferences':choice.history_id?'history/'+choice.history_id+'/rollback':'palette'
+    previewChange(button,route,choice)
   })
+  $('#change-preview')?.sync(state)
   $('#count').hidden = !reviews.length
   $('#count').textContent = reviews.length
-  updateQueue(state)
+  queue.update(state)
   showUpstream()
   if(tab!=='figures')finder.hide()
   document.querySelectorAll('[data-tab]').forEach(el => el.setAttribute('aria-pressed', el.dataset.tab === tab))
@@ -283,15 +295,14 @@ function render(focus = document.activeElement.dataset,relocate=false) {
   })
   if (tab==='reviews') {
     const query=field.id==='review-search'?field.value:''
-    main.innerHTML = review(active(),reviews,mode,feedback,state.plate_label,state)
+    main.innerHTML = review(active(),state,mode,{reviews,feedback})
     reviewSearch(main,name=>{
       reviewId=active().proposal_id
       located=name
       address()
       focusTarget()
     },query)
-    paintBoard(main,(name,id,side)=>id ?
-      `/api/proposal/${id}/${side}/${url(name)}.png` : preview(name),active()).catch(err=>notify(err.message))
+    paintBoard(main,reviewImage,active()).catch(err=>notify(err.message))
   }
   if (tab==='history') main.innerHTML=historical?historyView(preview,historical):historyList(state)
   if (viewer.open) {
@@ -360,7 +371,7 @@ const present=lightbox({
     slides=displayGrid(state.grid).flatMap(g=>g.panels.map(p=>p.name))
     openPanel(name)
   },
-  files:true, write:context, report:notify, closed:closePanel,
+  files:true, write:context, copyPrompt:queue.copyPrompt, report:notify, closed:closePanel,
   preview:(name,id)=>id?'/api/proposal/'+id+'/after/'+url(name)+'.png':preview(name),
   canReturn:()=>!redrawGallery,
   image:async (name,id,generation)=>{
@@ -418,7 +429,7 @@ function closePanel(){
 document.addEventListener('keydown', e => {
   if (!state || document.querySelector(':popover-open') || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey) return
   const key = e.key.toLowerCase()
-  if(viewer.open)return
+  if(document.querySelector('dialog[open]'))return
   if(tab!=='figures'||e.target.matches('textarea,input,select'))return
   const tile = e.target.closest('.tile')
   if (key.startsWith('arrow')) {
@@ -453,16 +464,19 @@ function context(data, done) {
       sequence++
       pending = true
     }
-    done?.()
     if(reviewView(state,data.proposal_id)?.generation!==data.base_generation)return
+    confirmAnnotation(data,result)
+    done?.()
     state.context = result.context
     state.locked_panels = result.locked_panels
     if (done || 'lock' in data || 'unlock' in data) render()
+    return true
   }).catch(err => {
     if(epoch!==state.study_epoch)return
     notify(err.message)
     if(err.cause?.reason_code==='project_conflict')sync()
     else render()
+    return false
   }).finally(() => currentWrite--)
   return writes
 }
@@ -553,11 +567,7 @@ document.addEventListener('change',e => {
   const input = e.target
   if(input.closest('#rebuttal-kit'))$('#kit-error').textContent=''
   if(input.closest('.formats'))$('#options [role=alert]').textContent=''
-  if (input.id==='style-preset') perform(input,async()=>{
-    $('#options').hidePopover()
-    const p=await api('theme',{theme:input.value,base_generation:state.generation})
-    return ()=>choose(p.proposal_id)
-  })
+  if (input.id==='style-preset')previewChange(input,'theme',{theme:input.value})
   if (input.id==='choose') choose(input.value)
 })
 document.addEventListener('click',e => {
@@ -597,11 +607,7 @@ document.addEventListener('click',e => {
     })
   }
   const {action,tab:target,mode:next,panel:name,undo} = button.dataset
-  if(button.dataset.preference)return perform(button,async()=>{
-    $('#options').hidePopover()
-    const p=await api('preferences',{level:button.dataset.level,action:button.dataset.preference,base_generation:state.generation})
-    return ()=>choose(p.proposal_id)
-  })
+  if(button.dataset.preference)return previewChange(button,'preferences',{level:button.dataset.level,action:button.dataset.preference})
   if(['source-data','statistical-summary'].includes(button.id))return perform(button,async()=>{
     const stats=button.id==='statistical-summary'
     const route=stats?'statistical-summary.md':'source-data.xlsx'
@@ -685,12 +691,7 @@ document.addEventListener('click',e => {
     return $('#history').scrollIntoView()
   }
   if (button.form || !action && !undo) return
-  if (undo) {
-    return perform(button,async () => {
-      const p=await api('history/'+undo+'/rollback',{base_generation:state.generation,base_grid_hash:state.grid_hash})
-      return () => choose(p.proposal_id)
-    })
-  }
+  if(undo)return previewChange(button,'history/'+undo+'/rollback')
   if (action==='accept' || action==='reject') {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value, page=navigation

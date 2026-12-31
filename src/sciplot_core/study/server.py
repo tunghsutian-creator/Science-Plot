@@ -567,6 +567,8 @@ class Handler(BaseHTTPRequestHandler):
                     theme=data["theme"],
                     base_generation=data["base_generation"],
                 )
+                # Reuse revise for rendering, without resolving any review comments.
+                return proposals.propose(study, req, self.server.renderer, preserve_comments=True)
             case ["api", "grid"]:
                 req = dict(
                     op="propose", kind="grid", agent="SciPlot", title="调整图组", grid=data["grid"]

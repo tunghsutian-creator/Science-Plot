@@ -721,7 +721,9 @@ def palette_request(data):
     )
 
 
-def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None):
+def propose(
+    study, req, renderer=None, *, renew=None, rebuild=None, review=None, preserve_comments=False
+):
     state, ctx, base, gen = study.snapshot(readonly=review is not None)
     body = req.get("request", req)
     candidate = "proposal_id" in req
@@ -885,9 +887,10 @@ def propose(study, req, renderer=None, *, renew=None, rebuild=None, review=None)
             if "resolution" in renew:
                 record["resolution"] = renew["resolution"]
         else:
-            record["resolution"] = revisions.freeze(
-                ctx, affected.keys() - cascade.keys(), resolution
-            )
+            # An explicit empty scope also excludes notes and rejection feedback.
+            # Omitting resolution would trigger the legacy whole-panel fallback.
+            scope = () if preserve_comments else affected.keys() - cascade.keys()
+            record["resolution"] = revisions.freeze(ctx, scope, resolution)
     if req["kind"] == "batch":
         record["steps"] = steps
     if req["kind"] == "retarget":

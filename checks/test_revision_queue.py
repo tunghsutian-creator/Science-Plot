@@ -1,6 +1,12 @@
 """Cross-panel review order, immutable proposal scope and transactional annotation history."""
 
+import json
+from urllib.error import HTTPError
+
 import pytest
+
+from sciplot_core.study import Study
+from test_study_workbench import request, running
 
 from test_mcp_compact import call
 from test_panel_lifecycle import accept, undo
@@ -11,6 +17,56 @@ pytestmark = pytest.mark.usefixtures("study_home")
 
 def queue(root):
     return call(root, None, "study_brief", scope="revision_queue")[0]["revision_queue"]
+
+
+@pytest.mark.parametrize(
+    "route,options",
+    [
+        ("theme", dict(theme="minimal")),
+        ("palette", dict(palette="control_plus_cobalt")),
+        ("preferences", dict(action="set", level="personal", palette="control_plus_cobalt")),
+    ],
+)
+def test_workbench_style_keeps_open_review(tmp_path, route, options):
+    accept(tmp_path, seed(tmp_path))
+    rejected = op(tmp_path, "propose", **ADJUST)
+    op(tmp_path, "reject", proposal_id=rejected["proposal_id"], reason="check scale")
+    op(tmp_path, "context", selected_panel="Fig1b", note="units", add_pin=box_pin())
+    if route == "palette":
+        op(tmp_path, "context", lock="Fig1a")
+    before = queue(tmp_path)
+    (row,) = before
+    assert row["pins"] and row["panel_notes"] == "units" and row["last_feedback"] == "check scale"
+    with running(tmp_path) as server:
+        state = json.load(request(server, "state"))
+        args = dict(options, base_generation=state["generation"])
+        preview = json.load(request(server, route, args))
+        assert preview["status"] == "pending" and queue(tmp_path) == before
+        if route != "preferences":
+            assert "Fig1b" in preview["panels"]
+        if route == "palette":
+            assert "Fig1a" not in preview["panels"]
+        result = json.load(request(server, f"proposal/{preview['proposal_id']}/accept", {}))
+        assert result["resolved_annotations"] == 0
+        assert queue(tmp_path) == before
+        assert json.load(request(server, "state"))["context"]["last_feedback"] == "check scale"
+
+
+def test_context_commit_error_never_acknowledged(tmp_path, monkeypatch):
+    accept(tmp_path, seed(tmp_path))
+    draft = op(tmp_path, "propose", **ADJUST)
+    data = dict(selected_panel="Fig1b", note="units", add_pin=dict(x=0.3, y=0.2, text="scale"))
+
+    def fail(*args):
+        raise OSError("Cannot persist annotation")
+
+    with running(tmp_path) as server:
+        monkeypatch.setattr(Study, "commit", fail)
+        for owner in ({}, dict(proposal_id=draft["proposal_id"])):
+            with pytest.raises(HTTPError) as failed:
+                request(server, "context", data | owner)
+            assert not json.load(failed.value)["ok"]
+            assert not queue(tmp_path)
 
 
 def test_revision_queue(tmp_path):

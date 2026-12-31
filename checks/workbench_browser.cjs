@@ -503,7 +503,7 @@ async function printAdvice(){
       source:'prepared/in.csv',x:'X',y:'Y',layers:[{type:'line'}]}
     const q=(await call('study_propose',{paper:root,kind:'create',figures:[f]})).structuredContent
     assert(q.layout_ok)
-    assert.deepEqual(q.soft_warnings.Fig1a.map(w=>w.code),['nonstandard_canvas','small_type_ratio'])
+    assert(!q.soft_warnings?.Fig1a)
     await p.goto(url)
     await p.click('[data-tab=reviews]')
     const advice=p.locator('.print-advice:visible')
@@ -517,7 +517,8 @@ async function printAdvice(){
     await advice.locator('summary').click()
     assert.match(await advice.innerText(),/7 pt/)
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
-    assert.deepEqual((await call('study_brief',{paper:root})).structuredContent.soft_warnings,q.soft_warnings)
+    const full=(await call('study_brief',{paper:root,scope:'full'})).structuredContent
+    assert.deepEqual(full.soft_warnings.Fig1a.map(w=>w.code),['nonstandard_canvas','small_type_ratio'])
 
     const source='prepared/traces.csv'
     fs.writeFileSync(root+'/'+source,'Strain (%),Tensile stress (MPa),Tensile stress (MPa)\n0,1,4\n1,3,3\n2,4,1\n')
@@ -691,7 +692,9 @@ async function filteredGallery(){
   await stop()
 }
 const palettePaper=path.join(tmp,'Palette')
-async function palettePreview(host,id,button){
+async function palettePreview(host,id){
+  const preview=host.locator('#change-preview')
+  const apply=preview.locator('[value=apply]')
   await host.locator('#palette-toggle').click()
   const drawer=host.locator('#palette-drawer')
   await drawer.waitFor()
@@ -703,18 +706,21 @@ async function palettePreview(host,id,button){
   assert(await drawer.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=innerWidth))
   if(process.env.ART)await drawer.screenshot({path:path.join(process.env.ART,'palette-'+id+'.png'),animations:'disabled'})
   await drawer.locator('[data-palette='+id+']').click()
-  await host.locator(button).waitFor()
-  await host.locator('[data-mode=both]').first().click()
-  await host.locator('.compare.both').first().waitFor()
-  await host.locator('[data-mode=curtain]').first().click()
-  await host.locator('.compare.wipe').first().waitFor()
-  await host.locator(button).click()
-  await host.locator(button).waitFor({state:'hidden'})
+  await preview.waitFor()
+  assert.match(await preview.locator('#change-scope').innerText(),/Fig1a/)
+  assert(await preview.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+  await preview.locator('[data-mode=both]').click()
+  await preview.locator('.compare.both').first().waitFor()
+  await preview.locator('[data-mode=curtain]').click()
+  await preview.locator('.compare.wipe').first().waitFor()
+  await apply.click()
+  await preview.waitFor({state:'hidden'})
   await host.locator('#palette-toggle').click()
   await drawer.locator('[data-palette='+id+'][aria-pressed=true]').waitFor()
   await drawer.locator('[data-palette-undo]').click()
-  await host.locator(button).click()
-  await host.locator(button).waitFor({state:'hidden'})
+  await preview.getByText(/批注|annotations/i).first().waitFor()
+  await apply.click()
+  await preview.waitFor({state:'hidden'})
 }
 async function localPalette(){
   setup(palettePaper,'Palette','Y')
@@ -724,15 +730,69 @@ async function localPalette(){
   await p.goto(url)
   await p.click('#guide-done')
   await p.click('#more')
-  await p.click('#options [popovertarget=palette-drawer]')
-  await p.locator('#palette-drawer').waitFor()
+  assert.equal(await p.locator('[popovertarget=palette-drawer]:not([popovertargetaction=hide])').count(),1)
+  assert.equal(await p.locator('#options > section').count(),2)
   await p.keyboard.press('Escape')
-  await palettePreview(p,'control_plus_crimson','[data-action=accept]')
+  await palettePreview(p,'control_plus_crimson')
   assert(original.equals(fs.readFileSync(pdf)))
   await p.close()
   await stop()
   console.log('PASS: paper palette preview, both comparisons and exact PDF undo')
 }
+async function humanPreview(){
+  const root=path.join(tmp,'Human'), p=await page()
+  setup(root,'Human','Y')
+  const original=fs.readFileSync(root+'/Paper.sciplot')
+  const pending=()=>study(root,'brief').pending_proposals.map(r=>r.proposal_id)
+  const ai=()=>study(root,'propose',{agent:'SciPlot',kind:'revise',theme:'minimal',title:'全稿风格 · minimal'}).proposal_id
+  const first=ai(),dialog=p.locator('#change-preview')
+  const theme=async()=>{
+    await p.click('#more')
+    await p.selectOption('#style-preset','minimal')
+    await dialog.waitFor()
+    assert(await p.locator('[data-tab=figures][aria-pressed=true]').isVisible())
+    assert.match(await dialog.innerText(),/Fig1a/)
+    assert.deepEqual(fs.readFileSync(root+'/Paper.sciplot'),original)
+  }
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.click('#guide-done')
+    await theme()
+    study(root,'context',{lock:'Fig1a'})
+    await dialog.locator('#change-scope').filter({hasText:'已锁定 (1) · Fig1a'}).waitFor()
+    assert(await dialog.locator('[value=apply]').isDisabled())
+    await dialog.locator('[value=cancel]').click()
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(pending(),[first])
+    study(root,'context',{unlock:'Fig1a'})
+    await p.locator('.tile[aria-label="Fig1a"]').waitFor()
+    await theme()
+    const id=await dialog.getAttribute('data-proposal')
+    const second=ai()
+    await p.locator('#count').filter({hasText:'3'}).waitFor()
+    assert.deepEqual(new Set(pending()),new Set([first,second,id]))
+    const decision=p.waitForRequest(r=>r.url().endsWith('/accept'))
+    await dialog.locator('[value=apply]').click()
+    assert.equal((await decision).url(),url+'/api/proposal/'+id+'/accept')
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(new Set(pending()),new Set([first,second]))
+    assert(!original.equals(fs.readFileSync(root+'/Paper.sciplot')))
+    await p.click('#more')
+    await p.click('[data-tab=history]')
+    await p.click('[data-undo]')
+    await dialog.getByText(/批注/).first().waitFor()
+    await p.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(new Set(pending()),new Set([first,second]))
+    await p.reload()
+    await p.click('[data-tab=reviews]')
+    assert.equal(await dialog.count(),0)
+    assert(await p.locator('[data-action=accept]').isVisible())
+    console.log('PASS: in-place cancel, exact theme ID despite two identical AI proposals, manual history rollback')
+  }finally{await p.close();await stop()}
+}
+
 async function embedded(){
   const p=await page()
   let hold
@@ -788,7 +848,7 @@ async function embedded(){
     jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'en',theme:'dark'}
   },'*'))
   await app.locator('#palette-toggle[aria-label="Paper palette"]').waitFor()
-  await palettePreview(app,'control_plus_cobalt','button[value=accept]')
+  await palettePreview(app,'control_plus_cobalt')
   await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
     jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'zh-CN',theme:'light'}
   },'*'))
@@ -813,7 +873,21 @@ async function embedded(){
   await app.locator('[data-review-panel=Fig1a] img').click()
   assert.equal(await app.locator('[data-mode],.proof .empty').count(),0)
   await probeAndMeasure(p,app)
-  await drawRegion(p,app)
+  const viewer=app.locator('#viewer')
+  assert.equal(await app.locator('#open-pdf,#get-svg,#options,#style-preset,.link-menu,[data-palette-default]').count(),0)
+  await viewer.evaluate(()=>{
+    window.attempts=[]
+    Object.defineProperty(navigator,'clipboard',{value:{async writeText(text){
+      window.attempts.push(text)
+      throw new Error('Host disabled clipboard')
+    }}})
+  })
+  await drawRegion(p,app,true)
+  const fallback=app.locator('#revision-result textarea')
+  await fallback.waitFor()
+  const prompt=await fallback.inputValue()
+  for(const word of ['revision_queue','proposal_id','data_box',draftRoot])assert(prompt.includes(word))
+  assert.doesNotMatch(await app.locator('#revision-result').innerText(),/已复制/)
   const [pending]=study(draftRoot,'brief',{scope:'revision_queue'}).revision_queue
   assert.equal(pending.proposal_id,candidate.proposal_id)
   assert.equal(pending.pins[0].kind,'box')
@@ -854,15 +928,21 @@ async function embedded(){
   await app.locator('#pin-text').fill('my correction')
   const pin=study(A,'brief').context.panel_pins.Fig1a[0]
   await call('app',{paper:A,action:'context',selected_panel:'Fig1a',update_pin:{id:pin.id,text:'remote edit'}})
-  await app.locator('#pin-text').press('Enter')
+  const attempts=()=>viewer.evaluate(()=>window.attempts.length)
+  const before=await attempts()
+  await app.locator('#save-revisions').click()
   await app.locator('#notice').filter({hasText:'更新'}).waitFor()
+  assert.equal(await attempts(),before)
+  assert(await fallback.isHidden())
   assert.equal(await app.locator('#pin-text').inputValue(),'my correction')
   const confirm=p.waitForEvent('dialog')
-  const retry=app.locator('#pin-form .save').click()
+  const retry=app.locator('#save-revisions').click()
   const dialog=await confirm
   assert.match(dialog.message(),/remote edit/)
   await dialog.accept()
   await retry
+  await fallback.waitFor()
+  assert.equal(await attempts(),before+1)
   await app.locator('#pin-form').waitFor({state:'hidden'})
   assert.equal(study(A,'brief').context.panel_pins.Fig1a[0].text,'my correction')
   await app.locator('#exit-view').click()
@@ -1612,14 +1692,27 @@ async function probeAndMeasure(page,host){
   await mouse.up()
   assert(await card.isHidden()&&await photo.isVisible())
   assert.equal(await host.locator('#caliper').getAttribute('aria-pressed'),'false')
+  await host.locator('#caliper').click()
   await host.locator('#point').click()
+  assert.equal(await host.locator('#caliper').getAttribute('aria-pressed'),'false')
   await move(xy(2))
   assert.match(await card.textContent(),/#2.*x = 2.*y = 2/)
-  await host.locator('#point').click()
+  await page.keyboard.down('Shift')
+  await mouse.down()
+  await move(xy(3))
+  assert.match(await card.textContent(),/ΔX = 1.*ΔY = 1/)
+  await mouse.up()
+  await page.keyboard.up('Shift')
+  assert(await host.locator('#pin-form').isHidden())
+  assert.equal(await host.locator('#point').getAttribute('aria-pressed'),'true')
+  await host.locator('#caliper').click()
+  assert.equal(await host.locator('#point').getAttribute('aria-pressed'),'false')
+  await host.locator('#view-mode').click()
+  assert.equal(await host.locator('.viewer-bar [aria-pressed=true]').count(),1)
   console.log('PASS: frozen probe and caliper',host===page?'local':'embedded',mm)
 }
 
-async function drawRegion(page,host){
+async function drawRegion(page,host,copy=false){
   const photo=host.locator('#photo svg')
   await photo.waitFor()
   await host.locator('#point').click()
@@ -1635,7 +1728,8 @@ async function drawRegion(page,host){
   assert.equal(await draft.innerText(),'1')
   await mouse.up()
   await host.locator('#pin-text').fill('Inspect range')
-  await host.locator('#pin-text').press('Enter')
+  if(copy)await host.locator('#save-revisions').click()
+  else await host.locator('#pin-text').press('Enter')
   await host.locator('#pin-form').waitFor({state:'hidden'})
   const marker=host.locator('.marker.box-pin:not(.pending)')
   await marker.waitFor()
@@ -1874,16 +1968,16 @@ async function preferenceReview(){
     for(const action of ['reset','undo']){
       await p.click('#more')
       await p.click('[data-level=personal][data-preference='+action+']')
-      await p.waitForSelector('.preference-review')
-      await p.click('[data-action=accept]')
+      await p.waitForSelector('#change-preview .preference-review')
+      await p.click('#change-preview [value=apply]')
       await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
       assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,action==='undo'?setting.set:{})
     }
     await p.click('#palette-toggle')
     await p.click('[data-palette-default]')
-    await p.waitForSelector('.preference-review')
+    await p.waitForSelector('#change-preview .preference-review')
     assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,setting.set)
-    await p.click('[data-action=accept]')
+    await p.click('#change-preview [value=apply]')
     await p.waitForFunction(()=>document.querySelector('[data-tab=reviews]').hidden)
     assert.deepEqual(JSON.parse(fs.readFileSync(file)).defaults,{...setting.set,palette:'refined_bright_8'})
     assert.deepEqual(fs.readFileSync(root+'/Paper.sciplot'),saved)
@@ -2139,6 +2233,107 @@ async function panelNavigation(){
   }finally{await stop()}
 }
 
+async function saveRevisions(){
+  const root=path.join(tmp,'Save and copy'),p=await page()
+  setup(root,'Save and copy','Y')
+  study(root,'context',{selected_panel:'Fig1a',lock:'Fig1a',note:'Leave alone'})
+  const fig={name:'Fig1b',panel_size:'60x55',rule_id:'ordinary_xy',source:'prepared/in.csv',x:0,y:1}
+  const {proposal_id}=study(root,'propose',{kind:'create',figures:[fig],title:'New B'})
+  await start(root)
+  try{
+    await p.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:url})
+    await p.goto(url+'/?proposal='+proposal_id)
+    await p.click('#guide-done')
+    const queue=async()=> (await call('study_brief',{scope:'revision_queue'})).structuredContent.revision_queue
+    const copied=()=>p.evaluate(()=>navigator.clipboard.readText())
+    const reset=()=>p.evaluate(()=>navigator.clipboard.writeText('unchanged'))
+    const fail=()=>p.route('**/api/context',r=>r.fulfill({status:409,json:{message:'Save failed',reason_code:'project_conflict'}}),{times:1})
+    const failed=async()=>{
+      await p.locator('#toast').filter({hasText:'Save failed'}).waitFor()
+      await p.waitForSelector('#save-revisions:enabled')
+      assert.equal(await copied(),'unchanged')
+      const i=errors.findIndex(msg=>msg.includes('409 (Conflict)'))
+      if(i>=0)errors.splice(i,1)
+    }
+    await reset()
+    await p.click('[data-candidate]')
+    await p.waitForSelector('#photo svg')
+    await p.click('#save-revisions')
+    await p.locator('#revision-result').filter({hasText:'跳过锁定分图 (1) · Fig1a'}).waitFor()
+    assert.equal(await copied(),'unchanged')
+    const rect=await p.locator('#photo svg').boundingBox()
+    const x=Math.round(rect.x+rect.width/2),y=Math.round(rect.y+rect.height/2)
+    for(const distance of [4,5]){
+      await p.click('#point')
+      await p.mouse.move(x,y)
+      await p.mouse.down()
+      await p.mouse.move(x+distance,y)
+      await p.mouse.up()
+      await p.waitForSelector('#pin-form')
+      assert.equal(await p.locator('.marker.pending.box-pin').count(),Number(distance>=5))
+      await p.click('#cancel-pin')
+    }
+    await p.click('#exit-view')
+    for(const [opened,retry] of [[false,false],[true,false],[false,true],[true,true]]){
+      const actions=[]
+      const click=async selector=>{actions.push(selector);await p.click(selector)}
+      await reset()
+      if(opened)await p.click('[data-candidate]')
+      else await click('[data-candidate]')
+      await p.waitForSelector('#photo svg')
+      await click('#point')
+      const r=await p.locator('#photo svg').boundingBox()
+      actions.push('mark')
+      await p.mouse.click(r.x+r.width*.45,r.y+r.height*.47)
+      const text='change '+opened+' '+retry
+      await p.keyboard.type(text)
+      if(retry){
+        const before=await queue()
+        await fail()
+        await click('#save-revisions')
+        await failed()
+        assert.equal(await p.inputValue('#pin-text'),text)
+        assert.deepEqual(await queue(),before)
+      }
+      await click('#save-revisions')
+      const result=p.locator('#revision-result').filter({hasText:'已复制'})
+      await result.waitFor()
+      assert((await copied()).includes('proposal_id'))
+      const [locked,row]=await queue()
+      assert(locked.locked&&row.proposal_id===proposal_id)
+      assert.equal(row.pins.at(-1).text,text)
+      assert.equal(row.pins.filter(pin=>pin.text===text).length,1)
+      const summary=await result.innerText()
+      for(const word of ['涉及分图 (1)','Fig1b','待审','New B',proposal_id.slice(0,8),'跳过锁定分图 (1)','Fig1a','待改意见 ('+row.pins.length+')'])assert(summary.includes(word),summary)
+      assert.equal(actions.length,4-Number(opened)+Number(retry))
+      console.log('Pin save + copy',opened?'viewer':'card',retry?'retry':'first',actions.length,'controls + 1 text entry',actions)
+      await p.click('#exit-view')
+    }
+    await p.setViewportSize({width:420,height:840})
+    await p.click('[data-candidate]')
+    await p.fill('#note','Whole panel')
+    await reset()
+    await fail()
+    await p.click('#save-revisions')
+    await failed()
+    assert(!(await queue())[1].panel_notes)
+    assert.equal(await p.inputValue('#note'),'Whole panel')
+    // A transport success carrying the old context is not a saved edit.
+    const old=study(root,'brief').context
+    await p.route('**/api/context',r=>r.fulfill({json:{ok:true,context:old}}),{times:1})
+    await p.click('#save-revisions')
+    await p.locator('#toast').filter({hasText:'请先重试保存批注'}).waitFor()
+    assert.equal(await copied(),'unchanged')
+    assert.equal(await p.inputValue('#note'),'Whole panel')
+    await p.click('#save-revisions')
+    await p.locator('#revision-result').filter({hasText:'已复制'}).waitFor()
+    assert.equal((await queue())[1].panel_notes,'Whole panel')
+    assert(await p.locator('#dock').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.deepEqual(study(root,'brief').pending_proposals.map(p=>p.proposal_id),[proposal_id])
+    console.log('PASS: save before copy, failed note and pin recovery, locked panel skipped, pending candidate retained')
+  }finally{await p.close();await stop()}
+}
+
 async function candidateReview(){
   const root=path.join(tmp,'First study & β'),p=await page()
   study(root,'init',{title:'Pending'})
@@ -2338,9 +2533,11 @@ async function check(){
   browser=await chromium.launch({headless:true,env,executablePath:process.env.CHROMIUM_PATH})
   await panelNavigation()
   await candidateReview()
+  await saveRevisions()
   await quickGuide()
   await legendReview()
   await localPalette()
+  await humanPreview()
   await daemonFocus()
   await boxReview()
   await segmentReview()
