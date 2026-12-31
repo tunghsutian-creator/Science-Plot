@@ -21,6 +21,14 @@ from . import intervals
 from .statistical_binding import statistical_view, bound_box, check_stats
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
+STATISTICAL_EXAMPLE = (
+    ' Example adjust ops [{"op":"add_binding","id":"s","binding":{'
+    '"summary":{"source":"prepared/wide.csv","sample_id":0,"mean":1,"sd":2,"n":3},'
+    '"replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}},'
+    '{"op":"add_view","view":{"id":"inset","rule_id":"categorical","bindings":["s"],'
+    '"projection":{"bar":true,"errorbar":true},'
+    '"placement":{"parent_view":"main","anchor":"auto"}}}]'
+)
 
 
 def _id(value):
@@ -202,7 +210,9 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
         return component(key, bindings[key], options, contract, cache, profiles)
     if any("summary" in bindings[k] or "replicates" in bindings[k] for k in keys):
         if len(keys) != 1 or options.get("rule_id") != "categorical":
-            raise ValueError("Declare a categorical view for each statistical binding.")
+            raise ValueError(
+                "Declare a categorical view for each statistical binding." + STATISTICAL_EXAMPLE
+            )
         (key,) = keys
         return statistical_view(key, bindings[key], options, contract, cache, profiles)
     from . import categories
@@ -210,7 +220,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
     if categories.comparison(options, bindings):
         return categories.component(options, bindings, contract, cache)
     if "projection" in options:
-        raise ValueError("Statistical projection needs a replicate binding.")
+        raise ValueError("Statistical projection needs a replicate binding." + STATISTICAL_EXAMPLE)
     if "coordinate" in options:
         raise ValueError("Specify coordinate mappings on primitive layers.")
     opts = {

@@ -75,6 +75,24 @@ def test_semantic_addresses_and_pin(tmp_path):
     assert resolved["data_at"] == pin["data_at"]
 
 
+@pytest.mark.parametrize("statistical", [False, True])
+def test_statistical_inset_error_example(tmp_path, statistical):
+    _, stats, child = start(tmp_path)
+    binding = stats if statistical else dict(source="prepared/curve.csv", x=0, y=1)
+    ops = [
+        dict(op="add_binding", id="stats", binding=binding),
+        dict(op="add_view", view=dict(child, rule_id="ordinary_xy")),
+    ]
+    req = dict(op="preflight", kind="adjust", panel="Fig1a")
+    blocked = handle(tmp_path, dict(req, ops=ops))
+    [issue] = blocked["issues"]
+    assert blocked["status"] == "blocked" and issue["code"] == "invalid_request"
+    message = issue["message"]
+    assert ("categorical view" if statistical else "replicate binding") in message
+    example = json.loads(message.split("Example adjust ops ")[1])
+    assert handle(tmp_path, dict(req, ops=example))["status"] == "ready"
+
+
 def test_add_edit_and_remove_inset(tmp_path):
     before, stats, child = start(tmp_path)
     main = deepcopy(before["declaration"]["views"][0])

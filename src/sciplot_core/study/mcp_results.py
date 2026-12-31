@@ -6,6 +6,10 @@ import json
 from sciplot_core.foundation.strict_json import encode_json_line
 
 BUDGET = 2**20 - 512
+COLOR_ADVICE = {
+    "cvd_indistinguishable_series": "CVD advisory",
+    "grayscale_indistinguishable_series": "Gray advisory",
+}
 
 
 def answer(data, text=None):
@@ -194,6 +198,7 @@ def bounded(result, op, cursor, *, paper):
 def warning_summary(by_panel):
     """Project print advice for the agent without editing the full receipt."""
     out = {}
+    color_note = {"suggestion": "Review only. Keep measured line styles. Never resubmit pending."}
     for panel, rows in by_panel.items():
         groups = {}
         hints = []
@@ -201,8 +206,10 @@ def warning_summary(by_panel):
             code = row["code"]
             if code in {"nonstandard_canvas", "small_type_ratio", "polygon_fill_opacity"}:
                 continue
-            if code in {"cvd_indistinguishable_series", "grayscale_indistinguishable_series"}:
-                hints.append({k: v for k, v in row.items() if k not in {"message", "suggestion"}})
+            if code in COLOR_ADVICE:
+                facts = {k: v for k, v in row.items() if k not in {"message", "suggestion"}}
+                hints.append(facts | color_note)
+                color_note = {}  # One advisory per response, even for many pairs.
                 continue
             if code != "off_palette_color":
                 hints.append(row)
@@ -399,7 +406,8 @@ def review_answer(data):
         ]
     if data.get("soft_warnings"):
         body["soft_warnings"] = {
-            k: sorted({h["code"] for h in v}) for k, v in data["soft_warnings"].items()
+            k: sorted({COLOR_ADVICE.get(h["code"], h["code"]) for h in v})
+            for k, v in data["soft_warnings"].items()
         }
         from .consistency import DRIFT, SCALE
 

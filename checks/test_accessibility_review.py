@@ -196,7 +196,13 @@ def test_default_mcp_keeps_color_evidence_and_one_pending_solid_pair(tmp_path, s
     assert all(r["suggestion"] for r in colors)
     for reply in (check, submit):
         rows = reply["structuredContent"]["soft_warnings"]["Fig1a"]
-        assert [r for r in rows if "vision_modes" in r] == [
+        facts = [r for r in rows if "vision_modes" in r]
+        assert [{k: v for k, v in r.items() if k != "suggestion"} for r in facts] == [
             {k: v for k, v in r.items() if k != "suggestion"} for r in colors
         ]
-        assert "suggestion" not in reply["content"][0]["text"]
+        [note] = [r["suggestion"] for r in facts if "suggestion" in r]
+        assert "Review only" in note and "Keep measured line styles" in note
+        assert "Never resubmit pending" in note
+    assert check["content"][0]["text"].count(note) == 1
+    text = submit["content"][0]["text"]
+    assert "CVD advisory" in text and "Gray advisory" in text
