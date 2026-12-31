@@ -175,15 +175,11 @@ def compile_figure(
             "current_projection",
         )
     warnings = _viewport_warnings(spec, geometry)
-    return _compile_projected(
-        spec,
-        datasets,
-        display,
-        geometry,
-        warnings,
-        scientific_hash=scientific_hash,
-        presentation_hash=presentation_hash,
-    )
+    from .ir import _seal_compiled_figure
+
+    ir = _resolve_projected(spec, datasets, display, geometry, warnings)
+    ir.update(scientific_hash=scientific_hash, presentation_hash=presentation_hash)
+    return _seal_compiled_figure(ir, ir.get("display_curves", {}), ir.get("scalar_grids", {}))
 
 
 def _project(
@@ -246,15 +242,8 @@ def fit_figure_width(
                 warnings = _viewport_warnings(spec, geometry)
             candidate = validate_figure_spec(spec)
             try:
-                result = _compile_projected(
-                    candidate,
-                    datasets,
-                    display,
-                    geometry,
-                    warnings,
-                    scientific_hash="0" * 64,
-                    presentation_hash="0" * 64,
-                )
+                # A size trial needs geometry and QA, not a sealed figure with dummy hashes.
+                result = _resolve_projected(candidate, datasets, display, geometry, warnings)
             except ValueError as exc:
                 code = getattr(exc, "reason_code", "")
                 if code not in {
@@ -840,18 +829,13 @@ def point_frame(spec, datasets):
     return layout
 
 
-def _compile_projected(
+def _resolve_projected(
     spec: dict[str, Any],
     datasets: dict[str, dict[str, Any]],
     display: dict[str, Any],
     geometry: dict[str, list[Geometry]],
     data_warnings: list[dict[str, Any]],
-    *,
-    scientific_hash: str,
-    presentation_hash: str,
 ) -> dict[str, Any]:
-    from .ir import _seal_compiled_figure
-
     (
         resolver,
         scales,
@@ -887,8 +871,6 @@ def _compile_projected(
     ir = {
         "kind": "sciplot_plot_ir",
         "schema_version": 3,
-        "scientific_hash": scientific_hash,
-        "presentation_hash": presentation_hash,
         "figure": {
             "id": spec["id"],
             "background_color": spec["theme"].get("background_color", background).lower(),
@@ -933,4 +915,4 @@ def _compile_projected(
     from .peak_annotations import resolve_callouts
 
     resolve_callouts(ir)
-    return _seal_compiled_figure(ir, display, scalar_grids)
+    return ir

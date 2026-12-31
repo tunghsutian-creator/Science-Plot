@@ -281,17 +281,20 @@ def test_compression_measured_in_study_with_author_axis(tmp_path, monkeypatch):
     for s in req["series"]:
         s["source"] = "prepared/loss.csv"
     figures = [req, dict(req, name="Linear", y_scale="linear")]
-    compile_plot = figure.compile_plot
+    from sciplot_core.plot_grammar import ir
+
+    seal = ir._seal_compiled_figure
     compiled = []
 
-    def trace(fig):
-        compiled.append(fig["name"])
-        return compile_plot(fig)
+    def trace(value, display, scalar_grids):
+        compiled.append(value["scientific_hash"])
+        return seal(value, display, scalar_grids)
 
-    monkeypatch.setattr(figure, "compile_plot", trace)
+    monkeypatch.setattr(ir, "_seal_compiled_figure", trace)
     for operation in ("preflight", "propose"):
         result = op(tmp_path, operation, kind="create", figures=figures)
-        assert sorted(compiled) == sorted(f["name"] for f in figures)
+        assert len(compiled) == len(figures)
+        assert "0" * 64 not in compiled
         compiled.clear()
         [notice] = warnings(result, "multi_series_linear_compression")
         assert notice["low_series"] == ["B", "C"]
