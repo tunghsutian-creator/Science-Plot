@@ -48,7 +48,7 @@ def constant_runs(xs, ys):
         start = end
 
 
-def _traces(fig, view, scales, sources, *, preflight):
+def _traces(fig, view, scales, sources):
     if view.get("zoom_of"):
         return
     roles = ("y", "x") if view.get("orientation") == "vertical" else ("x", "y")
@@ -82,9 +82,8 @@ def _traces(fig, view, scales, sources, *, preflight):
             layer_id=layer["id"],
             sample_id=src.get("sample_id") or src.get("sample") or layer["id"],
         )
-        if not preflight:
-            for finding in constant_runs(xs, ys):
-                yield dict(finding, **identity)
+        for finding in constant_runs(xs, ys):
+            yield dict(finding, **identity)
         xscale, yscale = (scales[layer[role + "_scale"]] for role in roles)
         mode = curve_review.kind(
             view.get("rule_id", fig.get("rule_id")),
@@ -265,15 +264,13 @@ def _precision(view, axis, scale):
         last = value
 
 
-def review(fig, *, curve_advice_only=False):
+def review(fig):
     spec = fig["spec"]
     scales = {s["id"]: s for s in spec["scales"]}
     sources = {s["dataset_id"]: s for s in fig["sources"]}
     for view in spec["views"]:
         if not view.keys() & {"coordinate", "media", "reference_track"}:
-            yield from _traces(fig, view, scales, sources, preflight=curve_advice_only)
-    if curve_advice_only:
-        return
+            yield from _traces(fig, view, scales, sources)
     grid = spec["composition"]
     cells = {cell["view_id"] for cell in grid.get("cells", [])}
     axes = [dict(a, view_id=v["id"]) for v in spec["views"] if v["id"] in cells for a in v["axes"]]

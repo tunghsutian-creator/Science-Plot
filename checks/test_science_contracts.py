@@ -164,6 +164,7 @@ def test_journal_advice_and_toc(tmp_path):
         "journal_line",
         "journal_type",
     }
+    assert print_review.advice(fig, preflight=True) == print_review.canvas(fig)
     doc = project.new()
     doc["paper"] = dict(journal="acs", samples={}, units={})
     toc = figure.build(

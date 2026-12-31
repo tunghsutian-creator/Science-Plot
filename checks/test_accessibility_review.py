@@ -160,3 +160,43 @@ def test_study_advisory_does_not_block_proposal(tmp_path, study_home):
         hints = result["soft_warnings"]["Fig1a"]
         assert any("deuteranopia" in w.get("vision_modes", []) for w in hints)
         assert any(w["code"] == "grayscale_indistinguishable_series" for w in hints)
+
+
+def test_default_mcp_keeps_color_evidence_and_one_pending_solid_pair(tmp_path, study_home):
+    from sciplot_core.current import figure
+    from sciplot_core.study import Study, app_resource
+    from test_entrypoint_parity import stdio
+
+    paper = Study(tmp_path)
+    paper.init("Contrast")
+    panel = pair(tmp_path / "prepared")
+    for binding in panel["bindings"].values():
+        binding["source"] = "prepared/curve.csv"
+    req = dict(kind="create", figures=[panel])
+    check, submit = stdio(
+        tmp_path, [("study_preflight", dict(req, measure=True)), ("study_propose", req)]
+    )
+    assert check["structuredContent"]["measured"] == ["Fig1a"]
+    assert check["structuredContent"]["status"] == "ready"
+    draft = submit["structuredContent"]
+    [review] = app_resource.view(paper)["reviews"]
+    assert draft["status"] == "pending" and draft["proposal_id"] == review["proposal_id"]
+    assert not paper.file.exists()
+    doc, record = paper.review_document(draft["proposal_id"], "Fig1a")
+    layers = figure.compile_plot(doc["figures"][0])["views"][0]["layers"]
+    styles = [layer["marks"][0]["style"] for layer in layers]
+    assert [(s["line_style"], s["line_color"]) for s in styles] == [
+        ("solid", "#ff0000"),
+        ("solid", "#00a000"),
+    ]
+    full = record["panels"]["Fig1a"]["receipt"]["soft_warnings"]
+    assert review["panels"]["Fig1a"]["soft_warnings"] == full
+    colors = [row for row in full if "vision_modes" in row]
+    assert [r["vision_modes"] for r in colors] == [["deuteranopia"], ["grayscale"]]
+    assert all(r["suggestion"] for r in colors)
+    for reply in (check, submit):
+        rows = reply["structuredContent"]["soft_warnings"]["Fig1a"]
+        assert [r for r in rows if "vision_modes" in r] == [
+            {k: v for k, v in r.items() if k != "suggestion"} for r in colors
+        ]
+        assert "suggestion" not in reply["content"][0]["text"]

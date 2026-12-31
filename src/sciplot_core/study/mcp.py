@@ -76,10 +76,9 @@ def proposal_tools():
         paper_config=dict(
             OBJECT,
             description=(
-                "Paper-wide palette (ID or 2–16 #RRGGBB), ordered conditions (light to dark), tables, samples, scale_groups and color_groups. Each explicit paper sample "
-                "may override the style inferred from table samples or the records Sample column. "
-                "Without tables, give marker and color or a palette. "
-                "To adapt a cloned panel set overrides.journal and overrides.panel_size inside its figure."
+                "Paper palette (ID or 2–16 #RRGGBB), conditions (light to dark), tables, samples, "
+                "scale_groups and color_groups. Explicit samples override table or Sample styles. "
+                "Without tables supply marker and color or a palette."
             ),
         ),
         theme=STRING,
@@ -106,27 +105,25 @@ def proposal_tools():
         figures=dict(
             ROWS,
             description=(
-                "Each figure needs name. Use rule_id + source + x/y for a single curve, or "
-                "bindings + views for composition. For long tables pass paper_config.tables as "
-                "{id:{source,layout:'records'}} in the create step. Use table=id, rule_id, x and y "
-                "on each linked figure. Sample sets the series and default colors and markers. "
-                "Use id=main for the primary view, including "
-                "single categorical views, to keep stable inspection and specimen addresses. "
-                "Each named series binds a single y column. Declare a measured sample_id on the "
-                "binding even for a single point. Text labels do not establish identity. "
-                "For geometry put x/y in layer "
-                "mappings, style inside each marks item and x_scale/y_scale on the view. "
-                "For a recipe use name, clone_from, new bindings and overrides. Submit once, then wait for review. "
-                "On Cartesian figures or views use x_direction/y_direction, x_scale/y_scale, x_label/y_label, limits and ticks. "
-                "Missing units use x_unit_unreported or y_unit_unreported (alias unit_unreported). Check unresolved_units. "
-                "For mean ± SD or boxes use quantity and replicates={source} with Sample, optional Condition and Specimen, and Value. "
-                "Map other headers with sample_id, condition, specimen_id and value. Choose error_definition=SEM or projection.box=true as needed. "
-                "No separate summary or boxes are needed. For a raincloud also supply external density. "
-                "Leave room for brackets and legends above error bars. "
-                "Paired X/Y statistics use x_summary/x_replicates and y_summary/y_replicates with x_quantity/x_unit and y_quantity/y_unit. "
-                "Bind color and size columns directly. Bubble area is linear by default. Omit size_range_pt or give two strictly positive diameters. "
-                "A parameter column creates one shared colorbar automatically. A zoom inherits the parent style. "
-                "Use only id, zoom, placement and optional axis_layout on zoom views. Never set colorbar_visible there."
+                "Give each figure a name. Curves use rule_id, source, x and y. Composites use "
+                "bindings and views (primary id=main, including categorical). For long tables set "
+                "paper_config.tables={id:{source,layout:'records'}} at create, then table=id, rule_id, "
+                "x and y per figure. Sample sets series, colors and markers. Bind one y per named "
+                "series and a measured sample_id even for one point. Labels alone lack identity. "
+                "Preserve measured and fitted line styles. Mark fits with series_role=fit. "
+                "Geometry uses layer mappings for x/y and style per mark. Cartesian figures or views "
+                "take x_direction/y_direction, x_scale/y_scale, x_label/y_label, limits and ticks. "
+                "For missing units use x_unit_unreported or y_unit_unreported (alias unit_unreported). "
+                "Check unresolved_units. Clone via clone_from, new bindings and overrides. "
+                "Mean ± SD and boxes need only quantity and replicates={source} with Sample, Value "
+                "and optional Condition, Specimen. Map headers via sample_id, value, condition, "
+                "specimen_id. Use error_definition=SEM or projection.box=true as needed. Rainclouds "
+                "also need external density. Reserve space above error bars for brackets and legends. "
+                "Paired statistics use x_summary/x_replicates and y_summary/y_replicates with "
+                "x_quantity/x_unit and y_quantity/y_unit. Bind color and size columns directly. "
+                "Bubble area defaults to linear. Optional size_range_pt takes two positive diameters. "
+                "A parameter column shares one colorbar. Zoom views inherit style and take only "
+                "id, zoom, placement and optional axis_layout."
             ),
         ),
         preference=OBJECT,
@@ -187,13 +184,18 @@ def proposal_tools():
     )
     check = tool(
         "study_preflight",
-        "Validate a study_propose request without saving. Omit return_preview and set measure=true for native clearance.",
+        "Check study_propose without saving. Use measure=true for native clearance and omit return_preview.",
         dict(fields, measure=dict(type="boolean")),
         ["kind"],
     )
     submit = tool(
         "study_propose",
-        "Submit for review. Use figures for create/replace, panels for remove, old-to-new renames for rename, panel + ops/patch or edits by panel for adjust (use panel_inspect targets), panel + prepared or refresh/profiles/steps for revise, grid for grouping (section main/si/rebuttal, R or FigR prefix routes to rebuttal), group and zero-based cells for compose. Use preference {level,scope,set,apply_to} for Workbench review. Use paper_config.scale_groups and paper_config.color_groups in create or revise to synchronize independent panels. Check soft_warnings.",
+        "Submit once after native preflight is ready. Await human review while pending. "
+        "Use figures for create/replace, panels for remove, old-to-new renames for rename, "
+        "panel + ops/patch or edits by panel for adjust (panel_inspect targets), panel + prepared "
+        "or refresh/profiles/steps for revise. Group via grid (section main/si/rebuttal, R or FigR "
+        "prefix for rebuttal). Compose via group and zero-based cells. Use preference={level,scope,set,apply_to}. "
+        "Set paper_config.scale_groups or paper_config.color_groups on create or revise.",
         dict(
             fields,
             return_preview=dict(
@@ -685,6 +687,8 @@ def invoke(study, worker, op, args, server):
         args["paper"] = args.pop("paper_config")
     return_preview = op == "propose" and args.pop("return_preview", False)
     data = operate(study, {**args, "op": op}, renderer=worker)
+    if op in {"preflight", "propose"} and "soft_warnings" in data:
+        data["soft_warnings"] = warning_summary(data["soft_warnings"])
     if op == "propose":
         app = dict(
             paper=str(study.root),
@@ -730,7 +734,6 @@ def invoke(study, worker, op, args, server):
             data["invariance_report"] = {
                 n: compact(proof) for n, proof in data["invariance_report"].items()
             }
-        data["soft_warnings"] = warning_summary(data["soft_warnings"])
         if not return_preview:
             return review_answer(data)
         try:

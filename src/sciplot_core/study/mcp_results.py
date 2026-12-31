@@ -192,29 +192,32 @@ def bounded(result, op, cursor, *, paper):
 
 
 def warning_summary(by_panel):
-    """Group repeated palette hints. The full receipt retains per-mark provenance."""
+    """Project print advice for the agent without editing the full receipt."""
     out = {}
     for panel, rows in by_panel.items():
         groups = {}
         hints = []
         for row in rows:
-            if row["code"] != "off_palette_color":
+            code = row["code"]
+            if code in {"nonstandard_canvas", "small_type_ratio", "polygon_fill_opacity"}:
+                continue
+            if code in {"cvd_indistinguishable_series", "grayscale_indistinguishable_series"}:
+                hints.append({k: v for k, v in row.items() if k not in {"message", "suggestion"}})
+                continue
+            if code != "off_palette_color":
                 hints.append(row)
                 continue
-            colors = groups.setdefault(row["palette_id"], {})
+            layers, colors = groups.setdefault(row["palette_id"], (set(), {}))
+            layers.add(row["layer_id"])
             colors.setdefault(row["mark_id"], {}).update(
                 dict.fromkeys(row["channels"], row["color"])
             )
         hints.extend(
-            dict(
-                code="off_palette_color",
-                palette_id=key,
-                marks=colors,
-                message="Inherit colors or set paper_config.palette.",
-            )
-            for key, colors in groups.items()
+            dict(code="off_palette_color", palette_id=key, layers=sorted(layers), marks=colors)
+            for key, (layers, colors) in groups.items()
         )
-        out[panel] = hints
+        if hints:
+            out[panel] = hints
     return out
 
 

@@ -229,9 +229,17 @@ def _physical(fig, ir=None):
 def advice(fig, *, preflight=False, ir=None):
     from . import perceptual_review
 
-    if preflight:
-        return [*_physical(fig, ir), *perceptual_review.review(fig, curve_advice_only=True)]
-    return [*canvas(fig, ir), *_physical(fig, ir), *perceptual_review.review(fig)]
+    # The native Study preflight already has the resolved geometry. Check the
+    # selected journal and the same observations before a candidate is saved.
+    rows = [] if preflight and fig["spec"].get("journal", "house") == "house" else canvas(fig, ir)
+    rows.extend(_physical(fig, ir))
+    rows.extend(perceptual_review.review(fig))
+    if preflight and "resources" in fig["spec"]:
+        from . import media
+        from .figure import compile_plot
+
+        rows.extend(dpi_warnings(media.manifest(ir if ir is not None else compile_plot(fig))))
+    return rows
 
 
 def dpi_warnings(media):

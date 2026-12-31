@@ -165,6 +165,9 @@ def test_actual_native_failures_aggregated_and_zero_changes(tmp_path):
             for r in check["issues"]
             if r.get("other_id") == "guide:legend" and r["deficit_mm"] > 0
         } == {"Alpha", "Beta"}
+        reply = call(tmp_path, worker, "study_preflight", measure=True, **req)
+        assert reply["structuredContent"]["status"] == "blocked"
+        assert reply["structuredContent"]["issues"] == check["issues"]
     assert snapshot(tmp_path) == before
 
 

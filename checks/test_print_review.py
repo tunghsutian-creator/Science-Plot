@@ -150,3 +150,69 @@ def test_review_accept_and_deliver(tmp_path, study_home):
         == advice
     )
     assert study(tmp_path, dict(op="deliver"))["verified"] == 1
+
+
+def test_default_proposal_and_focus_keep_palette_facts_only(tmp_path, study_home):
+    from test_entrypoint_parity import stdio
+    from test_mcp_results import parsed
+
+    paper = Study(tmp_path)
+    paper.init("Palette")
+    req = example(tmp_path / "prepared")
+    req["bindings"]["area"]["source"] = "prepared/area.csv"
+    plain = dict(req, name="Fig1b", bindings={"area": dict(source="prepared/area.csv")})
+    plain.pop("samples")
+    [reply] = stdio(tmp_path, [("study_propose", dict(kind="create", figures=[req, plain]))])
+    key = reply["structuredContent"]["proposal_id"]
+    study(tmp_path, dict(op="accept", proposal_id=key))
+    focus, full = stdio(tmp_path, [("study_brief", {}), ("study_brief", dict(scope="full"))])
+    all_notes = full["structuredContent"]["soft_warnings"]
+    assert all_notes == app_resource.view(paper)["soft_warnings"]
+    assert {w["code"] for w in all_notes["Fig1b"]} == {
+        "small_type_ratio",
+        "nonstandard_canvas",
+        "polygon_fill_opacity",
+    }
+    original = all_notes["Fig1a"]
+    check_advice(original)
+    [ink] = [w for w in original if w["code"] == "off_palette_color"]
+    for result in (reply, focus):
+        assert parsed(result)["soft_warnings"] == {"Fig1a": ["off_palette_color"]}
+        [fact] = result["structuredContent"]["soft_warnings"]["Fig1a"]
+        assert fact["code"] == ink["code"] and fact["palette_id"] == ink["palette_id"]
+        assert fact["layers"] == [ink["layer_id"]]
+        assert fact["marks"] == {ink["mark_id"]: dict.fromkeys(ink["channels"], ink["color"])}
+        assert not fact.keys() & {"message", "suggestion"}
+
+
+def test_native_preflight_and_submission_keep_science_journal_and_dpi(tmp_path, study_home):
+    from PIL import Image
+    from test_entrypoint_parity import stdio
+    from test_perceptual_review import curve
+    from test_proposal_preflight import image_panel
+
+    paper = Study(tmp_path)
+    paper.init("Print")
+    folder = tmp_path / "prepared"
+    trace = curve(folder, [1, 2] * 5 + [3] * 20 + [97])
+    trace["bindings"]["trace"]["source"] = "prepared/signal.csv"
+    Image.new("RGB", (120, 100), "green").save(folder / "img.png")
+    req = dict(
+        kind="create",
+        paper_config=dict(journal="nature"),
+        figures=[trace, image_panel("Image", "img.png")],
+    )
+    pre, submit = stdio(
+        tmp_path, [("study_preflight", dict(req, measure=True)), ("study_propose", req)]
+    )
+    [review] = app_resource.view(paper)["reviews"]
+    rows = {name: p["soft_warnings"] for name, p in review["panels"].items()}
+    assert {w["code"] for w in rows["Trace"]} == {
+        "clamped_constant_tail",
+        "compressed_dynamic_range",
+        "journal_canvas",
+    }
+    assert {w["code"] for w in rows["Image"]} == {"journal_canvas", "low_print_dpi"}
+    assert pre["structuredContent"]["status"] == "ready"
+    assert pre["structuredContent"].get("soft_warnings") == rows
+    assert submit["structuredContent"]["soft_warnings"] == rows
