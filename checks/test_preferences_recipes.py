@@ -483,7 +483,7 @@ def test_default_scope_never_repaints_unrelated_views(tmp_path):
 
 
 ALL_DEFAULTS = {
-    "palette": "control_plus_crimson",
+    "palette": "acs_vivid",
     "journal": "house",
     "theme": "composition",
     "marks": "point_line",
@@ -773,3 +773,23 @@ def test_personal_style_rejects_invalid_pairs_before_publication(tmp_path):
             ),
         )
         assert preferences.personal()["defaults"] == dict(palette="science_aaas", theme="default")
+
+
+def test_existing_personal_choice_is_preserved_when_filling_only_the_missing_theme(tmp_path):
+    from sciplot_core.study import preferences
+
+    new_project(tmp_path)
+    path = preferences.path()
+    path.parent.mkdir(exist_ok=True)
+    original = dict(palette="control_plus_crimson", line_width_pt=0.9)
+    path.write_text(json.dumps(dict(defaults=original)))
+    with running(tmp_path) as server:
+        draft = json.load(
+            request(
+                server,
+                "preferences",
+                dict(level="personal", action="set", theme="minimal", base_generation=None),
+            )
+        )
+        review(server, draft)
+    assert preferences.personal()["defaults"] == dict(original, theme="minimal")

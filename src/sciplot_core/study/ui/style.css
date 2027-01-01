@@ -994,7 +994,7 @@ dialog.publication-dialog[open] {display:block;width:min(540px,94vw);height:auto
   #app-language {width:86px}
 }
 
-#style-intro {margin-top:16px;padding:10px 16px;gap:14px;background:var(--card);
+#style-intro {white-space:normal;margin-top:16px;padding:10px 16px;gap:14px;background:var(--card);
   border:1px solid var(--line);border-radius:var(--panel)}
 #style-intro img {width:60px;border-radius:6px}
 #style-intro div {flex:1}

@@ -513,7 +513,13 @@ def test_delivery_verify_and_native_sources(paper):
         preflight.proof(w)
     study = ROOT / "src/sciplot_core/study"
     files = [p for p in study.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    assert all(p.suffix in {".py", ".js", ".css", ".html"} for p in files)
+    from development.style_samples import examples, render
+
+    samples = {study / "ui" / f"sample-{key}.png" for key, _, _ in examples()}
+    assert {p for p in files if p.suffix not in {".py", ".js", ".css", ".html"}} == samples
+    render(paper)
+    for path in samples:
+        assert (paper / path.name).read_bytes() == path.read_bytes()
     assert not (study / "ui/package.json").exists()
     for folder in ("src", "development", "skill", "checks"):
         for path in (ROOT / folder).rglob("*"):
