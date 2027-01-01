@@ -276,9 +276,34 @@ def discovery_answer(data):
 
 def registration_answer(data):
     """Acknowledge the registered paths. Every digest stays in the structured receipt."""
-    return summarized(
-        data, {name: {k: v["path"] for k, v in records.items()} for name, records in data.items()}
-    )
+    paths = {
+        name: {k: v["path"] for k, v in data[name].items()}
+        for name in ("raw_files", "scripts")
+        if name in data
+    }
+    if data.get("unresolved_units"):
+        paths["unresolved_units"] = data["unresolved_units"]
+    return summarized(data, paths)
+
+
+def preflight_answer(data):
+    """One correction per distinct cause, retaining every original issue on the wire."""
+    if not data["issues"]:
+        return answer(data)
+    grouped = {}
+    for row in data["issues"]:
+        item = {
+            k: v
+            for k, v in row.items()
+            if v is not None and k not in ("binding", "severity", "scope")
+        }
+        if item.get("repair") == item.get("message"):
+            item.pop("repair", None)
+        key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+        group = grouped.setdefault(key, item)
+        if "binding" in row:
+            group.setdefault("bindings", []).append(row["binding"])
+    return summarized(data, dict(data, issues=list(grouped.values())))
 
 
 def panel_answer(data):
@@ -306,6 +331,7 @@ def table_answer(data):
             "missing_roles",
             "unresolved_units",
             "binding_hint",
+            "binding_example",
             "row_count",
             "diagnostics",
             "mapping",
@@ -316,6 +342,7 @@ def table_answer(data):
             "exotherm",
             "grouped_by",
             "row_counts",
+            "record_groups",
         )
         if data.get(k)
     }

@@ -217,7 +217,14 @@ def only_keys(mapping, allowed, *, hint=""):
     unknown = set(mapping) - allowed
     if unknown:
         message = "Unsupported fields: " + ", ".join(sorted(unknown))
-        raise ValueError(f"{message}. {hint}" if hint else message)
+        from .contracts import invalid_field
+
+        raise invalid_field(
+            sorted(unknown)[0],
+            f"{message}. {hint}" if hint else message,
+            sorted(unknown),
+            sorted(allowed),
+        )
 
 
 def archive_script(project, path, cache):
@@ -386,6 +393,25 @@ def bound_axis(request, name, rule, opts, role, title, observed):
         observed,
         bound_options(request, name, opts, role, title),
     )
+
+
+def check_bound_label(axis, request, name, rule, opts, role, title, observed):
+    """Offer exactly the title obtained by omitting this display override."""
+    from .contracts import _check_axis, invalid_field
+
+    field = role + "_label"
+    try:
+        _check_axis(name, dict(axis, dimension=role), dict(id="axis:" + role, label=axis["label"]))
+    except ValueError as exc:
+        default = bound_axis(request, name, rule, {**opts, field: None}, role, title, observed)
+        raise invalid_field(
+            field,
+            str(exc),
+            axis["label"],
+            default["label"],
+            code="quantity_conflict",
+            repair=f"Omit {field} or use {default['label']!r}.",
+        ) from exc
 
 
 def extra_columns(headers, opts, grid):

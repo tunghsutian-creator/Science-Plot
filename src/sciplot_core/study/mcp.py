@@ -12,6 +12,7 @@ from .mcp_results import (
     ledger_answer,
     discovery_answer,
     registration_answer,
+    preflight_answer,
     answer,
     bounded,
     review_answer,
@@ -105,7 +106,8 @@ def proposal_tools():
         figures=dict(
             ROWS,
             description=(
-                "Give each figure a name. Curves use rule_id, source, x and y. Composites use "
+                "Name each figure. Omit panel_size for automatic house sizing from 60x55 mm (three across). "
+                "Set explicit sizes for fixed slots. Curves use rule_id, source, x and y. Composites use "
                 "bindings and views (primary id=main, including categorical). For long tables set "
                 "paper_config.tables={id:{source,layout:'records'}} at create, then table=id, rule_id, "
                 "x and y per figure. Sample sets series, colors and markers. Bind one y per named "
@@ -252,7 +254,7 @@ TOOLS = [
     ),
     tool(
         "study_register",
-        "Register raw [{id,path,kind,note}] and scripts [{id,path,inputs,outputs}].",
+        "Register raw [{id,path,kind,note}] and scripts [{id,path,inputs,outputs}] together. inputs are raw IDs, outputs prepared/ paths. Set paper to the study directory.",
         dict(raw=ROWS, scripts=ROWS),
     ),
     *proposal_tools(),
@@ -636,7 +638,12 @@ def invoke(study, worker, op, args, server):
 
         return answer(recipes.public(study, **args))
     if op == "catalog":
-        return answer(rules(args))
+        result = rules(args)
+        for row in result.get("rules", []):
+            example = row["contract"].get("example", {})
+            if "paper" in example:
+                example["paper_config"] = example.pop("paper")
+        return answer(result)
     if op == "save":
         from sciplot_core.rendering_contract import domains
 
@@ -692,6 +699,8 @@ def invoke(study, worker, op, args, server):
     data = operate(study, {**args, "op": op}, renderer=worker)
     if op in {"preflight", "propose"} and "soft_warnings" in data:
         data["soft_warnings"] = warning_summary(data["soft_warnings"])
+    if op == "preflight":
+        return preflight_answer(data)
     if op == "propose":
         app = dict(
             paper=str(study.root),
@@ -699,6 +708,7 @@ def invoke(study, worker, op, args, server):
             panel=data.get("focus_panel") or next(iter(data["panels"]), None),
         )
         panels = list(data["panels"])
+        sizes = {n: r["after_size"] for n, r in data["panels"].items() if r.get("after_size")}
         changes = {name: info["change_kinds"] for name, info in data["panels"].items()}
         data = {
             k: data[k]
@@ -712,6 +722,8 @@ def invoke(study, worker, op, args, server):
                 "layout_ok",
                 "unresolved_units",
                 "display_gaps",
+                "unlinked_tables",
+                "check_inherited_note",
                 "quality_notes",
                 "layout_issues",
                 "soft_warnings",
@@ -727,6 +739,8 @@ def invoke(study, worker, op, args, server):
             if k in data and (k != "warnings" or data[k])
         }
         data["panels"] = panels
+        if sizes:
+            data["size_mm"] = sizes
         if ["linked_scale_sync"] in changes.values():
             data["change_kinds"] = changes
         from .daemon import wake
@@ -768,7 +782,12 @@ def schema_example(name):
         "study_brief": dict(scope="focus"),
         "study_milestone": dict(action="list"),
         "study_impact": dict(panel="Fig1a"),
-        "study_register": dict(raw=[dict(id="a", path="raw/a.csv")]),
+        "study_register": dict(
+            raw=[dict(id="a", path="raw/a.csv")],
+            scripts=[
+                dict(id="p", path="scripts/prepare.py", inputs=["a"], outputs=["prepared/data.csv"])
+            ],
+        ),
         "study_preflight": dict(kind="adjust", panel="Fig1a", patch={"view:main.legend": True}),
         "study_propose": dict(kind="adjust", panel="Fig1a", patch={"axis:main:y.limits": [0, 100]}),
         "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),

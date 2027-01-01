@@ -288,7 +288,41 @@ def recipe(name):
 
 def rule_example(name):
     """Include a runnable Study example only when this rule is requested."""
-    fig = dict(name="Fig1", rule_id=name, panel_size="60x55")
+    if name == "multi_view":
+        panel = dict(
+            name="Fig1",
+            panel_size="90x78",
+            bindings=dict(
+                a=dict(source="prepared/a.csv", x=0, y=1, sample_id="A", specimen_id="1"),
+                energy=dict(
+                    quantity="Toughness", unit="MJ m⁻³", replicates=dict(source="prepared/work.csv")
+                ),
+            ),
+            views=[
+                dict(id="main", rule_id="tensile_curve", bindings=["a"]),
+                dict(
+                    id="work",
+                    rule_id="categorical",
+                    bindings=["energy"],
+                    legend=False,
+                    placement=dict(
+                        parent_view="main",
+                        anchor="bottom-right",
+                        size_mm=[45, 33],
+                        margins_mm=[13, 3, 2, 10],
+                    ),
+                ),
+            ],
+        )
+        return dict(
+            description="An independent inset binds its own measurements. Use zoom only for a window of the parent data. Confirm the statistic and specimen selection.",
+            example=dict(figures=[panel]),
+            files={
+                "prepared/a.csv": "Strain (%),Tensile stress (MPa)\n0,0\n1,39\n2,44\n4,46\n5,48\n",
+                "prepared/work.csv": "Sample,Specimen,Value (MJ m⁻³)\nA,1,2.1\nA,2,2.4\nB,1,3.8\nB,2,3.6\n",
+            },
+        )
+    fig = dict(name="Fig1", rule_id=name)
     example = dict(figures=[fig])
     if name in ("performance_radar", "slope_map"):
         fig.update(table="obs", panel_size="120x55")

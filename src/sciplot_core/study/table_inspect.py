@@ -180,13 +180,13 @@ def _validate(table, name, rule, selected, columns, unit_row, issues, request):
             else:
                 axis = prepare.bound_axis({}, name, rule, request, role, title, observed)
                 if role + "_label" in request:
-                    contracts._check_axis(
-                        name,
-                        dict(axis, dimension=role),
-                        dict(id="axis:" + role, label=axis["label"]),
-                    )
+                    prepare.check_bound_label(axis, {}, name, rule, request, role, title, observed)
         except ValueError as exc:
-            issue("unit_conflict" if "unit" in str(exc).lower() else "quantity_conflict", str(exc))
+            from .proposal_review import details
+
+            for item in details(None, exc, field=role):
+                code = "unit_conflict" if "unit" in str(exc).lower() else "quantity_conflict"
+                issues.append(dict(item, axis=role, index=idx, code=code))
             continue
         axes[role] = axis
         if axis.get("quantity") == "category":
@@ -532,9 +532,32 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         and "binding_hint" not in result
     ):
         result["binding_hint"] = (
-            "One value per sample and condition. Use a records table with explicit samples "
-            "and conditions. For an ordered comparison set marks=point and connect=true."
+            "One value per sample and condition. Confirm sample and condition order before "
+            "preflight. Set connect=true only for ordered comparisons."
         )
+        if (
+            not unresolved
+            and not result["diagnostics"]
+            and not result["unit_row"]
+            and not result["sample_row"]
+        ):
+            groups = result["record_groups"]
+            conditions = list(dict.fromkeys(g["condition"] for g in groups))
+            key = _table_id(source["source"], table.sheet)
+            drawing = {k: v for k, v in spec.items() if k not in source}
+            drawing.update(
+                table=key,
+                samples=list(dict.fromkeys(g["sample_id"] for g in groups)),
+                conditions=conditions,
+                marks="point",
+            )
+            result["binding_example"] = dict(
+                kind="create",
+                paper_config=dict(
+                    conditions=conditions, tables={key: dict(source, layout="records")}
+                ),
+                figures=[drawing],
+            )
     if missing:
         result["missing_roles"] = list(dict.fromkeys(missing))
     if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
@@ -543,6 +566,10 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         _verify_binding(spec, table)
     except ValueError as exc:
         result["binding_hint"] = str(exc)
+        if getattr(exc, "issues", None):
+            from .proposal_review import details
+
+            result["diagnostics"].extend(details(None, exc))
     else:
         result["binding_ready"] = True
 
@@ -718,4 +745,14 @@ def _inspect(study, request):
         thermal.inspect(result, request, table, groups, **pair)
         _review(result, table, groups, **pair)
     _binding(result, request, table, rule, selected, uncertain, series, group)
+    for item in result["diagnostics"]:
+        if axis := item.get("axis"):
+            field = item.setdefault(
+                "field", axis + "_quantity" if item["code"] == "quantity_ambiguous" else axis
+            )
+            item.setdefault("path", "figures[0]." + field)
+            if "candidates" in item:
+                item.setdefault("expected", item["candidates"])
+            if item["code"] == "quantity_ambiguous":
+                item["expected"] = rule[axis + "_options"]
     return result

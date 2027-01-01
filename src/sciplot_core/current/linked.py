@@ -135,15 +135,18 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
             )
         if "marker" in style and isinstance(style["marker"], str):
             style["marker"] = normalize_marker(style["marker"])
-        if (
-            not isinstance(key, str)
-            or not key.strip()
-            or key != key.strip()
-            or "||" in key
-            or style["marker"] not in POINT_MARKERS
-        ):
-            raise ValueError(
-                f"Use a stable sample ID and a supported marker ({', '.join(POINT_MARKERS)})."
+        if not isinstance(key, str) or not key.strip() or key != key.strip() or "||" in key:
+            raise ValueError(f"Use a stable sample ID without || or surrounding spaces: {key!r}.")
+        if style["marker"] not in POINT_MARKERS:
+            from .contracts import invalid_field
+
+            field = f"paper_config.samples.{key}.marker"
+            raise invalid_field(
+                field,
+                f"{field}: use a supported marker ({', '.join(POINT_MARKERS)}).",
+                style["marker"],
+                list(POINT_MARKERS),
+                target=key,
             )
         if style.get("role", "sample") not in ("sample", "reference") or any(
             not isinstance(style[k], str) or not style[k].strip()

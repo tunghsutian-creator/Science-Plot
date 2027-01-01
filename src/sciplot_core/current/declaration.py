@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from . import addresses
-from .contracts import AXIS_INPUTS, rule_for, unit_unreported
+from .contracts import AXIS_INPUTS, invalid_field, rule_for, unit_unreported
 from .prepare import COLUMNS, only_keys
 from .panel import panel_size
 
@@ -369,7 +369,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
     expand_tracks(req)
     row = 0
-    for view in req["views"]:
+    for index, view in enumerate(req["views"]):
         normalize_legend(view)
         rule = (
             rule_for(view["rule_id"])[1]
@@ -381,7 +381,18 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         for field in ("aspect", "trajectory"):
             if field in rule:
                 view.setdefault(field, rule[field])
-        for entry in view.get("layers", []):
+        for layer_index, entry in enumerate(view.get("layers", [])):
+            if (
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("binding_id"), str)
+                or entry["binding_id"] not in req["bindings"]
+            ):
+                raise invalid_field(
+                    f"views[{index}].layers[{layer_index}].binding_id",
+                    "Select a declared binding_id for each layer.",
+                    entry.get("binding_id") if isinstance(entry, dict) else None,
+                    list(req["bindings"]),
+                )
             for mark in entry.get("marks", []):
                 if isinstance(mark, dict) and mark.get("type") == "point":
                     for field in ("point_labels", "label_offsets"):

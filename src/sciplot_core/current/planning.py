@@ -7,7 +7,7 @@ from sciplot_core.rendering_contract.quantities import catalog, header
 from . import external_stats, feedback, project, publication, width_repair, measurement
 from sciplot_core.plot_layout.placements import candidates
 from .brief import brief
-from .contracts import _check_axis, needs_quantity, quantity, rule_for
+from .contracts import needs_quantity, quantity, rule_for
 from .figure import token
 from .print_review import dpi_warnings
 from .prepare import (
@@ -15,6 +15,7 @@ from .prepare import (
     _column,
     _metadata,
     bound_axis,
+    check_bound_label,
     bound_options,
     extra_columns,
     only_keys,
@@ -186,7 +187,7 @@ class Review:
                 try:
                     cols[role] = _column(names, key, role, name, rule)
                 except ValueError as exc:
-                    self.error(exc, field=role, **location)
+                    self.error(exc, field=role, actual=key, expected=names, **location)
             if not cols:
                 continue
             extra = extra_columns(names, opts, rule.get("marks") == "grid")
@@ -220,21 +221,18 @@ class Review:
                 if role + "_label" not in item or (role == "y" and len(item.get("series", [])) > 1):
                     continue
                 try:
-                    _check_axis(
-                        name,
-                        dict(axis, dimension=role),
-                        dict(id="axis:" + role, label=axis["label"]),
-                    )
+                    check_bound_label(axis, item, name, rule, opts, role, title, observed)
                 except ValueError as exc:
-                    # Offer the same title that building without this override would use.
-                    field = role + "_label"
-                    suggested = bound_axis(
-                        item, name, rule, {**opts, field: None}, role, title, observed
-                    )
-                    self.error(exc, field=field, expected=suggested["label"], **location)
+                    self.error(exc, field=role + "_label", **location)
         for field, bindings in missing.items():
             self.issues.append(
-                dict(self.panel, code="quantity_assumed", field=field, bindings=bindings)
+                dict(
+                    self.panel,
+                    code="quantity_assumed",
+                    field=field,
+                    bindings=bindings,
+                    expected=rule.get(field.removesuffix("_quantity") + "_options", []),
+                )
             )
         return len(self.issues) != before
 

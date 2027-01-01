@@ -19,6 +19,17 @@ from sciplot_core.rendering_contract.quantities import (
 from .tables import normal
 
 
+def invalid_field(field, message, actual, expected, **context):
+    """Expose the validator's own alternatives to both inspection and preflight."""
+    from sciplot_core.plot_document.errors import DocumentError
+
+    return DocumentError(
+        "invalid_request",
+        message,
+        issues=[dict(field=field, actual=actual, expected=expected, **context)],
+    )
+
+
 def axis_policy(scale, field, value):
     """Project one explicit authoring choice onto the existing endpoint rules."""
     if value != "auto" and (
@@ -317,9 +328,16 @@ def axis_settings(options, role, key, rule=None, *, default_scale="linear"):
     field = role + "_direction"
     direction = options.get(field, rule.get(field, direction))
     if scale not in ("log", "linear"):
-        raise ValueError("Axes must use log or linear scales.")
+        raise invalid_field(
+            role + "_scale", "Axes must use log or linear scales.", scale, ["log", "linear"]
+        )
     if direction not in ("ascending", "descending"):
-        raise ValueError(f"Use ascending or descending for {field}.")
+        raise invalid_field(
+            field,
+            f"Use ascending or descending for {field}.",
+            direction,
+            ["ascending", "descending"],
+        )
     return dict(scale=scale, direction=direction)
 
 
@@ -392,7 +410,12 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         # A column name is an identifier. It cannot silently select a different
         # physical quantity from the same family.
         if explicit is not None or chosen in catalog()["axes"] and chosen != "category":
-            raise ValueError(f"{name} requires {role} from {allowed}, received {chosen!r}.")
+            raise invalid_field(
+                role + "_quantity" if explicit is not None else role,
+                f"{name} requires {role} from {allowed}, received {chosen!r}.",
+                chosen,
+                allowed,
+            )
         chosen = rule[role]
     if custom:
         label, default, defaults = column, "", []
@@ -431,8 +454,11 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
         require_unit=not unreported and definition.get("require_unit", False),
     )
     if not unreported and accepted is not None and unit not in accepted:
-        raise ValueError(
-            f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally."
+        raise invalid_field(
+            role + "_unit",
+            f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally.",
+            unit,
+            accepted,
         )
     default_scale = defaults[0] if defaults and not generic else "linear"
     suffix = unit_suffix(unit)

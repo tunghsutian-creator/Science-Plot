@@ -53,6 +53,10 @@ def details(panel, exc, **fields):
     code = getattr(exc, "reason_code", "invalid_request")
     message = f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
     fields.update(getattr(exc, "axis_policy", {}))
+    if hasattr(exc, "input_target"):
+        fields["target"] = exc.input_target
+    if hasattr(exc, "input_field"):
+        fields["field"] = exc.input_field
     if hasattr(exc, "unit_conflict"):
         axis = fields.get("field")
         fields.update(
@@ -73,6 +77,10 @@ def details(panel, exc, **fields):
             from sciplot_core.plot_document.validation import issue_message
 
             values.setdefault("message", issue_message(row))
+        if hasattr(exc, "input_view") and values.pop("explicit_views", False):
+            prefix = f"views[{exc.input_view}]"
+            values["field"] = prefix + ("." + values["field"] if values.get("field") else "")
+        values.pop("explicit_views", None)
         yield problem(panel, values.pop("code", code), values.pop("message", message), **values)
 
 
@@ -96,10 +104,57 @@ def referenced_tables(row):
                 yield binding[role].get("table")
 
 
+def issue_paths(issues, rows, step=None):
+    """Point into submitted declarations. Never suggest an expanded, internal series index."""
+    positions = {
+        r["name"]: (i, r)
+        for i, r in enumerate(rows if isinstance(rows, list) else [])
+        if isinstance(r, dict) and isinstance(r.get("name"), str)
+    }
+    for issue in issues:
+        name = issue.setdefault("panel_id", issue.get("name"))
+        field = issue.get("field", "figure")
+        path = field
+        if name in positions and not field.startswith("paper"):
+            index, row = positions[name]
+            path = f"figures[{index}]"
+            if (
+                "series" in row
+                and (binding := issue.get("binding"))
+                and field not in row
+                and isinstance(binding, int)
+                and binding <= len(row["series"])
+            ):
+                path += f".series[{binding - 1}]"
+            if field != "figure":
+                path += "." + field
+        if step:
+            issue["step"] = step
+            path = f"steps[{step - 1}]." + path
+        issue.setdefault("path", path)
+
+
+def measured_panel(fig):
+    from sciplot_core.current.panel import panel_size
+
+    # Only return selection counts for grouped trajectories. Preserve exact
+    # source indices and selectors in the frozen datasets available via inspect.
+    counts = {}
+    for src in fig["sources"]:
+        if not (src.get("record_selection") or "link" in src):
+            continue
+        sources = fig["datasets"][src["dataset_id"]]["provenance"]["sources"]
+        if sources and "rows" in sources[0]:
+            counts[src["binding_id"]] = len(sources[0]["rows"])
+    return dict(size_mm=panel_size(fig), **({"binding_rows": counts} if counts else {}))
+
+
 class Report(Review):
     def __init__(self, rows, *, measure=False):
         super().__init__(rows, discover=False)
         self.measure = measure
+        self.step = None
+        self.step_count = 0
         self.assets = {}
         self.capacity = None
         self.measured = []
@@ -113,13 +168,18 @@ class Report(Review):
         self.issues.append(problem(panel_id, code, message, **fields))
 
     def problem(self, name, exc, **fields):
+        if hasattr(exc, "input_view"):
+            fields["explicit_views"] = any(
+                isinstance(r, dict) and r.get("name") == name and "views" in r
+                for r in self.definitions
+            )
         self.issues.extend(details(name, exc, **fields))
 
     def error(self, exc, **fields):
         self.problem(self.panel.get("name"), exc, **fields)
 
     def table_error(self, key, exc):
-        self.problem(None, exc, field=f"paper.tables.{key}", target=key, scope="table")
+        self.problem(None, exc, field=f"paper_config.tables.{key}", target=key, scope="table")
         for row in self.definitions:
             if key in referenced_tables(row):
                 self.add(
@@ -189,15 +249,16 @@ class Report(Review):
                     print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                 except INVALID as exc:
                     self.problem(name, exc)
-        for issue in self.issues:
-            if "panel_id" not in issue:
-                issue["panel_id"] = issue.get("name")
+        issue_paths(self.issues, self.definitions, self.step)
         blocked = {i["panel_id"] for i in self.issues}
         panels = {
             name: dict(status="blocked" if name in blocked else "ready") for name in self.ready
         }
         for name in blocked - {None}:
             panels[name] = dict(status="blocked")
+        for name in self.measured:
+            if name not in blocked:
+                panels[name].update(measured_panel(self.ready[name]))
         soft = {}
         for name, fig in self.ready.items():
             rows = list(thermal.warnings(fig))
@@ -214,6 +275,11 @@ class Report(Review):
             issues=self.issues,
             panels=panels,
             measured=self.measured,
+            **(
+                {"skipped_steps": list(range(self.step + 1, self.step_count + 1))}
+                if self.step and self.step < self.step_count
+                else {}
+            ),
             **({"capacity": self.capacity} if self.capacity else {}),
             **unit_review.receipt(self.ready.values()),
             **display_gaps.receipt(self.ready.values()),
@@ -236,5 +302,8 @@ def preflight(study, request, renderer):
     try:
         propose(study, req, renderer, review=report)
     except INVALID as exc:
-        report.problem(None, exc)
+        affected = [
+            r.get("name") for r in report.definitions if isinstance(r, dict) and r.get("name")
+        ]
+        report.problem(None, exc, **({"affected_panels": affected} if affected else {}))
     return report.finish(renderer)

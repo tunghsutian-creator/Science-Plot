@@ -289,7 +289,8 @@ def draw(
         from sciplot_core.current import samples
         from sciplot_core.rendering_contract.registry import unified
 
-        validate_strokes(body.get("figures"))
+        if not review:
+            validate_strokes(body.get("figures"))
         clones = recipes.expand(study, doc, body)
         config = body.get("paper", {})
         if "samples" in config and (
@@ -1215,7 +1216,7 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             check_base(study, latest, record, preview=True)
             with study.publish():
                 os.replace(folder, study.proposals / key)
-    return receipt_for(record, changed_figures)
+    return receipt_for(record, changed_figures, state)
 
 
 def record_panel(
@@ -1312,7 +1313,15 @@ def render_candidate(study, doc, f, lane, dest, kind, formats):
         return paint()
 
 
-def receipt_for(record, changed_figures):
+def receipt_for(record, changed_figures, state):
+    # Advisory only. Registration is optional and cannot prove scientific intent.
+    unlinked = {}
+    if state["raw_files"] or state["scripts"]:
+        outputs = {p for script in state["scripts"].values() for p in script["outputs"]}
+        for f in changed_figures:
+            files = {record["tables"][lineage.table_key(s)]["path"] for s in f["sources"]}
+            if missing := sorted(files - outputs):
+                unlinked[f["name"]] = missing
     issues = [
         f"{n} · {code}"
         for n, row in record["panels"].items()
@@ -1325,6 +1334,7 @@ def receipt_for(record, changed_figures):
     }
     return dict(
         record,
+        **({"unlinked_tables": unlinked} if unlinked else {}),
         **unit_review.receipt(changed_figures),
         **display_gaps.receipt(changed_figures),
         layout_ok=not issues,
@@ -1806,6 +1816,10 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
     if candidate_ids is not None:
         allowed &= revisions.CANDIDATE_KINDS
     for i, step in enumerate(deepcopy(steps), 1):
+        if review:
+            review.step = i
+            review.step_count = len(steps)
+            review.definitions = step.get("figures", []) if isinstance(step, dict) else []
         if (
             not isinstance(step, dict)
             or not isinstance(step.get("kind"), str)
@@ -1822,7 +1836,7 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
             }
         ):
             raise ValueError(
-                f"Invalid batch step {i}. Supply a flat proposal with an allowed kind."
+                f"Invalid batch step {i}. Supply a flat proposal with kind from {sorted(allowed)}."
             )
         kind = step["kind"]
         before = deepcopy(doc)
@@ -1878,5 +1892,7 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
         except (ValueError, KeyError, TypeError, OSError) as exc:
             exc.step = i
             raise
+    if review:
+        review.step = None
     validate_grid(grid, doc)
     return summary, imported

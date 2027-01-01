@@ -391,7 +391,15 @@ def assign(ast, target, obj, fields, binding=None):
         elif target.startswith("decoration:") and key not in {"id", "type", "derived"}:
             obj[key] = value
         else:
-            raise ValueError(f"Unknown property {target}.{key}.")
+            hint = ""
+            if target.startswith("guide:"):
+                choices = ["visible", "location"]
+                if obj.get("type") == "legend":
+                    choices.append("order")
+                    if obj.get("scope") == "view":
+                        choices.append("columns")
+                hint = f" Choose from {choices}."
+            raise ValueError(f"Unknown property {target}.{key}." + hint)
 
 
 def zoom_component(ast, raw, placement):
@@ -743,12 +751,22 @@ def apply(study, doc, base, edits, cache):
 
                 nearest = get_close_matches(target, objects, n=1, cutoff=0.4)
                 example = nearest[0] if nearest else next(iter(objects))
-                raise ValueError(
+                from sciplot_core.current.contracts import invalid_field
+
+                raise invalid_field(
+                    f"ops[{step_index}].target",
                     f"Unknown target {target!r} in ops[{step_index}].target. Read sciplot_panel_inspect targets. "
-                    f'Example {{"target":"{example}"}}'
+                    f'Example {{"target":"{example}"}}',
+                    target,
+                    nearest or [example],
                 )
             for key in matches:
-                assign(ast, key, objects[key], op["set"], fig["spec"]["rendering_contract"])
+                try:
+                    assign(ast, key, objects[key], op["set"], fig["spec"]["rendering_contract"])
+                except ValueError as exc:
+                    exc.input_target = key
+                    exc.input_field = f"ops[{step_index}].set"
+                    raise
                 authorized.add(key)
                 structural |= key.startswith("layer:") and "visible" in op["set"]
         else:

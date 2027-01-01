@@ -66,6 +66,21 @@ def _width_advice(fig, worker, calls):
         return
 
 
+def failure_message(exc):
+    """Retain the last native cause, excluding traceback paths."""
+    import re
+
+    text = str(exc).strip()
+    if "Traceback (most recent call last)" in text:
+        text = (
+            text.split("Traceback (most recent call last)", 1)[0].strip()
+            + " "
+            + text.splitlines()[-1]
+        )
+    text = re.sub(r'(?<![\w:])/(?:Users|private|var|tmp)/[^\n"\']+', "<local path>", text)
+    return text if len(text) <= 600 else text[:187] + " … " + text[-410:]
+
+
 def probe(fig, worker, *, include_soft=False):
     choices = candidates(fig["spec"])
     attempts = []
@@ -86,7 +101,7 @@ def probe(fig, worker, *, include_soft=False):
             errors = [
                 dict(
                     code=getattr(exc, "reason_code", "measurement_failed"),
-                    message=str(exc)[:600],
+                    message=failure_message(exc),
                     details=getattr(exc, "issues", []),
                 )
             ]

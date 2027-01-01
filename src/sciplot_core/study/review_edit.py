@@ -309,4 +309,17 @@ def update(study, req, resolution, renderer, review):
         project.unpack(raw)
         (folder / "candidate.sciplot").write_bytes(raw)
         resolved = replace(study, parent, record, folder, frozen, changed)
-    return dict(proposals.receipt_for(record, selected.values()), resolved_annotations=resolved)
+    receipt = proposals.receipt_for(record, selected.values(), state)
+    if parent.get("note") and "note" not in req:
+        changed_data = [
+            f["name"]
+            for name, f in changed.items()
+            if f
+            and (
+                f["scientific_hash"] != before[name]["scientific_hash"]
+                or f["spec"]["scales"] != before[name]["spec"]["scales"]
+            )
+        ]
+        if changed_data:
+            receipt["check_inherited_note"] = changed_data
+    return dict(receipt, resolved_annotations=resolved)

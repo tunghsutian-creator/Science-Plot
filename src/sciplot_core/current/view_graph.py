@@ -16,6 +16,7 @@ from .paper_style import apply_profile, assign_roles
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
 from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
+from .contracts import invalid_field
 from .prepare import only_keys, archive_script, COLUMNS, STROKE_FIELDS
 from . import intervals
 from .statistical_binding import statistical_view, bound_box, check_stats
@@ -275,7 +276,9 @@ def _component(
         or len(set(keys)) != len(keys)
         or any(k not in bindings for k in keys)
     ):
-        raise ValueError("A view needs distinct, existing binding IDs.")
+        raise invalid_field(
+            "bindings", "A view needs distinct, existing binding IDs.", keys, list(bindings)
+        )
     if layer_marks and (
         options.get("rule_id") == "categorical"
         or any(bindings[k].keys() & {"replicates", "summary", *intervals.ROLES} for k in keys)
@@ -745,11 +748,11 @@ def bind_views(req, doc, cache):
     layer_marks = {}
     coupled = {}
     declared = {}
-    for raw in req["views"]:
+    for index, raw in enumerate(req["views"]):
         item = dict(raw)
         if "layers" in item:
             for entry in item["layers"]:
-                intervals.definitions(entry, bindings.get(entry["binding_id"], {}))
+                intervals.definitions(entry, bindings[entry["binding_id"]])
             encoded[item["id"]] = continuous.extract(item, bindings)
         declared[item["id"]] = {
             entry["binding_id"]: _id(entry.pop("id"))
@@ -809,18 +812,24 @@ def bind_views(req, doc, cache):
             if "bindings" in item or not isinstance(entries, list):
                 raise ValueError("Declare either layers or a list of binding IDs.")
             if item.get("rule_id", "geometry") != "geometry":
-                for entry in entries:
+                for layer_index, entry in enumerate(entries):
                     if "marks" in entry:
+                        field = f"views[{index}].layers[{layer_index}].marks"
+                        allowed = ["line", "point_line", "point"]
+                        if bindings[entry["binding_id"]].get("series_role") == "reference":
+                            allowed.append("stick")
                         marks = entry.pop("marks")
                         if marks == ["line", "point"]:
                             marks = "point_line"
                         if isinstance(marks, str):
                             marks = [marks]
                         if not isinstance(marks, list) or len(marks) != 1:
-                            raise ValueError(
-                                f"View {item.get('id')!r} ({item.get('rule_id')}): "
-                                "specify one mark string (line, point_line, point, bar, box, stick) "
-                                "on the view, or a single mark item on the layer."
+                            raise invalid_field(
+                                field,
+                                f"View {item.get('id')!r} ({item.get('rule_id')}): specify one mark from {allowed} on the layer.",
+                                marks,
+                                allowed,
+                                target=entry["binding_id"],
                             )
                         from sciplot_core.plot_grammar.sticks import stick
 
@@ -843,9 +852,13 @@ def bind_views(req, doc, cache):
                             layer_marks.setdefault(item["id"], {})[entry["binding_id"]] = "stick"
                             spectral_marks[item["id"], entry["binding_id"]] = stick(marks[0])
                         else:
-                            raise ValueError(
+                            raise invalid_field(
+                                field,
                                 f"Unsupported layer mark {marks[0]!r} for rule {item.get('rule_id')!r}. "
-                                "Use line, point_line, point, stick, or rule_id='geometry' for custom marks."
+                                f"Use {allowed}, or rule_id='geometry' with mappings and marks on each layer.",
+                                marks[0],
+                                allowed,
+                                target=entry["binding_id"],
                             )
             if any("marks" in entry for entry in entries):
                 if (
@@ -885,12 +898,12 @@ def bind_views(req, doc, cache):
             if hint not in (("inset",) if "parent_view" in placement else ("root", "cell")):
                 raise ValueError("Only insets have parent_view.")
             item["placement"] = placement
-        queue.append(item)
+        queue.append((index, item))
     if not queue:
         raise ValueError("Supply one or more views.")
     while queue:
         count = len(queue)
-        for item in list(queue):
+        for index, item in list(queue):
             name = _id(item["id"])
             if name in views:
                 raise ValueError("Duplicate view ID.")
@@ -974,18 +987,29 @@ def bind_views(req, doc, cache):
                 _window(part["spec"]["scales"], {d: zoom[d] for d in "xy"})
             else:
                 if "bindings" not in item:
-                    raise ValueError("Declare view bindings explicitly.")
-                part = _component(
-                    item,
-                    bindings,
-                    profiles,
-                    doc,
-                    cache,
-                    contract,
-                    creating=True,
-                    named=named,
-                    layer_marks=layer_marks.get(name),
-                )
+                    raise invalid_field(
+                        f"views[{index}].bindings",
+                        "Declare view bindings explicitly.",
+                        None,
+                        list(bindings),
+                        target=name,
+                    )
+                try:
+                    part = _component(
+                        item,
+                        bindings,
+                        profiles,
+                        doc,
+                        cache,
+                        contract,
+                        creating=True,
+                        named=named,
+                        layer_marks=layer_marks.get(name),
+                    )
+                except (ValueError, KeyError, TypeError) as exc:
+                    exc.input_view = index
+                    exc.input_target = name
+                    raise
                 if (
                     item.get("implicit_series")
                     and len(part["sources"]) > 1
@@ -1209,7 +1233,7 @@ def bind_views(req, doc, cache):
             views[name] = view
             parts[name] = part
             scales.extend(local)
-            queue.remove(item)
+            queue.remove((index, item))
         if len(queue) == count:
             raise ValueError("Cyclic or unknown parent view.")
     from .coupled_axes import add_axis
