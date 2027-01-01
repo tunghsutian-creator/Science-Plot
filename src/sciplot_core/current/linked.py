@@ -317,11 +317,14 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
     return tables
 
 
-def pair(table, rule, sample, link, cache):
+def pair(table, rule, sample, link, cache, *, resolving=False):
     if link.get("layout") == "records":
         from .records import select
 
-        return {**select(table, rule, sample, link, cache), **link.get("units", {})}
+        return {
+            **select(table, rule, sample, link, cache, resolving=resolving),
+            **link.get("units", {}),
+        }
     sample = source_label(sample, link["condition"])
     if len(table.rows) < 5:
         raise ValueError(
@@ -562,7 +565,13 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         for sid in samples:
             for condition in conditions:
                 link = _sample_link(binding, name, sid, styles[sid], condition, components)
-                cols = pair(config["source"], name, sid, link, cache)
+                cols = pair(config["source"], name, sid, link, cache, resolving=True)
+                if link.get("condition") and condition is None:
+                    allowed = cache.get("paper_conditions") or styles[sid].get("conditions")
+                    if allowed and link["condition"] not in allowed:
+                        raise ValueError(
+                            f"{table}: undeclared sample or condition {sid} / {link['condition']}."
+                        )
                 series.append(
                     dict(
                         **cols,

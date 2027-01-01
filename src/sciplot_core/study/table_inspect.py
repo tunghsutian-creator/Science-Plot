@@ -667,6 +667,24 @@ def _inspect(study, request):
     if "rule_id" not in result and len(series) == 2:
         pair = dict(x=series[0], y=series[1])
     groups = _groups(result, table, group, "group_by" in request, rows, sr, ur, pair.get("x"))
+    if (
+        group is not None
+        and not (sr or ur)
+        and tables.normal(table.headers[group]) == "sample"
+        and any(tables.normal(h) == "condition" for h in table.headers)
+    ):
+        from sciplot_core.current import records
+
+        cache = {"normalize_sample_ids": True}
+        try:
+            observed = cache[records.index(table, cache)]
+        except ValueError as exc:
+            result["binding_hint"] = str(exc)
+        else:
+            result["record_groups"] = [
+                dict(sample_id=sid, condition=condition, rows=len(indices))
+                for (sid, condition), indices in observed.items()
+            ]
     if selected:
         result["axes"] = _validate(
             table, name, rule, selected, columns, ur, result["diagnostics"], request

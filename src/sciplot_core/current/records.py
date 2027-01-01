@@ -7,7 +7,7 @@ from dataclasses import replace
 from sciplot_core.rendering_contract.quantities import catalog, header, canonical_unit
 from .contracts import quantity, unit_unreported
 from .observations import matches, validate_statistics
-from .tables import normal, number
+from .tables import ScopedSource, Table, normal, number, snapshot
 
 
 def _field(names, key, *, required=False):
@@ -189,30 +189,89 @@ def _masked_rows(table, key, mask, rows, cache):
     return [n for n in rows if n in cache[ident]]
 
 
-def select(table, rule, sid, link, cache):
-    """Return an internal Table view. Its provenance always refers to the input bytes."""
-    key = index(table, cache)
-    ident = ("selected", link["table"])
-    if ident not in cache:
-        cache[ident] = (key, set(), table)
-    data_key, selected, _ = cache[ident]
+def _used(table, key, name, cache):
+    """Both linked series and named views contribute to the same coverage report."""
+    if name is None:
+        return set()
+    data_key, selected, _ = cache.setdefault(("selected", name), (key, set(), table))
     if data_key != key:
         raise ValueError("All panels consuming one named table require the same input snapshot.")
-    if "row_samples" in link:
-        view = _matrix(table, rule, link, cache[key])
-        selected.update(view["source"].selection["rows"])
-        return view
-    condition = link.get("component", link["condition"])
-    if ("component" in link) != (_field(table.headers, "Component") is not None):
+    return selected
+
+
+def _select_rows(table, name, cache, sid, condition, *, mask=None, component=False, context=""):
+    """Intersect the declared keys before masking. An omitted key must be unambiguous."""
+    from .samples import identity
+
+    if component != (_field(table.headers, "Component") is not None):
         raise ValueError(f"{table.name}: match components to an explicit Component column.")
-    rows = cache[key].get((sid, condition), [])
-    if "row_mask" in link:
-        rows = _masked_rows(table, key, link["row_mask"], rows, cache)
+    if cache.get("normalize_sample_ids"):
+        sid = identity(sid)
+    key = index(table, cache)
+    groups = cache[key]
+    if sid is not None and condition is not None:
+        matches = [(sid, condition)] if (sid, condition) in groups else []
+    else:
+        matches = [
+            (s, c)
+            for s, c in groups
+            if (sid is None or s == sid) and (condition is None or c == condition)
+        ]
+    if len(matches) != 1:
+        available = ", ".join(
+            f"{s}/{c or '(no condition)'} ({len(rows)} rows)" for (s, c), rows in groups.items()
+        )
+        problem = "missing" if not matches else "ambiguous"
+        raise ValueError(
+            f"{context}{name or table.name}: {problem} {sid or '*'} / {condition or '*'}. "
+            f"Available groups: {available}. Select sample_id and condition, use table/groups "
+            "to expand series, or all_records=true for an intentional full-table binding."
+        )
+    sid, condition = matches[0]
+    rows = groups[sid, condition]
+    if mask is not None:
+        rows = _masked_rows(table, key, mask, rows, cache)
     if not rows:
         raise ValueError(
-            f"{table.name}: missing {sid} / {condition or '(no condition)'} after row selection."
+            f"{context}{table.name}: missing {sid} / {condition or '(no condition)'} after row selection."
         )
-    selected.update(rows)
+    _used(table, key, name, cache).update(rows)
+    return sid, condition, rows
+
+
+def _check_specimen(table, rows, context, specimen=None):
+    """An identity on a curve cannot replace a selection of actual specimens."""
+    for field in ("Specimen", "Specimen ID"):
+        col = _field(table.headers, field)
+        if col is not None:
+            specimens = {str(table.rows[n][col]).strip() for n in rows}
+            if len(specimens) != 1 or specimen is not None and specimen not in specimens:
+                raise ValueError(
+                    context
+                    + "A specimen_id is not a row selector. Bind a single measured trajectory."
+                )
+
+
+def select(table, rule, sid, link, cache, *, resolving=False):
+    """Return an internal Table view. Its provenance always refers to the input bytes."""
+    if "row_samples" in link:
+        key = index(table, cache)
+        view = _matrix(table, rule, link, cache[key])
+        _used(table, key, link["table"], cache).update(view["source"].selection["rows"])
+        return view
+    sid, condition, rows = _select_rows(
+        table,
+        link["table"],
+        cache,
+        sid,
+        link.get("component", link["condition"]),
+        mask=link.get("row_mask"),
+        component="component" in link,
+    )
+    if "component" not in link and condition != link["condition"]:
+        if not resolving or link["x"] == "category" or "axes" in link:
+            raise ValueError(f"{table.name}: explicitly select condition {condition!r}.")
+        link["condition"] = condition
     names = table.headers
     if "axes" in link:
         from .radar import select_radar
@@ -275,6 +334,8 @@ def select(table, rule, sid, link, cache):
             raise ValueError(
                 "Use a measurements table or explicitly select statistic=mean for summary points."
             )
+        if not bounds:
+            _check_specimen(table, rows, f"{table.name} / {sid}: ")
         columns["x"] = _channel(table, rule, link, "x")
         if "z" in link:
             columns["z"] = _channel(table, rule, link, "z")
@@ -296,135 +357,79 @@ def select(table, rule, sid, link, cache):
     return dict(source=replace(table, rows=raw, selection=trace), **opts)
 
 
-def _format_groups(groups):
-    return ", ".join(
-        f"{sid}/{cond} ({len(rows)} rows)" if cond is not None else f"{sid} ({len(rows)} rows)"
-        for (sid, cond), rows in groups.items()
-    )
-
-
-def select_direct_binding(table, options, cache, *, table_name, binding_id):
-    """Filter a records table binding by sample_id/condition/where or reject ambiguity."""
-    from .samples import identity
-    from .tables import Table, snapshot
+def select_direct_binding(options, cache, *, table_name, binding_id, replay=False):
+    """Project a single measured trajectory, keeping the original row and column space."""
+    from .link_options import validate_mask
 
     opts = dict(options)
-    where = opts.pop("where", None)
-    all_records = opts.pop("all_records", False)
-    if type(all_records) is not bool:
-        raise ValueError(f"Binding {binding_id!r}: all_records must be a boolean.")
-    if where is not None:
+    context = f"Binding {binding_id!r}: "
+    if "where" in opts:
+        where = opts.pop("where")
         if not isinstance(where, dict) or not where:
-            raise ValueError(
-                f"Binding {binding_id!r}: where must be a nonempty object, e.g. "
-                '{"Sample":"E0"} or {"Sample":"E0","Condition":"33%"}.'
+            raise ValueError(context + "Select sample_id and optionally condition.")
+        for key, value in where.items():
+            field = {"sample": "sample_id", "sample_id": "sample_id", "condition": "condition"}.get(
+                normal(key)
             )
-        for raw_key, value in where.items():
-            key_norm = normal(str(raw_key))
-            if key_norm in ("sample", "sample_id"):
-                if "sample_id" in opts and opts["sample_id"] != value:
-                    raise ValueError(
-                        f"Binding {binding_id!r}: conflicting sample_id and where.{raw_key}."
-                    )
-                opts["sample_id"] = value
-            elif key_norm in ("condition", "component"):
-                if "condition" in opts and opts["condition"] != value:
-                    raise ValueError(
-                        f"Binding {binding_id!r}: conflicting condition and where.{raw_key}."
-                    )
-                opts["condition"] = value
-            else:
+            if not field or field in opts and opts[field] != value:
                 raise ValueError(
-                    f"Binding {binding_id!r}: unsupported where key {raw_key!r}. "
-                    "Use Sample (or sample_id) and optional Condition (or Component)."
+                    context
+                    + f"Unsupported or conflicting where.{key}. Use sample_id and condition."
                 )
-    if isinstance(table, Table) and table.selection:
-        return opts
-    resolved = table if isinstance(table, Table) else snapshot(table, opts.get("sheet"), cache)
-    if _field(resolved.headers, "Sample") is None:
-        if where is not None:
-            raise ValueError(
-                f"Binding {binding_id!r}: table {table_name!r} has no Sample column for where filtering."
-            )
-        return opts
-    key = index(resolved, cache)
-    groups = cache[key]
-    if not groups:
-        raise ValueError(f"Binding {binding_id!r}: records table {table_name!r} has no data rows.")
-    if all_records:
-        if "sample_id" in opts or "condition" in opts:
-            raise ValueError(
-                f"Binding {binding_id!r}: omit sample_id/condition when all_records=true."
-            )
-        return opts
-    sid = opts.get("sample_id")
-    cond = opts.get("condition")
-    if sid is None:
-        if len(groups) == 1:
-            (only_sid, only_cond), matched_rows = next(iter(groups.items()))
-            if cond is not None and cond != only_cond:
-                raise ValueError(
-                    f"Binding {binding_id!r} references records table {table_name!r}, but no rows "
-                    f"match condition={cond!r}. Available groups: {_format_groups(groups)}."
-                )
-            trace = dict(
-                rows=matched_rows,
-                columns=None,
-                start=matched_rows[0],
-                end=matched_rows[-1] + 1,
-                details={},
-                category_slot=False,
-            )
-            opts["source"] = replace(
-                resolved,
-                rows=[resolved.headers, *(resolved.rows[n] for n in matched_rows)],
-                selection=trace,
-            )
-            return opts
-        raise ValueError(
-            f"Binding {binding_id!r} references multi-group records table {table_name!r} "
-            f"({len(groups)} groups, {sum(len(r) for r in groups.values())} rows: "
-            f"{_format_groups(groups)}) without selecting a sample. "
-            "Specify sample_id (and condition if needed) on the binding, use top-level "
-            "table/groups to expand all groups, or set all_records=true for an intentional full-table plot."
-        )
-    if not isinstance(sid, str) or not sid.strip():
-        raise ValueError(f"Binding {binding_id!r}: sample_id must be a nonempty string.")
-    lookup_sid = identity(sid) if cache.get("normalize_sample_ids") else sid
-    matches = [
-        (group_key, rows)
-        for group_key, rows in groups.items()
-        if group_key[0] == lookup_sid and (cond is None or group_key[1] == cond)
-    ]
-    if not matches:
-        cond_text = f", condition={cond!r}" if cond is not None else ""
-        raise ValueError(
-            f"Binding {binding_id!r} references records table {table_name!r}, but no rows match "
-            f"sample_id={sid!r}{cond_text}. Available groups: {_format_groups(groups)}."
-        )
-    if len(matches) > 1:
-        matched_map = dict(matches)
-        raise ValueError(
-            f"Binding {binding_id!r} references records table {table_name!r} with multiple "
-            f"conditions for sample_id={sid!r}: {_format_groups(matched_map)}. "
-            "Specify condition on the binding (or use top-level table/groups)."
-        )
-    (_, matched_cond), matched_rows = matches[0]
-    trace = dict(
-        rows=matched_rows,
-        columns=None,
-        start=matched_rows[0],
-        end=matched_rows[-1] + 1,
-        details={},
-        category_slot=False,
+            opts[field] = value
+    for field in ("sample_id", "condition"):
+        if field in opts and (not isinstance(opts[field], str) or not opts[field].strip()):
+            raise ValueError(context + f"Supply a nonempty {field}.")
+    whole = opts.pop("all_records", False)
+    if (
+        type(whole) is not bool
+        or whole
+        and opts.keys() & {"sample_id", "condition", "specimen_id", "row_mask"}
+    ):
+        raise ValueError(context + "all_records=true excludes individual identities and row_mask.")
+    original = opts["source"]
+    table = (
+        original if isinstance(original, Table) else snapshot(original, opts.get("sheet"), cache)
     )
-    opts["source"] = replace(
-        resolved,
-        rows=[resolved.headers, *(resolved.rows[n] for n in matched_rows)],
-        selection=trace,
+    if opts.get("sha256", table.sha256) != table.sha256:
+        raise ValueError(context + "The prepared input differs from its requested digest.")
+    if _field(table.headers, "Sample") is None:
+        if replay or options.keys() & {"where", "row_mask"}:
+            raise ValueError(context + "Row selection requires a Sample column.")
+        return opts
+    if opts.get("sample_row") is not None or opts.get("unit_row") is not None:
+        raise ValueError(context + "Use measured records with units in the headers.")
+    if whole:
+        rows = list(range(1, len(table.rows)))
+        _used(table, index(table, cache), table_name, cache).update(rows)
+    else:
+        if _field(table.headers, "Statistic") is not None:
+            raise ValueError(context + "Use an explicit statistics binding for Statistic records.")
+        if "row_mask" in opts:
+            validate_mask(opts["row_mask"])
+        sid, condition, rows = _select_rows(
+            table,
+            table_name,
+            cache,
+            opts.get("sample_id"),
+            opts.get("condition"),
+            mask=opts.pop("row_mask", None),
+            context=context,
+        )
+        _check_specimen(table, rows, context, opts.get("specimen_id"))
+        opts["sample_id"] = sid
+        if condition is not None:
+            opts["condition"] = condition
+    details = {"record_selection": True}
+    if isinstance(original, ScopedSource):
+        details["relative_path"] = original.path.relative_to(original.root).as_posix()
+    trace = dict(rows=rows, start=rows[0], end=rows[-1] + 1, details=details, category_slot=False)
+    opts.update(
+        source=replace(
+            table, rows=[table.headers, *(table.rows[n] for n in rows)], selection=trace
+        ),
+        unit_row=None,
     )
-    if matched_cond is not None:
-        opts["condition"] = matched_cond
     return opts
 
 

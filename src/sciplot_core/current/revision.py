@@ -242,6 +242,12 @@ def replace_selected(doc, fig, hit, prepared, sample_id, cache, *, allow_equal):
         same = cells(a) == cells(b)
     else:
         same = all(a[k]["values"] == b[k]["values"] for k in a)
+    if "quality_flag" in old and "quality_flag" not in src:
+        raise ValueError("Preserve the measured status column.")
+    if old.get("quality_flag") != src.get("quality_flag") or old.get("dictionaries") != src.get(
+        "dictionaries"
+    ):
+        same = False
     if "raw_y" in old and "raw_y" not in src:
         raise ValueError("Keep the unshifted DSC raw_y channel when replacing measurements.")
     if old.get("raw_y") != src.get("raw_y"):
@@ -286,6 +292,9 @@ def replace_selected(doc, fig, hit, prepared, sample_id, cache, *, allow_equal):
                     scale["domain"] = [lo, hi]
                     scale["domain_rule"]["minimum"]["value"] = lo
                     scale["domain_rule"]["maximum"]["value"] = hi
+    for key in ("quality_flag", "dictionaries"):
+        if key in src:
+            old[key] = src[key]
     if "raw_y" in src:
         old.update({k: src[k] for k in ("raw_y", "raw_y_header", "raw_y_column")})
     if "radar_values" in old:
@@ -473,6 +482,10 @@ def refresh(edit, request):
             continue
         original = changed.get(pid) or token(fig)
         args = pair(tables[table]["source"], fig["rule_id"], sid, link, cache)
+        if "quality_flag" in link:
+            args["quality_flag"] = link["quality_flag"]
+        if link.get("form") == "point":
+            args["marks"] = "point"
         if item.get("review") and link.get("review_panel"):
             reviews.append((fig, hit))
         args["script"] = item.get("script")

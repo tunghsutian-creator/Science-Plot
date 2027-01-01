@@ -22,6 +22,7 @@ COLUMNS = {
     "condition",
     "where",
     "all_records",
+    "row_mask",
     "cycle",
     "branch",
     "cycle_id",
@@ -299,12 +300,14 @@ def _bindings(request, rule_id, rule, cache):
         opts = {**base, **entry}
         if not opts.get("source"):
             raise ValueError("Each series needs a source table.")
-        if isinstance(opts["source"], Table):
-            yield opts["source"], opts
-            continue
-        table = snapshot(opts["source"], opts.get("sheet"), cache)
+        table = opts["source"]
+        if not isinstance(table, Table):
+            table = snapshot(table, opts.get("sheet"), cache)
         if "sha256" in opts and opts["sha256"] != table.sha256:
             raise ValueError("The prepared input differs from its requested digest.")
+        if table.selection:
+            yield table, opts
+            continue
         names = table.headers
         # Explicitly paired, named DSC blocks are the only automatic multi-pair layout.
         if (
@@ -644,7 +647,9 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             rows = selection["rows"]
             if selection.get("columns") is not None:
                 cols = selection["columns"]
-            details = selection.get("details", {})
+            details.update(selection.get("details", {}))
+            if len(rows) != len(values["x"]["values"]):
+                raise ValueError("Selected rows must contain measurements.")
             region.update(data_start_row=selection["start"], data_end_row=selection["end"])
             if labels and selection.get("category_slot", True):
                 categories.append(sample)

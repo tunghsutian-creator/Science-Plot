@@ -51,9 +51,7 @@ def _contract(req, doc, binding):
 
             marker = normalize_marker(item["marker"])
             if marker not in POINT_MARKERS:
-                raise ValueError(
-                    "Use a registered point marker: " + ", ".join(POINT_MARKERS) + "."
-                )
+                raise ValueError("Use a registered point marker: " + ", ".join(POINT_MARKERS) + ".")
             profile = dict(profile, marker=marker)
         color = item.get("color", profile.get("color", palette[index % len(palette)]))
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
@@ -183,32 +181,80 @@ def _display_axes(view, scales, options):
         axis.update(ticks=ticks, ticks_mode="fixed")
 
 
-def _filter_records_bindings(keys, bindings, named, doc, cache):
+def _filter_records_bindings(options, bindings, named, doc, cache, *, replay=False):
+    """Select measured curves only. Grouped geometries and complete fields own their rows."""
+    from .contracts import rule_for
     from .records import select_direct_binding
 
-    paper_tables = doc.get("paper", {}).get("tables", {})
+    tables = doc.get("paper", {}).get("tables", {})
+    layers = {e["binding_id"]: e for e in options.get("layers", [])}
+    if not layers:
+        rule = rule_for(options["rule_id"])[1]
+        if rule["x"] == "category" or rule.get("marks") == "grid":
+            if any(
+                bindings[k].keys() & {"where", "row_mask", "all_records"}
+                for k in options["bindings"]
+            ):
+                raise ValueError("Use records selectors on individual measured curves only.")
+            return bindings
     filtered = dict(bindings)
-    for key in keys:
+    for key in options["bindings"]:
         raw = bindings[key]
-        if not isinstance(raw, dict) or "source" not in raw or "facet_filter" in raw:
+        if "source" not in raw or "facet_filter" in raw:
             continue
-        table_name = named.get((key, None))
-        is_records = bool(
-            table_name and paper_tables.get(table_name, {}).get("layout") == "records"
-        )
-        if not is_records and "where" not in raw and "all_records" not in raw:
+        name = named.get((key, None))
+        explicit = raw.keys() & {"where", "all_records", "row_mask"}
+        if not (replay or explicit or tables.get(name, {}).get("layout") == "records"):
             continue
+        if layers:
+            entry = layers[key]
+            mapping = entry.get("mappings", raw.get("columns", {}))
+            types = {m["type"] if isinstance(m, dict) else m for m in entry["marks"]}
+            if (
+                options.get("coordinate")
+                or raw.keys() & {"matrix", "record_plot", "pathway", "matrix_plot", "derived"}
+                or not {"x", "y"} <= mapping.keys()
+                or "group_id" in mapping
+                or not types <= {"line", "point"}
+            ):
+                if explicit:
+                    raise ValueError("Use records selectors on individual measured curves only.")
+                continue
+            if not (explicit or "line" in types or raw.keys() & {"sample_id", "condition"}):
+                continue
         filtered[key] = select_direct_binding(
-            raw["source"],
             raw,
             cache,
-            table_name=table_name or str(raw["source"]),
+            table_name=name,
             binding_id=key,
+            replay=replay,
         )
     return filtered
 
 
-def _component(options, bindings, profiles, doc, cache, contract, *, creating=False, named=None):
+def _freeze_selection(raw, src, dataset):
+    """Freeze the resolved identity and measured headers, independent of column position."""
+    raw.pop("where", None)
+    for field in ("sample_id", "condition"):
+        if field in src:
+            raw[field] = src[field]
+    if "raw_y_header" in src:
+        raw["raw_y"] = src["raw_y_header"]
+    if "quality_flag" in raw:
+        raw["quality_flag"] = src["quality_flag"]["header"]
+    mapping = raw.get("columns", raw)
+    aliases = {"low": "y_low", "high": "y_high", "cycle": "cycle_id", "branch": "branch_id"}
+    for field in list(mapping):
+        role = aliases.get(field, field)
+        if role in dataset["columns"]:
+            mapping[field] = dataset["columns"][role]["label"]
+    for field in ("x", "y"):
+        mapping.setdefault(field, dataset["columns"][field]["label"])
+
+
+def _component(
+    options, bindings, profiles, doc, cache, contract, *, creating=False, named=None, replay=False
+):
     from .figure import rule_component
 
     named = named or {}
@@ -227,7 +273,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
     if "layers" in options:
         from .geometry import component
 
-        filtered = _filter_records_bindings(keys, bindings, named, doc, cache)
+        filtered = _filter_records_bindings(options, bindings, named, doc, cache)
         return component(options, filtered, contract, cache)
     if "raincloud" in options:
         from .raincloud import component
@@ -274,7 +320,7 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
         }
     }
     if "links" not in options:
-        bindings = _filter_records_bindings(keys, bindings, named, doc, cache)
+        bindings = _filter_records_bindings(options, bindings, named, doc, cache, replay=replay)
     if options.get("implicit_series"):
         raw = bindings[keys[0]]
         opts.update(_source_options(raw, profiles, cache, contract) if "condition" in raw else raw)
@@ -929,6 +975,10 @@ def bind_views(req, doc, cache):
                         entry = next(e for e in item["layers"] if e["binding_id"] == k)
                         if "mappings" in entry:
                             meta["input"]["columns"] = entry["mappings"]
+                    if k in part["datasets"]:
+                        src = next((s for s in part["sources"] if s["binding_id"] == k), {})
+                        if src.get("record_selection"):
+                            _freeze_selection(meta["input"], src, part["datasets"][k])
                     if metadata.setdefault(k, meta) != meta:
                         raise ValueError("One binding cannot change measurement rules.")
                 if unified(contract) and "links" not in item:
@@ -1480,7 +1530,10 @@ def series_bindings(fig):
     return (
         len(fig["spec"]["views"]) == 1
         and not fig["statistics"]
-        and not any("category_slot" in s for s in fig["sources"])
+        and not any(
+            "category_slot" in s or s.get("record_selection") or "paper_table" in s
+            for s in fig["sources"]
+        )
         and all(
             meta["rule_id"] not in {"geometry", "media_view"} and key.startswith("source:")
             for key, meta in fig["bindings"].items()
@@ -1578,7 +1631,18 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         elif meta["rule_id"] == "geometry":
             from .geometry import bind
 
-            ds, src = bind(key, raw, raw["columns"], cache)
+            selected = raw
+            if sources[key].get("record_selection"):
+                from .records import select_direct_binding
+
+                selected = select_direct_binding(
+                    raw,
+                    cache,
+                    table_name=sources[key].get("paper_table"),
+                    binding_id=key,
+                    replay=True,
+                )
+            ds, src = bind(key, selected, raw["columns"], cache)
             previous = fig["datasets"][key]["provenance"]["sources"][0]["table_selection"]
             updated = ds["provenance"]["sources"][0]["table_selection"]
             if previous.get("sample_value") != updated.get("sample_value"):
@@ -1618,6 +1682,10 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                         if binding_key(source["binding_id"]) == key:
                             boxes.setdefault(source["condition"], {}).update(source["boxes"])
                     component_options["boxes"] = boxes
+            if key in sources and sources[key].get("record_selection"):
+                layer = next(layer for layer, src in bound_layers(fig) if src["binding_id"] == key)
+                if {m["type"] for m in layer["marks"]} <= {"point", "errorbar"}:
+                    component_options["marks"] = "point"
             rebind_named = (
                 {(key, None): sources[key]["paper_table"]}
                 if key in sources and sources[key].get("paper_table")
@@ -1631,6 +1699,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 cache,
                 fig["spec"]["rendering_contract"],
                 named=rebind_named,
+                replay=sources.get(key, {}).get("record_selection", False),
             )
             if split:
                 from .categories import inherit_samples
@@ -1652,6 +1721,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                     for field in (
                         "sample_id",
                         "specimen_id",
+                        "condition",
                         "raw_y",
                         "quality_flag",
                         "dictionaries",
@@ -1672,7 +1742,14 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
             k = src["binding_id"]
             if any(
                 src.get(f) != sources[k].get(f)
-                for f in ("sample_id", "specimen_id", "y_quantity", "categories", "series_role")
+                for f in (
+                    "sample_id",
+                    "specimen_id",
+                    "condition",
+                    "y_quantity",
+                    "categories",
+                    "series_role",
+                )
             ):
                 raise ValueError(
                     "A replacement must preserve group order, identities and quantities."
@@ -1716,6 +1793,10 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                             }
                         ),
                     )
+            if src.get("record_selection"):
+                if "quality_flag" in sources[k] and "quality_flag" not in src:
+                    raise ValueError("Preserve the measured status column.")
+                _freeze_selection(raw, src, part["datasets"][k])
             sources[k].update(src)
         candidate["datasets"].update(part["datasets"])
         for group, record in part.get("statistics", {}).items():

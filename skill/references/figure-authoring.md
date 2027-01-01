@@ -87,7 +87,7 @@
 
 Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `reference` 列（不计入实验 n）。外部包络 `polygon` 附 derived 上游，引线用 `point_labels` 的 `mode=leader`。
 
-多视图在具名 `bindings` 选列，引用 `records` 表须传 `sample_id`/`condition`/`where` 筛行。自由图层在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 含父视图、尺寸与锚点，`margins_mm` 按左上右下排。
+多视图在具名 `bindings` 选列，单条 `records` 曲线用 `sample_id` 和 `condition` 定位，唯一组可省。多组用顶层 `table` 展开，明确合画整表用 `all_records=true`，不挂单一样品。自由图层在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 含父视图、尺寸与锚点，`margins_mm` 按左上右下排。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},

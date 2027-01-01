@@ -37,9 +37,9 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     study = _init_study(tmp_path)
     rows = ["Sample,Temperature (°C),Heat flow (W/g)"]
     counts = {"PA6": 5, "PA66": 6, "Blend-20": 7, "Blend-50": 8}
-    for sample, n in counts.items():
+    for group, (sample, n) in enumerate(counts.items()):
         for i in range(n):
-            rows.append(f"{sample},{50 + i * 20},{0.1 * (i + 1):.2f}")
+            rows.append(f"{sample},{50 + i * 20},{group + 0.1 * (i + 1):.2f}")
     (tmp_path / "prepared/dsc.csv").write_text("\n".join(rows) + "\n")
 
     paper = dict(
@@ -108,7 +108,12 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
     [saved] = study.document()[0]["figures"]
     by_id = {ds_id: len(ds["columns"]["x"]["values"]) for ds_id, ds in saved["datasets"].items()}
-    assert sorted(by_id.values()) == [5, 6, 7, 8]
+    assert by_id == dict(s_pa6=5, s_pa66=6, s_b20=7, s_b50=8)
+    for group, (sid, key) in enumerate(zip(counts, filtered_fig["bindings"], strict=True)):
+        assert saved["bindings"][key]["input"]["sample_id"] == sid
+        assert saved["datasets"][key]["columns"]["y"]["values"] == pytest.approx(
+            [group + 0.1 * (i + 1) for i in range(counts[sid])]
+        )
     # Check exact 1-based source row preservation for PA6 (rows 1..5) and Blend-50 (rows 19..26).
     by_rows = {
         ds_id: ds["provenance"]["sources"][0]["rows"] for ds_id, ds in saved["datasets"].items()

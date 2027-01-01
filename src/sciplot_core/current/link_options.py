@@ -51,7 +51,7 @@ DRAWING_FIELDS = (
     (FIGURE - COLUMNS - {"series", "category_ids", "boxes"})
     | AXIS_OPTIONS
     | AXIS_INPUTS
-    | {"legend_location", "legend_frame_visible", "waterfall"}
+    | {"legend_location", "legend_frame_visible", "waterfall", "decorations"}
 )
 
 
@@ -173,12 +173,13 @@ def _group_keys(req, mode, name):
     if "group_styles" in req:
         if mode != "overview" or not isinstance(req["group_styles"], dict):
             raise ValueError("Declare group_styles on overview keys.")
+        req["group_styles"] = {k: dict(v) for k, v in req["group_styles"].items()}
         for group, obj in req["group_styles"].items():
             only_keys(obj, {"color", "marker", "edge"})
             if "marker" in obj and isinstance(obj["marker"], str):
                 from sciplot_core.plot_grammar.styles import normalize_marker
 
-                obj = dict(obj, marker=normalize_marker(obj["marker"]))
+                obj["marker"] = normalize_marker(obj["marker"])
             if (
                 not group.strip()
                 or obj.get("marker") not in POINT_MARKERS
@@ -303,18 +304,15 @@ def _flags(req, rule, base, categorical, is_grid):
                 raise ValueError(f"{flag} must be boolean.")
             base[flag] = req[flag]
     if "row_mask" in req:
-        mask = req["row_mask"]
-        if (
-            categorical
-            or is_grid
-            or "statistic" in req
-            or not isinstance(mask, str)
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,47}", mask)
-        ):
-            raise ValueError(
-                "A named row_mask selects measured XY rows only. Use a simple letter-led identifier."
-            )
-        base["row_mask"] = mask
+        if categorical or is_grid or "statistic" in req:
+            raise ValueError("A named row_mask selects measured XY rows only.")
+        validate_mask(req["row_mask"])
+        base["row_mask"] = req["row_mask"]
+
+
+def validate_mask(mask):
+    if not isinstance(mask, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,47}", mask):
+        raise ValueError("Use a simple letter-led row_mask identifier.")
 
 
 def binding_options(req, name, rule):

@@ -4,7 +4,7 @@ from sciplot_core.rendering_contract.registry import ink
 from sciplot_core.plot_grammar.authoring import single_view_figure
 from sciplot_core.rendering_contract.projection import validate_polygon_opacity
 from sciplot_core.rendering_contract.quantities import canonical_unit, header, unit_suffix
-from .tables import snapshot, index_for, number, sample_value
+from .tables import Table, snapshot, index_for, number, sample_value
 from . import intervals
 from .contracts import AXIS_INPUTS, AXIS_OPTIONS, axis_settings, unit_unreported
 from .prepare import only_keys, _metadata
@@ -26,6 +26,8 @@ def bind(key, raw, mapping, cache, slots=None):
             "sheet",
             "sample_id",
             "specimen_id",
+            "condition",
+            "quality_flag",
             "sample_row",
             "unit_row",
             "derived",
@@ -53,7 +55,9 @@ def bind(key, raw, mapping, cache, slots=None):
             *intervals.DEFINITIONS,
         },
     )
-    table = snapshot(raw["source"], raw.get("sheet"), cache)
+    table = raw["source"]
+    if not isinstance(table, Table):
+        table = snapshot(table, raw.get("sheet"), cache)
     if raw.get("sha256", table.sha256) != table.sha256:
         from .project import Conflict
 
@@ -187,7 +191,7 @@ def bind(key, raw, mapping, cache, slots=None):
             values=encode([raw["y_value"]], "y", raw, labels, unit) * len(columns["z"]["values"]),
         )
     definitions = intervals.bind(columns, raw)
-    rows = list(range(start, len(table.rows)))
+    rows = table.selection["rows"] if table.selection else list(range(start, len(table.rows)))
     if not rows:
         raise ValueError("Missing vertex rows.")
     sid = raw.get("sample_id", raw.get("label", sample or key))
@@ -201,7 +205,18 @@ def bind(key, raw, mapping, cache, slots=None):
         selection["sample_value"] = sample
     for field in ("statistic_id", "statistic_role", "sample_id"):
         del src[field]
-    for field in ("sample_id", "specimen_id", "series_role"):
+    if table.selection:
+        src.update(table.selection["details"])
+    if "condition" in raw and (
+        not isinstance(raw["condition"], str) or not raw["condition"].strip()
+    ):
+        raise ValueError("Supply a nonempty condition name.")
+    if "quality_flag" in raw or table.selection:
+        from .display_gaps import quality
+
+        if flags := quality(table, raw, range(start, len(table.rows))):
+            src["quality_flag"] = flags
+    for field in ("sample_id", "specimen_id", "series_role", "condition"):
         if field in raw:
             src[field] = raw[field]
     if "raw_y" in raw:
