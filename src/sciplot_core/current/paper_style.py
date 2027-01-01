@@ -33,7 +33,11 @@ def assign_roles(view, sources, profiles, color_by, declared):
     local = local_colors(profiles, len(conditions))
     specimens = {}
     for layer in view["layers"]:
-        src = by_data[layer["dataset_id"]]
+        src = by_data.get(layer["dataset_id"])
+        if src is None:
+            if layer.get("role") == "guide" and layer.get("condition_name") in conditions:
+                layer["local_color"] = local[conditions.index(layer["condition_name"])]
+            continue
         sid = src.get("sample_id")
         if "condition" in src:
             index = conditions.index(src["condition"])

@@ -525,6 +525,8 @@ figcaption {margin-bottom:10px;font-weight:530}
 .history-view .proof { display:block; max-width:710px; margin:18px auto }
 .history-view .parameters { margin-top:18px }
 .changes-label:not(:has(*)) { display:none }
+.panel-select { margin-left:auto; display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500; color:var(--quiet); cursor:pointer }
+.panel-select input { margin:0; min-height:0; padding:0; width:15px; height:15px; accent-color:var(--accent) }
 .history { margin-top: 20px }
 .history li { display: grid; grid-template-columns: 115px 1fr auto; align-items: center; gap: 10px }
 @media (hover:hover) {

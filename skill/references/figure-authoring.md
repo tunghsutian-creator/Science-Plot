@@ -1,6 +1,6 @@
 # 日常建图
 
-`figures` 每项一图。通常省略尺寸，优先原生 60×55 mm。用户指定尺寸照用，或按实测净距、图例需要加宽至 90/120 mm。[提交与返修](study-workflow.md)
+`figures` 每项一图，默认省略尺寸（原生 60×55 mm）；指定尺寸照用，拥挤时再加宽至 90/120 mm。[提交与返修](study-workflow.md)
 
 ## 全套先用一张样品表
 
@@ -21,10 +21,10 @@
 ]}
 ```
 
-- 实测按采集顺序用实线，同图统一线宽，勿单独加粗浅线。拟合用 `series_role="fit"`。仅按作者要求在 `series` 或分组设 `line_style`（`solid`、`dashed`、`dotted`、`dashdot`）。长尾、跳零核对 `suggested_x_limits` 和原表，确认后另制显示表，披露范围并保留全程。
+- 实测按采集顺序用实线，等宽，勿加粗浅线。拟合标 `series_role="fit"`。仅按作者要求设 `line_style`（`solid`/`dashed`/`dotted`/`dashdot`）。长尾、跳零核 `suggested_x_limits`，可设 `limits` + `clip_to_limits:true` 非破坏截窗，保留全程冻结数据。
 - DSC 选稳定升降温段，保留峰区与依据，核实 `exotherm` 方向。重叠峰用 `waterfall={}` 偏移显示，保留原热流。
 - FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。按需设 `x_scale`、`y_scale`、`ticks` 和轴标题。
-- 查 `unit_candidates`。未报用 `x_unit_unreported` 或 `y_unit_unreported`，后者可简写 `unit_unreported`。表检也可传这些标志和 `x_quantity`、`y_quantity`。核对 `unresolved_units`。勿用无量纲 1 占位。
+- 查 `unit_candidates`，未报用 `x_unit_unreported`/`y_unit_unreported`（可简写 `unit_unreported`）。表检可传这些标志及 `x_quantity`/`y_quantity`。核对 `unresolved_units`，勿用 1 占位。
 
 ## 频扫与温扫
 
@@ -59,15 +59,15 @@
 {"name":"Fig2c","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"},"projection":{"box":true}}
 ```
 
-四分位数按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，箱内收至箱边，保留离群点。用工作台和 Source Data.xlsx 核对。仅有外部统计用 `summary` 或 `boxes`，不反推试样。
+四分位数按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，保留离群点，用工作台和 Source Data.xlsx 核对。仅有外部统计用 `summary` 或 `boxes`，勿反推试样。
 
-**条件比较**。柱箱线点按样品着色，条件按自然顺序由浅至深。长表用 Condition 列，曲线或散点在 `series` 设 `condition="Wet"`，试样号仅溯源和标图例。首次可用 `paper.conditions=["Wet","Dry"]` 固定跨图顺序（MCP 用 `paper_config.conditions`）。分类图按条件换色用 `color_by="condition"`。
+**条件比较**。按样品着色，条件由浅至深。长表用 Condition 列，曲线/散点设 `condition`。可用 `paper.conditions` 固定跨图顺序（MCP 用 `paper_config.conditions`）。分类图按条件换色用 `color_by="condition"`。
 
 ```json
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","legend_columns":2,"order":["A","B"]}
 ```
 
-簇状箱图或点图用 `categorical` 的 `grouped_boxes` 或 `grouped_points`。带上下界查后者的长表示例。按编号比较用 `ordinary_xy` 的 point，按文本分组，空白组单列。
+簇状箱/点/均值连线用 `categorical` 的 `grouped_boxes`、`grouped_points` 或 `grouped_point_lines`（同 `replicates` 可配 `projection.connect_means:true`）。按编号比较用 `ordinary_xy` 的 point。
 
 ## 纸面复核
 
@@ -85,9 +85,9 @@
 | 三元相图、等高线、多边形、图像、显著性 | 查询 `ternary`、`contour`、`polygon`、`media_view`、`bracket` |
 | 放大、共轴、共享图例 | `step_area_zoom` 或 `multi_view` 契约中的 `share_scales`、`shared_legend` |
 
-Ashby 图给实验绑定标明真实 sample_id，文献绑定用 series_role=literature，映射 reference 列，文献点不计入实验 n。包络 polygon 由外部计算，附 derived 上游。引线用 point_labels 的 mode=leader。
+Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `reference` 列（不计入实验 n）。外部包络 `polygon` 附 derived 上游，引线用 `point_labels` 的 `mode=leader`。
 
-多视图把列选择写在具名 `bindings`，各视图引用 ID。自由图层只在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 给父视图、尺寸和锚点，`margins_mm` 按左、上、右、下排列。
+多视图在具名 `bindings` 选列，引用 `records` 表须传 `sample_id`/`condition`/`where` 筛行。自由图层在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 含父视图、尺寸与锚点，`margins_mm` 按左上右下排。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},

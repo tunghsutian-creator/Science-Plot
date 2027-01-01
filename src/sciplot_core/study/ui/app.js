@@ -596,12 +596,24 @@ document.addEventListener('compositionend',() => {
   composing = false
   if (pending) sync()
 })
+function syncAcceptSelection() {
+  const boxes = [...main.querySelectorAll('input[data-accept-panel]')]
+  const acceptBtn = main.querySelector('.footer [data-action="accept"]')
+  if (!boxes.length || !acceptBtn) return
+  const count = boxes.filter(el => el.checked).length
+  acceptBtn.disabled = Boolean(active()?.stale) || count === 0
+  const label = count < boxes.length
+    ? t('采纳已选 ({selected}/{total})').replace('{selected}', count).replace('{total}', boxes.length)
+    : t('采纳')
+  acceptBtn.innerHTML = icon('tick') + label
+}
 document.addEventListener('change',e => {
   const input = e.target
   if(input.closest('#rebuttal-kit'))$('#kit-error').textContent=''
   if(input.closest('.formats'))$('#options [role=alert]').textContent=''
   if (input.id==='style-preset')previewChange(input,'theme',{theme:input.value})
   if (input.id==='choose') choose(input.value)
+  if (input.dataset.acceptPanel !== undefined) syncAcceptSelection()
 })
 document.addEventListener('click',e => {
   const button = e.target.closest('button')
@@ -733,13 +745,29 @@ document.addEventListener('click',e => {
   if (action==='accept' || action==='reject') {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value, page=navigation
+    const boxes = action==='accept' ? [...main.querySelectorAll('input[data-accept-panel]')] : []
+    const chosen = boxes.filter(el => el.checked).map(el => el.dataset.acceptPanel)
+    if (action==='accept' && boxes.length && !chosen.length) return
+    const payload = {reason}
+    if (action==='accept' && boxes.length && chosen.length < boxes.length) payload.panels = chosen
     return perform(button,async () => {
-      const result=await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{reason,restore_missing}))
+      const result=await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{...payload,restore_missing}))
       if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
+      else if(result.remaining_proposal_id){
+        const n=result.accepted_panels?.length||chosen.length
+        const rem=result.remaining_panels?.length||(boxes.length-n)
+        notify(t('已采纳 {accepted} 张，其余 {remaining} 张保留待审').replace('{accepted}',n).replace('{remaining}',rem))
+      }
       feedback.delete(key)
       if(page===navigation){
-        tab=composed&&action==='accept'?'compose':'figures'
-        reviewId=located=null
+        if(result.remaining_proposal_id){
+          tab='reviews'
+          reviewId=result.remaining_proposal_id
+          located=null
+        }else{
+          tab=composed&&action==='accept'?'compose':'figures'
+          reviewId=located=null
+        }
         address()
         window.scrollTo(0,0)
       }

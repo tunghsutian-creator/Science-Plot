@@ -165,10 +165,10 @@ def solve_layout(
                     resolved["top"] = 0.0
             else:
                 for axis in axes:
-                    if (
-                        axis["view_id"] != view_id
-                        or axis["label_visible"]
-                        or axis.get("tick_labels_visible", True)
+                    if axis["view_id"] != view_id:
+                        continue
+                    if axis.get("visible", True) and (
+                        axis["label_visible"] or axis.get("tick_labels_visible", True)
                     ):
                         continue
                     side = axis["side"]

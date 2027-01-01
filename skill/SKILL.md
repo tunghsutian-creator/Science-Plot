@@ -24,7 +24,7 @@ description: Draw, review and revise scientific plots in SciPlot.
 
 语音或文字返修按图名或简报焦点，待审稿用唯一匹配的 proposal_id，歧义才问。用 adjust/revise/replace。
 
-先登记同批原件和脚本，同组提案，基线确已更新才重提。
+默认省略 `panel_size`（60×55）。先登记同批原件脚本再提案。
 `sciplot_study_preflight` 加 `measure=true`，省略 `return_preview`。核净距和单位。ready 后去掉 `measure`，用 `sciplot_study_propose` 原样提交一次。
 
 查 `soft_warnings` 和实尺图的色板、顺序、轴向、压底曲线、扁箱和重叠标记。勿因色觉、灰度或色板提示改实测与拟合线型。pending 即交审，勿因软提示或预览过期重提。采纳后重查 brief。仅应要求拼版或加角标。

@@ -59,7 +59,7 @@ def test_pending_count_and_read_only_reports(tmp_path):
     assert "status" not in accepted
     held = op(tmp_path, "propose", **ADJUST)
     pending = op(tmp_path, "manuscript_ledger")
-    assert pending == dict(accepted, pending_proposal_count=1)
+    assert pending == dict(accepted, pending_proposal_count=1, actionable_proposal_count=1)
     assert op(tmp_path, "statistical_summary")["generation"] == accepted["generation"]
     op(tmp_path, "reject", proposal_id=held["proposal_id"])
     assert op(tmp_path, "manuscript_ledger") == accepted

@@ -95,6 +95,10 @@ def style(layer, key, value, binding=None):
     if key in {"line_opacity", "marker_opacity", "marker", "marker_fill_color"}:
         kind = "line" if key == "line_opacity" else "point"
         prop = key
+        if key == "marker" and isinstance(value, str):
+            from sciplot_core.plot_grammar.styles import normalize_marker
+
+            value = normalize_marker(value)
     for mark in layer["marks"]:
         if mark["type"] == "stick" and kind == "line" and prop in STICK_FIELDS:
             mark["style"][prop] = value

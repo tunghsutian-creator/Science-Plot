@@ -19,7 +19,12 @@ from .prepare import only_keys, _metadata, view_hint
 from .tables import snapshot, index_for, number
 from .statistical_binding import source
 
-GROUPS = {"grouped_bars": "bar", "grouped_boxes": "box", "grouped_points": "point"}
+GROUPS = {
+    "grouped_bars": "bar",
+    "grouped_boxes": "box",
+    "grouped_points": "point",
+    "grouped_point_lines": "point_line",
+}
 PAIRS = {"span_bar", "dumbbell"}
 ALIASES = {**{k: k for k in (*GROUPS, *PAIRS, "lollipop")}, "paired_dumbbell": "dumbbell"}
 
@@ -111,7 +116,7 @@ def comparison(options, bindings):
     keys = options["bindings"]
     return (
         len(keys) > 1
-        or options.get("marks") in (*GROUPS, *PAIRS, "lollipop", "point")
+        or options.get("marks") in (*GROUPS, *PAIRS, "lollipop", "point", "point_line", "line")
         or any(
             "condition" in bindings[k] or ("low" in bindings[k] and "y" not in bindings[k])
             for k in keys
@@ -372,8 +377,20 @@ def component(options, bindings, contract, cache):
         only_keys(options["projection"], {"points"})
         if kind != "box" or type(options["projection"].get("points")) is not bool:
             raise ValueError("Use projection.points with grouped boxes.")
-    if kind not in {"bar", "box", "point", "span_bar", "dumbbell", "lollipop"}:
-        raise ValueError("Use a categorical comparison mark.")
+    if kind not in {
+        "bar",
+        "box",
+        "point",
+        "point_line",
+        "line",
+        "span_bar",
+        "dumbbell",
+        "lollipop",
+    }:
+        raise ValueError(
+            "Use a categorical comparison mark (bar, box, point, point_line, line, "
+            "grouped_bars, grouped_boxes, grouped_points, grouped_point_lines, span_bar, dumbbell, lollipop)."
+        )
     for label in ("endpoint_labels", "delta_labels"):
         if options.get(label, "none") not in ("none", "auto"):
             raise ValueError(f"Use {label} none or auto.")

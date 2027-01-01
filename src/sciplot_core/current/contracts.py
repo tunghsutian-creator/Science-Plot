@@ -522,11 +522,48 @@ def _check_axis(name, scale, axis):
         return
     if len(keys) == 1 and _matches(name, keys[0], title):
         return  # A single quantity can have both a name and its symbol.
+    if len(keys) == 1:
+        base = title.split(",", 1)[0].strip()
+        if base and _matches(name, keys[0], base):
+            return
+        if base and (not unit or compatible_unit(base, unit)):
+            axes_catalog = catalog()["axes"]
+            detected = quantity(name, base, unit)
+            if detected not in axes_catalog:
+                detected = quantity("ordinary_xy", base, unit)
+            if detected not in axes_catalog or detected == keys[0]:
+                canonical_label = axes_catalog[keys[0]][0].lower()
+                head_word = canonical_label.split()[-1] if canonical_label else ""
+                alias_terms = {
+                    canonical_label,
+                    keys[0].replace("_", " ").lower(),
+                    *(
+                        [head_word]
+                        if len(head_word) >= 4
+                        and head_word not in {"rate", "time", "loss", "mean", "data", "value"}
+                        else []
+                    ),
+                    *(
+                        alias.lower()
+                        for alias, target in catalog().get("aliases", {}).items()
+                        if target == keys[0] and len(alias) >= 3
+                    ),
+                }
+                folded = base.lower()
+                if any(term and term in folded for term in alias_terms):
+                    return
     parts = [part.strip() for part in title.split(",")]
     if len(parts) != len(keys) or not all(
         _matches(name, key, text) for key, text in zip(keys, parts, strict=True)
     ):
-        raise ValueError(f"Axis {axis['id']} must identify the bound quantities {keys}.")
+        expected_label = ", ".join(
+            catalog()["axes"][k][0] if k in catalog()["axes"] else k for k in keys
+        )
+        suffix = unit_suffix(unit) if unit else ""
+        raise ValueError(
+            f"Axis {axis['id']} must identify the bound quantities {keys} "
+            f"(default title: {expected_label + suffix!r}; omit the label to use the default)."
+        )
 
 
 def _identity(text):

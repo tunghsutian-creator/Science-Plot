@@ -395,8 +395,18 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         ),
     )
     groups, wide, repeats, axis = _join(binding, cache)
-    if "marks" in options and options["marks"] not in (*GROUPS, "bar", "box", "point"):
-        raise ValueError("Choose grouped_bars, grouped_boxes or grouped_points.")
+    if "marks" in options and options["marks"] not in (
+        *GROUPS,
+        "bar",
+        "box",
+        "point",
+        "point_line",
+        "line",
+    ):
+        raise ValueError(
+            "Choose bar, box, point, point_line, grouped_bars, grouped_boxes, "
+            "grouped_points or grouped_point_lines."
+        )
     grouped = len({r.get("condition") for r in groups}) > 1
     if options.get("marks") in GROUPS and not grouped:
         raise ValueError("Grouped statistics require multiple conditions.")
@@ -405,16 +415,27 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
     supplied = options.get("projection", {})
     if not isinstance(supplied, dict):
         raise ValueError("projection must be a JSON object of statistical marks.")
+    supplied = dict(supplied)
+    if "mean_line" in supplied:
+        if "connect_means" in supplied:
+            raise ValueError("Specify connect_means or mean_line once.")
+        supplied["connect_means"] = supplied.pop("mean_line")
     is_box = options.get("marks") in ("grouped_boxes", "box") or (
         unified(contract) and supplied.get("box")
     )
     is_points = options.get("marks") in ("grouped_points", "point")
-    bars = not (is_points or is_box)
+    is_connected = options.get("marks") in (
+        "point_line",
+        "line",
+        "grouped_point_lines",
+    ) or bool(supplied.get("connect_means"))
+    bars = not (is_points or is_box or is_connected)
     projection = {
         "bar": bars,
-        "errorbar": bars and "low" in groups[0],
-        "points": is_points or bool(unified(contract) and is_box and repeats),
+        "errorbar": (bars or is_connected) and "low" in groups[0],
+        "points": is_points or bool(unified(contract) and (is_box or is_connected) and repeats),
         "box": bool(is_box),
+        "connect_means": is_connected,
         **supplied,
     }
     if not repeats and (projection["points"] or projection["box"] and "boxes" not in binding):
@@ -423,9 +444,12 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
         )
     if projection["errorbar"] and "low" not in groups[0]:
         raise ValueError("The summary does not report an interval.")
-    only_keys(projection, {"bar", "errorbar", "points", "box", "error_color"})
+    only_keys(
+        projection,
+        {"bar", "errorbar", "points", "box", "error_color", "connect_means"},
+    )
     if any(type(v) is not bool for k, v in projection.items() if k != "error_color") or not any(
-        projection[k] for k in ("bar", "errorbar", "points", "box")
+        projection[k] for k in ("bar", "errorbar", "points", "box", "connect_means")
     ):
         raise ValueError("Select one or more statistical marks.")
     data, sources, layers, records = {}, [], [], {}
@@ -543,6 +567,96 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
                     role="measurement",
                     label=label,
                     legend=dict(visible=False, label=label),
+                )
+            )
+    if projection["connect_means"]:
+        from sciplot_core.rendering_contract import contract_value
+
+        palette = contract_value("palette.colors", contract)
+        markers_seq = contract_value("marker.sequence", contract)
+        by_condition = {}
+        for r in groups:
+            cond_key = r["condition"] if grouped else None
+            profile = samples.get(r["sample_id"], {})
+            category = profile.get("category_label", r["sample_id"])
+            if not grouped and (r.get("condition") or r.get("component")):
+                suffix = " ".join(str(r[k]) for k in ("condition", "component") if k in r)
+                category += " " + suffix
+            slot = categories.index(category) + 1
+            by_condition.setdefault(cond_key, []).append((slot, r["mean"]))
+        for ci, (cond_key, pts) in enumerate(by_condition.items()):
+            pts = sorted(pts, key=lambda pair: pair[0])
+            if len(pts) < 2:
+                continue
+            mean_key = f"{binding_id}:means:{ci + 1}"
+            color = palette[ci % len(palette)]
+            marker_shape = markers_seq[ci % len(markers_seq)]
+            data[mean_key] = {
+                "id": mean_key,
+                "columns": {
+                    "x": dict(label="Sample", unit="", values=[p[0] for p in pts]),
+                    "y": dict(
+                        label=normalize_label(quantity, unit=unit),
+                        unit=unit,
+                        values=[p[1] for p in pts],
+                    ),
+                },
+                "provenance": {
+                    "sources": [],
+                    "transforms": [{"op": "condition_mean_line", "condition": cond_key or ""}],
+                },
+            }
+            first_src = sources[0]
+            mean_src = dict(
+                dataset_id=mean_key,
+                binding_id=mean_key,
+                file=first_src["file"],
+                y_quantity=quantity,
+                sample=cond_key or quantity,
+                statistic_role="means",
+                **({"condition": cond_key} if grouped else {}),
+                **(
+                    {"relative_path": first_src["relative_path"]}
+                    if "relative_path" in first_src
+                    else {}
+                ),
+            )
+            sources.append(mean_src)
+            ident = "layer:" + mean_key
+            mean_marks = [
+                dict(
+                    id=ident + ":line",
+                    type="line",
+                    style=dict(line_color=color, line_style="solid"),
+                )
+            ]
+            if options.get("marks") != "line":
+                mean_marks.append(
+                    dict(
+                        id=ident + ":point",
+                        type="point",
+                        style=dict(marker=marker_shape, marker_color=color),
+                    )
+                )
+            layers.append(
+                dict(
+                    id=ident,
+                    binding_id=mean_key,
+                    dataset_id=mean_key,
+                    local_color=color,
+                    **({"condition_name": cond_key} if grouped else {}),
+                    palette_slot=ci,
+                    x_scale="scale:x",
+                    y_scale="scale:y",
+                    mapping_semantics=dict(x="category", y=quantity),
+                    mappings=dict(x="x", y="y"),
+                    marks=mean_marks,
+                    style={},
+                    z_order=len(layers) + 1,
+                    visible=True,
+                    role="guide",
+                    label=cond_key or quantity,
+                    legend=dict(visible=grouped, label=cond_key or quantity),
                 )
             )
     y = dict(quantity=quantity, unit=unit, label=options.get("y_label", axis["label"]))

@@ -199,11 +199,11 @@ def preview(scene, pdf, report, watch, view):
 
 
 def zoom_layers(fig):
-    """Only explicit inset traces can intentionally leave their viewport."""
+    """Explicit inset traces and clip_to_limits display windows may leave their viewport."""
     return [
         layer["id"]
         for view in fig["spec"]["views"]
-        if view.get("zoom_of")
+        if view.get("zoom_of") or view.get("clip_to_limits")
         for layer in view["layers"]
         if {mark["type"] for mark in layer["marks"]} <= {"line", "point"}
     ]

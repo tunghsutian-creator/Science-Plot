@@ -107,7 +107,7 @@ function pair(mode,key,name,views,geometry='') {
     <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} ${t('卷帘分割位置')}">
   </div>`
 }
-function comparison(name, info, {key,title,mode,before,after,paper,left=t('当前版'),right=t('新方案')}) {
+function comparison(name, info, {key,title,mode,before,after,paper,left=t('当前版'),right=t('新方案'),selectable=false}) {
   const dimensions=side=>info[side+'_size']?.split('x').map(Number)
   const beforeMM=dimensions('before'), afterMM=dimensions('after')
   let geometry=''
@@ -141,7 +141,8 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
   const checks=[]
   if(faults.some(code=>/collision|overlap/.test(code)))checks.push(t('请核对图文间距'))
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
-  return `<section data-review-panel="${html(name)}">${kind||heading?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}</div>`:''}
+  const select=selectable?`<label class="panel-select"><input type="checkbox" data-accept-panel="${html(name)}" checked>${t('本次采纳')}</label>`:''
+  return `<section data-review-panel="${html(name)}">${kind||heading||select?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}${select}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
     ${printAdvice([[name,info.soft_warnings,info.quality_notes]])}
@@ -189,7 +190,7 @@ export function groupChange(p){
       <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
 }
 
-// Filter jump targets only. Acceptance always applies to the full proposal.
+// Filter jump targets only; panel checkboxes govern selective acceptance.
 export function reviewSearch(root,jump,query){
   const input=root.querySelector('#review-search')
   if(!input)return
@@ -224,6 +225,7 @@ export function review(p,paper,mode,{reviews=[p],feedback,preview=false}) {
   const pairs=items.filter(([,item])=>item.before_size&&item.after_size)
   const canSlide = pairs.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
   if(!canSlide)mode='both'
+  const selectable=!preview&&!p.stale&&items.length>1&&['create','replace','adjust'].includes(p.kind)&&!plates.length
   return `<section class="review">
     <div class="row between review-top">
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
@@ -239,7 +241,7 @@ export function review(p,paper,mode,{reviews=[p],feedback,preview=false}) {
     ${groupChange(p)}
     ${plates.map(plate=>plateReview(plate,p,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
-      mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p),
+      mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p), selectable,
       before:!preview&&`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
       after:!preview&&`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}

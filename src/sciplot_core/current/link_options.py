@@ -175,6 +175,10 @@ def _group_keys(req, mode, name):
             raise ValueError("Declare group_styles on overview keys.")
         for group, obj in req["group_styles"].items():
             only_keys(obj, {"color", "marker", "edge"})
+            if "marker" in obj and isinstance(obj["marker"], str):
+                from sciplot_core.plot_grammar.styles import normalize_marker
+
+                obj = dict(obj, marker=normalize_marker(obj["marker"]))
             if (
                 not group.strip()
                 or obj.get("marker") not in POINT_MARKERS

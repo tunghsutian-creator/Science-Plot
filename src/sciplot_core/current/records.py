@@ -296,6 +296,138 @@ def select(table, rule, sid, link, cache):
     return dict(source=replace(table, rows=raw, selection=trace), **opts)
 
 
+def _format_groups(groups):
+    return ", ".join(
+        f"{sid}/{cond} ({len(rows)} rows)" if cond is not None else f"{sid} ({len(rows)} rows)"
+        for (sid, cond), rows in groups.items()
+    )
+
+
+def select_direct_binding(table, options, cache, *, table_name, binding_id):
+    """Filter a records table binding by sample_id/condition/where or reject ambiguity."""
+    from .samples import identity
+    from .tables import Table, snapshot
+
+    opts = dict(options)
+    where = opts.pop("where", None)
+    all_records = opts.pop("all_records", False)
+    if type(all_records) is not bool:
+        raise ValueError(f"Binding {binding_id!r}: all_records must be a boolean.")
+    if where is not None:
+        if not isinstance(where, dict) or not where:
+            raise ValueError(
+                f"Binding {binding_id!r}: where must be a nonempty object, e.g. "
+                '{"Sample":"E0"} or {"Sample":"E0","Condition":"33%"}.'
+            )
+        for raw_key, value in where.items():
+            key_norm = normal(str(raw_key))
+            if key_norm in ("sample", "sample_id"):
+                if "sample_id" in opts and opts["sample_id"] != value:
+                    raise ValueError(
+                        f"Binding {binding_id!r}: conflicting sample_id and where.{raw_key}."
+                    )
+                opts["sample_id"] = value
+            elif key_norm in ("condition", "component"):
+                if "condition" in opts and opts["condition"] != value:
+                    raise ValueError(
+                        f"Binding {binding_id!r}: conflicting condition and where.{raw_key}."
+                    )
+                opts["condition"] = value
+            else:
+                raise ValueError(
+                    f"Binding {binding_id!r}: unsupported where key {raw_key!r}. "
+                    "Use Sample (or sample_id) and optional Condition (or Component)."
+                )
+    if isinstance(table, Table) and table.selection:
+        return opts
+    resolved = table if isinstance(table, Table) else snapshot(table, opts.get("sheet"), cache)
+    if _field(resolved.headers, "Sample") is None:
+        if where is not None:
+            raise ValueError(
+                f"Binding {binding_id!r}: table {table_name!r} has no Sample column for where filtering."
+            )
+        return opts
+    key = index(resolved, cache)
+    groups = cache[key]
+    if not groups:
+        raise ValueError(f"Binding {binding_id!r}: records table {table_name!r} has no data rows.")
+    if all_records:
+        if "sample_id" in opts or "condition" in opts:
+            raise ValueError(
+                f"Binding {binding_id!r}: omit sample_id/condition when all_records=true."
+            )
+        return opts
+    sid = opts.get("sample_id")
+    cond = opts.get("condition")
+    if sid is None:
+        if len(groups) == 1:
+            (only_sid, only_cond), matched_rows = next(iter(groups.items()))
+            if cond is not None and cond != only_cond:
+                raise ValueError(
+                    f"Binding {binding_id!r} references records table {table_name!r}, but no rows "
+                    f"match condition={cond!r}. Available groups: {_format_groups(groups)}."
+                )
+            trace = dict(
+                rows=matched_rows,
+                columns=None,
+                start=matched_rows[0],
+                end=matched_rows[-1] + 1,
+                details={},
+                category_slot=False,
+            )
+            opts["source"] = replace(
+                resolved,
+                rows=[resolved.headers, *(resolved.rows[n] for n in matched_rows)],
+                selection=trace,
+            )
+            return opts
+        raise ValueError(
+            f"Binding {binding_id!r} references multi-group records table {table_name!r} "
+            f"({len(groups)} groups, {sum(len(r) for r in groups.values())} rows: "
+            f"{_format_groups(groups)}) without selecting a sample. "
+            "Specify sample_id (and condition if needed) on the binding, use top-level "
+            "table/groups to expand all groups, or set all_records=true for an intentional full-table plot."
+        )
+    if not isinstance(sid, str) or not sid.strip():
+        raise ValueError(f"Binding {binding_id!r}: sample_id must be a nonempty string.")
+    lookup_sid = identity(sid) if cache.get("normalize_sample_ids") else sid
+    matches = [
+        (group_key, rows)
+        for group_key, rows in groups.items()
+        if group_key[0] == lookup_sid and (cond is None or group_key[1] == cond)
+    ]
+    if not matches:
+        cond_text = f", condition={cond!r}" if cond is not None else ""
+        raise ValueError(
+            f"Binding {binding_id!r} references records table {table_name!r}, but no rows match "
+            f"sample_id={sid!r}{cond_text}. Available groups: {_format_groups(groups)}."
+        )
+    if len(matches) > 1:
+        matched_map = dict(matches)
+        raise ValueError(
+            f"Binding {binding_id!r} references records table {table_name!r} with multiple "
+            f"conditions for sample_id={sid!r}: {_format_groups(matched_map)}. "
+            "Specify condition on the binding (or use top-level table/groups)."
+        )
+    (_, matched_cond), matched_rows = matches[0]
+    trace = dict(
+        rows=matched_rows,
+        columns=None,
+        start=matched_rows[0],
+        end=matched_rows[-1] + 1,
+        details={},
+        category_slot=False,
+    )
+    opts["source"] = replace(
+        resolved,
+        rows=[resolved.headers, *(resolved.rows[n] for n in matched_rows)],
+        selection=trace,
+    )
+    if matched_cond is not None:
+        opts["condition"] = matched_cond
+    return opts
+
+
 def coverage(cache, profiles):
     """A typo on a single record must not silently drop an observation."""
     excluded = []

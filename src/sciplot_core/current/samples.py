@@ -401,7 +401,9 @@ def enroll(doc, fig, definition):
             {},
         )
         if "marker" in raw:
-            profile["marker"] = raw["marker"]
+            from sciplot_core.plot_grammar.styles import normalize_marker
+
+            profile["marker"] = normalize_marker(raw["marker"])
         if layer["role"] == "geometry":
             for view in definition.get("views", []):
                 for spec in view.get("layers", []):

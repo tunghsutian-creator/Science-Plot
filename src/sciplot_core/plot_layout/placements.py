@@ -21,7 +21,9 @@ def fit_content(view, frame, multi):
 
     box = frame["plot_mm"]
     if multi and any(
-        m["type"] == "scalar_grid" for layer in view["layers"] for m in layer["marks"]
+        m["type"] == "scalar_grid" and m.get("colorbar_visible", True)
+        for layer in view["layers"]
+        for m in layer["marks"]
     ):
         # Reserve the complete physical guide budget once, including the
         # ordinary right margin when there is no secondary axis there.

@@ -47,11 +47,14 @@ def _contract(req, doc, binding):
         item = provided.get(key, {})
         only_keys(item, {"legend_label", "category_label", "color", "bar_fill", "marker"})
         if "marker" in item:
-            from sciplot_core.plot_grammar.styles import POINT_MARKERS
+            from sciplot_core.plot_grammar.styles import POINT_MARKERS, normalize_marker
 
-            if item["marker"] not in POINT_MARKERS:
-                raise ValueError("Use a registered point marker.")
-            profile = dict(profile, marker=item["marker"])
+            marker = normalize_marker(item["marker"])
+            if marker not in POINT_MARKERS:
+                raise ValueError(
+                    "Use a registered point marker: " + ", ".join(POINT_MARKERS) + "."
+                )
+            profile = dict(profile, marker=marker)
         color = item.get("color", profile.get("color", palette[index % len(palette)]))
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
             raise ValueError(f"Declare a color for sample {key}.")
@@ -112,7 +115,9 @@ def configure_labels(layer, src, cols, options):
             raise ValueError("Use point labels and markers on a point layer.")
         return
     if "marker" in options:
-        point["style"]["marker"] = options["marker"]
+        from sciplot_core.plot_grammar.styles import normalize_marker
+
+        point["style"]["marker"] = normalize_marker(options["marker"])
     if "text" not in cols and not options.keys() & {"point_labels", "label_offsets"}:
         return
     settings = options.get("point_labels", {})
@@ -178,9 +183,35 @@ def _display_axes(view, scales, options):
         axis.update(ticks=ticks, ticks_mode="fixed")
 
 
-def _component(options, bindings, profiles, doc, cache, contract, *, creating=False):
+def _filter_records_bindings(keys, bindings, named, doc, cache):
+    from .records import select_direct_binding
+
+    paper_tables = doc.get("paper", {}).get("tables", {})
+    filtered = dict(bindings)
+    for key in keys:
+        raw = bindings[key]
+        if not isinstance(raw, dict) or "source" not in raw or "facet_filter" in raw:
+            continue
+        table_name = named.get((key, None))
+        is_records = bool(
+            table_name and paper_tables.get(table_name, {}).get("layout") == "records"
+        )
+        if not is_records and "where" not in raw and "all_records" not in raw:
+            continue
+        filtered[key] = select_direct_binding(
+            raw["source"],
+            raw,
+            cache,
+            table_name=table_name or str(raw["source"]),
+            binding_id=key,
+        )
+    return filtered
+
+
+def _component(options, bindings, profiles, doc, cache, contract, *, creating=False, named=None):
     from .figure import rule_component
 
+    named = named or {}
     keys = options["bindings"]
     if (
         not isinstance(keys, list)
@@ -196,7 +227,8 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
     if "layers" in options:
         from .geometry import component
 
-        return component(options, bindings, contract, cache)
+        filtered = _filter_records_bindings(keys, bindings, named, doc, cache)
+        return component(options, filtered, contract, cache)
     if "raincloud" in options:
         from .raincloud import component
 
@@ -238,8 +270,11 @@ def _component(options, bindings, profiles, doc, cache, contract, *, creating=Fa
             "limits",
             "ticks",
             "panel_label",
+            "clip_to_limits",
         }
     }
+    if "links" not in options:
+        bindings = _filter_records_bindings(keys, bindings, named, doc, cache)
     if options.get("implicit_series"):
         raw = bindings[keys[0]]
         opts.update(_source_options(raw, profiles, cache, contract) if "condition" in raw else raw)
@@ -320,13 +355,22 @@ def _qualify(view, scales, name, source_map, profiles, contract, declared, datas
                 a.update(id="axis:" + name + ":" + scale["dimension"], scale_id=scale["id"])
         for layer in view["layers"]:
             layer[scale["dimension"] + "_scale"] = scale["id"]
-    siblings = [source_map[obj["dataset_id"]] for obj in view["layers"]]
+    siblings = [source_map.get(obj["dataset_id"]) for obj in view["layers"]]
+    bound_siblings = [s for s in siblings if s is not None]
     for layer, source in zip(view["layers"], siblings, strict=True):
+        if source is None:
+            layer["id"] = "layer:" + name + ":" + layer["dataset_id"]
+            for idx, mark in enumerate(layer["marks"]):
+                mark["id"] = layer["id"] + ":" + mark["type"] + ":" + str(idx)
+            apply_profile(layer, None, contract, creating=True)
+            continue
         layer["id"] = (
             "layer:"
             + name
             + ":"
-            + addresses.layer_key(layer, source, declared, siblings, datasets[layer["dataset_id"]])
+            + addresses.layer_key(
+                layer, source, declared, bound_siblings, datasets[layer["dataset_id"]]
+            )
         )
         for field in ("sample_id", "specimen_id"):
             if field in source:
@@ -692,8 +736,14 @@ def bind_views(req, doc, cache):
                 for entry in entries:
                     if "marks" in entry:
                         marks = entry.pop("marks")
+                        if isinstance(marks, str):
+                            marks = [marks]
                         if not isinstance(marks, list) or len(marks) != 1:
-                            raise ValueError("Use one stick mark for a spectrum card.")
+                            raise ValueError(
+                                f"View {item.get('id')!r} ({item.get('rule_id')}): "
+                                "specify one mark string (line, point_line, point, bar, box, stick) "
+                                "on the view, or a single mark item on the layer."
+                            )
                         from sciplot_core.plot_grammar.sticks import stick
 
                         if isinstance(marks[0], dict) and marks[0].get("type") == "line":
@@ -701,15 +751,23 @@ def bind_views(req, doc, cache):
                             only_keys(config, {"type", "style", "area_fill", "interpolation"})
                             line_marks[item["id"], entry["binding_id"]] = config
                             marks = ["line"]
-                        if marks[0] == "line":
+                        if marks[0] in ("line", "point_line", "point"):
                             if (
-                                item.get("rule_id") != "ordinary_xy"
+                                marks[0] == "line"
+                                and item.get("rule_id") != "ordinary_xy"
                                 and bindings[entry["binding_id"]].get("series_role") == "reference"
                             ):
                                 raise ValueError("Use a stick for a reference spectrum.")
-                            item["marks"] = "line"
-                        else:
+                            item["marks"] = marks[0]
+                        elif marks[0] == "stick" or (
+                            isinstance(marks[0], dict) and marks[0].get("type") == "stick"
+                        ):
                             spectral_marks[item["id"], entry["binding_id"]] = stick(marks[0])
+                        else:
+                            raise ValueError(
+                                f"Unsupported layer mark {marks[0]!r} for rule {item.get('rule_id')!r}. "
+                                "Use line, point_line, point, stick, or rule_id='geometry' for custom marks."
+                            )
             if any("marks" in entry for entry in entries):
                 if (
                     any("marks" not in entry for entry in entries)
@@ -776,6 +834,9 @@ def bind_views(req, doc, cache):
             if dodge is not None and dodge not in ("none", "beeswarm", "beeswarm_right"):
                 raise ValueError("Use point_dodge none, beeswarm or beeswarm_right.")
             point_options = {k: item.pop(k) for k in ("point_labels", "label_offsets") if k in item}
+            clip_to_limits = item.pop("clip_to_limits", False)
+            if type(clip_to_limits) is not bool:
+                raise ValueError("clip_to_limits must be a boolean.")
             extensions = {
                 k: item.pop(k)
                 for k in (
@@ -810,6 +871,8 @@ def bind_views(req, doc, cache):
                     raise ValueError("Choose an independent child for a non-Cartesian parent.")
                 part = deepcopy(parts[parent])
                 view = sole_view(part["spec"])
+                if clip_to_limits:
+                    view["clip_to_limits"] = True
                 view.pop("axis_break", None)
                 view.pop("decorations", None)
                 view["zoom_of"] = views[parent]["id"]
@@ -833,7 +896,9 @@ def bind_views(req, doc, cache):
             else:
                 if "bindings" not in item:
                     raise ValueError("Declare view bindings explicitly.")
-                part = _component(item, bindings, profiles, doc, cache, contract, creating=True)
+                part = _component(
+                    item, bindings, profiles, doc, cache, contract, creating=True, named=named
+                )
                 if (
                     item.get("implicit_series")
                     and len(part["sources"]) > 1
@@ -877,6 +942,8 @@ def bind_views(req, doc, cache):
 
                         inherit_samples(part, profiles, legend=bool(item.get("legend")))
                 view = sole_view(part["spec"])
+                if clip_to_limits:
+                    view["clip_to_limits"] = True
                 if encoded.get(name) is not None:
                     continuous.bind(view, part["datasets"], encoded[name])
                 if vertical_settings:
@@ -1341,6 +1408,9 @@ def validate_graph(fig):
             for role in intervals.ROLES[1:]:
                 name = source["statistic_id"] + ":" + role
                 sources[name] = owners[name]
+    for key, source in owners.items():
+        if source.get("statistic_role") == "means":
+            sources[key] = source
     if {binding_key(key) for key in sources} != fig["bindings"].keys():
         raise ValueError("Each declared binding must have an input source.")
     if sources.keys() != fig["datasets"].keys():
@@ -1548,6 +1618,11 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                         if binding_key(source["binding_id"]) == key:
                             boxes.setdefault(source["condition"], {}).update(source["boxes"])
                     component_options["boxes"] = boxes
+            rebind_named = (
+                {(key, None): sources[key]["paper_table"]}
+                if key in sources and sources[key].get("paper_table")
+                else {}
+            )
             part = _component(
                 component_options,
                 {key: raw},
@@ -1555,6 +1630,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 doc,
                 cache,
                 fig["spec"]["rendering_contract"],
+                named=rebind_named,
             )
             if split:
                 from .categories import inherit_samples

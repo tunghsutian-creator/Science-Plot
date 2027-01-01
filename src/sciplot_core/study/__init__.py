@@ -418,6 +418,7 @@ def operate(study, request, renderer=None, *, interactive=False):
             renderer,
             restore=request.get("restore_missing") is True,
             interactive=interactive,
+            panels=request.get("panels"),
         )
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))

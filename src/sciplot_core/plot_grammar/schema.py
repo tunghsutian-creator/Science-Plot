@@ -1089,6 +1089,7 @@ def figure_spec_schema() -> dict[str, Any]:
         rule_id=IDENTIFIER,
         axis_break=break_schema(),
         zoom_of=IDENTIFIER,
+        clip_to_limits=BOOL,
         **primitives(),
     )
     theme = closed(

@@ -221,7 +221,7 @@ def mark_geometry(
                     ),
                 },
             ]
-    if kind == "point" and ("category_offset" in layer or "point_dodge" in layer):
+    if kind in {"line", "point"} and ("category_offset" in layer or "point_dodge" in layer):
         data = coordinates(ir, layer)
         return [dict(xData=data["x"], yData=data["y"])]
     if kind == "point" and (

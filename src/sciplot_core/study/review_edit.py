@@ -165,8 +165,18 @@ def update(study, req, resolution, renderer, review):
     authorized = {}
     if kind == "batch":
         steps, _ = proposals.batch(
-            study, doc, parent["generation"], body, grid, paths, working, candidate_ids=ids
+            study,
+            doc,
+            parent["generation"],
+            body,
+            grid,
+            paths,
+            working,
+            candidate_ids=ids,
+            review=review,
         )
+        if review and review.issues:
+            return
     else:
         groups = {}
         scale_groups.release(doc)
@@ -263,6 +273,9 @@ def update(study, req, resolution, renderer, review):
             record["plates"] = plates
     update_review(record, parent, base, doc, changed, kinds, remaining)
     dependencies(study, state, doc, record, remaining, evidence)
+    scope = proposals.registration_scope(record["inputs"], doc, record["panels"], record["tables"])
+    record["registration_scope"] = scope
+    record["registration_hash"] = proposals.scoped_registration_digest(state, scope)
     with study.locked(readonly=True):
         proposals.check_base(study, read(study.state), record)
     if review:

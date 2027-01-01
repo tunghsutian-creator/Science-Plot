@@ -124,11 +124,18 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         zs = [v for v in columns["z"]["values"] if v is not None]
         if not zs:
             raise ValueError("A scalar field requires observed values.")
+        if "colorbar_visible" in options and type(options["colorbar_visible"]) is not bool:
+            raise ValueError("Use a boolean colorbar_visible.")
         return [
             {
                 "id": "mark:scalar",
                 "type": "scalar_grid",
                 **({"z_label": options["z_label"]} if "z_label" in options else {}),
+                **(
+                    {"colorbar_visible": options["colorbar_visible"]}
+                    if "colorbar_visible" in options
+                    else {}
+                ),
                 "style": {},
                 "grid": grid,
                 **palette,
@@ -196,7 +203,7 @@ def marks(identifier, options, kind, columns, grid, *, contract, slots=None, pos
         display = dict(options)
         if kind == "point":
             display.pop("line_only", None)
-        if kind == "point_line" and "marker_every" not in options:
+        if kind == "point_line" and "marker_every" not in options and not slots:
             display["marker_density"] = "physical"
         items = curve_marks(identifier, display, raw=kind == "line")
         if options.keys() & {"area_fill", "interpolation"}:
@@ -449,12 +456,6 @@ def _drawing_request(req, name, rule, link):
             "Use a named records table for sample profiles: paper.tables with layout=records, "
             "x=position, y=Sample, z=measurement. Use z_label for the colour title."
         )
-    if (
-        rule.get("x") == "category"
-        and rule.get("marks") == "point"
-        and req.get("marks", "point") != "point"
-    ):
-        raise ValueError("Use one plotted point for each sample in this comparison.")
     if "z_label" in req and rule.get("marks") != "grid":
         raise ValueError("Only scalar grids have a z_label.")
     if "color_range" in req and rule.get("marks") != "grid":
@@ -492,11 +493,10 @@ def _mark_kind(req, rule, link, cats):
     elif kind == "bar" and req.get("marks") == "bar":
         return kind
     elif "marks" in req:
-        if req["marks"] not in {"line", "point_line", "point", "stick"} or kind in {
-            "grid",
-            "bar",
-        }:
-            raise ValueError("Only curves support line, point_line, point and stick.")
+        if req["marks"] not in {"line", "point_line", "point", "stick"} or kind == "grid":
+            raise ValueError(
+                "Unsupported marks for this rule. Use line, point_line, point or stick on XY/categorical series."
+            )
         kind = req["marks"]
     if req.get("line_only"):
         if kind not in {"line", "point_line"}:

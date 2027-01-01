@@ -20,6 +20,8 @@ COLUMNS = {
     "color",
     "size",
     "condition",
+    "where",
+    "all_records",
     "cycle",
     "branch",
     "cycle_id",
@@ -71,6 +73,7 @@ FIGURE = COLUMNS | {
     "interpolation",
     "area_fill",
     "color_range",
+    "colorbar_visible",
     "z_label",
     "field_palette",
     "marks",
@@ -81,6 +84,7 @@ FIGURE = COLUMNS | {
     "stack_bars",
     "boxes",
     "category_ids",
+    "clip_to_limits",
 }
 
 
@@ -624,9 +628,12 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             )
         ):
             raise ValueError("Intervals must enclose each observation.")
-        if stacking and not table.selection and i and labels != categories:
-            raise ValueError("Use the same ordered categories on every stack component.")
-        if (grid or labels and not table.selection and not stacking) and i:
+        ordered_cat = bool(
+            labels and not table.selection and request.get("marks") in ("point_line", "line")
+        )
+        if (stacking or ordered_cat) and not table.selection and i and labels != categories:
+            raise ValueError("Use the same ordered categories on every series.")
+        if (grid or labels and not table.selection and not stacking and not ordered_cat) and i:
             raise ValueError(
                 "Use one prepared categorical or heatmap table per figure. For groups use rule_id=categorical with Sample, Condition and a response column."
             )
@@ -634,12 +641,16 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
         details = {"dictionaries": dictionaries} if dictionaries else {}
         if table.selection:
             selection = table.selection
-            rows, cols = selection["rows"], selection["columns"]
-            details = selection["details"]
+            rows = selection["rows"]
+            if selection.get("columns") is not None:
+                cols = selection["columns"]
+            details = selection.get("details", {})
             region.update(data_start_row=selection["start"], data_end_row=selection["end"])
-            if labels:
+            if labels and selection.get("category_slot", True):
                 categories.append(sample)
                 values["x"]["values"] = [i + 1] * len(rows)
+            elif labels:
+                categories = labels
         else:
             categories = labels
         if "raw_y" in opts:
@@ -684,6 +695,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 or identifier != identifier.strip()
                 or labels
                 and not table.selection
+                and request.get("marks") not in ("point_line", "line")
             ):
                 raise ValueError(
                     "Use a nonempty sample_id on a curve or a scalar field. For categories bind sample IDs on rows and label each component."

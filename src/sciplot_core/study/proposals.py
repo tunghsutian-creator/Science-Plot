@@ -422,10 +422,19 @@ def draw(
         authorized = {}
         cache = {}
         for name, edits in body["edits"].items():
-            if name not in existing:
-                raise ValueError(f"Unknown panel {name}.")
-            updated, authorized[name] = adjust.apply(study, doc, existing[name], edits, cache)
-            doc["figures"][doc["figures"].index(existing[name])] = updated
+            try:
+                if name not in existing:
+                    raise ValueError(f"Unknown panel {name}.")
+                updated, authorized[name] = adjust.apply(study, doc, existing[name], edits, cache)
+                doc["figures"][doc["figures"].index(existing[name])] = updated
+                if review:
+                    review.ready[name] = updated
+            except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
+                if not review:
+                    raise
+                review.problem(name, exc)
+        if review and review.issues:
+            return authorized
         changes.finalize(doc)
         if not intermediate:
             validate_grid(grid, doc)
@@ -598,6 +607,38 @@ def submission_target(state, obj):
         return state["submission_hash"]
 
 
+def registration_scope(inputs_map, doc, affected, tables):
+    """Collect the exact relative paths whose registration status affects this proposal."""
+    scope = set(inputs_map)
+    for fig in doc["figures"]:
+        if fig["name"] not in affected:
+            continue
+        for src in fig["sources"]:
+            key = lineage.table_key(src)
+            if key in tables and "path" in tables[key]:
+                scope.add(tables[key]["path"])
+        if script := fig.get("script"):
+            scope.add(script)
+    return sorted(scope)
+
+
+def scoped_registration_digest(state, scope_paths):
+    """Hash only the scripts and raw files transitively feeding this proposal's scope."""
+    scope = set(scope_paths)
+    scripts = {
+        sid: s
+        for sid, s in state["scripts"].items()
+        if (set(s.get("outputs", ())) & scope) or s.get("path") in scope
+    }
+    raw_ids = {rid for s in scripts.values() for rid in s.get("inputs", ())}
+    raws = {
+        rid: r
+        for rid, r in state["raw_files"].items()
+        if rid in raw_ids or r.get("path") in scope
+    }
+    return project.digest([raws, scripts])
+
+
 def stale(state, generation, obj):
     # A panel edit has no authority over the independently reviewed plate.
     grid_changed = (
@@ -605,14 +646,19 @@ def stale(state, generation, obj):
         if obj["kind"] == "adjust"
         else project.digest(state["grid"]) != obj["base_grid_hash"]
     )
+    reg_changed = (
+        obj["kind"] != "adjust"
+        and (
+            scoped_registration_digest(state, obj["registration_scope"]) != obj["registration_hash"]
+            if "registration_scope" in obj
+            else project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
+        )
+    )
     return (
         generation != obj["base_generation"]
         or grid_changed
         or obj.get("submission_hash") != submission_target(state, obj)
-        or (
-            obj["kind"] != "adjust"
-            and project.digest([state["raw_files"], state["scripts"]]) != obj["registration_hash"]
-        )
+        or reg_changed
     )
 
 
@@ -786,7 +832,9 @@ def propose(
     cascade = rebuild[3] if rebuild else {}
     imported = None
     if req["kind"] == "batch":
-        steps, imported = batch(study, doc, gen, body, grid, paths, state)
+        steps, imported = batch(study, doc, gen, body, grid, paths, state, review=review)
+        if review and review.issues:
+            return
     elif req["kind"] == "import":
         imported = draw(study, doc, gen, req, grid, paths, state)
         validate_grid(grid, doc)
@@ -995,6 +1043,9 @@ def propose(
         if alternatives:
             record["equivalent_inputs"] = alternatives
     record["inputs"].update(evidence)
+    scope = registration_scope(record["inputs"], doc, affected, tables)
+    record["registration_scope"] = scope
+    record["registration_hash"] = scoped_registration_digest(state, scope)
     if state.get("import_batches") and not imported:
         for path, digest in record["inputs"].items():
             if lineage.frozen_only(study, state, path, digest):
@@ -1521,10 +1572,366 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
     )
 
 
-def accept(study, key, renderer=None, *, restore=False, interactive=False):
-    accepted, result = decide(
-        study, key, accept=True, renderer=renderer, restore=restore, interactive=interactive
+def _coupled_groups(doc):
+    """Return list of panel-name sets coupled via scale_groups or color_groups."""
+    groups = []
+    paper = doc.get("paper", {})
+    for field in ("scale_groups", "color_groups"):
+        for cfg in paper.get(field, {}).values():
+            members = {
+                t["panel"]
+                for t in cfg.get("targets", ())
+                if isinstance(t, dict) and "panel" in t
+            }
+            if len(members) > 1:
+                groups.append(members)
+    return groups
+
+
+def _merge_panel_paper(target_doc, source_doc, selected_names):
+    """Merge non-conflicting paper.samples and paper.tables needed by selected_names."""
+    figs = [f for f in source_doc["figures"] if f["name"] in selected_names]
+    used_tables = {
+        s["link"]["table"] if "link" in s else s["paper_table"]
+        for f in figs
+        for s in f["sources"]
+        if "link" in s or "paper_table" in s
+    }
+    used_samples = {sid for f in figs for sid in f.get("sample_contract", {})}
+    src_paper = source_doc.get("paper", {})
+    dst_paper = target_doc.setdefault("paper", {"samples": {}, "units": {}})
+    if "palette" in src_paper and "palette" not in dst_paper:
+        dst_paper["palette"] = src_paper["palette"]
+    if "conditions" in src_paper and "conditions" not in dst_paper:
+        dst_paper["conditions"] = deepcopy(src_paper["conditions"])
+    dst_tables = dst_paper.setdefault("tables", {})
+    for tname in used_tables:
+        if tname in src_paper.get("tables", {}):
+            tval = src_paper["tables"][tname]
+            if tname in dst_tables and dst_tables[tname].get("sha256") != tval.get("sha256"):
+                raise project.Conflict(f"Table {tname} conflicts with current paper.")
+            dst_tables.setdefault(tname, deepcopy(tval))
+    dst_samples = dst_paper.setdefault("samples", {})
+    for sid in used_samples:
+        if sid in src_paper.get("samples", {}):
+            sval = src_paper["samples"][sid]
+            if sid in dst_samples and dst_samples[sid] != sval:
+                raise project.Conflict(f"Sample profile {sid} conflicts with current paper.")
+            dst_samples.setdefault(sid, deepcopy(sval))
+
+
+def _apply_panel_grid(base_grid, cand_grid, selected_names, existing_names):
+    """Add newly created panels in selected_names into matching groups of base_grid."""
+    grid = deepcopy(base_grid)
+    by_id = {g["id"]: g for g in grid}
+    for group in cand_grid:
+        for pname in group["panels"]:
+            if pname in selected_names and pname not in existing_names:
+                dest = by_id.get(group["id"], grid[0])
+                if pname not in dest["panels"]:
+                    dest["panels"].append(pname)
+    return grid
+
+
+def _link_panel_artifacts(study, src_obj, dst_folder, panel_names):
+    """Hardlink audited candidate PDF/SVG/PNG files for panel_names into dst_folder."""
+    src_folder = proposal_dir(study, src_obj["proposal_id"])
+    for child in ("figures", "before", "after"):
+        (dst_folder / child).mkdir(exist_ok=True)
+    for name in panel_names:
+        info = src_obj["panels"][name]
+        for key in ("before_png", "after_png"):
+            rel = info.get(key)
+            if rel and (src_folder / rel).is_file():
+                os.link(study.path(src_folder / rel, ".sciplot"), dst_folder / rel)
+        after = info.get("after_png")
+        if after:
+            stem = Path(after).stem
+            for ext in ("pdf", "svg", "tiff"):
+                rel = f"figures/{stem}.{ext}"
+                if (src_folder / rel).is_file():
+                    os.link(study.path(src_folder / rel, ".sciplot"), dst_folder / rel)
+
+
+def _rebase_create(study, other, accepted, new_gen):
+    """Rebase a strictly disjoint pending create proposal onto the newly accepted paper."""
+    key = other["proposal_id"]
+    with study.locked(readonly=True):
+        current = load(study, key)
+        if current != other or current["status"] != "pending":
+            return False
+        new_base, gen = study.view_document()
+        if gen != new_gen:
+            return False
+        state = read(study.state)
+        other_doc, _ = candidate_document(study, other)
+    new_names = set(other["panels"])
+    existing_names = {f["name"] for f in new_base["figures"]}
+    if new_names & existing_names:
+        return False
+    for coupled in _coupled_groups(other_doc) + _coupled_groups(new_base):
+        if (coupled & new_names) and (coupled - new_names):
+            return False
+    merged_doc = deepcopy(new_base)
+    if not merged_doc.get("figures") and other_doc.get("project_id"):
+        merged_doc["project_id"] = other_doc["project_id"]
+    try:
+        _merge_panel_paper(merged_doc, other_doc, new_names)
+    except project.Conflict:
+        return False
+    other_figs = [deepcopy(f) for f in other_doc["figures"] if f["name"] in new_names]
+    merged_doc["figures"].extend(other_figs)
+    merged_grid = _apply_panel_grid(state["grid"], other["grid"], new_names, existing_names)
+    merged_tables = {**state["tables"], **other["tables"]}
+    try:
+        linked.validate_links(merged_doc)
+        validate_grid(merged_grid, merged_doc)
+    except (ValueError, KeyError, project.Conflict):
+        return False
+    raw, merged_gen = project.pack(merged_doc)
+    project.unpack(raw)
+    rebased = deepcopy(other)
+    rebased.update(
+        base_generation=gen,
+        base_grid_hash=project.digest(state["grid"]),
+        generation=merged_gen,
+        grid=merged_grid,
+        tables=merged_tables,
+        renewed_from=other["generation"],
     )
+    scope = registration_scope(rebased["inputs"], merged_doc, rebased["panels"], merged_tables)
+    rebased["registration_scope"] = scope
+    rebased["registration_hash"] = scoped_registration_digest(state, scope)
+    seal = project.digest({k: v for k, v in rebased.items() if k != "proposal_id"})[:32]
+    with study.locked():
+        if load(study, key) != other or study.view_document()[1] != gen:
+            return False
+        live_state = read(study.state)
+        if project.digest(live_state["grid"]) != rebased["base_grid_hash"]:
+            return False
+        live_state.setdefault("renewals", {})[key] = seal
+        files = {
+            study.proposals / key / "candidate.sciplot": raw,
+            study.proposals / key / "proposal.json": project.encode(rebased),
+            study.state: live_state,
+        }
+        with study.publish():
+            install(study.meta, files)
+    return True
+
+
+def _accept_subset(study, key, selected_list, renderer, *, restore=False, interactive=False):
+    """Atomically accept a verified subset of panels and keep unselected panels pending."""
+    selected = list(dict.fromkeys(selected_list))
+    with study.locked():
+        obj = load(study, key)
+        if obj["status"] != "pending":
+            raise project.Conflict("Already reviewed.")
+        if obj["kind"] not in ("create", "replace", "adjust") or obj.get("plates"):
+            raise ValueError(
+                "Partial panel acceptance is supported on create, replace and adjust proposals without plate changes."
+            )
+        unknown = [n for n in selected if n not in obj["panels"]]
+        if not selected or unknown:
+            raise ValueError(f"Select valid panel names from this proposal: {unknown or 'empty'}.")
+        snapshot = read(study.state)
+        base = check_base(study, snapshot, obj)
+        cand_doc, _ = candidate_document(study, obj)
+    sel_set = set(selected)
+    rem_set = set(obj["panels"]) - sel_set
+    if not rem_set:
+        return decide(
+            study, key, accept=True, renderer=renderer, restore=restore, interactive=interactive
+        )
+    for coupled in _coupled_groups(base) + _coupled_groups(cand_doc):
+        if (coupled & sel_set) and (coupled & rem_set):
+            names = ", ".join(sorted(coupled))
+            raise project.Conflict(
+                f"Coupled scale/color group ({names}) must be accepted together."
+            )
+    if any(obj["panels"][n]["change_kinds"] == ["linked_scale_sync"] for n in rem_set):
+        raise project.Conflict("Panels synchronized via scale_groups must be accepted together.")
+    existing = previews.panels(base)
+    cand_by_name = previews.panels(cand_doc)
+    sel_doc = deepcopy(base)
+    if not sel_doc["figures"] and cand_doc.get("project_id"):
+        sel_doc["project_id"] = cand_doc["project_id"]
+    _merge_panel_paper(sel_doc, cand_doc, sel_set)
+    for name in selected:
+        fig = deepcopy(cand_by_name[name])
+        if name in existing:
+            idx = next(i for i, f in enumerate(sel_doc["figures"]) if f["name"] == name)
+            sel_doc["figures"][idx] = fig
+        else:
+            sel_doc["figures"].append(fig)
+    sel_grid = _apply_panel_grid(snapshot["grid"], obj["grid"], sel_set, set(existing))
+    linked.validate_links(sel_doc)
+    validate_grid(sel_grid, sel_doc)
+    sel_raw, sel_gen = project.pack(sel_doc)
+    project.unpack(sel_raw)
+    sel_tables = lineage.tables(
+        sel_doc,
+        {
+            **{k: v["path"] for k, v in snapshot["tables"].items()},
+            **{k: v["path"] for k, v in obj["tables"].items()},
+        },
+    )
+    sel_inputs = dependency_files(dict(snapshot, tables=sel_tables), sel_doc, sorted(sel_set))[2]
+    sel_obj = deepcopy(obj)
+    sel_obj.update(
+        generation=sel_gen,
+        grid=sel_grid,
+        tables=sel_tables,
+        inputs={k: obj["inputs"].get(k, v) for k, v in sel_inputs.items()},
+        panels={n: obj["panels"][n] for n in selected},
+        warnings=[w for w in obj["warnings"] if w.get("panel") in sel_set],
+    )
+    if "edits" in sel_obj:
+        sel_obj["edits"] = {n: v for n, v in sel_obj["edits"].items() if n in sel_set}
+    # Build remainder candidate on top of sel_doc.
+    rem_doc = deepcopy(sel_doc)
+    _merge_panel_paper(rem_doc, cand_doc, rem_set)
+    for name in sorted(rem_set):
+        fig = deepcopy(cand_by_name[name])
+        if name in previews.panels(rem_doc):
+            idx = next(i for i, f in enumerate(rem_doc["figures"]) if f["name"] == name)
+            rem_doc["figures"][idx] = fig
+        else:
+            rem_doc["figures"].append(fig)
+    rem_grid = _apply_panel_grid(sel_grid, obj["grid"], rem_set, set(previews.panels(sel_doc)))
+    linked.validate_links(rem_doc)
+    validate_grid(rem_grid, rem_doc)
+    rem_raw, rem_gen = project.pack(rem_doc)
+    project.unpack(rem_raw)
+    rem_tables = lineage.tables(
+        rem_doc,
+        {
+            **{k: v["path"] for k, v in sel_tables.items()},
+            **{k: v["path"] for k, v in obj["tables"].items()},
+        },
+    )
+    rem_inputs = dependency_files(dict(snapshot, tables=rem_tables), rem_doc, sorted(rem_set))[2]
+    rem_obj = deepcopy(obj)
+    rem_obj.pop("proposal_id", None)
+    rem_obj.update(
+        supersedes=key,
+        nonce=uuid4().hex,
+        base_generation=sel_gen,
+        base_grid_hash=project.digest(sel_grid),
+        generation=rem_gen,
+        grid=rem_grid,
+        tables=rem_tables,
+        inputs={k: obj["inputs"].get(k, v) for k, v in rem_inputs.items()},
+        panels={n: obj["panels"][n] for n in obj["panels"] if n in rem_set},
+        warnings=[w for w in obj["warnings"] if w.get("panel") in rem_set],
+        annotations={n: v for n, v in obj.get("annotations", {}).items() if n in rem_set},
+    )
+    if "edits" in rem_obj:
+        rem_obj["edits"] = {n: v for n, v in rem_obj["edits"].items() if n in rem_set}
+    rem_scope = registration_scope(rem_obj["inputs"], rem_doc, rem_obj["panels"], rem_tables)
+    rem_obj["registration_scope"] = rem_scope
+    rem_obj["registration_hash"] = scoped_registration_digest(snapshot, rem_scope)
+    rem_key = rem_obj["proposal_id"] = project.digest(rem_obj)[:32]
+    files = {study.file: sel_raw}
+    figures = previews.panels(sel_doc)
+    staged_state = deepcopy(snapshot)
+    for name, info in sel_obj["panels"].items():
+        f = figures[name]
+        evidence = info["receipt"]
+        if (
+            not previews.matches_ir(f, evidence["ir_hash"])
+            or evidence["publication_qa"] != "passed"
+            or evidence["scientific_audit"] != "passed"
+        ):
+            raise ValueError("Unaudited panel.")
+        files[previews.pdf_path(study, sel_doc, f)] = artifact(study, obj, name, "figures")
+        files[study.meta / "cache" / (evidence["pdf_sha256"] + ".png")] = artifact(
+            study, obj, name, "after"
+        )
+        raw_svg = candidate_svg(study, obj, name)
+        files[previews.svg_path(study, sel_doc, f)] = raw_svg
+        files[previews.vector_path(study, evidence)] = raw_svg + previews.vector_seal(
+            evidence, evidence["svg_sha256"]
+        )
+        staged_state.setdefault("renders", {})[name] = evidence
+    lifecycle.stage_prints(study, staged_state, base, sel_doc, files, renderer)
+    with TemporaryDirectory(dir=study.meta) as tmp:
+        rem_folder = Path(tmp) / "remainder"
+        rem_folder.mkdir()
+        _link_panel_artifacts(study, obj, rem_folder, rem_set)
+        (rem_folder / "candidate.sciplot").write_bytes(rem_raw)
+        (rem_folder / "proposal.json").write_bytes(project.encode(rem_obj))
+        with study.locked():
+            folder = proposal_dir(study, key)
+            current = load(study, key)
+            if current["status"] != "pending" or current != obj:
+                raise project.Conflict("Review is no longer current.")
+            state = read(study.state)
+            check_base(study, state, obj)
+            ctx = read(study.context)
+            resolved = 0
+            prepare_panel_files(study, state, base, sel_doc, sel_obj["panels"], files)
+            if obj["base_generation"]:
+                files.update(history.snapshot(study, state, sel_obj, base))
+            for name, info in sel_obj["panels"].items():
+                if "receipt" in info:
+                    state.setdefault("renders", {})[name] = info["receipt"]
+            lifecycle.publish_prints(study, state, sel_doc, files)
+            for name in sel_obj["panels"]:
+                if "resolution" in obj:
+                    resolved += revisions.retire(ctx, name, obj["resolution"])
+                elif obj["kind"] in revisions.KINDS and annotations(ctx, name) == obj.get(
+                    "annotations", {}
+                ).get(name):
+                    resolved += revisions.retire(ctx, name)
+            # Split candidate annotations: accept selected, migrate remaining to rem_key.
+            cand_notes = ctx.get("proposal_annotations", {}).pop(key, None)
+            if cand_notes:
+                rem_notes = {"panel_notes": {}, "panel_pins": {}}
+                for field in ("panel_notes", "panel_pins"):
+                    for pname, val in cand_notes.get(field, {}).items():
+                        if pname in rem_set:
+                            rem_notes[field][pname] = val
+                        elif pname in sel_set:
+                            if field == "panel_pins":
+                                ctx.setdefault("panel_pins", {}).setdefault(pname, []).extend(val)
+                            elif val:
+                                prev_note = ctx.setdefault("panel_notes", {}).get(pname, "")
+                                ctx["panel_notes"][pname] = (
+                                    f"{prev_note}\n{val}" if prev_note else val
+                                )
+                if rem_notes["panel_notes"] or rem_notes["panel_pins"]:
+                    ctx.setdefault("proposal_annotations", {})[rem_key] = rem_notes
+            if ctx.get("selected_proposal") == key:
+                ctx["selected_proposal"] = rem_key
+            ctx["updated_at"] = now()
+            files[study.context] = ctx
+            state.update(grid=sel_grid, tables=sel_tables)
+            files[study.state] = state
+            files[study.proposals / rem_key] = rem_folder
+            files.update(gc.cleanup(study, state, sel_doc))
+            with study.publish():
+                generation = study.commit(files, retire=[folder], generation=sel_gen)
+    return sel_obj, dict(
+        proposal_id=key,
+        status="accepted",
+        accepted_panels=selected,
+        remaining_proposal_id=rem_key,
+        remaining_panels=sorted(rem_set),
+        resolved_annotations=resolved,
+        generation=generation,
+    )
+
+
+def accept(study, key, renderer=None, *, restore=False, interactive=False, panels=None):
+    if panels is not None:
+        accepted, result = _accept_subset(
+            study, key, panels, renderer, restore=restore, interactive=interactive
+        )
+    else:
+        accepted, result = decide(
+            study, key, accept=True, renderer=renderer, restore=restore, interactive=interactive
+        )
     # Do not hold the publication lease while redrawing unrelated candidates.
     result["renewed"] = []
     result["renewal_conflicts"] = []
@@ -1536,24 +1943,34 @@ def accept(study, key, renderer=None, *, restore=False, interactive=False):
         return result
     for other in pending:
         if (
-            "edits" not in other
-            or other["base_generation"] != accepted["base_generation"]
+            other["base_generation"] != accepted["base_generation"]
             or other["base_generation"] == result["generation"]
-            or set(other["edits"]).intersection(accepted["panels"])
+            or set(other["panels"]).intersection(accepted["panels"])
         ):
             continue
-        req = {k: other[k] for k in ("kind", "edits", "title", "note", "agent")}
-        try:
-            propose(
-                study,
-                dict(req, base_generation=result["generation"]),
-                renderer,
-                renew=other,
-            )
-        except (ValueError, KeyError, RuntimeError, OSError):
-            result["renewal_conflicts"].append(other["proposal_id"])
-        else:
-            result["renewed"].append(other["proposal_id"])
+        if "edits" in other:
+            if set(other["edits"]).intersection(accepted["panels"]):
+                continue
+            req = {k: other[k] for k in ("kind", "edits", "title", "note", "agent")}
+            try:
+                propose(
+                    study,
+                    dict(req, base_generation=result["generation"]),
+                    renderer,
+                    renew=other,
+                )
+            except (ValueError, KeyError, RuntimeError, OSError):
+                result["renewal_conflicts"].append(other["proposal_id"])
+            else:
+                result["renewed"].append(other["proposal_id"])
+        elif other["kind"] == "create":
+            try:
+                if _rebase_create(study, other, accepted, result["generation"]):
+                    result["renewed"].append(other["proposal_id"])
+                else:
+                    result["renewal_conflicts"].append(other["proposal_id"])
+            except (ValueError, KeyError, RuntimeError, OSError):
+                result["renewal_conflicts"].append(other["proposal_id"])
     return result
 
 
@@ -1562,7 +1979,7 @@ def reject(study, key, reason=""):
     return result
 
 
-def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None):
+def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, review=None):
     """Run ordered operations on one private generation. Publish only the final diff."""
     proposal_fields("batch", body)
     steps = body["steps"]
@@ -1624,8 +2041,19 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None):
             groups = {}
             scale_groups.release(doc)
             result = draw(
-                study, doc, gen, step, grid, paths, working, groups, intermediate=i < len(steps)
+                study,
+                doc,
+                gen,
+                step,
+                grid,
+                paths,
+                working,
+                groups,
+                intermediate=i < len(steps),
+                review=review,
             )
+            if review and review.issues:
+                return summary, imported
             if kind == "import":
                 imported = result
             cascade = scale_groups.synchronize(before, doc, groups)

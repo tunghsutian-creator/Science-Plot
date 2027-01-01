@@ -3,7 +3,7 @@
 from sciplot_core.rendering_contract import domains
 import re
 from pathlib import Path
-from sciplot_core.plot_grammar.styles import POINT_MARKERS
+from sciplot_core.plot_grammar.styles import POINT_MARKERS, normalize_marker
 from sciplot_core.rendering_contract.quantities import (
     catalog,
     header,
@@ -133,6 +133,8 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
                 'Example {"marker":"circle","color":"#315b78"}. '
                 "Omit samples to inherit styles when using direct bindings."
             )
+        if "marker" in style and isinstance(style["marker"], str):
+            style["marker"] = normalize_marker(style["marker"])
         if (
             not isinstance(key, str)
             or not key.strip()
@@ -140,7 +142,9 @@ def profiles(config, tables=None, cache=None, *, existing=None, contract=None, p
             or "||" in key
             or style["marker"] not in POINT_MARKERS
         ):
-            raise ValueError("Use a stable sample ID and a supported marker.")
+            raise ValueError(
+                f"Use a stable sample ID and a supported marker ({', '.join(POINT_MARKERS)})."
+            )
         if style.get("role", "sample") not in ("sample", "reference") or any(
             not isinstance(style[k], str) or not style[k].strip()
             for k in ("material", "group")

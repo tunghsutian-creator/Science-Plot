@@ -288,7 +288,7 @@ def recipe(name):
 
 def rule_example(name):
     """Include a runnable Study example only when this rule is requested."""
-    fig = dict(name="Fig1", rule_id=name, panel_size="90x55")
+    fig = dict(name="Fig1", rule_id=name, panel_size="60x55")
     example = dict(figures=[fig])
     if name in ("performance_radar", "slope_map"):
         fig.update(table="obs", panel_size="120x55")

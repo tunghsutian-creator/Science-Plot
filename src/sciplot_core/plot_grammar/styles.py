@@ -36,6 +36,23 @@ POINT_MARKERS = (
     "star",
     "hexagon",
 )
+MARKER_ALIASES = {
+    "triangle-down": "triangledown",
+    "triangle_down": "triangledown",
+    "down-triangle": "triangledown",
+    "down_triangle": "triangledown",
+    "triangle-up": "triangle",
+    "triangle_up": "triangle",
+    "up-triangle": "triangle",
+    "up_triangle": "triangle",
+}
+
+
+def normalize_marker(value):
+    if not isinstance(value, str):
+        return value
+    folded = value.strip().lower()
+    return MARKER_ALIASES.get(folded, folded if folded in POINT_MARKERS else value)
 STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
     "point": {

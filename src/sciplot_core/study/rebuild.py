@@ -52,6 +52,8 @@ def prepare(study, base, generation, changeset):
                             "sha256"
                         ]
                     )
+                if src.get("statistic_role") == "means":
+                    continue
                 if "statistic_role" in src:
                     patches.setdefault(key, {})[src.get("input_role", src["statistic_role"])] = raw
                 else:

@@ -585,6 +585,8 @@ class Handler(BaseHTTPRequestHandler):
                     reason=data.get("reason", ""),
                     restore_missing=data.get("restore_missing"),
                 )
+                if op == "accept" and "panels" in data:
+                    req["panels"] = data["panels"]
             case ["api", "history", key, "rollback"]:
                 req = dict(
                     op="rollback",

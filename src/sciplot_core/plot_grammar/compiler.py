@@ -478,7 +478,16 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
         assert panel_margins is not None  # validate_scalar_scope requires a bound house frame.
         if first.get("facet") and not frame:
             panel_margins = dict(left=17, right=3, top=3, bottom=11)
-        elif not first.get("facet") and len(views) == 1:
+        elif (
+            not first.get("facet")
+            and len(views) == 1
+            and any(
+                m.get("colorbar_visible", True)
+                for layer in views[0]["layers"]
+                for m in layer["marks"]
+                if m["type"] == "scalar_grid"
+            )
+        ):
             panel_margins = {
                 **panel_margins,
                 "right": panel_margins["right"] + COLORBAR_RIGHT_MARGIN_MM,
