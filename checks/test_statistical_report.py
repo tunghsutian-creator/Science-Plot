@@ -226,3 +226,17 @@ def test_visible_derivations_preserve_only_their_upstream_evidence():
         },
     )
     assert set(report.reporting_marks(fig)) == {"source", "middle", "result"}
+
+
+@pytest.mark.parametrize("box, points", [(True, False), (True, True), (False, True)])
+def test_replicate_projection_with_hidden_summary(tmp_path, box, points):
+    from test_adaptive_statistics import independent, build
+
+    fig = build(independent(tmp_path, dict(box=box, points=points, bar=False, errorbar=False)))
+    body = report.compile_summary({"Stats": fig}, {"Stats": "Fig 1a"}).decode()
+    assert "n = 3 per group (2 groups)" in body
+    assert "Mean" not in next(line for line in body.splitlines() if line.startswith("| Fig."))
+    if box:
+        assert "Median, IQR (Q1–Q3), min–max whiskers" in body
+    else:
+        assert "individual measurements are shown" in body

@@ -186,9 +186,11 @@ def panel_facts(fig):
             link = src.get("link", {})
             cols = fig["datasets"][key]["columns"]
             paired = layers.get(src.get("statistic_id", "") + ":replicates", [])
-            marks = {
-                m["type"] for p in parts + paired if p.get("visible", True) for m in p["marks"]
-            }
+            # A box or raw points may be the only visible projection of a paired summary.
+            # Keep the evidence dataset, but point review and reporting at the displayed layer.
+            visible = [p for p in parts + paired if p.get("visible", True)]
+            target = (visible or parts)[0]["id"]
+            marks = {m["type"] for p in visible for m in p["marks"]}
             # A geometry binding can contain multiple external boxes in one x/y table.
             # Match their positions before measuring n or reading a summary.
             by_position = {
@@ -273,7 +275,7 @@ def panel_facts(fig):
                         plot_id=fig["plot_id"],
                         panel=fig["name"],
                         view_id=view["id"].removeprefix("view:"),
-                        target=parts[0]["id"],
+                        target=target,
                         dataset_id=key,
                         sample_id=sid,
                         specimen_id=src.get("specimen_id"),

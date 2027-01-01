@@ -197,6 +197,11 @@ def audit_panel(fig, title, links):
     references(fig, audit)
     evidence(fig, audit)
     marks = reporting_marks(fig)
+    displayed = {
+        layer["id"]: layer.get("dataset_id")
+        for view in fig["spec"]["views"]
+        for layer in view["layers"]
+    }
     groups = defaultdict(dict)
     shared = {}
     traces = defaultdict(set)
@@ -251,10 +256,14 @@ def audit_panel(fig, title, links):
                     )
                     continue
                 quantity = fact["channel"].upper() + " · " + quantity
-            if not definition and (
-                src.get("statistic_role") == "summary"
-                or src.get("statistics")
-                or src.get("mean_evidence")
+            if (
+                not definition
+                and displayed[fact["target"]] == fact["dataset_id"]
+                and (
+                    src.get("statistic_role") == "summary"
+                    or src.get("statistics")
+                    or src.get("mean_evidence")
+                )
             ):
                 center, phrase = "Mean", "the mean"
             group = groups[quantity, center, phrase]
