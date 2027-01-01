@@ -517,7 +517,35 @@ def compatible_unit(title, unit):
     return unit in catalog()["units"]
 
 
-def _check_axis(name, scale, axis):
+def _bound_title(name, scale):
+    data = catalog()
+    labels = data["rules"].get(name, {}).get("axis_labels", {})
+    keys = scale.get("quantity_members", [scale["quantity"]])
+    title = ", ".join(labels.get(k, data["axes"].get(k, [k])[0]) for k in keys)
+    if scale.get("unit"):
+        title += unit_suffix(scale["unit"])
+    return title
+
+
+def _check_axis(name, scale, axis, *, default_label=None):
+    """Linked, explicit and single-series views share one title diagnostic."""
+    try:
+        _validate_axis(name, scale, axis)
+    except ValueError as exc:
+        role = scale.get("dimension") or axis["id"].rsplit(":", 1)[-1]
+        field = role + "_label"
+        title = default_label() if default_label else _bound_title(name, scale)
+        raise invalid_field(
+            field,
+            str(exc),
+            axis["label"],
+            title,
+            code="quantity_conflict",
+            repair=f"Omit {field} or use {title!r}.",
+        ) from exc
+
+
+def _validate_axis(name, scale, axis):
     """Only a recognized name for each bound quantity may replace a scientific title."""
     label = axis["label"].strip()
     if scale["quantity"] == "category":
@@ -561,26 +589,18 @@ def _check_axis(name, scale, axis):
     if len(keys) == 1:
         # These are display-only descriptions, not aliases for binding a measured column.
         qualified = {
-            ("tensile_curve", "strain"): {"Engineering strain", "Engineering strain, ε"},
-            ("tensile_curve", "tensile"): {"Engineering stress", "Engineering stress, σ"},
-            ("ordinary_xy", "modulus"): {"Local modulus", "Local modulus, E"},
+            "strain": {"Engineering strain", "Engineering strain, ε"},
+            "tensile": {"Engineering stress", "Engineering stress, σ"},
+            "modulus": {"Local modulus", "Local modulus, E"},
+            "thickness_position": {"Thickness position, x"},
         }
-        if title in qualified.get((name, keys[0]), ()):
-            return
-        if keys[0] == "thickness_position" and title == "Thickness position, x":
+        if title in qualified.get(keys[0], ()):
             return
     parts = [part.strip() for part in title.split(",")]
     if len(parts) != len(keys) or not all(
         _matches(name, key, text) for key, text in zip(keys, parts, strict=True)
     ):
-        expected_label = ", ".join(
-            catalog()["axes"][k][0] if k in catalog()["axes"] else k for k in keys
-        )
-        suffix = unit_suffix(unit) if unit else ""
-        raise ValueError(
-            f"Axis {axis['id']} must identify the bound quantities {keys} "
-            f"(default title: {expected_label + suffix!r}; omit the label to use the default)."
-        )
+        raise ValueError(f"Axis {axis['id']} must identify the bound quantities {keys}.")
 
 
 def _identity(text):
@@ -593,7 +613,7 @@ def validate_labels(fig):
     validate_saved_units(fig)
     spec = fig["spec"]
     scales = {s["id"]: s for s in spec["scales"]}
-    for view in spec["views"]:
+    for index, view in enumerate(spec["views"]):
         name = view.get("rule_id", fig["rule_id"])
         rule = catalog()["rules"].get(name, {})
         if name == "nyquist_plot" and (
@@ -631,7 +651,12 @@ def validate_labels(fig):
                 if axis["side"] != "top" or axis["label"] != model.title:
                     raise ValueError("Invalid coupled_x title or side.")
                 continue
-            _check_axis(view.get("rule_id", fig["rule_id"]), scales[axis["scale_id"]], axis)
+            try:
+                _check_axis(name, scales[axis["scale_id"]], axis)
+            except ValueError as exc:
+                exc.input_view = index
+                exc.input_target = axis["id"]
+                raise
     if "bindings" in fig:
         from .view_graph import validate_graph
 

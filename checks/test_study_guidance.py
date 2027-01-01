@@ -29,6 +29,11 @@ def test_order_needs_confirmation_but_template_runs(tmp_path):
     result, _ = ask(tmp_path, "study_preflight", measure=True, **body)
     panel = result["panels"]["Density"]
     assert panel["size_mm"] == "60x55" and list(panel["binding_rows"].values()) == [1] * 4
+    body["figures"][0].update(y_label="N₀ (cells cm⁻³)")
+    _, problem = ask(tmp_path, "study_preflight", **body)
+    issue = problem["issues"][0]
+    assert issue["path"] == "figures[0].y_label"
+    assert issue["expected"] == "Cell density (cells cm⁻³)"
     path.write_text(path.read_text() + "B,Wet,4000\n")
     report, _ = ask(tmp_path, "table_inspect", source=source, rule_id="cell_density")
     assert "binding_example" not in report
@@ -77,10 +82,19 @@ def test_run_independent_replicate_inset_from_catalog(tmp_path):
     for path, content in contract["files"].items():
         (tmp_path / path).write_text(content)
     body = dict(kind="create", **contract["example"])
+    (tmp_path / "raw/run.csv").write_text("x,y\n1,2\n")
+    ask(tmp_path, "study_register", raw=[dict(id="run", path="raw/run.csv")])
+    view = body["figures"][0]["views"][0]
+    view["x_label"] = "Distance (s)"
+    _, brief = ask(tmp_path, "study_preflight", **body)
+    issue = brief["issues"][0]
+    assert issue["path"] == "figures[0].views[0].x_label" and issue["expected"] == "Strain (%)"
+    del view["x_label"]
     with Renderer() as worker:
         raw, _ = ask(tmp_path, "study_preflight", worker, measure=True, **body)
         assert raw["status"] == "ready", raw
         receipt, _ = ask(tmp_path, "study_propose", worker, return_preview=False, **body)
+        assert receipt["unlinked_tables"] == {"Fig1": sorted(contract["files"])}
         assert receipt["layout_ok"] and receipt["size_mm"] == {"Fig1": "90x78"}
 
 

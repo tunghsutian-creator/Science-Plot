@@ -397,21 +397,21 @@ def bound_axis(request, name, rule, opts, role, title, observed):
 
 def check_bound_label(axis, request, name, rule, opts, role, title, observed):
     """Offer exactly the title obtained by omitting this display override."""
-    from .contracts import _check_axis, invalid_field
+    from .contracts import _check_axis
 
     field = role + "_label"
-    try:
-        _check_axis(name, dict(axis, dimension=role), dict(id="axis:" + role, label=axis["label"]))
-    except ValueError as exc:
-        default = bound_axis(request, name, rule, {**opts, field: None}, role, title, observed)
-        raise invalid_field(
-            field,
-            str(exc),
-            axis["label"],
-            default["label"],
-            code="quantity_conflict",
-            repair=f"Omit {field} or use {default['label']!r}.",
-        ) from exc
+
+    def default_label():
+        return bound_axis(request, name, rule, {**opts, field: None}, role, title, observed)[
+            "label"
+        ]
+
+    _check_axis(
+        name,
+        dict(axis, dimension=role),
+        dict(id="axis:" + role, label=axis["label"]),
+        default_label=default_label,
+    )
 
 
 def extra_columns(headers, opts, grid):

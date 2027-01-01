@@ -186,6 +186,8 @@ def _validate(table, name, rule, selected, columns, unit_row, issues, request):
 
             for item in details(None, exc, field=role):
                 code = "unit_conflict" if "unit" in str(exc).lower() else "quantity_conflict"
+                if item.get("field") == role + "_label":
+                    code = item["code"]
                 issues.append(dict(item, axis=role, index=idx, code=code))
             continue
         axes[role] = axis
