@@ -350,7 +350,7 @@ def table_answer(data):
         body.pop("mapping", None)
         body.pop("sheet", None)
         body.update(binding_ready=True, binding=data["binding"])
-    elif "mapping" in body:
+    elif "mapping" in body or "binding_example" in body:
         body["binding_ready"] = False
     if "columns" in data:
         from sciplot_core.rendering_contract.quantities import header

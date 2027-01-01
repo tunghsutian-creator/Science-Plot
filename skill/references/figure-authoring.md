@@ -75,7 +75,7 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 预检。
+`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 预检。若返回 `binding_example`，按 `missing_roles` 补实验量名或确认顺序后再用。
 
 | 任务 | 查询入口 |
 | --- | --- |

@@ -121,3 +121,17 @@ def test_affordances_on_table_and_explicit_bindings_preserve_rows(tmp_path):
     assert all(ds["columns"] == sources[0]["columns"] for ds in sources)
     assert all(len(ds["provenance"]["sources"][0]["rows"]) == 3 for ds in sources)
     assert all(f["spec"]["views"][0]["decorations"][0]["type"] == "region" for f in figures[1:])
+
+
+def test_replicates_offer_the_source_without_guessing_a_quantity(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    source = "prepared/trials.csv"
+    (tmp_path / source).write_text("Sample,Specimen,Value (MPa)\nA,a,11\nA,b,13\nB,c,15\nB,d,12\n")
+    raw, text = ask(tmp_path, "table_inspect", source=source)
+    assert not text["binding_ready"] and text["missing_roles"] == ["quantity"]
+    assert "figures[0].quantity" in text["binding_hint"]
+    body = text["binding_example"]
+    assert body == raw["binding"] and body["figures"] == [dict(replicates=dict(source=source))]
+    body["figures"][0].update(name="Stress", quantity="Tensile strength")
+    result, _ = ask(tmp_path, "study_preflight", **body)
+    assert result["status"] == "ready"

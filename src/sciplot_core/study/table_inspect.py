@@ -560,6 +560,16 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
                 ),
                 figures=[drawing],
             )
+    if (
+        missing == ["quantity"]
+        and spec.keys() & {"replicates", "summary"}
+        and not unresolved
+        and not result["diagnostics"]
+    ):
+        result["binding_example"] = body
+        result["binding_hint"] = (
+            "Supply figures[0].quantity from the experiment and confirm the statistical display."
+        )
     if missing:
         result["missing_roles"] = list(dict.fromkeys(missing))
     if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
