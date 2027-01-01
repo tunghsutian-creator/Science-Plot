@@ -15,6 +15,7 @@ from sciplot_core.plot_layout import (
     structural_publication_qa,
 )
 
+from sciplot_core.plot_layout.decorations import VISIBLE_GUTTERS
 from .house_legends import legend_marks, resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input, series_layers
 from .validation import validate_bound_data, validate_figure_spec
@@ -481,11 +482,14 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
         elif (
             not first.get("facet")
             and len(views) == 1
-            and any(
-                m.get("colorbar_visible", True)
-                for layer in views[0]["layers"]
-                for m in layer["marks"]
-                if m["type"] == "scalar_grid"
+            and (
+                spec.get("axis_layout_policy") != VISIBLE_GUTTERS
+                or any(
+                    m.get("colorbar_visible", True)
+                    for layer in views[0]["layers"]
+                    for m in layer["marks"]
+                    if m["type"] == "scalar_grid"
+                )
             )
         ):
             panel_margins = {
@@ -804,7 +808,13 @@ def _project_layout(spec, datasets):
         secondary_axis_policy=spec.get("axis_layout_policy"),
         resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
     )
-    insert_children(layout, spec["views"], scales, spec["layout"].get("resolved_margins_mm"))
+    insert_children(
+        layout,
+        spec["views"],
+        scales,
+        spec["layout"].get("resolved_margins_mm"),
+        legacy=spec.get("axis_layout_policy") != VISIBLE_GUTTERS,
+    )
     # Insets, equal aspect and colour keys can further constrain the usable width.
     for axis in flat_axes:
         if "coupled_x" in axis and "ticks" not in axis["coupled_x"]:

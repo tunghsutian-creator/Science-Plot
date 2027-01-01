@@ -677,6 +677,8 @@ def grid_layout(views, cells, guides, grid, shared):
 
 def bind_views(req, doc, cache):
 
+    from sciplot_core.plot_layout.decorations import VISIBLE_GUTTERS
+
     req = dict(req)
     req.pop("schema_version")
     guides = req.pop("guides")
@@ -1255,7 +1257,7 @@ def bind_views(req, doc, cache):
         composition_policy=contract_binding(COMPOSITION_CONTRACT_ID),
         layout={k: v for k, v in grid.items() if k.endswith("_mm")},
         publication_spacing=True,
-        axis_layout_policy="decorated_secondary_sides_v1",
+        axis_layout_policy=VISIBLE_GUTTERS,
     )
     if resources:
         spec["resources"] = resources

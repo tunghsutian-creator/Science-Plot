@@ -9,7 +9,12 @@ from typing import Any
 from sciplot_core.rendering_contract.native_key_budget import native_key_budget
 
 PT_MM = 25.4 / 72.0
-DECORATED_AXIS_POLICIES = ("decorated_secondary_sides_v1", "decorated_secondary_sides_v2")
+VISIBLE_GUTTERS = "visible_gutters_v3"
+DECORATED_AXIS_POLICIES = (
+    "decorated_secondary_sides_v1",
+    "decorated_secondary_sides_v2",
+    VISIBLE_GUTTERS,
+)
 
 
 def text_width_mm(text: str, font_size_pt: float) -> float:

@@ -16,12 +16,12 @@ def outer_colorbar(view):
     return field.get("colorbar_location") == "outer-right" and field.get("colorbar_visible", True)
 
 
-def fit_content(view, frame, multi):
+def fit_content(view, frame, multi, *, legacy=False):
     from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
 
     box = frame["plot_mm"]
     if multi and any(
-        m["type"] == "scalar_grid" and m.get("colorbar_visible", True)
+        m["type"] == "scalar_grid" and (legacy or m.get("colorbar_visible", True))
         for layer in view["layers"]
         for m in layer["marks"]
     ):
@@ -93,13 +93,13 @@ def fit_content(view, frame, multi):
         raise InsetSizeError("Insufficient physical space for the view content and guides.")
 
 
-def align_cells(frames, views):
+def align_cells(frames, views, legacy):
     groups = {}
     for v in views:
         if v["id"] not in frames:
             continue
         box = frames[v["id"]]
-        fit_content(v, box, len(views) > 1)
+        fit_content(v, box, len(views) > 1 and (legacy or len(frames) == 1), legacy=legacy)
         for dim in v.get("align", []):
             (scale,) = {layer[dim + "_scale"] for layer in v["layers"]}
             groups.setdefault((dim, scale), []).append(box["plot_mm"])
@@ -139,9 +139,9 @@ def inset_padding(rule):
     return rule.get("padding_mm", rule.get("resolved_padding_mm", default))
 
 
-def insert_children(layout, views, scales=None, resolved_margins_mm=None):
+def insert_children(layout, views, scales=None, resolved_margins_mm=None, *, legacy=False):
     frames = {p["view_id"]: p for p in layout["panels"]}
-    align_cells(frames, views)
+    align_cells(frames, views, legacy)
     for v in views:
         if v["id"] in frames:
             fit_aspect(v, frames[v["id"]], scales)
@@ -206,7 +206,7 @@ def insert_children(layout, views, scales=None, resolved_margins_mm=None):
                 suppressed_axis_ids=[],
                 panel_label_mm=None,
             )
-            fit_content(view, frames[key], True)
+            fit_content(view, frames[key], True, legacy=legacy)
             fit_aspect(view, frames[key], scales)
             del children[key]
         if count == len(children):

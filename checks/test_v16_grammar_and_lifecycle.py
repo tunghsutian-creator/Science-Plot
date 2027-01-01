@@ -22,7 +22,7 @@ from openpyxl import load_workbook
 
 from sciplot_core.current import figure
 from sciplot_core.plot_backends.managed import Renderer
-from sciplot_core.plot_layout import placements, solver
+from sciplot_core.plot_layout import placements
 from sciplot_core.study import Study, handle, manuscript_ledger, source_data
 
 
@@ -279,8 +279,11 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
 
 
 @pytest.mark.usefixtures("study_home")
-def test_4d_hidden_y_axis_and_hidden_shared_colorbar_reclaim_margins(tmp_path):
-    """4d fix: hidden Y-axis reclaims left gutter, and hidden shared colorbars reclaim right gutter."""
+@pytest.mark.parametrize("columns", [4, 2])
+def test_4d_hidden_y_axis_and_hidden_shared_colorbar_reclaim_margins(tmp_path, columns):
+    """Equal plot widths independent of which view owns the shared key."""
+    from xml.etree import ElementTree
+
     # Direct fit_content check for colorbar_visible=False vs True.
     frame_vis = dict(cell_mm=[0.0, 0.0, 60.0, 55.0], plot_mm=[14.0, 5.5, 41.5, 38.5])
     frame_hid = dict(cell_mm=[0.0, 0.0, 60.0, 55.0], plot_mm=[14.0, 5.5, 41.5, 38.5])
@@ -296,68 +299,73 @@ def test_4d_hidden_y_axis_and_hidden_shared_colorbar_reclaim_margins(tmp_path):
     )
     assert frame_hid["plot_mm"][2] - frame_vis["plot_mm"][2] >= 10.0  # Reclaims colorbar gutter!
 
-    # End-to-end 1x4 scalar_grid layout check: hidden Y-axis + hidden colorbars reclaim margins.
     study = _init_study(tmp_path)
-    grid_rows = ["x (mm),y (mm),Intensity (a.u.)"]
-    for x in (0, 1, 2):
-        for y in (0, 1, 2):
-            grid_rows.append(f"{x},{y},{x + y + 1}")
-    (tmp_path / "prepared/map.csv").write_text("\n".join(grid_rows) + "\n")
+    source = "prepared/map.csv"
+    (tmp_path / source).write_text(
+        "x (mm),y (mm),Intensity (a.u.)\n"
+        + "".join(f"{x},{y},{x + y + 1}\n" for x in range(3) for y in range(3))
+    )
     fig = dict(
         name="Fig4d",
-        panel_size="180x55",
-        bindings=dict(
-            m1=dict(source="prepared/map.csv", x=0, y=1, z=2),
-            m2=dict(source="prepared/map.csv", x=0, y=1, z=2),
-            m3=dict(source="prepared/map.csv", x=0, y=1, z=2),
-            m4=dict(source="prepared/map.csv", x=0, y=1, z=2),
-        ),
+        panel_size="180x55" if columns == 4 else "180x100",
+        bindings={f"m{i}": dict(source=source, x=0, y=1, z=2) for i in range(4)},
         views=[
             dict(
-                id="c1",
+                id=f"c{i}",
                 rule_id="heatmap",
-                bindings=["m1"],
-                placement=dict(row=0, column=0),
-                colorbar_visible=False,
-            ),
-            dict(
-                id="c2",
-                rule_id="heatmap",
-                bindings=["m2"],
-                placement=dict(row=0, column=1),
-                colorbar_visible=False,
-                axis_layout=dict(y=dict(visible=False)),
-            ),
-            dict(
-                id="c3",
-                rule_id="heatmap",
-                bindings=["m3"],
-                placement=dict(row=0, column=2),
-                colorbar_visible=False,
-                axis_layout=dict(y=dict(visible=False)),
-            ),
-            dict(
-                id="c4",
-                rule_id="heatmap",
-                bindings=["m4"],
-                placement=dict(row=0, column=3),
-                axis_layout=dict(y=dict(visible=False)),
-            ),
+                bindings=[f"m{i}"],
+                placement=dict(row=i // columns, column=i % columns),
+                color_scale_id="intensity",
+                colorbar_visible=i == 3,
+                axis_layout=dict(y=dict(visible=False)) if i % columns else {},
+            )
+            for i in range(4)
         ],
     )
-    pre = handle(tmp_path, dict(op="preflight", kind="create", figures=[fig]))
+    pre = handle(tmp_path, dict(op="preflight", kind="create", figures=[fig], measure=True))
     assert pre["status"] == "ready", pre
     prop = handle(tmp_path, dict(op="propose", kind="create", figures=[fig]))
     handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
     [saved] = study.document()[0]["figures"]
-    resolved = solver.solve_figure(figure.compile_plot(saved))
-    frames = {f["id"]: f for f in resolved["views"]}
-    # c2 has hidden Y-axis so its left margin inside cell is much smaller than c1's left margin.
-    left_c1 = frames["c1"]["plot_mm"][0] - frames["c1"]["cell_mm"][0]
-    left_c2 = frames["c2"]["plot_mm"][0] - frames["c2"]["cell_mm"][0]
-    assert left_c1 - left_c2 >= 5.0
-    # c2 has hidden colorbar and hidden Y-axis so its plot box is wider than c4's (which has colorbar).
-    assert frames["c2"]["plot_mm"][2] - frames["c4"]["plot_mm"][2] >= 10.0
+    frames = figure.compile_plot(saved)["layout"]["panels"]
+    widths = [p["plot_mm"][2] for p in frames]
+    assert max(widths) - min(widths) < 1e-8 and min(widths) > 21
+    left = [p["plot_mm"][0] - p["cell_mm"][0] for p in frames]
+    assert left[0] - left[1] >= 5
+    right = [p["cell_mm"][0] + p["cell_mm"][2] - p["plot_mm"][0] - p["plot_mm"][2] for p in frames]
+    assert right[3] - right[0] >= 10
+    assert right[3] == pytest.approx(15)
+    svg = ElementTree.parse(tmp_path / "figures/Fig4d.svg")
+    assert len(svg.findall(".//{*}linearGradient")) == 1
+    for view in fig["views"]:
+        if view["axis_layout"]:
+            view["axis_layout"]["y"] = dict(
+                ticks_visible=False, tick_labels_visible=False, label_visible=False
+            )
+    fig["name"] = "Fig4e"
+    prop = handle(tmp_path, dict(op="propose", kind="create", figures=[fig]))
+    handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+    actual = figure.compile_plot(study.document()[0]["figures"][-1])["layout"]["panels"]
+    assert [p["plot_mm"] for p in actual] == [p["plot_mm"] for p in frames]
+
+    if columns == 2:
+        # Independent keys still own space. A shared scale does not imply
+        # suppression, and an explicit plot ratio is authoritative.
+        fig.update(name="Fig4f", grid=dict(weight_basis="plot", column_weights=[2, 1]))
+        for i, v in enumerate(fig["views"]):
+            v.update(colorbar_visible=True, color_scale_id="other" if i < 2 else "intensity")
+        prop = handle(tmp_path, dict(op="propose", kind="create", figures=[fig]))
+        handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
+        frames = figure.compile_plot(study.document()[0]["figures"][-1])["layout"]["panels"]
+        assert frames[0]["plot_mm"][2] == pytest.approx(2 * frames[1]["plot_mm"][2])
+        assert (
+            len(ElementTree.parse(tmp_path / "figures/Fig4f.svg").findall(".//{*}linearGradient"))
+            == 4
+        )
+        fig.update(name="Fig4g")
+        fig["views"][0]["color_range"] = [0, 10]
+        blocked = handle(tmp_path, dict(op="preflight", kind="create", figures=[fig]))
+        assert "Shared color scales" in str(blocked["issues"])
 
 
 @pytest.mark.usefixtures("study_home")

@@ -400,6 +400,7 @@ def scale_budgets(spec, properties):
     if len(spec["views"]) > 1 or "bubble" in spec["views"][0] or "continuous" in spec["views"][0]:
         from sciplot_core.plot_grammar.house import resolved_layout_input
         from .solver import solve_layout
+        from .decorations import VISIBLE_GUTTERS
         from .placements import insert_children
 
         layout, margins = resolved_layout_input(spec)
@@ -409,10 +410,18 @@ def scale_budgets(spec, properties):
             [],
             [],
             panel_margins_mm=margins,
+            secondary_axis_policy=spec.get("axis_layout_policy"),
+            axis_defaults={
+                "tick_length_pt": properties["axis.major_tick_length_pt"],
+                "font_size_pt": properties["font.size_pt"],
+            },
             resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
         )
         insert_children(
-            frames, spec["views"], resolved_margins_mm=spec["layout"].get("resolved_margins_mm")
+            frames,
+            spec["views"],
+            resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
+            legacy=spec.get("axis_layout_policy") != VISIBLE_GUTTERS,
         )
         sizes = {p["view_id"]: p["plot_mm"][2:] for p in frames["panels"]}
     budgets = {}

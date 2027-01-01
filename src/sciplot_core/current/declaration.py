@@ -545,6 +545,8 @@ def bind_declaration(fig, definition=None):
         layout=deepcopy(spec["layout"]),
         theme=deepcopy(spec["theme"]),
     )
+    if "axis_layout_policy" in spec:
+        result["axis_layout_policy"] = spec["axis_layout_policy"]
     if "preference_origin" in initial:
         result["preference_origin"] = deepcopy(initial["preference_origin"])
     if "journal" in spec:
@@ -624,7 +626,7 @@ def compile_declaration(declaration: PanelDeclaration, frozen_datasets, contract
         theme=ast["theme"],
         **({"journal": ast["journal"]} if "journal" in ast else {}),
         publication_spacing=True,
-        axis_layout_policy="decorated_secondary_sides_v1",
+        axis_layout_policy=ast.get("axis_layout_policy", "decorated_secondary_sides_v1"),
     )
 
 

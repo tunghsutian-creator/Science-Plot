@@ -10,6 +10,7 @@ from sciplot_core.plot_document.validation import validate_wire
 
 from .decorations import (
     DECORATED_AXIS_POLICIES,
+    VISIBLE_GUTTERS,
     PT_MM,
     compact_right_power10_budget,
     decoration_budget,
@@ -89,6 +90,7 @@ def solve_layout(
     secondary_axis_policy: str | None = None,
     resolved_margins_mm=None,
     guide_cell: dict[str, int] | None = None,
+    axis_defaults: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Resolve millimetres, top-left origin; no native coordinates are accepted."""
     del annotations  # Annotation scientific anchors are resolved by the semantic compiler.
@@ -107,6 +109,15 @@ def solve_layout(
     }
     _validate_grid(layout, views)
     rows, columns = layout["rows"], layout["columns"]
+    visible_gutters = secondary_axis_policy == VISIBLE_GUTTERS
+
+    # The domain pass precedes axis text resolution. Honour the same switches
+    # there as in the final native frame, without mutating the saved child flags.
+    def displayed(axis, *fields):
+        return (not visible_gutters or axis.get("visible", True)) and any(
+            axis.get(k, True) for k in fields
+        )
+
     hidden = suppression(layout, axes)
     by_id = {view["id"]: view for view in views}
     budgets = {
@@ -164,12 +175,13 @@ def solve_layout(
                 if not view.get("panel_label"):
                     resolved["top"] = 0.0
             else:
-                for axis in axes:
-                    if axis["view_id"] != view_id:
-                        continue
-                    if axis.get("visible", True) and (
-                        axis["label_visible"] or axis.get("tick_labels_visible", True)
-                    ):
+                local_axes = (
+                    (a for a in axes if a["view_id"] == view_id)
+                    if axes or not visible_gutters
+                    else view["axes"]
+                )
+                for axis in local_axes:
+                    if displayed(axis, "label_visible", "tick_labels_visible"):
                         continue
                     side = axis["side"]
                     # Unlabelled marginal scales still need room for ticks
@@ -178,7 +190,7 @@ def solve_layout(
                     if opposite:
                         reserve = panel_margins_mm[opposite]
                         if side == "bottom" and "x" in view.get("align", []):
-                            style = axis["style"]
+                            style = {**(axis_defaults or {}), **axis["style"]}
                             reserve = 1.5 + PT_MM * max(
                                 style["tick_length_pt"], style["font_size_pt"] / 2
                             )
@@ -218,9 +230,8 @@ def solve_layout(
                 if dim not in view.get("align", ()):
                     continue
                 axis = next((a for a in view["axes"] if a["side"] == side), None)
-                if axis and not any(
-                    axis.get(k, True)
-                    for k in ("ticks_visible", "label_visible", "tick_labels_visible")
+                if axis and not displayed(
+                    axis, "ticks_visible", "label_visible", "tick_labels_visible"
                 ):
                     # Leave room for half of the perpendicular zero label.
                     reserve[side] = 1.65
@@ -242,8 +253,26 @@ def solve_layout(
                     reserve["right"] = 8.0
                 for side in ("bottom", "left"):
                     axis = next(a for a in view["axes"] if a["side"] == side)
-                    if not axis.get("tick_labels_visible", True) and not axis["label_visible"]:
+                    if not displayed(axis, "tick_labels_visible", "label_visible"):
                         reserve[side] = 1.8
+    # Reserve the visible scalar keys before column alignment. Shared scales
+    # use plot widths, so the owner pays for its key only once per column.
+    shared_widths = False
+    if visible_gutters and len(views) > 1:
+        from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
+
+        scales = set()
+        for view in views:
+            for layer in view["layers"]:
+                for mark in layer["marks"]:
+                    if mark["type"] != "scalar_grid":
+                        continue
+                    if scale := mark.get("color_scale_id"):
+                        shared_widths |= scale in scales
+                        scales.add(scale)
+                    if mark.get("colorbar_visible", True):
+                        budget = budgets[view["id"]]
+                        budget["right"] = max(budget["right"], COLORBAR_RIGHT_MARGIN_MM)
     # Shared grid edges use the largest decoration in that row/column.
     horizontal = [
         {
@@ -342,6 +371,7 @@ def solve_layout(
     ):
         if len(sizes) > 1 and (
             by_plot
+            or (shared_widths and dimension == "y")
             or (
                 len(layout["cells"]) == len(sizes)
                 and all(dimension in by_id[c["view_id"]].get("align", []) for c in layout["cells"])
