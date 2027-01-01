@@ -308,6 +308,14 @@ def test_daily_single_table_and_specimen_examples(tmp_path):
     }
     daily = [examples[k] for k in ("Fig1a", "Fig2c", "Fig2d")]
     assert all("replicates" in f and not f.keys() & {"boxes", "summary"} for f in daily[1:])
+    assert all("panel_size" not in f for f in daily)
+    preflight = dict(op="preflight", kind="create", figures=daily, measure=True)
+    measured = handle(tmp_path, preflight)
+    assert [(i["panel_id"], i["code"]) for i in measured["issues"]] == [
+        ("Fig2d", "text_data_collision")
+    ]
+    daily[2]["panel_size"] = "90x55"
+    assert handle(tmp_path, preflight)["status"] == "ready"
     result = handle(tmp_path, dict(op="propose", kind="create", figures=daily))
     assert result["layout_ok"]
     handle(tmp_path, dict(op="accept", proposal_id=result["proposal_id"]))

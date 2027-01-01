@@ -111,13 +111,13 @@ def test_freeze_visible_encodings_and_reopen(tmp_path, palette, marks):
 def test_palette_defaults_require_review_and_freeze_once(tmp_path, study_home):
     new_project(tmp_path)
     with running(tmp_path) as server:
-        pending = propose(tmp_path, level="personal", set={"palette": "control_plus_cobalt"})
+        pending = propose(tmp_path, level="personal", set={"palette": "acs_vivid"})
         assert not (Path.home() / ".sciplot/preferences.json").exists()
         review(server, pending)
     for i, (level, expected) in enumerate(
         [
-            ("personal", "control_plus_cobalt"),
-            ("paper", "nature_npg"),
+            ("personal", "acs_vivid"),
+            ("paper", "control_plus_cobalt"),
             ("panel", "refined_bright_8"),
         ]
     ):
@@ -126,7 +126,7 @@ def test_palette_defaults_require_review_and_freeze_once(tmp_path, study_home):
         new_project(root)
         if i:
             with running(root) as server:
-                review(server, propose(root, level="paper", set={"palette": "nature_npg"}))
+                review(server, propose(root, level="paper", set={"palette": "control_plus_cobalt"}))
         config = {"palette": expected} if i == 2 else {}
         doc = accept(
             root, run(root, "propose", kind="create", figures=[plot()], paper_config=config)
