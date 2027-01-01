@@ -207,3 +207,24 @@ def test_reordered_identical_measurements_keep_exact_origin_and_specimen(tmp_pat
     path.write_text(path.read_text().replace("s3", "s1", 1))
     with pytest.raises(ValueError, match="single measured trajectory"):
         build(path, req)
+
+
+def test_inspect_categorical_groups_without_assuming_order_or_replication(tmp_path):
+    from sciplot_core.study import handle
+
+    path = tmp_path / "prepared/density.csv"
+    path.parent.mkdir()
+    path.write_text(
+        "Sample,Condition,Cell density (cells cm⁻³)\n"
+        "B,Wet,5000\nA,Dry,2000\nB,Dry,1000\nA,Wet,8000\n"
+    )
+    req = dict(op="table_inspect", source="prepared/density.csv", rule_id="cell_density")
+    report = handle(tmp_path, req)
+    assert not report["binding_ready"] and report["missing_roles"] == ["condition"]
+    assert len(report["record_groups"]) == 4
+    assert report["record_groups"][0] == dict(sample_id="B", condition="Wet", rows=1)
+    assert "connect=true" in report["binding_hint"]
+    path.write_text(path.read_text() + "B,Wet,5000\n")
+    report = handle(tmp_path, req)
+    assert not report["binding_ready"] and report["record_groups"][0]["rows"] == 2
+    assert "connect=true" not in report.get("binding_hint", "")

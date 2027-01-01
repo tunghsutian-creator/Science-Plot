@@ -523,6 +523,18 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
             missing.append(issue["axis"] + "_quantity")
     if unresolved:
         result["unresolved_units"] = sorted(unresolved)
+    if (
+        missing == ["condition"]
+        and rule
+        and rule["x"] == "category"
+        and result.get("record_groups")
+        and all(g["condition"] and g["rows"] == 1 for g in result["record_groups"])
+        and "binding_hint" not in result
+    ):
+        result["binding_hint"] = (
+            "One value per sample and condition. Use a records table with explicit samples "
+            "and conditions. For an ordered comparison set marks=point and connect=true."
+        )
     if missing:
         result["missing_roles"] = list(dict.fromkeys(missing))
     if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
@@ -668,9 +680,9 @@ def _inspect(study, request):
         pair = dict(x=series[0], y=series[1])
     groups = _groups(result, table, group, "group_by" in request, rows, sr, ur, pair.get("x"))
     if (
-        group is not None
+        category is not None
         and not (sr or ur)
-        and tables.normal(table.headers[group]) == "sample"
+        and tables.normal(headers[category]) == "sample"
         and any(tables.normal(h) == "condition" for h in table.headers)
     ):
         from sciplot_core.current import records
