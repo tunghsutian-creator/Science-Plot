@@ -30,7 +30,7 @@ description: Draw, review and revise scientific plots in SciPlot.
 
 查 `soft_warnings` 和实尺图的色板、顺序、轴向、压底曲线、扁箱和重叠标记。勿因色觉、灰度或色板提示改实测与拟合线型。pending 即交审，勿因软提示或预览过期重提。采纳后重查 brief。仅应要求拼版或加角标。
 
-附 `workbench_url` 或 `sciplot serve <目录>`。仅 workbench_opened 为真才报自动打开。见 first_review_guide 用三行中文介绍工作台。
+附 `workbench_url`，按需用 `sciplot_open_workbench`。仅 workbench_opened 为真才报自动打开。见 first_review_guide 用三行中文介绍工作台。
 
 放大候选图，1:1 看印刷实尺，悬停读数，Shift 拖动量距。
 直接说怎么改。精确定位可用 Pin 或 Box-Pin，再点「保存并复制返修指令」发我。

@@ -2529,6 +2529,8 @@ async function candidateReview(){
     await p.waitForSelector('#markers .marker.active')
     await p.click('#exit-view')
     console.log('PASS: pending bar to box, corrected quantity, new table, rename, removal, batch and surviving Pin via MCP')
+    assert(await p.isDisabled('[data-action=accept]'))
+    for(const name of ['A','Curve','Fig1a'])await p.locator('[data-accept-panel='+name+']').check()
     await p.click('[data-action=accept]')
     await p.waitForSelector('[data-panel=Fig1a]')
     assert(study(root,'brief').grid.every(g=>!g.plate?.length))

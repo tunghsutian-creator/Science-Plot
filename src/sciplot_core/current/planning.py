@@ -48,6 +48,8 @@ class Review:
         fields.update(getattr(exc, "axis_policy", {}))
         if details := getattr(exc, "issues", None):
             fields["failures"] = details
+            if len(details) == 1 and "expected" in details[0]:
+                fields.setdefault("expected", details[0]["expected"])
         self.issues.append(dict(self.panel, code=code, message=str(exc)[:280], **fields))
 
     def reject(self):
