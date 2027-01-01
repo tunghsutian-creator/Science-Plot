@@ -356,3 +356,35 @@ def test_large_receipt_still_identifies_successor(monkeypatch, tmp_path):
     receipt = mcp_results.answer(dict(**keys, panels={"Fig1a": "list" * 2000}))
     result = mcp_results.bounded(receipt, "propose", None, paper=str(tmp_path))
     assert all(result["structuredContent"][k] == v for k, v in keys.items())
+
+
+def test_lightbox_selection_survives_a_separate_brief_and_never_uses_the_title(tmp_path):
+    from urllib.error import HTTPError
+    from test_study_workbench import running, request
+    from test_preferences_recipes import new_project, plot, run, call
+
+    new_project(tmp_path)
+    req = dict(kind="create", figures=[plot()], title="Same")
+    a, b = (run(tmp_path, "propose", **req) for _ in range(2))
+    with running(tmp_path) as server:
+
+        def select(**fields):
+            return json.load(request(server, "context", dict(base_generation=None, **fields)))
+
+        def focus():
+            ctx = call(tmp_path, "study_brief")["context"]
+            return ctx["selected_proposal"], ctx["selected_panel"]
+
+        key = a["proposal_id"]
+        select(selected_proposal=key)
+        assert focus() == (key, None)
+        select(selected_proposal=key, selected_panel="Fig1a")
+        assert focus() == (key, "Fig1a")
+        with pytest.raises(HTTPError):
+            select(selected_proposal=b["proposal_id"], selected_panel="Fig1b")
+        assert focus() == (key, "Fig1a")
+        select(selected_proposal=b["proposal_id"])
+        assert focus() == (b["proposal_id"], None)
+        select(selected_proposal=key, selected_panel="Fig1a")
+        run(tmp_path, "reject", proposal_id=key)
+        assert focus() == (None, None)

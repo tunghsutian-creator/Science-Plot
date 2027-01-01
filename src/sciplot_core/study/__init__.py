@@ -56,7 +56,6 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
     with study.locked():
         state, ctx = read(study.state), read(study.context)
         doc, gen = study.view_document()
-        study.selection(ctx, gen)
         if queue:
             rows = revisions.queue(state, ctx, previews.panels(doc), study=study)
             return dict(
@@ -103,9 +102,20 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         pending_proposals=[
             {k: p[k] for k in ("proposal_id", "agent", "title", "kind", "created_at")}
             | dict(panels=list(p["panels"]))
+            | ({"stale": True} if proposals.stale(state, gen, p) else {})
             for p in pending
         ],
     )
+    if not sidebar:
+        from .preferences import personal
+
+        try:
+            defaults = personal()["defaults"]
+            style = {k: defaults[k] for k in ("palette", "theme") if k in defaults}
+            if style:
+                result["personal_style"] = style
+        except (ValueError, OSError):
+            result["personal_style"] = {"error": True}
     if state.get("import_batches"):
         result["import_batches"] = state["import_batches"]
     if focus:

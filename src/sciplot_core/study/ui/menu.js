@@ -82,10 +82,11 @@ function exportMenu(state) {
 }
 
 function settingsMenu(state) {
-  return `<div class="row between preset"><span>${t('出版风格')}</span>
+  return `${state.preferences?.personal?`<button data-style-setup>${icon('layers')}${t('新课题默认样式')}</button>`:''}
+    ${state.figure_count?`<div class="row between preset"><span>${t('出版风格')}</span>
     <div class="select"><select id="style-preset" aria-label="${t('切换出版风格')}" title="${t('预览全稿风格')}">
     ${state.styles.map(style=>`<option value="${html(style)}" ${style===state.theme?'selected':''}>${html(({default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比'),composition:t('紧凑拼版')})[style]??style)}</option>`).join('')}
-    </select>${icon('down')}</div></div>
+    </select>${icon('down')}</div></div>`:`<p>${t('采纳分图后可预览全稿风格。')}</p>`}
   <button id="calibrate">${icon('slide')}${t('屏幕物理比例校准')}</button>
   <button id="restore-links">${icon('undo')}${t('恢复标准输出')}</button>
   ${preferenceMenu(state)}
@@ -150,4 +151,58 @@ export function milestonePanel(state,api){
   document.body.append(dialog)
   dialog.showModal()
   refresh().catch(message)
+}
+
+// Native samples are fixed at build time. Opening the chooser never touches a paper.
+export function styleIntro(bar,state){
+  const defaults=state.preferences?.personal?.defaults
+  bar.hidden=!defaults||!!(defaults.palette&&defaults.theme)
+  if(bar.hidden)return
+  const partial=defaults.palette||defaults.theme
+  const name=state.palettes.find(p=>p.id==='refined_bright_8')
+  const recommended=[!defaults.palette&&(document.documentElement.lang==='en'?name.en:name.zh),!defaults.theme&&t('默认')]
+  const label=recommended.filter(Boolean).join(' + ')+' · '+
+    (partial?t('只补齐未设置的偏好，已有选择保留。'):t('可直接绘图。设置只影响新课题，不改本稿。'))
+  const markup=`<img src="/sample-refined_bright_8.png" width="60" height="55" alt="">
+    <div><h3>${t('新课题默认样式')}</h3><small>${html(label)}</small></div>
+    <button data-recommended>${t('先用推荐')}</button>
+    <button class="primary" data-style-setup>${t('看样图并选择')}</button>`
+  if(bar.dataset.label!==label){
+    bar.innerHTML=markup
+    bar.dataset.label=label
+  }
+}
+
+export function stylePicker(state,save){
+  const defaults=state.preferences.personal.defaults
+  const dialog=document.createElement('dialog')
+  dialog.id='style-picker'
+  dialog.setAttribute('aria-labelledby','style-title')
+  const choices=state.palettes.filter(p=>p.kind==='categorical'&&p.colors.length>=8&&p.colors.length<=10)
+  const themes={default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比')}
+  const field=(key,title,items)=>{
+    const picked=defaults[key]??items[0][0]
+    if(!items.some(([id])=>id===picked))items.push([picked,picked])
+    return `<fieldset><legend>${title}</legend><div class="examples">${items.map(([id,name,src,colors],i)=>
+      `<label><input type="radio" name="${key}" value="${html(id)}" ${id===picked?'checked':''}>
+        ${src?`<img src="/sample-${html(src)}.png" width="600" height="550" alt="">`:''}
+        <span>${html(name)}${i===0?`<small>${t('推荐')}</small>`:''}
+          ${colors?`<span class="swatches" aria-hidden="true">${colors.map(c=>`<i style="background:${html(c)}"></i>`).join('')}</span>`:''}
+        </span></label>`).join('')}</div></fieldset>`
+  }
+  dialog.innerHTML=`<div class="row between"><h2 id="style-title">${t('选择配色和风格')}</h2>
+      <button data-close aria-label="${t('关闭')}">${icon('cross')}</button></div>
+    <form><section><div class="row between">
+      <p class="muted">60 × 55 mm · ${t('相同的八组示例数据。色卡用默认风格，风格用高辨识八色。')}</p>
+      <button type="button" class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button></div>
+      ${field('palette',t('分类色卡'),choices.map(p=>[p.id,document.documentElement.lang==='en'?p.en:p.zh,p.id,p.colors]))}
+      ${field('theme',t('图形风格'),Object.entries(themes).map(([id,name])=>[id,name,id==='default'?choices[0].id:id]))}
+    </section></form>
+    <div class="row between"><small role="status">${t('仅用于新课题，已有图稿不变。')}</small>
+      <button class="primary" data-save>${t('设为我的默认')}</button></div>`
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close()
+  dialog.querySelector('[data-save]').onclick=e=>save(e.currentTarget,Object.fromEntries(new FormData(dialog.querySelector('form'))))
+  dialog.onclose=()=>dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
 }

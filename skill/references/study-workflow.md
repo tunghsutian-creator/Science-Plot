@@ -24,7 +24,7 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 
 ## 返修
 
-首选语音或文字直说改轴、图例、色板或加插图，无需 Pin 或贴 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 定位。待审稿用 pending_proposals[].panels 核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传该顶层 ID，审定稿省略。
+首选语音或文字直说改轴、图例、色板或加插图，无需 Pin 或贴 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 定位。跳过 stale，用 pending_proposals[].panels 核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传该顶层 ID，审定稿省略。
 
 精确定位用灯箱 Pin 标点或 Box-Pin 框选，点「保存并复制返修指令」发回，或从待改意见复制 AI 返修指令。用 scope=revision_queue 按提案查整图意见、驳回原因和 Pin。框选看 at_mm 和可用数据区间。
 

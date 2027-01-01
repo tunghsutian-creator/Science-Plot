@@ -1,4 +1,19 @@
 const english={
+  "已过期":"Outdated",
+  "新课题默认样式":"Style for new papers",
+  "选择配色和风格":"Choose palette and theme",
+  "看样图并选择":"View examples",
+  "先用推荐":"Use recommended",
+  "设为我的默认":"Set as my default",
+  "已保存新课题默认样式":"Saved defaults for new papers",
+  "只补齐未设置的偏好，已有选择保留。":"Only missing defaults will be filled in.",
+  "可直接绘图。设置只影响新课题，不改本稿。":"Start plotting anytime. Defaults apply to new papers only.",
+  "分类色卡":"Categorical palette",
+  "图形风格":"Figure theme",
+  "推荐":"Recommended",
+  "相同的八组示例数据。色卡用默认风格，风格用高辨识八色。":"Same eight series throughout. Palettes use the default theme. Themes use Refined Bright 8.",
+  "仅用于新课题，已有图稿不变。":"For new papers only. Existing figures stay unchanged.",
+  "采纳分图后可预览全稿风格。":"Paper theme previews are available after accepting a panel.",
   "查找待审分图":"Find a pending panel",
   "输入图号跳转":"Jump to panel number",
   "未找到分图":"No matching panel",
@@ -393,4 +408,4 @@ export function failure(data){
   }[code] || 'Unable to complete this action. Try again.'
   return Error([panel,action,message].filter(Boolean).join(' · '),{cause:data})
 }
-export const reviewTitle=row=>row.kind==='palette'?t('论文色卡')+' · '+row.title.split(' · ').at(-1):row.kind==='preference'&&['preference','绘图偏好'].includes(row.title)?t('绘图偏好'):row.rebuild?t('更新标准表'):row.title
+export const reviewTitle=row=>(row.stale?t('已过期')+' · ':'')+(row.kind==='palette'?t('论文色卡')+' · '+row.title.split(' · ').at(-1):row.kind==='preference'&&['preference','绘图偏好'].includes(row.title)?t('绘图偏好'):row.rebuild?t('更新标准表'):row.title)

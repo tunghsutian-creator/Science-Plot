@@ -58,6 +58,12 @@ def replace(study, parent, record, folder, frozen, changed):
         resolved, archived = revisions.revise_candidate(ctx, old, key, frozen, changed)
         if ctx["selected_proposal"] == old:
             ctx["selected_proposal"] = key
+            name = ctx["selected_panel"]
+            if name:
+                name = record.get("renames", {}).get(name, name)
+                ctx["selected_panel"] = (
+                    name if record["panels"].get(name, {}).get("after_size") else None
+                )
         ctx["updated_at"] = now()
         files = {study.proposals / key: folder, study.context: ctx}
         if archived:

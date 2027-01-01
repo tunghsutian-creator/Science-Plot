@@ -2531,6 +2531,101 @@ async function candidateReview(){
   }finally{await p.close();await stop()}
 }
 
+async function firstStyle(){
+  const root=path.join(tmp,'New paper'),home=env.HOME
+  env.HOME=path.join(tmp,'First style')
+  fs.mkdirSync(env.HOME)
+  const file=path.join(env.HOME,'.sciplot/preferences.json')
+  const defaults=()=>JSON.parse(fs.readFileSync(file)).defaults
+  const p=await page()
+  await p.setViewportSize({width:1480,height:1000})
+  study(root,'init')
+  await start(root)
+  try{
+    await p.goto(url)
+    await p.click('#guide-done')
+    await p.waitForSelector('#style-intro')
+    await p.click('#style-intro [data-style-setup]')
+    const picker=p.locator('#style-picker')
+    const images=await picker.locator('img').evaluateAll(async list=>{
+      await Promise.all(list.map(el=>el.decode()))
+      return list.map(img=>[img.naturalWidth,img.naturalHeight,img.src])
+    })
+    assert.equal(images.length,9)
+    assert.equal(new Set(images.map(row=>row[2])).size,8)
+    assert(images.every(([w,h])=>w===600&&h===550))
+    const scale=picker.locator('[data-print-pair]')
+    await scale.click()
+    const box=await picker.locator('img').first().boundingBox()
+    assert(Math.abs(box.width-60*96/25.4)<1&&Math.abs(box.height-55*96/25.4)<1)
+    await scale.click()
+    await picker.locator('[value=nature_npg]').check()
+    await picker.locator('[value=enclosed]').check()
+    assert(!fs.existsSync(file))
+    await picker.locator('[data-save]').click()
+    await picker.waitFor({state:'hidden'})
+    assert.deepEqual(defaults(),{palette:'nature_npg',theme:'enclosed'})
+    assert(!fs.existsSync(root+'/Paper.sciplot'))
+    await p.reload()
+    await p.waitForSelector('main .empty')
+    assert(await p.isHidden('#style-intro'))
+    await p.click('#more')
+    assert.equal(await p.locator('#style-preset').count(),0)
+    await p.click('#options [data-style-setup]')
+    assert(await picker.locator('[value=nature_npg]').isChecked())
+    await picker.locator('[value=minimal]').check()
+    await picker.locator('[data-save]').click()
+    await picker.waitFor({state:'hidden'})
+    assert.deepEqual(defaults(),{palette:'nature_npg',theme:'minimal'})
+    await p.click('#more')
+    await p.click('[data-level=personal][data-preference=reset]')
+    await p.click('#change-preview [value=apply]')
+    await p.click('#style-intro [data-recommended]')
+    await p.waitForSelector('#style-intro',{state:'hidden'})
+    assert.deepEqual(defaults(),{palette:'refined_bright_8',theme:'default'})
+    fs.writeFileSync(root+'/prepared/in.csv',sample)
+    const fig={name:'Fig1a',rule_id:'ordinary_xy',source:'prepared/in.csv',x:0,y:1,sample_id:'A'}
+    const pending=()=>study(root,'propose',{kind:'create',title:'Trial',figures:[fig]})
+    const first=pending(),old=pending()
+    await p.selectOption('#choose',first.proposal_id)
+    const response=p.waitForResponse(r=>r.url().endsWith('/context')&&r.ok()&&r.request().postDataJSON().selected_panel==='Fig1a')
+    await p.click('[data-candidate]')
+    await response
+    const focus=study(root,'brief').context
+    assert.equal(focus.selected_proposal,first.proposal_id)
+    assert.equal(focus.selected_panel,'Fig1a')
+    await p.keyboard.press('Escape')
+    await p.click('[data-action=accept]')
+    await p.waitForSelector('.tile')
+    study(root,'context',{selected_panel:'Fig1a',note:'Check units'})
+    const current=study(root,'propose',{kind:'adjust',panel:'Fig1a',patch:{'panel.size':'90x55'}})
+    await p.waitForSelector('#revision-queue')
+    await p.waitForFunction(()=>document.querySelector('#count').textContent==='1')
+    for(const lang of ['en','zh']){
+      await p.click('#more')
+      await p.selectOption('#language',lang)
+      const review=p.locator('header [data-tab=reviews]'), palette=p.locator('#palette-toggle')
+      const a=await review.boundingBox(), b=await palette.boundingBox()
+      assert(a.x+a.width<=b.x)
+      await palette.click({timeout:3000})
+      await p.waitForSelector('#palette-drawer:popover-open')
+      await p.keyboard.press('Escape')
+      await review.click({timeout:3000})
+      assert.equal(await p.inputValue('#choose'),current.proposal_id)
+      assert.match(await p.locator('#choose option[value="'+old.proposal_id+'"]').textContent(),/Outdated|已过期/)
+      await p.click('[data-tab=figures]')
+    }
+    await p.click('[data-tab=reviews]')
+    await p.selectOption('#choose',old.proposal_id)
+    assert(await p.locator('[data-action=accept]').isDisabled())
+    console.log('PASS: first style, native samples, empty paper, saved settings, recommendations, pending focus, outdated reviews and English/Chinese toolbar')
+  }finally{
+    env.HOME=home
+    await p.close()
+    await stop()
+  }
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
@@ -2574,6 +2669,7 @@ async function check(){
   await wb.close()
   await stop()
   await preferenceReview()
+  await firstStyle()
   assert.deepEqual(errors,[])
   console.log('PASS: preference review, reset, undo, recipe discovery, read-only PDF zoom and pan, sliding choices, single-image transitions, deep scroll and pixel handoff, real reversals, interrupted and reduced motion, responsive gallery, notes, pin links, filters, focus, embedded paging, dynamic lenses, reduced transparency, restart, note ownership, delayed plate undo, mixed rollback, vector paging, proportional comparisons, export recovery')
 }

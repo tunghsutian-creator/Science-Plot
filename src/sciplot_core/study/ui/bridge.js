@@ -91,7 +91,7 @@ async function load(data) {
   if(paper!==target){imagesApp.clear();reasons.clear()}
   finder.reset()
   paper=target
-  reviewID=data.app.proposal_id||(!next.grid.some(g=>g.panels.length)&&next.reviews[0]?.proposal_id)||undefined
+  reviewID=data.app.proposal_id||(!next.grid.some(g=>g.panels.length)&&next.reviews.find(r=>!r.stale)?.proposal_id)||undefined
   study=next
   reviewGrid=study.grid_hash
   selected=data.app.panel || study.context.selected_panel
@@ -139,7 +139,7 @@ function show(next) {
   $('h1').textContent=study.title
   paletteDrawer(study,choosePalette)
   queue.update(study)
-  $('#review-count').textContent=study.reviews.length||''
+  $('#review-count').textContent=study.reviews.filter(r=>!r.stale).length||''
   $('#review').hidden=!study.reviews.length
   for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.id===mode)
   $('#content').className=''
@@ -181,7 +181,7 @@ async function renderApp(ticket) {
     const reviews=study.reviews
     if(!reviews.length){content.innerHTML=`<div class="empty">${t('暂无待审方案')}</div>`;return}
     const choice=reviewID??study.context.selected_proposal
-    const r=reviews.find(r=>r.proposal_id===choice)??(reviewID?null:reviews[0])
+    const r=reviews.find(r=>r.proposal_id===choice&&(reviewID||!r.stale))??(reviewID?null:reviews.find(r=>!r.stale)??reviews[0])
     if(!r){
       reviewID=null
       content.innerHTML=`<div class="empty">${t('工程已更新，请重新选择版本')}</div>`
@@ -275,7 +275,7 @@ async function renderApp(ticket) {
       content.innerHTML=`<div class="empty"><button data-action="reset">${t('清除筛选')}</button></div>`
       content.querySelector('button').onclick=()=>{finder.reset();filterApp();$('#tools').focus()}
     }else{
-      content.innerHTML=`<div class="empty">${study.reviews.length?t('请在待审中核对建图方案'):t('等待建图')}</div>`
+      content.innerHTML=`<div class="empty">${study.reviews.some(r=>!r.stale)?t('请在待审中核对建图方案'):t('等待建图')}</div>`
     }
     return
   }
@@ -314,8 +314,12 @@ function openDetail(name,order=slides,destination) {
   $('#notice').textContent=''
   slides=appProposal?view.grid[0].panels.map(p=>p.name):order
   presentApp.show(view,name,slides,destination)
-  if(appProposal)return
-  if(writeCount||study.context.selected_panel!==name){
+  if(appProposal){
+    if(writeCount||study.context.selected_panel!==name||study.context.selected_proposal!==appProposal)
+      writeApp({selected_panel:name,selected_proposal:appProposal})
+    return
+  }
+  if(writeCount||study.context.selected_proposal||study.context.selected_panel!==name){
     const group=study.grid.find(g=>g.panels.some(p=>p.name===name))
     writeApp({selected_panel:name,selected_group:group.id})
   }

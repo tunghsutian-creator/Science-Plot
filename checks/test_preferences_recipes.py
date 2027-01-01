@@ -687,3 +687,89 @@ def test_inset_statistic_preferences(tmp_path):
         if m["type"] == "boxplot"
     ]
     assert boxes and all(m["style"]["cap_fraction"] == 0.72 for m in boxes)
+
+
+def test_one_personal_style_decision_across_new_and_frozen_papers(tmp_path):
+    from sciplot_core.study import preferences
+
+    setup, old = tmp_path / "Empty", tmp_path / "Old"
+    new_project(setup)
+    new_project(old)
+    assert not call(old, "study_brief").get("personal_style")
+    # Creation is never gated by the first-run chooser.
+    for name in ("Fig1a", "Fig1b"):
+        original = accept(old, run(old, "propose", kind="create", figures=[plot(name)]))
+
+    def frozen():
+        return {
+            p: p.read_bytes()
+            for p in [
+                old / "Paper.sciplot",
+                *(old / "figures").glob("*"),
+                *(old / ".sciplot/history").glob("*"),
+            ]
+            if p.is_file()
+        }
+
+    saved = frozen()
+    assert any(p.parent.name == "history" for p in saved)
+    choice = dict(palette="nature_npg", theme="minimal")
+    with running(setup) as server:
+        args = dict(action="set", level="personal", base_generation=None)
+        draft = json.load(request(server, "preferences", args | choice))
+        assert draft["status"] == "pending" and not draft["panels"]
+        assert not preferences.path().exists()
+        review(server, draft)
+        assert not Study(setup).file.exists()
+    assert preferences.personal()["defaults"] == choice
+    assert call(old, "study_brief")["personal_style"] == choice
+    assert saved == frozen()
+    for name in ("One", "Two", "Override"):
+        new = tmp_path / name
+        new_project(new)
+        explicit = dict(palette="acs_vivid", theme="enclosed") if name == "Override" else {}
+        doc = accept(new, run(new, "propose", kind="create", figures=[plot()], paper=explicit))
+        assert {k: doc["paper"][k] for k in choice} == (explicit or choice)
+    with running(old) as server:
+        args["base_generation"] = Study(old).document()[1]
+        review(server, json.load(request(server, "preferences", args | dict(theme="enclosed"))))
+        assert preferences.personal()["defaults"] == dict(choice, theme="enclosed")
+        review(server, json.load(request(server, "preferences", dict(args, action="undo"))))
+    assert preferences.personal()["defaults"] == choice and saved == frozen()
+    appended = accept(old, run(old, "propose", kind="create", figures=[plot("Fig1c")]))
+    assert appended["figures"][:2] == original["figures"]
+    assert (
+        appended["figures"][-1]["spec"]["rendering_contract"]
+        == original["figures"][0]["spec"]["rendering_contract"]
+    )
+
+
+def test_personal_style_rejects_invalid_pairs_before_publication(tmp_path):
+    from urllib.error import HTTPError
+    from sciplot_core.study import preferences
+
+    new_project(tmp_path)
+    with running(tmp_path) as server:
+        args = dict(action="set", level="personal", base_generation=None, palette="science_aaas")
+        for invalid in (
+            dict(theme="composition"),
+            dict(theme="bad"),
+            dict(palette="control_plus_cobalt"),
+        ):
+            with pytest.raises(HTTPError):
+                request(server, "preferences", args | invalid)
+        assert not preferences.path().exists()
+        assert not json.load(request(server, "state"))["reviews"]
+        review(server, json.load(request(server, "preferences", args)))
+        assert call(tmp_path, "study_brief")["personal_style"] == {"palette": "science_aaas"}
+        review(
+            server,
+            json.load(
+                request(
+                    server,
+                    "preferences",
+                    dict(action="set", level="personal", base_generation=None, theme="default"),
+                )
+            ),
+        )
+        assert preferences.personal()["defaults"] == dict(palette="science_aaas", theme="default")

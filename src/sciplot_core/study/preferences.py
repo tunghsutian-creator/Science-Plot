@@ -166,6 +166,8 @@ def change(before, request):
         settings = validate(request.get("set"), scoped=bool(scope))
         if not settings:
             raise ValueError("Supply a nonempty set of preferences.")
+        if request.get("level") == "personal" and settings.get("palette") in palettes.ORDERED:
+            raise ValueError("Choose a categorical palette for new papers.")
         dest = data["defaults"]
         if scope:
             field, key = next(iter(scope.items()))

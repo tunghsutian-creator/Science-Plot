@@ -1,12 +1,12 @@
 # 日常建图
 
-`figures` 每项一图。[提交与返修](study-workflow.md)
+`figures` 每项一图。通常省略尺寸，优先原生 60×55 mm。用户指定尺寸照用，或按实测净距、图例需要加宽至 90/120 mm。[提交与返修](study-workflow.md)
 
 ## 全套先用一张样品表
 
 `paper.samples` 沿用实验顺序和色卡，可指定 `color`、`marker`。默认圆、方、上三角、菱形、下三角、六边形。
 
-新课题默认 `refined_bright_8`。黑对照配蓝或红梯度用 `control_plus_cobalt` 或 `control_plus_crimson`，省略 color。
+未设个人偏好时默认 `refined_bright_8`。黑对照配蓝或红梯度用 `control_plus_cobalt` 或 `control_plus_crimson`，省略 color。
 
 核实相似前缀。异材异 ID，缺组保序保色。组分和工艺阶段仅本图分类。
 
@@ -38,8 +38,8 @@
 {"op":"propose","kind":"create",
  "paper":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},
  "figures":[
-   {"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","panel_size":"90x55","legend":{"columns":2}},
-   {"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","panel_size":"90x55","legend":false}
+   {"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","legend":{"columns":2}},
+   {"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","legend":false}
  ]}
 ```
 
@@ -64,14 +64,14 @@
 **条件比较**。柱箱线点按样品着色，条件按自然顺序由浅至深。长表用 Condition 列，曲线或散点在 `series` 设 `condition="Wet"`，试样号仅溯源和标图例。首次可用 `paper.conditions=["Wet","Dry"]` 固定跨图顺序（MCP 用 `paper_config.conditions`）。分类图按条件换色用 `color_by="condition"`。
 
 ```json
-{"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","panel_size":"90x55","legend_columns":2,"order":["A","B"]}
+{"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","legend_columns":2,"order":["A","B"]}
 ```
 
 簇状箱图或点图用 `categorical` 的 `grouped_boxes` 或 `grouped_points`。带上下界查后者的长表示例。按编号比较用 `ordinary_xy` 的 point，按文本分组，空白组单列。
 
 ## 纸面复核
 
-默认 60 × 55 mm，多簇可用 85–120 mm，双排 120 × 112.5 mm。`collapsed_boxplot_iqr` 指箱体不足 1.5 pt。`crowded_markers` 提醒实尺复查空心点和雷达近邻，勿移点或补缺。
+双排可用 120 × 112.5 mm。`collapsed_boxplot_iqr` 指箱体不足 1.5 pt。`crowded_markers` 提醒实尺复查空心点和雷达近邻，勿移点或补缺。
 
 ## 按需找模板
 

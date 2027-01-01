@@ -330,13 +330,6 @@ class Study:
         install(self.meta, files, retire=retire, generation=generation)
         return generation
 
-    def selection(self, ctx, gen):
-        if self.view and getattr(self.view, "selection", None):
-            generation, focus = self.view.selection
-            if gen == generation:
-                ctx.update(focus)
-        return ctx
-
     def snapshot(self, *, readonly=False):
         with self.locked(readonly=readonly):
             return read(self.state), read(self.context), *self.document()
@@ -364,7 +357,6 @@ class Study:
             if "proposal_id" in req:
                 return self.annotate_candidate(req, state, ctx)
             doc, generation = self.view_document()
-            self.selection(ctx, generation)
             original = deepcopy(ctx)
             if req.get("base_generation", generation) != generation:
                 raise project.Conflict("分图已更新，请刷新后重试。")
@@ -382,12 +374,24 @@ class Study:
                     if req[key] is not None and not isinstance(req[key], str):
                         raise ValueError("Use a name or null for focus.")
                     ctx[key] = req[key]
+            # A panel without a proposal still targets the accepted paper for older clients.
+            if "selected_panel" in req and "selected_proposal" not in req:
+                ctx["selected_proposal"] = None
+            elif (
+                ctx["selected_proposal"] != original["selected_proposal"]
+                and "selected_panel" not in req
+            ):
+                ctx["selected_panel"] = None
             if req.get("selected_proposal") is not None:
-                from .proposals import load
+                from .proposals import pending
 
-                if load(self, req["selected_proposal"])["status"] != "pending":
-                    raise project.Conflict("This proposal is no longer pending.")
-            edit_notes(ctx, req, doc["figures"])
+                pending(self, ctx["selected_proposal"], ctx["selected_panel"])
+            if ctx["selected_proposal"] is None:
+                edit_notes(ctx, req, doc["figures"])
+            elif req.keys() & {"note", "add_pin", "update_pin", "remove_pin", "clear_pins"}:
+                raise ValueError("Supply proposal_id for candidate annotations.")
+            elif "panel_notes" in req:
+                edit_notes(dict(ctx, selected_panel=None), req, doc["figures"])
             decisions = {d["id"]: d for d in state["decisions"]}
             for item in req.get("decisions", []):
                 key = item.get("id") or uuid4().hex
@@ -411,14 +415,10 @@ class Study:
                         "selected_sample",
                         "selected_proposal",
                     )
-                    if self.view and req.keys() <= {"op", "base_generation", *focus}:
-                        self.view.selection = generation, {k: ctx[k] for k in focus}
-                    elif not self.view and req.keys() <= {"op", "base_generation", *focus}:
+                    if req.keys() <= {"op", "base_generation", *focus}:
                         install(self.meta, files)
                     else:
                         self.commit(files)
-                        if self.view and self.context in files:
-                            self.view.selection = None
             return dict(
                 context=ctx, locked_panels=state["locked_panels"], decisions=state["decisions"]
             )

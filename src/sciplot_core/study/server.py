@@ -38,6 +38,7 @@ UI = Path(__file__).with_name("ui")
 STATIC = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
+    **{"/" + file.name: (file.name, "image/png") for file in UI.glob("sample-*.png")},
     **{
         "/" + name + ".js": (name + ".js", "text/javascript")
         for name in (
@@ -379,7 +380,9 @@ class Handler(BaseHTTPRequestHandler):
             )
         if route in STATIC:
             file, kind = STATIC[route]
-            return self.send(200, (UI / file).read_bytes(), kind + "; charset=utf-8")
+            if kind.startswith("text/"):
+                kind += "; charset=utf-8"
+            return self.send(200, (UI / file).read_bytes(), kind)
         if route == "/favicon.ico":
             return self.send(204, b"")
         if route == "/api/events":
@@ -545,9 +548,11 @@ class Handler(BaseHTTPRequestHandler):
             case ["api", "preferences"]:
                 preference = dict(level=data["level"], action=data["action"])
                 if data["action"] == "set" and data["level"] == "personal":
-                    preference["set"] = {"palette": proposals.palette_request(data)["palette"]}
+                    if "theme" in data and data["theme"] not in ("default", "enclosed", "minimal"):
+                        raise ValueError("Choose a personal theme: default, enclosed or minimal.")
+                    preference["set"] = {k: data[k] for k in ("palette", "theme") if k in data}
                 elif data["action"] not in ("reset", "undo"):
-                    raise ValueError("Use reset, undo or set a personal palette.")
+                    raise ValueError("Use reset, undo or set a personal palette or theme.")
                 req = dict(
                     op="propose",
                     kind="preference",

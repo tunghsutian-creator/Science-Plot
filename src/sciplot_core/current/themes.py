@@ -102,6 +102,10 @@ def revise(edit, name):
     from .figure import fit
     from .paper_style import style_panel
 
+    if not edit.doc["figures"]:
+        raise ValueError(
+            "Paper themes need accepted panels. Choose personal defaults for new papers."
+        )
     name = canonical(name)
     contract = binding(name)
     policy = edit.doc.setdefault("paper", dict(samples={}, units={}))

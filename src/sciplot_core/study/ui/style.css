@@ -134,7 +134,7 @@ select { appearance: none; width: 100%; padding-right: 29px; text-overflow: elli
 
 /* Navigation and finder */
 header { position:sticky; top:max(10px,env(safe-area-inset-top)); z-index:4; display:grid;
-  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:14px;
+  grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr); align-items:center; gap:14px;
   border-radius:var(--island); padding:6px }
 #papers { padding:0; background:transparent; font:inherit; letter-spacing:inherit; border-radius:8px }
 #title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -834,9 +834,6 @@ figcaption {margin-bottom:10px;font-weight:530}
 #queue-list button:hover {background:var(--soft)}
 #queue-prompt {width:100%;margin-top:8px;border-radius:8px}
 #queue-prompt:not([hidden])+#queue-list {max-height:calc(100dvh - var(--header) - 240px)}
-@media(min-width:701px) and (max-width:980px) {
-  header:has(#revision-queue:not([hidden])) {grid-template-columns:minmax(0,1fr) auto auto}
-}
 @media(max-width:880px) and (min-width:701px), (max-width:410px) {
   #revision-queue span {display:none}
 }
@@ -995,4 +992,45 @@ dialog.publication-dialog[open] {display:block;width:min(540px,94vw);height:auto
 @media(max-width:390px){
   #palette-drawer i {width:13px}
   #app-language {width:86px}
+}
+
+#style-intro {margin-top:16px;padding:10px 16px;gap:14px;background:var(--card);
+  border:1px solid var(--line);border-radius:var(--panel)}
+#style-intro img {width:60px;border-radius:6px}
+#style-intro div {flex:1}
+#style-intro [data-recommended] {color:var(--accent)}
+#style-picker[open] {margin:auto;width:min(960px,95vw);height:fit-content;max-height:92dvh;
+  padding:20px;border-radius:var(--panel);color:var(--ink);background:var(--card);
+  box-shadow:var(--shade);justify-items:stretch}
+#style-picker form {overflow:auto;overscroll-behavior:contain;padding:4px}
+#style-picker fieldset {border:0;margin:14px 0 0;padding:0}
+#style-picker .print-switch {flex:none}
+#style-picker .print-pair .examples {grid-template-columns:repeat(auto-fit,minmax(calc(60mm * var(--ppi-scale) + 24px),1fr))}
+#style-picker .print-pair label {flex-direction:column;text-align:center}
+#style-picker .print-pair img {width:calc(60mm * var(--ppi-scale))}
+#style-picker .print-pair label>span {width:100%}
+#style-picker legend {padding:0 0 8px;font-weight:620}
+.examples {display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.examples label {position:relative;display:flex;align-items:center;gap:10px;padding:9px;
+  border:1px solid var(--line);border-radius:14px;background:var(--soft);cursor:pointer}
+.examples label:has(:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.examples img {width:48%;border-radius:7px}
+.examples input {position:absolute;right:9px;top:9px;accent-color:var(--accent);width:16px;height:16px;min-height:0;margin:0;padding:0;appearance:auto}
+.examples label>span {flex:1;font-size:14px}
+.examples small {display:block;color:var(--accent)}
+.examples .swatches {display:flex;gap:2px;margin-top:7px}
+.examples .swatches i {flex:1;width:auto;height:13px;border-radius:2px}
+@media (max-width:880px) {
+  .examples label {flex-direction:column;text-align:center}
+  .examples label>span {width:100%}
+  .examples img {width:100%}
+  .examples input {background:white}
+}
+@media (max-width:600px) {
+  #style-intro {flex-wrap:wrap;gap:8px;padding:10px}
+  #style-intro div {flex-basis:calc(100% - 72px)}
+  #style-intro button {flex:1}
+  #style-picker[open] {padding:12px}
+  #style-picker .primary {flex:none}
+  .examples {grid-template-columns:repeat(2,1fr)}
 }

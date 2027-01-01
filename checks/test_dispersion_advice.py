@@ -29,8 +29,7 @@ def test_cli_advises_without_switching_projection_or_reinterpreting_sd(tmp_path)
     assert check["status"] == "ready"
     result = cli(tmp_path, "propose", **req)
     for receipt in (check, result):
-        [clip] = warnings(receipt, "nonnegative_error_clipped")
-        assert clip["panels"] == ["Auto"] and "box + points" in clip["message"]
+        assert not warnings(receipt, "nonnegative_error_clipped")
         [negative] = warnings(receipt, NEGATIVE_AXIS)
         assert negative["panels"] == ["Fixed"] and negative["minimum"] == -2
         hints = warnings(receipt, SPREAD)
@@ -53,7 +52,7 @@ def test_cli_advises_without_switching_projection_or_reinterpreting_sd(tmp_path)
             for mark in layer["marks"]
         } == kinds
         assert fig["statistics"]["stats:g1"]["values"] == [0, 0, 3]
-    assert auto["spec"]["scales"][1]["domain"][0] == 0
+    assert auto["spec"]["scales"][1]["domain"][0] <= 1 - sqrt(3)
     assert custom["spec"]["scales"][1]["domain"] == [-2, 10]
 
 
@@ -139,6 +138,7 @@ def test_reused_artwork_has_one_notice_under_the_new_panel_name(tmp_path):
 
     op(tmp_path, "init")
     panel = summary(tmp_path, "Before", (1, sqrt(3), [0, 0, 3]))
+    panel["views"][0]["limits"] = dict(y=[0, 10])
     accept(tmp_path, op(tmp_path, "propose", kind="create", figures=[panel]))
     renamed = op(tmp_path, "propose", kind="rename", renames={"Before": "After"})
     for code in (SPREAD, "nonnegative_error_clipped"):

@@ -77,8 +77,8 @@ def resolve_error_floors(fig):
         if scale["dimension"] != "y":
             continue
         rule = scale["domain_rule"]["minimum"]
-        automatic = rule["mode"] == "auto_zero_if_nonnegative"
-        eligible = scale["transform"] == "linear" and (automatic or rule.get("value") == 0)
+        # An automatic domain needs the full interval, even with a zero bar baseline.
+        eligible = scale["transform"] == "linear" and rule.get("value") == 0
         crossing = []
         for view in spec["views"]:
             for layer in view["layers"]:
@@ -86,7 +86,7 @@ def resolve_error_floors(fig):
                     continue
                 marks = {m["type"]: m for m in layer["marks"]}
                 error = marks.get("errorbar", {})
-                prior = error.pop("clip_at_zero", False)
+                error.pop("clip_at_zero", False)
                 if not eligible or not layer.get("visible", True):
                     continue
                 key = layer["dataset_id"]
@@ -96,12 +96,7 @@ def resolve_error_floors(fig):
                 if _has_negative(ys, _statistics(fig, source)):
                     eligible = False
                     continue
-                if (
-                    not (automatic or prior)
-                    or not error
-                    or "bar" not in marks
-                    or "stack_bars" in view
-                ):
+                if not error or "bar" not in marks or "stack_bars" in view:
                     continue
                 if not {"y_low", "y_high"} <= cols.keys() or marks["bar"].get("baseline") != 0:
                     continue

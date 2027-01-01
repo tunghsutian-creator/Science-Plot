@@ -106,7 +106,8 @@ def renames(base, doc):
 def context(ctx, moves):
     for key in ("panel_notes", "panel_pins", "panel_feedback"):
         ctx[key] = {moves.get(k, k): v for k, v in ctx.get(key, {}).items()}
-    ctx["selected_panel"] = moves.get(ctx["selected_panel"], ctx["selected_panel"])
+    if not ctx.get("selected_proposal"):
+        ctx["selected_panel"] = moves.get(ctx["selected_panel"], ctx["selected_panel"])
 
 
 def stage_prints(study, state, base, doc, files, renderer):

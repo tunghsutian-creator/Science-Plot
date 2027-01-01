@@ -1,7 +1,7 @@
 import { t, bindLabels, failure, withRestore } from './i18n.js'
 import { paletteDrawer } from './palette.js'
 import { calibrate } from './print.js'
-import { menu, milestonePanel, historyList, historyView } from './menu.js'
+import { menu, styleIntro, stylePicker, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
 import { review, setComparison, inspectCandidates, reviewSearch, changePreview } from './comparison.js'
@@ -26,7 +26,9 @@ const feedback = new Map()
 const locked = name => state.locked_panels.includes(name)
 const selected = () => state.context.selected_panel
 const group = name => state.grid.find(g => g.panels.some(p => p.name === name))
-const active = () => state.reviews.find(p => p.proposal_id === (reviewId ?? state.context.selected_proposal)) ?? state.reviews[0]
+const active = () => state.reviews.find(p=>p.proposal_id===reviewId) ??
+  state.reviews.find(p=>!p.stale&&p.proposal_id===state.context.selected_proposal) ??
+  state.reviews.find(p=>!p.stale) ?? state.reviews[0]
 const preview = (name, kind = 'preview') => `/api/${kind}/${url(name)}.png?v=${state.generation}&epoch=${state.study_epoch}`
 
 for (const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon))
@@ -114,11 +116,16 @@ function locate(focus){
   const name=focus?.panel
   const accepted=group(name)
   let review=state.reviews.find(p=>p.proposal_id===focus?.proposal_id)
-  if(!review&&name&&!accepted)review=state.reviews.find(p=>p.panels[name]?.after_size)
-  if(!review&&!state.figure_count)review=state.reviews.find(p=>!p.stale)??state.reviews[0]
+  if(!review&&name&&!accepted&&!focus.proposal_id){
+    const matches=state.reviews.filter(p=>!p.stale&&p.panels[name]?.after_size)
+    if(matches.length===1)review=matches[0]
+    else focus=null
+  }
+  if(!review&&focus?.proposal_id)focus=null
+  if(!review&&!state.figure_count)review=state.reviews.find(p=>!p.stale)
   reviewId=review?.proposal_id
   tab=review?'reviews':'figures'
-  located=(review?Object.hasOwn(review.panels,name):accepted)?name:undefined
+  located=focus&&(review?Object.hasOwn(review.panels,name):accepted)?name:undefined
   address()
 }
 function focusTarget(scroll=true){
@@ -162,6 +169,7 @@ async function refresh() {
   }
   if(state && state.study_epoch!==next.study_epoch){
     $('.publication-dialog')?.close()
+    $('#style-picker')?.close()
     // Retain drafts only in this tab, keyed by paper, panel and generation.
     present.detach()
     for(const el of document.querySelectorAll(':popover-open'))el.hidePopover()
@@ -264,6 +272,24 @@ function previewChange(button,route,data={}){
       })
   })
 }
+// Only an explicit confirmation creates and accepts this exact personal preference.
+function saveStyle(button,selection){
+  const {generation,study_epoch,preferences:{personal:{defaults}}}=state
+  const choice={}
+  for(const [key,value] of Object.entries({palette:'refined_bright_8',theme:'default'})){
+    if(!defaults[key]||(selection[key]&&selection[key]!==defaults[key]))choice[key]=selection[key]||value
+  }
+  if(!Object.keys(choice).length)return $('#style-picker')?.close()
+  return perform(button,async()=>{
+    if(study_epoch!==state.study_epoch)return
+    const draft=await api('preferences',{level:'personal',action:'set',base_generation:generation,...choice},study_epoch)
+    await api('proposal/'+draft.proposal_id+'/accept',{},study_epoch)
+    return ()=>{
+      $('#style-picker')?.close()
+      notify(t('已保存新课题默认样式'))
+    }
+  })
+}
 function render(focus = document.activeElement.dataset,relocate=false) {
   const field = document.activeElement
   const previous = visible
@@ -279,8 +305,10 @@ function render(focus = document.activeElement.dataset,relocate=false) {
     previewChange(button,route,choice)
   })
   $('#change-preview')?.sync(state)
-  $('#count').hidden = !reviews.length
-  $('#count').textContent = reviews.length
+  styleIntro($('#style-intro'),state)
+  const count=reviews.filter(p=>!p.stale).length
+  $('#count').hidden = !count
+  $('#count').textContent = count
   queue.update(state)
   showUpstream()
   if(tab!=='figures')finder.hide()
@@ -332,7 +360,7 @@ function restoreFocus(focus,previous) {
 function figures() {
   visible=[]
   const groups=finder.results(state,collapsed)
-  if(!state.figure_count)return `<section class="empty">${state.reviews.length?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
+  if(!state.figure_count)return `<section class="empty">${state.reviews.some(p=>!p.stale)?t('请在待审中核对建图方案'):t('等待提交建图方案')}</section>`
   if(!groups.length)return `<section class="empty"><button data-action="reset">${t('清除筛选')}</button></section>`
   if(finder.notes()){
     visible=groups.flatMap(g=>g.panels.map(p=>p.name))
@@ -404,7 +432,10 @@ function openPanel(name,order=visible,destination) {
       address()
     }
     current=name
-    return inspect(destination)
+    inspect(destination)
+    if(currentWrite||selected()!==name||state.context.selected_proposal!==viewingProposal)
+      context({selected_proposal:viewingProposal,selected_panel:name})
+    return
   }
   if(!group(name))return
   if(!viewer.open){
@@ -413,7 +444,7 @@ function openPanel(name,order=visible,destination) {
   }
   current=name
   inspect(destination)
-  if(selected()!==name||currentWrite)context({selected_panel:name,selected_group:group(name).id})
+  if(selected()!==name||state.context.selected_proposal||currentWrite)context({selected_panel:name,selected_group:group(name).id})
 }
 function closePanel(){
   if(redrawGallery)render(opener?.queue?{}:opener||{})
@@ -485,7 +516,7 @@ function choose(key) {
   mode = 'curtain'
   if (viewer.open) viewer.close()
   selectTab('reviews')
-  if (key && state.context.selected_proposal !== key) context({selected_proposal:key})
+  if (key && (currentWrite||state.context.selected_proposal !== key)) context({selected_proposal:key})
 }
 async function publishing(control,message,path,data) {
   const timer=setTimeout(()=>{
@@ -537,7 +568,9 @@ async function perform(button, run, proposal) {
     }
     return true
   } catch (err) {
-    notify(err.message)
+    const message=button.closest('#style-picker')?.querySelector('[role=status]')
+    if(message)message.textContent=err.message
+    else notify(err.message)
     if(proposal)pending=true
     else render()
   } finally {
@@ -589,6 +622,11 @@ document.addEventListener('click',e => {
     return
   }
   if(viewer.contains(button))return
+  if(button.hasAttribute('data-style-setup')){
+    $('#options').hidePopover()
+    return stylePicker(state,saveStyle)
+  }
+  if(button.hasAttribute('data-recommended'))return saveStyle(button,{})
   if(button.id==='open-milestones'){
     $('#options').hidePopover()
     return milestonePanel(state,api)

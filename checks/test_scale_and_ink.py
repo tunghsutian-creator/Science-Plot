@@ -46,7 +46,7 @@ def summary(root, name, values):
     )
 
 
-def test_nonnegative_symmetric_error_does_not_shift_locked_peers(tmp_path):
+def test_shared_auto_range_includes_negative_sd_cap(tmp_path):
     cli(tmp_path, "init")
     a = summary(tmp_path, "Low", (1, sqrt(3), [0, 0, 3]))
     b = summary(tmp_path, "High", (4, 1, [3, 4, 5]))
@@ -54,15 +54,14 @@ def test_nonnegative_symmetric_error_does_not_shift_locked_peers(tmp_path):
     pre = cli(tmp_path, "preflight", **kw)
     result = cli(tmp_path, "propose", **kw)
     doc = accept(tmp_path, result)
-    assert readings(doc)[0][0] == 0
+    assert readings(doc)[0][0] <= 1 - sqrt(3)
     first = doc["figures"][0]
     for reply in (pre, result):
-        [note] = warnings(reply, "nonnegative_error_clipped")
-        assert note["panels"] == ["Low"] and note["minimum"] == pytest.approx(1 - sqrt(3))
+        assert not warnings(reply, "nonnegative_error_clipped")
     raw = first["datasets"]["stats:g1:summary"]["columns"]
     display = figure.drawing(first)[1]["stats:g1:summary"]["columns"]
     assert raw["y_low"]["values"] == pytest.approx([1 - sqrt(3)])
-    assert display["y_low"]["values"] == [0]
+    assert display["y_low"] == raw["y_low"]
     assert display["y_high"] == raw["y_high"]
     assert first["statistics"]["stats:g1"]["values"] == [0, 0, 3]
     assert [m["type"] for m in first["spec"]["views"][0]["layers"][0]["marks"]] == [
@@ -276,7 +275,9 @@ def test_sample_revision_only_allows_one_changed_category(tmp_path):
     assert report["after"]["ranges"]["y"] == [20000, 20000]
 
 
-@pytest.mark.parametrize("lower,upper,minimum", [(-1, 3, None), (-1, 4, None), (-1, 3, -3)])
+@pytest.mark.parametrize(
+    "lower,upper,minimum", [(-1, 3, None), (-1, 4, None), (-1, 3, -3), (-1, 3, 0)]
+)
 def test_plain_bounds_and_explicit_axis_limits(tmp_path, lower, upper, minimum):
     from sciplot_core.current import planning
 
@@ -296,7 +297,7 @@ def test_plain_bounds_and_explicit_axis_limits(tmp_path, lower, upper, minimum):
         request["limits"] = dict(y=[minimum, 8])
     plan = planning.prepare("-", dict(op="plan", figures=[request]))
     assert plan["ready"]
-    clipped = minimum is None and upper == 3
+    clipped = minimum == 0
     assert (
         any(w["code"] == "nonnegative_error_clipped" for w in plan["figures"][0]["soft_warnings"])
         is clipped
@@ -365,3 +366,53 @@ def test_named_categories_export_semantic_addresses(tmp_path, kind):
         assert [v for row in book.active.values for v in row if v in values] == values
     finally:
         book.close()
+
+
+def test_grouped_replicates_keep_both_crossing_caps_and_zero_baselines(tmp_path):
+    from statistics import mean, stdev
+
+    op(tmp_path, "init")
+    source = "prepared/groups.csv"
+    values = {
+        ("A", "2 mm"): [120, 122, 130],
+        ("B", "2 mm"): [135, 144, 151],
+        ("A", "6 mm"): [0, 0, 7.61 * 3 / (sqrt(3) - 1)],
+        ("B", "6 mm"): [0, 0, 24.39 * 3 / (sqrt(3) - 1)],
+    }
+    (tmp_path / source).write_text(
+        "Sample,Condition,Specimen,Value (kJ/m²)\n"
+        + "".join(
+            f"{sample},{condition},{sample}{j},{y}\n"
+            for (sample, condition), group in values.items()
+            for j, y in enumerate(group)
+        )
+    )
+    panel = dict(
+        name="Grouped",
+        quantity="Re",
+        replicates=dict(source=source),
+        marks="grouped_bars",
+        order=["A", "B"],
+        panel_size="120x55",
+    )
+    reply = op(
+        tmp_path,
+        "propose",
+        kind="create",
+        figures=[panel],
+        paper=dict(samples=dict(A={}, B={}), conditions=["2 mm", "6 mm"]),
+    )
+    doc = accept(tmp_path, reply)
+    [fig] = doc["figures"]
+    spec, data = figure.drawing(fig)
+    lower = []
+    for layer in spec["views"][0]["layers"]:
+        for mark in layer["marks"]:
+            if mark["type"] == "bar":
+                assert mark["baseline"] == 0
+            if mark["type"] == "errorbar":
+                lower.extend(data[layer["dataset_id"]]["columns"]["y_low"]["values"])
+    assert sorted(lower) == pytest.approx(sorted(mean(g) - stdev(g) for g in values.values()))
+    assert sorted(lower)[:2] == pytest.approx([-24.39, -7.61])
+    assert readings(doc)[0][0] < min(lower)
+    assert not warnings(reply, "nonnegative_error_clipped")

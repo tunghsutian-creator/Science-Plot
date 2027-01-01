@@ -1413,6 +1413,8 @@ def decide(study, key, *, accept, reason="", renderer=None, restore=False, inter
         resolved = 0
         if ctx["selected_proposal"] == key:
             ctx["selected_proposal"] = None
+            if not accept:
+                ctx["selected_panel"] = None
             files[study.context] = ctx
         state = read(study.state)
         if state.get("renewals", {}).pop(key, None):

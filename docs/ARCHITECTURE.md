@@ -47,13 +47,13 @@
 - `study/table_inspect.py` 和 `sciplot_rules_catalog` 先给出可核对的工作表、单位、折返点和候选列。7 个内置领域包保留 48 条已有规则并扩充到 57 条。自定义包从 `~/.sciplot/domains/` 读取，限定声明字段、大小、量纲和命名。按内容冻结用过的定义，重开时用上下文隔离的目录离线回放。
 - JournalProfile 提供 house、Nature、Wiley、ACS 和 Elsevier 的纸面尺寸、字号、线宽和角标约束。VisualTheme v4 管理视觉样式。配置与目标期刊最新指南仍须人工核对。等比例坐标按物理单位布局，循环数据保留分支与采集次序。
 - `study/revisions.py` 按图组顺序投影未完成意见。focus 附 revision_queue_summary，revision_queue 返回各分图的锁、整图批注、最近的驳回原因和带目标浅层配置、毫米落点与可选数据坐标的 Pin。context.panel_feedback 按图记录原因，last_feedback 保留旧客户端的最近反馈。改名随图迁移。网页与嵌入工作台共用 gallery.js 队列和 pins.js 定位。灯箱核对 context 回执中的整图意见和 Pin 后才复制轻量指令。保存失败保留草稿，宿主禁用剪贴板时显示可手动复制的文本。
-- 工作台启动时按 URL 的 paper、proposal 和 panel 定位。跨课题切换只使用已登记的目录。没有已采纳分图时优先显示待审项。无当前版的卡片只展示候选图。网页和 MCP App 的灯箱共用提案 ID 和候选代次，按原生回执核验 SVG，从候选工程读取测点、语义地址和派生证据。
+- 工作台启动时按 URL 的 paper、proposal 和 panel 定位。跨课题切换只使用已登记的目录。没有已采纳分图时优先显示未过期待审项。过期项可查看，排除在待审计数之外。灯箱将待审 ID 和分图名一起保存到 context，独立简报可直接读到。无当前版的卡片只展示候选图。网页和 MCP App 的灯箱共用提案 ID 和候选代次，按原生回执核验 SVG，从候选工程读取测点、语义地址和派生证据。
 - `context.proposal_annotations` 按 proposal_id 存放候选批注。队列按所属提案的图组投影，同名审定图和其他提案保持独立。`study/review_edit.py` 接收带顶层 proposal_id 的 adjust、replace、revise、remove、rename 及其 batch。按 plot_id 限定原候选范围，重算对审定稿的差异和输入摘要，未改图件硬链接复用。改名按身份迁移未结批注，删除归档该图全部意见。生成新的待审 ID，在同一事务里更新队列、归档已处理的批注并撤下旧提案。最近 15 次有处理记录的候选返修独立存放在 `.sciplot/history/resolved-candidates.json`。未处理及并发修改的意见随候选迁移，采纳时转入审定图队列，驳回时随该提案撤下。
 - 灯箱由 viewer.js 统一切换查看、量尺和批注。Shift 拖动优先量距，批注时保留悬停读数。批注模式下，指针移动不足 5 个屏幕像素记为点，达到 5 像素则框选。前端按整图归一化坐标保存框和中心，记录与框相交的至多 16 个不同目标。完整包含时附带父视图相对位置。可反算的笛卡尔净绘图区至少覆盖框面积的一半时，按线性或对数标度及轴向反算交集，升序输出数据界限。断轴仅在整框位于同一连续段时提供此项，瀑布图省略。拖动只添加批注。
 - `study/regions.py` 校验空间字段。`study/inspection.py` 按最新画布尺寸返回毫米框和框内目标的浅层配置。队列和分图详情共用此投影。调整时 `add_view` 可直接引用冻结父视图做局部放大，沿用原绑定。
 - adjust、replace、revise 提案按 ID 冻结每条意见摘要。resolve_pins 可限制归档的 Pin，省略时包含所有发生变更的分图上已审阅的 Pin，空列表保留全部。采纳在同一事务内归档摘要仍匹配的意见和备注。独立提案续期保留原范围，自动重建和偏好提案不清空 Pin。
 - 工作台切换主题时复用 revise，通过内部参数标明这次只改主题。冻结旁证后，按 `plot_id` 核对分图集合及每图的 `scientific_hash`。发现差异时列出分图，要求先单独审阅来源更新，不发布主题候选。普通 revise 仍可更新科学来源。工作台主题提案明确冻结空的意见处理范围。仅传 `resolve_pins=[]` 仍会处理整图意见与驳回原因。人工切换主题、色卡和偏好均保留三类意见。comparison.js 的原地预览只绑定本次请求返回的 proposal_id，应用和取消分别复用该 ID 的采纳与驳回事务。其他候选独立待审。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
-- `study/preferences.py` 处理 23 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
+- `study/preferences.py` 处理 23 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。首次默认样式入口和设置共用个人偏好事务，明确确认后只补缺项或更新所选项。由 development/style_samples.py 用同一张合成表生成 60 × 55 mm 原生预览，工作台只读静态样图。简报 personal_style 只含已配置的个人色卡与风格，均未设置时省略。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
 - `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。默认简报的短文本保留完整 Pin 记录及 resolved_target.config。分图概览的短文本按原顺序保留完整 targets 列表。返修队列的短文本保留 Pin 身份、位置与意见，完整配置见结构化结果。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 
@@ -221,7 +221,7 @@ plot_layout/placements.py 先布局根单元，再沿父子关系放置毫米框
 - `current/coupled_axes.py` 从主轴量、单位和有效域校验 `coupled_x`，将顶轴刻度反算到主轴位置。渲染和原生回读均保留两套刻度的对应关系。独立物理量使用上下共享横轴的视图。
 - 参考谱绑定标为 `series_role=reference`，用 `stick` 表达条码。参考列从样品统计和投稿源数据中排除。`plot_grammar/peak_annotations.py` 根据显示坐标布置 `peak_callout`。原生回读检查文字、引线和图元之间的物理间距。
 - `current/scale_groups.py` 在工程层处理 `scale_groups` 和 `color_groups`。提案汇总受影响的分图，核对量纲、轴方向与范围，并将需要重绘的同组分图纳入一次审定。遇到锁图冲突即拒绝整组变更。同步显示标度不修改同伴分图的测量值。
-- `current/series.py` 在拟合时复核零基线、均值与全部复测。非负柱图的对称下误差跨零时，冻结误差棒的显示策略。独立拟合、共轴和渲染共用显示副本，原始上下界、统计列与复测不变。单列分类点图和柱图在 `current/categories.py` 按样品身份分层，保留源行及横坐标。换表仍按原绑定复核。
+- `current/series.py` 在拟合时复核零基线、均值与全部复测。自动轴将跨零误差端点计入独立和共轴范围，柱基线仍为零。明确指定零下限的非负柱图在对称误差跨零时保留裁切提示。旧图按已冻结的显示策略回放，原始上下界、统计列与复测不变。单列分类点图和柱图在 `current/categories.py` 按样品身份分层，保留源行及横坐标。换表仍按原绑定复核。
 - `study/consistency.py` 按线性或对数坐标比较主体数据跨度。只在同量纲上限比大于 1.5 且不超过 4、共轴后双方均占至少 40% 且对数跨度相差小于 1.5 个数量级时建议共轴。显式组任一成员占比不足 35% 或对数空白达到 1.5 个数量级时提示检查。
 
 ## 印刷校样和组合图
