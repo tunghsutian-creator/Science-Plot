@@ -17,6 +17,14 @@ STYLES_BY_NAME = {k.removeprefix("style."): v for k, v in STYLES.items()}
 STYLES_BY_NAME.update(
     {key: (kind, key) for kind, key in STYLES.values() if kind in ("line", "point", "band")}
 )
+FILL_MARKS = {"bar", "band", "polygon", "boxplot"}
+FILL_FIELDS = {"fill_opacity", "fill_color", "border_width_pt", "border_color"}
+STICK_FIELDS = {"line_color", "line_width_pt", "line_style"}
+INSET_EXAMPLE = (
+    ' Example [{"op":"add_binding","id":"aux","binding":{"source":"prepared/new.csv","x":0,"y":1}},'
+    '{"op":"add_view","view":{"id":"extra","rule_id":"ordinary_xy","bindings":["aux"],'
+    '"placement":{"parent_view":"main","anchor":"auto"}}}]'
+)
 
 
 def operations(edits):
@@ -36,6 +44,26 @@ def operations(edits):
     ):
         raise ValueError("Provide 1 to 100 operations or a property dictionary.")
     return edits
+
+
+def _style_fields(layer):
+    """Suggest only properties addressable on the marks in this layer."""
+    kinds = {mark["type"] for mark in layer["marks"]}
+    fields = {"label", "visible", "z_order"}
+    for name, (kind, prop) in STYLES_BY_NAME.items():
+        if kind in kinds or ("stick" in kinds and kind == "line" and prop in STICK_FIELDS):
+            fields.add(name)
+    if kinds & FILL_MARKS:
+        fields.update(FILL_FIELDS)
+    if any(m["type"] == "bar" and "panel_fraction" in m for m in layer["marks"]):
+        fields.add("bar_panel_fraction")
+    if "line" in kinds:
+        fields.add("line_opacity")
+    if "point" in kinds:
+        fields.update(("marker_diameter_pt", "marker_opacity"))
+    if "point_labels" in layer:
+        fields.add("label_offsets")
+    return ", ".join(sorted(fields))
 
 
 def style(layer, key, value, binding=None):
@@ -61,25 +89,14 @@ def style(layer, key, value, binding=None):
     kind, prop = STYLES_BY_NAME.get(key, (None, None))
     if key == "marker_diameter_pt":
         kind, prop = "point", "marker_size_pt"
-    if key in {"fill_opacity", "fill_color", "border_width_pt", "border_color"}:
-        kind = next(
-            (
-                m["type"]
-                for m in layer["marks"]
-                if m["type"] in {"bar", "band", "polygon", "boxplot"}
-            ),
-            None,
-        )
+    if key in FILL_FIELDS:
+        kind = next((m["type"] for m in layer["marks"] if m["type"] in FILL_MARKS), None)
         prop = key
     if key in {"line_opacity", "marker_opacity", "marker", "marker_fill_color"}:
         kind = "line" if key == "line_opacity" else "point"
         prop = key
     for mark in layer["marks"]:
-        if (
-            mark["type"] == "stick"
-            and kind == "line"
-            and prop in {"line_color", "line_width_pt", "line_style"}
-        ):
+        if mark["type"] == "stick" and kind == "line" and prop in STICK_FIELDS:
             mark["style"][prop] = value
             return
         if mark["type"] != kind:
@@ -104,7 +121,9 @@ def style(layer, key, value, binding=None):
             mark.setdefault("color_overrides", {})[prop] = value
         mark["style"][prop] = value
         return
-    raise ValueError(f"No matching mark property {key} on {layer['id']}.")
+    raise ValueError(
+        f"No matching mark property {key} on {layer['id']}. Use {_style_fields(layer)}."
+    )
 
 
 def axis_change(ast, axis, key, value):
@@ -457,10 +476,8 @@ def component(study, doc, fig, raw, pending, cache):
     keys = view.get("bindings") or [entry["binding_id"] for entry in view.get("layers", [])]
     if not keys or any(key not in pending for key in keys):
         raise ValueError(
-            f"add_view.view.bindings {keys!r}: declare each new source with add_binding first. "
-            'Example [{"op":"add_binding","id":"b","binding":{"source":"prepared/new.csv","x":0,"y":1}},'
-            '{"op":"add_view","view":{"id":"extra","rule_id":"ordinary_xy","bindings":["b"],'
-            '"placement":{"parent_view":"main","box_mm":[56,5,50,30]}}}]'
+            f"add_view.view.bindings {keys!r}: declare each new source with add_binding first."
+            + INSET_EXAMPLE
         )
     options = {k: deepcopy(pending[k]) for k in keys}
     inputs(study, options)
@@ -590,12 +607,24 @@ def apply(study, doc, base, edits, cache):
         if not isinstance(target, str):
             raise ValueError(f'ops[{step_index}].target must be an address, e.g. "axis:main:x".')
         if action == "add_binding":
+            if "id" not in op:
+                raise ValueError(
+                    f"ops[{step_index}].id is required for add_binding." + INSET_EXAMPLE
+                )
             key = view_graph._id(op["id"])
             if key in pending or key in fig["bindings"]:
                 raise ValueError(FROZEN)
+            if "binding" not in op:
+                raise ValueError(
+                    f"ops[{step_index}].binding is required for add_binding." + INSET_EXAMPLE
+                )
             pending[key] = op["binding"]
             authorized.add("binding:" + key)
         elif action == "add_view":
+            if "view" not in op:
+                raise ValueError(
+                    f"ops[{step_index}].view is required for add_view." + INSET_EXAMPLE
+                )
             new = component(study, doc, fig, op["view"], pending, cache)
             ast["views"].extend(new["views"])
             ast["scales"].extend(new["scales"])

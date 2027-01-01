@@ -28,6 +28,62 @@ def queue(root):
     return op(root, "brief", scope="revision_queue")["revision_queue"]
 
 
+def test_direct_revision_uses_focus_and_exact_pending_identity_without_pins(tmp_path):
+    from sciplot_core.study import mcp
+
+    def call(tool, **args):
+        reply = mcp.call(tmp_path, None, dict(name="sciplot_" + tool, arguments=args))
+        assert not reply["isError"], reply["structuredContent"]
+        return reply["structuredContent"]
+
+    # Simulate an author selecting an accepted panel, without any annotation.
+    initial = seed(tmp_path)
+    op(tmp_path, "accept", proposal_id=initial["proposal_id"])
+    op(tmp_path, "context", selected_panel="Fig1b")
+    accepted = Study(tmp_path).file.read_bytes()
+    brief = call("study_brief")
+    panel = brief["context"]["selected_panel"]
+    assert panel == "Fig1b" and not brief["pending_proposals"]
+    assert not brief["context"]["panel_pins"]
+    request = dict(kind="adjust", panel=panel, patch={"panel.size": "90x55"})
+    first = call("study_propose", **request)
+
+    def candidates():
+        brief = call("study_brief")
+        ids = {p["proposal_id"] for p in brief["pending_proposals"] if panel in p["panels"]}
+        return ids, brief["context"]["selected_proposal"]
+
+    ids, focus = candidates()
+    assert ids == {first["proposal_id"]} and focus is None
+    [unique] = ids
+    request.update(proposal_id=unique, patch={"panel.size": "120x55"})
+    assert call("study_preflight", **request, measure=True)["status"] == "ready"
+    updated = call("study_propose", **request)
+    assert updated["supersedes"] == unique and updated["status"] == "pending"
+
+    # Two drafts of the same panel have no implicit winner. Use the author's choice.
+    other = call("study_propose", kind="adjust", panel=panel, patch={"panel.size": "90x55"})
+    assert candidates() == ({updated["proposal_id"], other["proposal_id"]}, None)
+    op(tmp_path, "context", selected_proposal=updated["proposal_id"])
+    ids, focus = candidates()
+    assert focus in ids and focus == updated["proposal_id"]
+    assert call("panel_inspect", panel=panel, proposal_id=focus)["size_mm"] == [120, 55]
+    final = call(
+        "study_propose",
+        kind="adjust",
+        panel=panel,
+        proposal_id=focus,
+        patch={"panel.size": "150x55"},
+    )
+    assert final["status"] == "pending" and final["supersedes"] == focus
+    assert candidates() == ({final["proposal_id"], other["proposal_id"]}, final["proposal_id"])
+    assert call("panel_inspect", panel=panel, proposal_id=other["proposal_id"])["size_mm"] == [
+        90,
+        55,
+    ]
+    assert Study(tmp_path).file.read_bytes() == accepted and queue(tmp_path) == []
+
+
 def test_unaccepted_roundtrip(tmp_path):
     root = tmp_path
     q = seed(root)

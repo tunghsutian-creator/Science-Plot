@@ -42,7 +42,10 @@ def normalize(req):
             or view.get("rule_id") != "categorical"
             or len(view.get("bindings", [])) != 1
         ):
-            raise ValueError("Use raincloud with one categorical replicate binding.")
+            raise ValueError(
+                "Use raincloud with one categorical replicate binding. "
+                'Use bindings=["observations"] and density="kde" for a separate density binding.'
+            )
         key = view["bindings"][0]
         raw = req["bindings"][key]
         specs = [item.pop("density") for item in (raw, view, config) if "density" in item]

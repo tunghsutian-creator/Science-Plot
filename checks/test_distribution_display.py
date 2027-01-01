@@ -279,6 +279,20 @@ def test_cloud_study_and_ledger(tmp_path):
     assert {f["sample_id"] for f in manuscript_ledger.panel_facts(fig)} == {"A", "B"}
 
 
+def test_cloud_distinguishes_density_from_replicates(tmp_path):
+    req = distribution(tmp_path)
+    req["bindings"]["kde"] = req["bindings"]["force"].pop("density")
+    view = req["views"][0]
+    view["bindings"].append("kde")
+    with pytest.raises(ValueError, match="one categorical replicate binding") as caught:
+        build(req)
+    assert "density" in str(caught.value) and "bindings" in str(caught.value)
+    view.update(bindings=["force"], density="kde")
+    fig = build(req)
+    assert fig["bindings"]["kde"]["input"]["derived"]["inputs"] == ["force"]
+    assert sorted(f["n"] for f in manuscript_ledger.panel_facts(fig)) == [4, 4]
+
+
 def test_cloud_single_request(tmp_path):
     req = distribution(tmp_path)
     raw = req["bindings"]["force"]

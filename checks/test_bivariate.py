@@ -290,6 +290,23 @@ def test_five_joint_bubbles_revised_and_frozen(tmp_path):
         )
 
 
+def test_joint_binding_names_both_pairs_on_error(tmp_path):
+    req = joint(tmp_path)
+    binding = req["bindings"]["trade"]
+    for patch in ({"summary": binding["x_summary"]}, {"x_n": 3, "y_n": 6}):
+        with pytest.raises(ValueError, match="Unsupported fields") as caught:
+            build(dict(req, bindings={"trade": dict(binding, **patch)}))
+        assert all(
+            key in str(caught.value)
+            for key in ("x_summary", "x_replicates", "y_summary", "y_replicates")
+        )
+    incomplete = {key: value for key, value in binding.items() if key != "x_summary"}
+    with pytest.raises(ValueError, match="x_summary") as caught:
+        build(dict(req, bindings={"trade": incomplete}))
+    assert "y_summary" in str(caught.value)
+    assert build(req)["statistics"]
+
+
 @pytest.mark.usefixtures("study_home")
 def test_joint_study_roundtrip(tmp_path):
     from openpyxl import load_workbook

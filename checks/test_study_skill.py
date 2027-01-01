@@ -87,6 +87,16 @@ def test_study_only_routes():
         assert word in files[1].read_text()
 
 
+def test_direct_revision_precedes_optional_spatial_feedback():
+    root = (SKILL / "SKILL.md").read_text()
+    workflow = (SKILL / "references/study-workflow.md").read_text()
+    for text in (root, workflow):
+        assert text.index("语音") < text.index("Box-Pin")
+        assert all(term in text for term in ("文字", "proposal_id", "歧义", "保存并复制返修指令"))
+    for field in ("selected_panel", "selected_proposal", "pending_proposals", "panels"):
+        assert field in workflow
+
+
 @pytest.mark.usefixtures("study_home")
 def test_precise_proposal_recovery(tmp_path):
     study = Study(tmp_path)

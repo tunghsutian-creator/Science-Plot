@@ -423,6 +423,17 @@ def test_specialist_fields_belong_in_the_figure(paper, name, csv, fields):
         inspect(paper, rule_id=name, x=0, y=1)
     message = str(exc.value)
     assert name in message and "figures" in message and all(k in message for k in fields)
+    failed = mcp.call(
+        paper,
+        None,
+        dict(
+            name="sciplot_table_inspect", arguments=dict(source="prepared/a.csv", rule_id=name, z=2)
+        ),
+    )
+    assert failed["isError"] and failed["structuredContent"]["reason_code"] == "invalid_request"
+    assert failed["structuredContent"]["message"] == message
+    assert all(k in message for k in ("source", "rule_id", "omit x/y/z", "figures[]"))
+    assert "\n" not in message
     check_binding(paper, report)
 
 

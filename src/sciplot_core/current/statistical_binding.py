@@ -13,13 +13,17 @@ from sciplot_core.rendering_contract.quantities import (
 from .contracts import resolve_axis, rule_for
 from .observations import box_summary, matches, moments
 from .tables import ScopedSource, snapshot, index_for, number
-from .prepare import only_keys, binding_object, STAT_FIELDS
+from .prepare import only_keys, binding_object, STAT_FIELDS, view_hint
 
 KEYS = ("sample_id", "condition", "component", "quantity")
 
 
 def _rows(options, fields, unit, cache):
-    only_keys(options, {"source", "sheet", "unit", "sha256", *KEYS, *fields})
+    only_keys(
+        options,
+        {"source", "sheet", "unit", "sha256", *KEYS, *fields},
+        hint=f"Column roles: {', '.join((*KEYS, *fields))}.",
+    )
     table = snapshot(options["source"], options.get("sheet"), cache)
     if "sha256" in options and table.sha256 != options["sha256"]:
         raise ValueError("Statistics source digest differs.")
@@ -204,7 +208,11 @@ def join(binding, cache):
 
 def _join(binding, cache):
     binding_object(binding)
-    only_keys(binding, STAT_FIELDS)
+    only_keys(
+        binding,
+        STAT_FIELDS,
+        hint=f"Binding fields: {', '.join(sorted(STAT_FIELDS))}. Put projection on the view.",
+    )
     summary = binding.get("summary")
     replicates = binding.get("replicates")
     if summary is None:
@@ -222,7 +230,10 @@ def _join(binding, cache):
     if not isinstance(binding["quantity"], str) or not binding["quantity"].strip():
         raise ValueError("Name the measured quantity.")
     if replicates is not None and not {"sample_id", "value"} <= replicates.keys():
-        raise ValueError("Map sample_id and value or use Sample and Value headers.")
+        raise ValueError(
+            "Map sample_id and value or use Sample and Value headers. "
+            'Example {"replicates":{"source":"prepared/raw.csv","sample_id":0,"specimen_id":1,"value":2}}'
+        )
     if summary is not None:
         if not {"sample_id", "mean"} <= summary.keys() or len(summary.keys() & {"sd", "sem"}) > 1:
             raise ValueError("Bind sample_id, mean and at most one of sd or sem.")
@@ -374,7 +385,15 @@ def statistical_view(binding_id, binding, options, contract, cache, samples):
     from .categories import GROUPS, VIEW_FIELDS, categorical_spec
     from .figure import marks
 
-    only_keys(options, VIEW_FIELDS)
+    only_keys(
+        options,
+        VIEW_FIELDS,
+        hint=view_hint(options)
+        or (
+            "Put quantity, unit and the supplied summary or replicates together in one binding. "
+            'Use rule_id="categorical", bindings=["s"] and optional projection on the view.'
+        ),
+    )
     groups, wide, repeats, axis = _join(binding, cache)
     if "marks" in options and options["marks"] not in (*GROUPS, "bar", "box", "point"):
         raise ValueError("Choose grouped_bars, grouped_boxes or grouped_points.")

@@ -308,7 +308,10 @@ def selector_hint(name):
         "energy_pathway": " Use x for steps, y for energy column(s), optional kind_column, records=true for long paths.",
         "parallel_coordinates": " Choose 4–12 ordered axes with a column each.",
     }.get(name, "")
-    return f"Inspect {name} with source and rule_id. Put {', '.join(roles)} in figures[] at preflight.{detail}"
+    return (
+        f"For {name}, omit x/y/z from table_inspect. Pass source and rule_id. "
+        f"Put {', '.join(roles)} in figures[] at preflight.{detail}"
+    )
 
 
 def _special_columns(name, names, table, spec, missing):

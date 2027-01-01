@@ -40,6 +40,75 @@ def adjust(root, **args):
     return handle(root, dict(op="propose", kind="adjust", panel="Fig1a", **args))
 
 
+@pytest.mark.parametrize(
+    "kinds,expected,excluded",
+    [
+        (["stick"], {"line.color", "line.style", "line.width_pt"}, {"line_opacity", "marker"}),
+        (["point"], {"point.color", "marker_diameter_pt", "marker"}, {"bar.color", "line.color"}),
+        (["bar", "errorbar"], {"bar.color", "errorbar.color", "fill_opacity"}, {"line.color"}),
+    ],
+)
+def test_property_hint_distinguishes_marks(kinds, expected, excluded):
+    from sciplot_core.study import adjust as edits
+
+    layer = dict(id="layer:main:series", marks=[dict(type=kind, style={}) for kind in kinds])
+    with pytest.raises(ValueError, match="No matching mark property") as exc:
+        edits.style(layer, "line.line_color", "#334455")
+    names = set(str(exc.value).split("Use ")[-1].rstrip(".").split(", "))
+    assert expected <= names and not excluded & names
+
+
+def test_adjust_property_names_follow_the_target(tmp_path):
+    before, _, _ = start(tmp_path)
+    target = "layer:main:a"
+    req = dict(op="preflight", kind="adjust", panel="Fig1a")
+    for key in ("line.line_color", "line.width"):
+        blocked = handle(tmp_path, dict(req, patch={f"{target}.{key}": 1}))
+        [issue] = blocked["issues"]
+        assert blocked["status"] == "blocked" and issue["code"] == "invalid_request"
+        message = issue["message"]
+        assert "No matching mark property" in message and target in message
+        assert all(k in message for k in ("line.color", "line.width_pt", "line.style"))
+        assert not any(k in message for k in ("point.", "bar.", "marker", "\n"))
+    patch = {f"{target}.line.color": "#006688", f"{target}.line.width_pt": 1.2}
+    assert handle(tmp_path, dict(req, patch=patch, measure=True))["status"] == "ready"
+    assert Study(tmp_path).document()[0]["figures"] == [before]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_adjust_missing_fields_share_a_working_inset_example(tmp_path, shared):
+    handle(tmp_path, dict(op="init"))
+    graph, _, _ = request(tmp_path)
+    if not shared:
+        del graph["shared_legend"]
+    before = accept(tmp_path, handle(tmp_path, dict(op="propose", kind="create", figures=[graph])))
+    (tmp_path / "prepared/new.csv").write_text("Time (s),Signal (V)\n0,1\n1,4\n2,3\n")
+    req = dict(op="preflight", kind="adjust", panel="Fig1a")
+    examples = set()
+    for bad in (
+        dict(op="add_binding", id="aux", source="prepared/new.csv", x=0, y=1),
+        dict(op="add_binding", binding=dict(id="aux", source="prepared/new.csv", x=0, y=1)),
+        dict(op="add_view", id="inset", bindings=["aux"]),
+        dict(op="add_view", view=dict(id="inset", bindings=["missing"])),
+    ):
+        blocked = handle(tmp_path, dict(req, ops=[bad]))
+        [issue] = blocked["issues"]
+        assert blocked["status"] == "blocked" and issue["code"] == "invalid_request"
+        message = issue["message"]
+        assert "add_binding" in message and "add_view" in message and "\n" not in message
+        examples.add(message.split("Example ")[1])
+    for example in examples:
+        result = handle(tmp_path, dict(req, ops=json.loads(example), measure=True))
+        if shared:
+            # A new independent source cannot silently join the agreed A/B legend.
+            assert result["status"] == "blocked"
+            assert "Shared legend coverage" in result["issues"][0]["message"]
+        else:
+            assert result["status"] == "ready" and result["measured"], result["issues"]
+    assert Study(tmp_path).document()[0]["figures"] == [before]
+    assert not handle(tmp_path, dict(op="brief"))["pending_proposals"]
+
+
 def test_semantic_addresses_and_pin(tmp_path):
     before, _, _ = start(tmp_path)
     with publication.worker() as worker:
@@ -90,7 +159,48 @@ def test_statistical_inset_error_example(tmp_path, statistical):
     message = issue["message"]
     assert ("categorical view" if statistical else "replicate binding") in message
     example = json.loads(message.split("Example adjust ops ")[1])
-    assert handle(tmp_path, dict(req, ops=example))["status"] == "ready"
+    corrected = handle(tmp_path, dict(req, ops=example, measure=True))
+    assert corrected["status"] == "ready" and corrected["measured"], corrected["issues"]
+
+
+def test_statistical_binding_and_view_fields(tmp_path):
+    before, stats, child = start(tmp_path)
+    req = dict(op="preflight", kind="adjust", panel="Fig1a")
+
+    def check(binding, view, *terms):
+        ops = [dict(op="add_binding", id="stats", binding=binding), dict(op="add_view", view=view)]
+        result = handle(tmp_path, dict(req, ops=ops, measure=True))
+        if not terms:
+            assert result["status"] == "ready" and result["measured"], result
+            return
+        [issue] = result["issues"]
+        assert issue["code"] == "invalid_request" and result["status"] == "blocked"
+        assert all(k in issue["message"] for k in terms) and "\n" not in issue["message"]
+        return issue["message"]
+
+    misplaced = dict(child, quantity="Strength", unit="MPa")
+    check(stats, misplaced, "Unsupported fields: quantity, unit", "binding", "projection")
+    check(dict(stats, projection={}), child, "Unsupported fields: projection", "replicates", "view")
+    check(
+        dict(stats, replicates=dict(stats["replicates"], id="r")),
+        child,
+        "Unsupported fields: id",
+        "sample_id",
+        "specimen_id",
+        "value",
+    )
+    message = check(
+        dict(stats, replicates=dict(source="prepared/raw.csv")),
+        child,
+        "sample_id",
+        "value",
+        "specimen_id",
+        "replicates",
+    )
+    example = json.loads(message.split("Example ")[1])
+    assert example == {"replicates": stats["replicates"]}
+    check(stats | example, child)
+    assert Study(tmp_path).document()[0]["figures"] == [before]
 
 
 def test_add_edit_and_remove_inset(tmp_path):

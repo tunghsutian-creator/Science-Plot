@@ -1,12 +1,10 @@
 # 课题工作流与投稿
 
-## 选择入口
-
-已有课题先看 `sciplot_study_brief`。新目录用 `sciplot_study_init`。命令行用 `sciplot study <目录> --request '<JSON>' --json`。下例用 CLI。MCP 去掉 op，paper 改为 paper_config。
+CLI 示例改用 MCP 时去掉 op，paper 改为 paper_config。
 
 ## 从数据到候选图
 
-保留 raw/ 原件，脚本和表格分别放在 scripts/、prepared/。登记相对路径。已有表先检查。工作表另传 sheet，列从 0 计，行号从 1 计。
+raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。先查表，另传 sheet，列从 0、行从 1 计。
 
 ```json
 {"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
@@ -16,27 +14,29 @@
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
 ```
 
-按[日常建图](figure-authoring.md)填 figures。同组一次提交。新建或改版先换 op=preflight，加 measure=true，省去 return_preview。核对 layout_issues、单位和 soft_warnings。
+按[日常建图](figure-authoring.md)填 figures。先用 op=preflight、measure=true，省略 return_preview。查 layout_issues、单位和 soft_warnings，同组提一次。
 
 ```json
-{"op":"propose","kind":"create","title":"加入拉伸曲线","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
+{"op":"propose","kind":"create","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
 ```
 
-先看提案预览，仅对待审 ID 用 sciplot_proposal_preview 补看局部。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。见 first_review_guide 按首页三行中文介绍候选图、Shift 量距、Box-Pin、「复制 AI 返修指令」、1:1、采纳和投稿。
+先看候选图。sciplot_proposal_preview 仅补看待审稿局部。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。见 first_review_guide 按首页三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
 
-## 按批注返修
+## 返修
 
-1. 查 `sciplot_study_brief(scope="revision_queue")`，核对整图意见、驳回原因和 Pin。跳过 locked_panels。按 proposal_id 分组，查看、预检和提案均传该 ID。
-2. 用 `sciplot_panel_inspect` 查 panel 和 resolved_target，按 target 读取当前属性。框选看 at_mm 与可用的数据区间。优先只改命中对象，核对漂移。
-3. resolve_pins 只列处理过的 ID，空数组保留全部。沿用最新 ID。遇锁或并发改动先重新查询。
+首选语音或文字直说改轴、图例、色板或加插图，无需 Pin 或贴 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 定位。待审稿用 pending_proposals[].panels 核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传该顶层 ID，审定稿省略。
 
-**改显示**。多个目标合在 edits 里。增删图层或插图用 panel 和 ops，先 add_binding 再 add_layer 或 add_view。删除视图用 remove_view。
+精确定位用灯箱 Pin 标点或 Box-Pin 框选，点「保存并复制返修指令」发回，或从待改意见复制 AI 返修指令。用 scope=revision_queue 按提案查整图意见、驳回原因和 Pin。框选看 at_mm 和可用数据区间。
+
+跳过 locked_panels。用 sciplot_panel_inspect 按 panel、target 查属性，核对 resolved_target。只改目标，查漂移。resolve_pins 仅列已处理 ID，[] 保留全部。沿用新 ID，锁或并发变更时重查。
+
+**改显示**用 edits。增删用 panel 和 ops。新数据先 add_binding 再 add_layer 或 add_view。删视图用 remove_view。
 
 ```json
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 
-**同口径换表或改样品**。先查 impact。具名表用 refresh，直接绑定用 panel 和 `prepared={source,x,y,label}`。需复核的关联统计在上游更新采纳后，独立验算再以 `refresh=[{"table":"stats","review":true}]` 提审。重读 brief，再用 `sciplot_study_rebuild` 确认 current。若返回 pending，交作者审阅。
+**同口径换表或改样品**先查 impact。具名表用 refresh，直接绑定用 panel 和 `prepared={source,x,y,label}`。关联统计待上游更新采纳后独立验算，用 `refresh=[{"table":"stats","review":true}]` 提审。重查 brief，用 `sciplot_study_rebuild` 确认 current。pending 交作者审。
 
 ```json
 {"op":"propose","kind":"revise","refresh":[{"table":"curves","source":"prepared/curves.csv"}]}
@@ -46,15 +46,15 @@
 {"op":"propose","kind":"revise","profiles":[{"sample_id":"A","label":"Control","color":"#206d88","marker":"square"}]}
 ```
 
-**跨图共用量程**。仅合并同量同单位、同方向与变换的轴。在 create 或 revise 传 `paper_config={"scale_groups":{"signal":{"targets":[{"panel":"Fig1a","view":"main","axis":"y"},{"panel":"Fig1b","view":"main","axis":"y"}],"limits":"auto"}}}`。组表整体替换。核对每张联动图。
+**共用量程**仅限量、单位、方向和变换相同。create 或 revise 传 `paper_config={"scale_groups":{"signal":{"targets":[{"panel":"Fig1a","view":"main","axis":"y"},{"panel":"Fig1b","view":"main","axis":"y"}],"limits":"auto"}}}`。组表整体替换。核对每张联动图。
 
-**换图种、量名或结构**。保留图名，给出该分图完整的新声明。
+**换图种、量名或结构**保留图名，给完整新声明。
 
 ```json
 {"op":"propose","kind":"replace","figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"120x55"}]}
 ```
 
-**删除或改名**。先查影响和锁定范围。对调图名可一次提交。
+**删除或改名**先查影响和锁。可同时对调图名。
 
 ```json
 {"op":"propose","kind":"remove","panels":["Fig2c","FigS3"]}
@@ -66,11 +66,11 @@
 
 ## 外部计算证据
 
-日常统计用 replicates 即可。积分、换算或排除试样等外部计算见[预处理范式](preprocessing-recipes.md)。若需完整统计旁证，可给汇总表附同名 .derivation.json，登记原件和实际执行的脚本。
+日常统计用 replicates。积分、换算或排除试样见[预处理范式](preprocessing-recipes.md)。需旁证时给汇总表附同名 .derivation.json，登记原件和所用脚本。
 
 - 记录 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs、method、specimens、excluded 和 summaries。未报单位写 unit_unreported=true 和空字符串 unit。
-- 每件给 sample_id、specimen_id、value、included。剔除给 reason。按纳入试样核对 n、mean、sd 和 sem。点击柱或箱体核查试样卡。
-- 发现 derivation_stale 或 upstream_drift 时核源、重算和重新登记。statistics_pending 需独立复核，保留核验方法。
+- 每件给 sample_id、specimen_id、value、included。剔除给 reason。按纳入试样核对 n、mean、sd、sem。点柱或箱体查试样卡。
+- 发现 derivation_stale 或 upstream_drift 时核源、重算和重新登记。statistics_pending 独立复核并留存方法。
 
 ## 整稿交付
 
@@ -84,13 +84,13 @@
 
 | 用途 | 工具或提案 |
 | --- | --- |
-| 图组 | `"kind":"grid"`，列全组和分图，各图一次。向现有组加图用 create 顶层 grid_target |
+| 图组 | `"kind":"grid"` 列全组，每图一次。组内加图用 create 顶层 grid_target |
 | 拼版 | `"kind":"compose"`，给 group、cells，每格指定 row、col、kind 和 panel |
 | 混合返修 | `"kind":"batch"`，steps 放 2–12 个有序步骤，后续用新图名 |
 | 跨课题 | 先用 sciplot_study_discover 查已采纳图，再用 `"kind":"import"`，imports 给 source_paper、panels 和 sample_map，核实映射与 frozen_only |
 | 全稿换刊 | `"kind":"retarget"` 指定 target_journal，复核锁图和实际栏宽 |
-| 色卡与偏好 | `"kind":"preference"` 选择作用域，查继承和显式覆盖，交作者采纳 |
+| 色卡与偏好 | `"kind":"preference"` 选作用域，查继承和显式覆盖。全稿换色板走工作台，交作者采纳 |
 | 投稿轮次 | sciplot_study_milestone 用 action=create、milestone_id 和 title 封存审定稿，list、inspect 查轮次，查账本传 since_milestone |
 | 回复信 | 正文 replace 采纳后再用 create 和 grid_target 加入 section=rebuttal 的回复组，分开交审 |
 
-复用先查 sciplot_panel_recipe。与 clone_from 一样给 panel，跨课题加 source_paper。单图克隆用 create，覆盖旧图用 replace。figures 中给 name、clone_from、按 binding_slots 换数据的 bindings。换刊和尺寸放同图 overrides 的 journal、panel_size。
+复用先查 sciplot_panel_recipe。与 clone_from 一样给 panel，跨课题加 source_paper。单图克隆用 create，覆盖旧图用 replace。figures 中给 name、clone_from、按 binding_slots 换数据的 bindings。换刊和尺寸用 overrides 的 journal、panel_size。

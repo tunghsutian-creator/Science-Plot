@@ -25,6 +25,27 @@ def marks(fig, kind):
     ]
 
 
+def test_grouped_view_rejects_misplaced_axes_and_bracket_fields(tmp_path):
+    req = request(
+        tmp_path, "Sample,Cold (MPa),Hot (MPa)\nA,4,7\nB,3,8\n", y=[1, 2], y_label="Strength (MPa)"
+    )
+    for patch, terms in [
+        (dict(y_limits=[0, 13]), ("Unsupported fields: y_limits", "limits", '"y"')),
+        (dict(tick_direction="in"), ("Unsupported fields: tick_direction", "axis_layout")),
+        (dict(decorations=[dict(kind="bracket")]), ("type", "bracket", "x1", "x2")),
+        (dict(decorations=[dict(type="bracket", start="A", end="B")]), ("x1", "x2", "text")),
+    ]:
+        with pytest.raises((ValueError, KeyError)) as caught:
+            build(dict(req, **patch))
+        assert all(term in str(caught.value) for term in terms), str(caught.value)
+    req.update(
+        limits={"y": [0, 13]},
+        axis_layout={"x": {"tick_direction": "in"}},
+        decorations=[dict(type="bracket", x1=["A", "Cold"], x2=["A", "Hot"], y=10, text="*")],
+    )
+    assert figure.compile_plot(build(req))["views"][0]["decorations"]
+
+
 @pytest.mark.parametrize("wide", [True, False])
 def test_cluster_and_named_bracket(tmp_path, wide):
     req = request(

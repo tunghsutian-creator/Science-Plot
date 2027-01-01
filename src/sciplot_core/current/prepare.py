@@ -196,12 +196,23 @@ def validate_strokes(value):
                 validate_strokes(item)
 
 
-def only_keys(mapping, allowed):
+def view_hint(options):
+    if not isinstance(options, dict):
+        return ""
+    if options.keys() & {"x_limits", "y_limits", "x_breaks", "y_breaks"}:
+        return 'Set limits={"y":[0,100]} (or x) on the view. For gaps use axis_break with axis and ranges.'
+    if "tick_direction" in options:
+        return 'Use axis_layout={"x":{"tick_direction":"in"}} on the view.'
+    return ""
+
+
+def only_keys(mapping, allowed, *, hint=""):
     if not isinstance(mapping, dict):
         raise ValueError("Expected a JSON object.")
     unknown = set(mapping) - allowed
     if unknown:
-        raise ValueError("Unsupported fields: " + ", ".join(sorted(unknown)))
+        message = "Unsupported fields: " + ", ".join(sorted(unknown))
+        raise ValueError(f"{message}. {hint}" if hint else message)
 
 
 def archive_script(project, path, cache):
@@ -430,7 +441,7 @@ def raw_heat_flow(table, selector, start, values, cols, quantity_key):
 
 
 def measurements(request, name, rule, cache, *, independent=None, layers=None):
-    only_keys(request, FIGURE)
+    only_keys(request, FIGURE, hint=view_hint(request))
     data, records, shared, categories = {}, [], {}, []
     used_labels = set()
     stacking = "stack_bars" in request

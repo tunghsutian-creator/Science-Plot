@@ -111,6 +111,18 @@ def broken(root, **opts):
     )
 
 
+def test_misplaced_view_limits_and_breaks(tmp_path):
+    req = broken(tmp_path)
+    limits = req.pop("limits")
+    with pytest.raises(ValueError, match="Unsupported fields: x_limits, y_breaks, y_limits") as err:
+        build(dict(req, x_limits=limits["x"], y_limits=limits["y"], y_breaks=[[10, 35]]))
+    assert "limits=" in str(err.value) and "axis_break" in str(err.value)
+    with pytest.raises(ValueError, match="axis_breaks") as err:
+        build(dict(req, axis_breaks=[dict(axis="y", range=[10, 35])]))
+    assert "ranges" in str(err.value)
+    assert build(dict(req, limits=limits, axis_break=dict(axis="y", ranges=[[10, 35]])))
+
+
 X = dict(axis="x", range=[20, 73])
 Y = dict(axis="y", ranges=[[10, 35], [50, 80]], weights=[1, 1.5, 1])
 

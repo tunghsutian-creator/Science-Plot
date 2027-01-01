@@ -15,7 +15,7 @@ from .contracts import (
     rule_for,
 )
 from .panel import set_presentation
-from .prepare import only_keys, _metadata
+from .prepare import only_keys, _metadata, view_hint
 from .tables import snapshot, index_for, number
 from .statistical_binding import source
 
@@ -361,6 +361,7 @@ def component(options, bindings, contract, cache):
         options,
         VIEW_FIELDS
         | {"implicit_series", "boxes", "base", "delta_labels", "endpoint_labels", "arrow"},
+        hint=view_hint(options),
     )
     keys = options["bindings"]
     selected = options.get("marks", "box" if "boxes" in options else "bar")
@@ -570,6 +571,10 @@ def bracket_positions(view, profiles):
         if d["type"] != "bracket":
             continue
         for key in ("x1", "x2"):
+            if key not in d:
+                raise ValueError(
+                    f"Missing bracket {key}. Use x1, x2, y and text, with category or [sample,condition] endpoints."
+                )
             address = d[key]
             if type(address) in (int, float):
                 continue

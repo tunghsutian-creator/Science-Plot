@@ -100,16 +100,20 @@ def component(key, raw, options, contract, cache, profiles):
 
     required = {*ROLES, "x_quantity", "y_quantity"}
     units = {"x_unit", "y_unit", "x_unit_unreported", "y_unit_unreported"}
+    hint = f"Use {', '.join(ROLES)} in one binding with x_quantity, y_quantity and matching x_unit, y_unit."
     only_keys(
         raw,
         required | units | {"order", "x_error_definition", "y_error_definition", "color", "size"},
+        hint=hint,
     )
     if (
         not required <= raw.keys()
         or not all(isinstance(raw[k], dict) for k in ROLES)
         or any(d + "_unit" not in raw and raw.get(d + "_unit_unreported") is not True for d in "xy")
     ):
-        raise ValueError("Bind X and Y summaries, replicates, quantities and units together.")
+        raise ValueError(
+            "Bind X and Y summaries, replicates, quantities and units together. " + hint
+        )
     only_keys(
         options,
         {

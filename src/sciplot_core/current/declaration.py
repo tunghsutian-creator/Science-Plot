@@ -220,7 +220,10 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
                 or not all(isinstance(b, dict) for b in breaks)
                 or {b.get("axis") for b in breaks} != {"x", "y"}
             ):
-                raise ValueError("For axis_breaks declare one x and one y break.")
+                raise ValueError(
+                    "For axis_breaks declare one x and one y break. "
+                    'For one axis use axis_break={"axis":"y","ranges":[[10,35]]}.'
+                )
             item["axis_break"] = dict(axes=sorted(breaks, key=lambda b: b["axis"]))
     if "mirror" in req:
         from .mirror import expand as expand_mirror
@@ -410,6 +413,11 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         view.setdefault("decorations", [])
         for item in view["decorations"]:
             if item.get("type", item.get("kind")) not in ("region", "span"):
+                if "type" not in item:
+                    raise ValueError(
+                        'Set decorations[].type, e.g. "bracket" with x1, x2, y and text, '
+                        'or "peak_callout" with x, y and text.'
+                    )
                 continue
             if "type" in item and "kind" in item:
                 raise ValueError("Supply a region type only once.")
