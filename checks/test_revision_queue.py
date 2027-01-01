@@ -24,7 +24,7 @@ def queue(root):
     [
         ("theme", dict(theme="minimal")),
         ("palette", dict(palette="control_plus_cobalt")),
-        ("preferences", dict(action="set", level="personal", palette="nature_npg")),
+        ("preferences", dict(action="set", level="personal", palette="control_plus_cobalt")),
     ],
 )
 def test_workbench_style_keeps_open_review(tmp_path, route, options):

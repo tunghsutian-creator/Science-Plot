@@ -2556,6 +2556,8 @@ async function firstStyle(){
       return list.map(img=>[img.naturalWidth,img.naturalHeight,img.src])
     })
     assert.equal(images.length,9)
+    assert.deepEqual(await picker.locator('[name=palette]').evaluateAll(nodes=>nodes.map(n=>n.value).sort()),
+      ['acs_vivid','lancet_clinical','nature_npg','paired_10','refined_bright_8','science_aaas'])
     assert.equal(new Set(images.map(row=>row[2])).size,8)
     assert(images.every(([w,h])=>w===600&&h===550))
     const scale=picker.locator('[data-print-pair]')

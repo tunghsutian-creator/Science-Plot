@@ -483,7 +483,7 @@ def test_default_scope_never_repaints_unrelated_views(tmp_path):
 
 
 ALL_DEFAULTS = {
-    "palette": "acs_vivid",
+    "palette": "control_plus_crimson",
     "journal": "house",
     "theme": "composition",
     "marks": "point_line",
@@ -754,7 +754,7 @@ def test_personal_style_rejects_invalid_pairs_before_publication(tmp_path):
         for invalid in (
             dict(theme="composition"),
             dict(theme="bad"),
-            dict(palette="control_plus_cobalt"),
+            dict(palette="unknown", theme="default"),
         ):
             with pytest.raises(HTTPError):
                 request(server, "preferences", args | invalid)

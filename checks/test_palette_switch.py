@@ -226,7 +226,7 @@ def test_web_approved_personal_palette(tmp_path):
         args = dict(
             level="personal",
             action="set",
-            palette="acs_vivid",
+            palette="control_plus_crimson",
             base_generation=Study(tmp_path).document()[1],
         )
         with request(server, "preferences", args) as response:
