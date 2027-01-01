@@ -216,3 +216,9 @@ table("display","Sample,Time (s),G(t)/G(t₀) (1),Role",display)
 if len(specimens)>=2: write_derivation("Initial modulus","Pa",initial,"G0 at plateau peak. Δt=t−t0>0, G/G0. Stop at first valid G≤0.",reference=ref,target_pct=target,tolerance_pct=tol)
 ```
 登记原件、脚本、trace 和全部输出，按试样核对端点。在横轴标明 Δt (s)，对数时间仅用正值。本例经确认的归一化衰减对比图用 display，在线性纵轴上于首个有效非正值的实测时刻记一个零点并截止。注明这是显示截止，不能据此推断过零原因。quantitative 单独保留带符号的端点用于定量核查，trace 中 after_zero_cutoff 保留后续原始正负值。真实平台或反向载荷另行分析，不能人为截断。
+
+## .derivation.json
+
+- 记录 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs、method、specimens、excluded 和 summaries。未报单位写 unit_unreported=true 和空字符串 unit。
+- 每件给 sample_id、specimen_id、value、included。剔除给 reason。按纳入试样核对 n、mean、sd、sem。点柱或箱体查试样卡。
+- 发现 derivation_stale 或 upstream_drift 时核源、重算和重新登记。statistics_pending 独立复核并留存方法。

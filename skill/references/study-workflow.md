@@ -17,12 +17,14 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 按[日常建图](figure-authoring.md)填 figures。先用 op=preflight、measure=true，省略 return_preview。查 layout_issues、单位和 soft_warnings，同组提一次。
 
 ```json
-{"op":"propose","kind":"create","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"60x55"}]}
+{"op":"propose","kind":"create","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves"}]}
 ```
 
 先看候选图。sciplot_proposal_preview 仅补看待审稿局部。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。见 first_review_guide 按首页三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
 
 ## 返修
+
+跨窗口沿用同一 paper.samples 配色和 paper.conditions 顺序。交审附本次图号和候选的 workbench_url。
 
 首选语音或文字直说改轴、图例、色板或加插图，无需 Pin 或贴 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 定位。跳过 stale，用 pending_proposals[].panels 核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传该顶层 ID，审定稿省略。
 
@@ -33,7 +35,7 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 **改显示**用 edits。增删用 panel 和 ops。新数据先 add_binding 再 add_layer 或 add_view。删视图用 remove_view。
 
 ```json
-{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"90x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
+{"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"60x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}
 ```
 
 **同口径换表或改样品**先查 impact。具名表用 refresh，直接绑定用 panel 和 `prepared={source,x,y,label}`。关联统计待上游更新采纳后独立验算，用 `refresh=[{"table":"stats","review":true}]` 提审。重查 brief，用 `sciplot_study_rebuild` 确认 current。pending 交作者审。
@@ -51,7 +53,7 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 **换图种、量名或结构**保留图名，给完整新声明。
 
 ```json
-{"op":"propose","kind":"replace","figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves","panel_size":"120x55"}]}
+{"op":"propose","kind":"replace","figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves"}]}
 ```
 
 **删除或改名**先查影响和锁。可同时对调图名。
@@ -68,9 +70,7 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 
 日常统计用 replicates。积分、换算或排除试样见[预处理范式](preprocessing-recipes.md)。需旁证时给汇总表附同名 .derivation.json，登记原件和所用脚本。
 
-- 记录 schema_version=1、quantity、unit、script_id、script_sha256、raw_inputs、method、specimens、excluded 和 summaries。未报单位写 unit_unreported=true 和空字符串 unit。
-- 每件给 sample_id、specimen_id、value、included。剔除给 reason。按纳入试样核对 n、mean、sd、sem。点柱或箱体查试样卡。
-- 发现 derivation_stale 或 upstream_drift 时核源、重算和重新登记。statistics_pending 独立复核并留存方法。
+确认 unlinked_tables 的来源，check_inherited_note 提醒核对旧备注。科学选择由作者决定。
 
 ## 整稿交付
 

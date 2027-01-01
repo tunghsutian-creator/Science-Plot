@@ -98,3 +98,5 @@ Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `r
  "placement":{"parent_view":"main","anchor":"auto","size_mm":[32,18],"margins_mm":[9,2,3,6]},
  "axis_layout":{"x":{"label_visible":false},"y":{"label_visible":false}}}]}
 ```
+
+独立统计插图查 `sciplot_rules_catalog(rule_id="multi_view")`，用独立的 replicates 绑定和 placement。zoom 仅复用父图数据。
