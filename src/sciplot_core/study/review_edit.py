@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from sciplot_core.current import external_stats, project, publication, scale_groups
+from sciplot_core.current import external_stats, figure, project, publication, scale_groups
 from . import (
     adjust,
     composer,
@@ -21,6 +21,14 @@ from . import (
 )
 from .proposal_review import Report
 from .state import install, now, read
+
+
+def _note_basis(panel):
+    # Automatic padding can vary with the panel size. Fixed endpoints live in domain_rule.
+    return figure.token(panel)["scientific_hash"], [
+        (scale["domain_rule"], scale["transform"], scale["direction"])
+        for scale in panel["spec"]["scales"]
+    ]
 
 
 def stage(study, folder, parent, changed, kinds):
@@ -308,18 +316,15 @@ def update(study, req, resolution, renderer, review):
         raw, record["generation"] = project.pack(doc)
         project.unpack(raw)
         (folder / "candidate.sciplot").write_bytes(raw)
+        # Compute advisory fields before swapping the reviewed snapshot.
+        receipt = proposals.receipt_for(record, selected.values(), state)
+        if parent.get("note") and "note" not in req:
+            changed_data = [
+                f["name"]
+                for name, f in changed.items()
+                if f and _note_basis(f) != _note_basis(before[name])
+            ]
+            if changed_data:
+                receipt["check_inherited_note"] = changed_data
         resolved = replace(study, parent, record, folder, frozen, changed)
-    receipt = proposals.receipt_for(record, selected.values(), state)
-    if parent.get("note") and "note" not in req:
-        changed_data = [
-            f["name"]
-            for name, f in changed.items()
-            if f
-            and (
-                f["scientific_hash"] != before[name]["scientific_hash"]
-                or f["spec"]["scales"] != before[name]["spec"]["scales"]
-            )
-        ]
-        if changed_data:
-            receipt["check_inherited_note"] = changed_data
-    return dict(receipt, resolved_annotations=resolved)
+    return dict(receipt, proposal_id=record["proposal_id"], resolved_annotations=resolved)

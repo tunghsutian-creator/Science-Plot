@@ -388,3 +388,24 @@ def test_lightbox_selection_survives_a_separate_brief_and_never_uses_the_title(t
         select(selected_proposal=key, selected_panel="Fig1a")
         run(tmp_path, "reject", proposal_id=key)
         assert focus() == (None, None)
+
+
+def test_inherited_note_recheck_only_when_data_or_scales_change(tmp_path):
+    req = create(tmp_path)
+    original = op(tmp_path, "propose", **req, note="Full range shown.")
+    wider = op(
+        tmp_path,
+        "propose",
+        kind="adjust",
+        panel="Fig1a",
+        patch={"panel.size": "75x55"},
+        proposal_id=original["proposal_id"],
+    )
+    assert "check_inherited_note" not in wider
+    panel = dict(req["figures"][0], limits={"x": [0, 5]})
+    revised = op(
+        tmp_path, "propose", kind="replace", figures=[panel], proposal_id=wider["proposal_id"]
+    )
+    assert revised["check_inherited_note"] == ["Fig1a"]
+    assert revised["note"] == original["note"]
+    assert revised["proposal_id"] == op(tmp_path, "brief")["pending_proposals"][0]["proposal_id"]
