@@ -55,7 +55,7 @@
 - 工作台切换主题时复用 revise，通过内部参数标明这次只改主题。冻结旁证后，按 `plot_id` 核对分图集合及每图的 `scientific_hash`。发现差异时列出分图，要求先单独审阅来源更新，不发布主题候选。普通 revise 仍可更新科学来源。工作台主题提案明确冻结空的意见处理范围。仅传 `resolve_pins=[]` 仍会处理整图意见与驳回原因。人工切换主题、色卡和偏好均保留三类意见。comparison.js 的原地预览只绑定本次请求返回的 proposal_id，应用和取消分别复用该 ID 的采纳与驳回事务。其他候选独立待审。history.py 将原批注和工程一同保存在最近 15 个采纳前快照，回退按 ID 合并并保留较新内容。v4 工程封装不变，8.0.0 工程直接重开。
 - `study/preferences.py` 处理 23 项受控设置。个人、课题、领域、图种逐级覆盖，单图显式配置优先。创建或明确 apply_to 时将适用值物化到 PanelDeclaration，preference_origin 记录来源。重开、导出和局部调整不重新读取外部偏好。composition 为无次刻度、短图例线段的紧凑主题，独立于控制拼版几何的 sciplot-figure-composition-v4。偏好修改须由用户在本机工作台采纳。`study/recipes.py` 提取审定分图结构，`clone_from` 在目标课题重新绑定数据、样品和依赖测量的标注。
 - `study/adjust.py` 按 Pin 解析的语义 ID 定位图层、视图、轴和装饰。局部新增数据先声明绑定，再引用它。`study/invariance.py` 对比改动目标、保留项、意外漂移与毫米高亮区域。数据刷新走 revise，重做整张分图走 replace。
-- `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。简报与返修队列的短文本保留 Pin 身份、位置与意见，完整配置在结构化结果中。分图概览的短文本按 axes、layers 的键和 other_targets 列出全部地址，结构化 targets 列表不变。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
+- `study/inspection.py` 投影 Pin 和分图检查。视图只给自身属性和子地址，默认 compact 返回拓扑与主要样式，精确地址或前缀返回可编辑配置，detail=full 追加 Pin 与属性。默认简报的短文本保留完整 Pin 记录及 resolved_target.config。分图概览的短文本按原顺序保留完整 targets 列表。返修队列的短文本保留 Pin 身份、位置与意见，完整配置见结构化结果。MCP 的短文本和结构化变更摘要由已核验提案投影，完整数据摘要、计数、像素高亮框和逐图元提示仍在 proposal.json 和工作台。
 
 ## 预检和交付状态
 
