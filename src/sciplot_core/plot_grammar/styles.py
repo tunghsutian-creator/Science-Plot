@@ -53,6 +53,8 @@ def normalize_marker(value):
         return value
     folded = value.strip().lower()
     return MARKER_ALIASES.get(folded, folded if folded in POINT_MARKERS else value)
+
+
 STYLE_FIELDS: dict[str, dict[str, Any]] = {
     "line": LINE,
     "point": {
