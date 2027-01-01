@@ -369,3 +369,21 @@ def untracked(study, state, links):
         and not p.name.startswith(".")
         and str(p.relative_to(study.root)) not in known
     )
+
+
+def registration(state, paths):
+    """Only the producers of this exact output and their input identities matter."""
+    outputs = {path: {} for path in paths if path.startswith("prepared/")}
+    for key, script in state["scripts"].items():
+        for path in outputs.keys() & set(script["outputs"]):
+            raw = {
+                name: (state["raw_files"][name]["path"], state["raw_files"][name]["sha256"])
+                for name in script["inputs"]
+            }
+            outputs[path][key] = (
+                script["path"],
+                script["sha256"],
+                raw,
+                script.get("derivations", {}).get(path),
+            )
+    return {path: project.digest(producers) for path, producers in outputs.items()}

@@ -4,7 +4,7 @@ import { calibrate } from './print.js'
 import { menu, styleIntro, stylePicker, milestonePanel, historyList, historyView } from './menu.js'
 import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
-import { review, setComparison, inspectCandidates, reviewSearch, changePreview } from './comparison.js'
+import { review, acceptLabel, selectionReady, setComparison, inspectCandidates, reviewSearch, changePreview } from './comparison.js'
 import { lightbox, reviewView, confirmAnnotation } from './viewer.js'
 import { $, url, icon, installGlass, quickGuide, displayGrid } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
@@ -600,12 +600,9 @@ function syncAcceptSelection() {
   const boxes = [...main.querySelectorAll('input[data-accept-panel]')]
   const acceptBtn = main.querySelector('.footer [data-action="accept"]')
   if (!boxes.length || !acceptBtn) return
-  const count = boxes.filter(el => el.checked).length
-  acceptBtn.disabled = Boolean(active()?.stale) || count === 0
-  const label = count < boxes.length
-    ? t('采纳已选 ({selected}/{total})').replace('{selected}', count).replace('{total}', boxes.length)
-    : t('采纳')
-  acceptBtn.innerHTML = icon('tick') + label
+  const names = boxes.filter(el => el.checked && !el.disabled).map(el=>el.dataset.acceptPanel)
+  acceptBtn.disabled = !selectionReady(active(),names)
+  acceptBtn.innerHTML = icon('tick') + acceptLabel(active(),names.length,boxes.length)
 }
 document.addEventListener('change',e => {
   const input = e.target
@@ -746,14 +743,21 @@ document.addEventListener('click',e => {
     const composed=active().plates?.length
     const key = active().proposal_id, reason = $('#reason').value, page=navigation
     const boxes = action==='accept' ? [...main.querySelectorAll('input[data-accept-panel]')] : []
-    const chosen = boxes.filter(el => el.checked).map(el => el.dataset.acceptPanel)
+    const chosen = boxes.filter(el => el.checked && !el.disabled).map(el => el.dataset.acceptPanel)
     if (action==='accept' && boxes.length && !chosen.length) return
     const payload = {reason}
-    if (action==='accept' && boxes.length && chosen.length < boxes.length) payload.panels = chosen
+    if(action==='accept'){
+      if(key!==button.dataset.proposal||active().review_token!==button.dataset.reviewToken)return
+      payload.review_token=button.dataset.reviewToken
+      if(active().selectable){
+        if(!selectionReady(active(),chosen))return
+        payload.panels=chosen
+      }
+    }
     return perform(button,async () => {
       const result=await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{...payload,restore_missing}))
       if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
-      else if(result.remaining_proposal_id){
+      if(result.remaining_proposal_id){
         const n=result.accepted_panels?.length||chosen.length
         const rem=result.remaining_panels?.length||(boxes.length-n)
         notify(t('已采纳 {accepted} 张，其余 {remaining} 张保留待审').replace('{accepted}',n).replace('{remaining}',rem))

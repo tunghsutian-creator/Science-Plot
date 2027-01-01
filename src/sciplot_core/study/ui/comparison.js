@@ -107,7 +107,7 @@ function pair(mode,key,name,views,geometry='') {
     <input type="range" min="0" max="100" step="0.1" value="${value}" data-split="${html(key)}" aria-label="${html(name)} ${t('卷帘分割位置')}">
   </div>`
 }
-function comparison(name, info, {key,title,mode,before,after,paper,left=t('当前版'),right=t('新方案'),selectable=false}) {
+function comparison(name, info, {key,title,mode,before,after,paper,left=t('当前版'),right=t('新方案'),selectable=false,blocked}) {
   const dimensions=side=>info[side+'_size']?.split('x').map(Number)
   const beforeMM=dimensions('before'), afterMM=dimensions('after')
   let geometry=''
@@ -141,7 +141,7 @@ function comparison(name, info, {key,title,mode,before,after,paper,left=t('当�
   const checks=[]
   if(faults.some(code=>/collision|overlap/.test(code)))checks.push(t('请核对图文间距'))
   if(faults.some(code=>/outside|partial_|clip/.test(code)))checks.push(t('请核对图形边界'))
-  const select=selectable?`<label class="panel-select"><input type="checkbox" data-accept-panel="${html(name)}" checked>${t('本次采纳')}</label>`:''
+  const select=selectable?`<label class="panel-select"><input type="checkbox" data-accept-panel="${html(name)}" ${blocked?'disabled':''}>${t('本次采纳')}</label>`:''
   return `<section data-review-panel="${html(name)}">${kind||heading||select?`<div class="row changes-label">${heading}${kind?`<small class="tag">${kind}</small>`:''}${select}</div>`:''}
     ${checks.map(text=>`<span class="warning">${text}</span>`).join('')}
     ${paper?`<button class="print-switch" data-print-pair aria-pressed="false">${t('1:1 印刷')}</button>`:''}
@@ -178,16 +178,33 @@ export function reviewMessages(p){
   const steps=p.steps?'<ol class="card">'+p.steps.map(s=>'<li>'+html(s.kind)+' · '+html(s.panels.join(', ') || s.group || '')+'</li>').join('')+'</ol>':''
   const proof=p.retarget?'<div class="card">'+html(p.retarget.target_journal)+' · '+p.retarget.verified_panels+' ✓ '+t('测量数据未变')+'</div>':''
   const rollback=p.kind==='rollback'?'<p>'+t('回退将恢复历史图件、图组和拼版，合并可恢复的批注。移除分图时一并归档其意见。标准表保持不变。')+'</p>':''
-  return status+rollback+steps+proof+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
+  const blocked=Object.entries(p.blocked_panels||{}).map(([n,message])=>
+    `<p class="danger">${html(n)} · ${t('需复核')} · ${html(message)}</p>`).join('')
+  const coupled=(p.coupled||[]).map(group=>
+    `<p class="warning">${t('需一并选择')} · ${html(group.join(' / '))}</p>`).join('')
+  return status+blocked+coupled+rollback+steps+proof+omitted+preferenceChange(p.preference)+renamed+[...messages].map(text=>`<p class="warning">${html(text)}</p>`).join('')
 }
 export function baseLabel(p){return p.stale?t('提案原版'):t('当前版')}
+
+export function selectionReady(p,names) {
+  if(p.stale||!names.length)return false
+  const chosen=new Set(names)
+  return !(p.coupled||[]).some(group=>group.some(n=>chosen.has(n))&&!group.every(n=>chosen.has(n)))
+}
+
+export function acceptLabel(p,count,total) {
+  if(p.selectable)return t('采纳已选 ({selected}/{total})').replace('{selected}',count).replace('{total}',total)
+  return total>1?t('采纳整组'):t('采纳')
+}
 
 export function groupChange(p){
   const groupList = grid => grid.map(g => `<p>${html(g.title)}${g.section?' · '+html(g.section):''}${g.id===g.title?"":" ("+html(g.id)+")"} · ${html(g.panels.join(' / ') || t('空'))}</p>`).join('')
   if(!p.before_grid)return ''
   const before=groupList(p.before_grid), after=groupList(p.grid)
-  return before===after?'':`<section class="columns"><div class="card"><h3>${p.stale?t('原图组'):t('当前图组')}</h3>${before}</div>
-      <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`
+  const numbers=Object.entries(p.group_review||{}).map(([name,title])=>html(name)+' → '+html(title)).join(' · ')
+  const note=numbers?`<p class="warning">${t('请确认图组和工作表编号')} · ${numbers}</p>`:''
+  return note+(before===after?'':`<section class="columns"><div class="card"><h3>${p.stale?t('原图组'):t('当前图组')}</h3>${before}</div>
+      <div class="card"><h3>${t('新图组')}</h3>${after}</div></section>`)
 }
 
 // Filter jump targets only; panel checkboxes govern selective acceptance.
@@ -225,7 +242,7 @@ export function review(p,paper,mode,{reviews=[p],feedback,preview=false}) {
   const pairs=items.filter(([,item])=>item.before_size&&item.after_size)
   const canSlide = pairs.every(([,item])=>aligned(item)) && plates.every(plate=>samePlateSize(plate,spec))
   if(!canSlide)mode='both'
-  const selectable=!preview&&!p.stale&&items.length>1&&['create','replace','adjust'].includes(p.kind)&&!plates.length
+  const selectable=!preview&&!p.stale&&p.selectable
   return `<section class="review">
     <div class="row between review-top">
       ${reviews.length>1 ? `<div class="select"><select id="choose" aria-label="${t('待审方案')}">${reviews.map(q =>
@@ -241,13 +258,13 @@ export function review(p,paper,mode,{reviews=[p],feedback,preview=false}) {
     ${groupChange(p)}
     ${plates.map(plate=>plateReview(plate,p,spec,mode)).join('')}
     ${items.map(([n,item]) => comparison(n,item,{
-      mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p), selectable,
+      mode, paper, title:p.title, key:p.proposal_id+n, left:baseLabel(p), selectable, blocked:p.blocked_panels?.[n],
       before:!preview&&`/api/proposal/${p.proposal_id}/before/${url(n)}.png`,
       after:!preview&&`/api/proposal/${p.proposal_id}/after/${url(n)}.png`
     })).join('')}
     ${!preview?`<div class="footer"><input id="reason" aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}" value="${html(feedback.get(p.proposal_id))}">
       <div class="row controls"><button class="reject" data-action="reject">${icon('cross')}${t('驳回')}</button>
-      <button class="primary" data-action="accept" ${p.stale?'disabled':''}>${icon('tick')}${t('采纳')}</button></div></div>`:''}
+      <button class="primary" data-action="accept" data-review-token="${html(p.review_token)}" data-proposal="${p.proposal_id}" ${p.stale||selectable?'disabled':''}>${icon('tick')}${acceptLabel(p,0,items.length)}</button></div></div>`:''}
   </section>`
 }
 

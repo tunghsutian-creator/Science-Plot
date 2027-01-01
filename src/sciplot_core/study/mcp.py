@@ -436,6 +436,8 @@ TOOLS.extend(
                 base_generation=dict(type=["string", "null"]),
                 base_grid_hash=STRING,
                 proposal_id=STRING,
+                review_token=STRING,
+                panels=dict(type="array", minItems=1, uniqueItems=True, items=STRING),
                 side=dict(enum=["before", "after"]),
                 note=STRING,
                 reason=STRING,

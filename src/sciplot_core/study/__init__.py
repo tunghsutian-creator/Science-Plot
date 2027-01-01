@@ -17,6 +17,7 @@ from . import (
     previews,
     proposals,
     revisions,
+    selection,
 )
 from .inspection import inspect_panel, resolve_pins
 from .state import Study, read
@@ -68,11 +69,14 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
             recent = history.summary(study)
             label_style = plate_labels.style(doc)
     ctx.setdefault("panel_pins", {})
+    scanned = {}
     if cache:
-        links, drift, untracked, errors = cache.inputs(study, state, doc, gen)
+        links, drift, untracked, errors = cache.inputs(
+            study, state, doc, gen, scanned=scanned, pending=pending
+        )
     else:
         links = lineage.graph(state, doc)
-        drift = lineage.detect_drift(study, state, doc, links)
+        drift = lineage.detect_drift(study, state, doc, links, scanned=scanned)
         untracked = None if focus else lineage.untracked(study, state, links)
         errors = (
             preflight.contract_errors(doc, gen, drift, state["grid"]) if sidebar or focus else None
@@ -84,8 +88,17 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         objects = catalog(fig["declaration"])
         targets[name] = list(objects)
         resolve_pins(objects, ctx["panel_pins"].get(name, []), fig["declaration"]["layout"])
+    statuses = {
+        p["proposal_id"]: selection.status(study, state, gen, p, scanned, drift=drift)
+        for p in pending
+    }
+    actionable = sum(not item["stale"] for item in statuses.values())
     result = dict(
         targets=targets,
+        pending_proposal_count=len(pending),
+        actionable_proposal_count=actionable,
+        stale_proposal_count=len(pending) - actionable,
+        current_export=selection.current_export(state, gen),
         journal=doc.get("paper", {}).get("journal", "house"),
         title=state["title"],
         project_file=str(study.file),
@@ -102,7 +115,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         pending_proposals=[
             {k: p[k] for k in ("proposal_id", "agent", "title", "kind", "created_at")}
             | dict(panels=list(p["panels"]))
-            | ({"stale": True} if proposals.stale(state, gen, p) else {})
+            | {k: v for k, v in statuses[p["proposal_id"]].items() if v}
             for p in pending
         ],
     )
@@ -202,8 +215,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
                         )
                         for name, row in p["panels"].items()
                     },
-                    stale=proposals.stale(state, gen, p)
-                    or ("rebuild" in p and p["rebuild"] != key),
+                    **statuses[p["proposal_id"]],
                 )
                 for p in pending
             ],
@@ -412,13 +424,16 @@ def operate(study, request, renderer=None, *, interactive=False):
         with study.locked():
             return dict(proposals=proposals.listing(study))
     if op == "accept":
+        fields = {"op", "proposal_id", "restore_missing", "reason", "panels", "review_token"}
+        if request.keys() - fields:
+            raise ValueError("Unknown acceptance field. Use the Workbench for interactive review.")
         return proposals.accept(
             study,
             request["proposal_id"],
             renderer,
             restore=request.get("restore_missing") is True,
             interactive=interactive,
-            panels=request.get("panels"),
+            **{k: request[k] for k in ("panels", "review_token") if k in request},
         )
     if op == "reject":
         return proposals.reject(study, request["proposal_id"], request.get("reason", ""))

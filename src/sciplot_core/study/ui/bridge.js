@@ -227,9 +227,19 @@ async function renderApp(ticket) {
       content.insertAdjacentHTML('beforeend','<p>'+t('请在本机工作台核对并采纳偏好')+'</p>')
       return
     }
+    const selectable=r.selectable&&!r.stale
+    if(selectable)content.insertAdjacentHTML('beforeend',`<div class="row controls">${names.map(n=>
+      `<label class="panel-select"><input type="checkbox" data-accept-panel="${html(n)}" ${r.blocked_panels[n]?'disabled':''}>${html(n)}</label>`).join('')}</div>`)
     content.insertAdjacentHTML('beforeend',`<div class="footer">
       <input aria-label="${t('驳回意见')}" placeholder="${t('驳回意见（可选）')}"><div class="row controls"><button value="reject">${t('驳回')}</button>
-      <button value="accept" class="primary" ${r.stale?'disabled':''}>${names.length>1?t('采纳整组'):t('采纳')}</button></div></div>`)
+      <button value="accept" class="primary" ${r.stale||selectable?'disabled':''}>${acceptLabel(r,0,names.length)}</button></div></div>`)
+    const boxes=[...content.querySelectorAll('[data-accept-panel]')]
+    const selectedNames=()=>boxes.filter(b=>b.checked&&!b.disabled).map(b=>b.dataset.acceptPanel)
+    for(const box of boxes)box.onchange=()=>{
+      const button=$('.footer [value=accept]'), chosen=selectedNames()
+      button.disabled=!selectionReady(r,chosen)
+      button.textContent=acceptLabel(r,chosen.length,names.length)
+    }
     $('.footer').dataset.id=proposal_id
     const reason=$('.footer input')
     reason.value=reasons.get(proposal_id)||''
@@ -241,14 +251,16 @@ async function renderApp(ticket) {
       const action=e.target.value
       const form=e.currentTarget
       const target=paper
+      const scope=action==='accept'?{review_token:r.review_token,...(selectable?{panels:selectedNames()}:{})}:{}
+      if(selectable&&action==='accept'&&!selectionReady(r,scope.panels))return
       deciding.add(decision)
       form.inert=true
       try {
         await writing
-        const result=await withRestore(restore_missing=>tool(action,{proposal_id,reason:form.querySelector('input').value,restore_missing},target))
+        const result=await withRestore(restore_missing=>tool(action,{proposal_id,...scope,reason:form.querySelector('input').value,restore_missing},target))
         if(target!==paper)return
         reasons.delete(proposal_id)
-        if(reviewID===proposal_id)reviewID=null
+        if(reviewID===proposal_id)reviewID=result.remaining_proposal_id||null
         imagesApp.clear()
         const request=++refreshID
         const next=await tool('view',{},target)
@@ -256,7 +268,7 @@ async function renderApp(ticket) {
         study=next
         reviewGrid=study.grid_hash
         const leave=ticket===epoch||mode==='review'&&!study.reviews.length
-        show(leave?(r.plates.length?'compose':'sheets'):mode)
+        show(result.remaining_proposal_id?'review':leave?(r.plates.length?'compose':'sheets'):mode)
         if(result.renewal_error||result.renewal_conflicts?.length)alertError(Error(t('已采纳，其他提案未能更新')))
       }catch(err){
         if(target===paper)alertError(err)

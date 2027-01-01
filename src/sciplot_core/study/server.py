@@ -134,7 +134,7 @@ class Sidebar:
             self.candidate = key, doc
         return self.candidate[1]
 
-    def inputs(self, study, state, doc, gen):
+    def inputs(self, study, state, doc, gen, *, scanned=None, pending=()):
         with self.lock:
             key = (
                 study.root,
@@ -148,7 +148,8 @@ class Sidebar:
             )
             if not self.snapshot or self.snapshot[0] != key:
                 links = lineage.graph(state, doc)
-                drift = lineage.detect_drift(study, state, doc, links)
+                self.hashes = {}
+                drift = lineage.detect_drift(study, state, doc, links, scanned=self.hashes)
                 self.snapshot = (
                     key,
                     (
@@ -158,6 +159,12 @@ class Sidebar:
                         preflight.contract_errors(doc, gen, drift, state["grid"]),
                     ),
                 )
+            if scanned is not None:
+                for record in pending:
+                    for path in record["inputs"]:
+                        if path not in self.hashes:
+                            self.hashes[path] = lineage.disk_hash(study, path)
+                scanned.update(self.hashes)
             links, drift, untracked, errors = self.snapshot[1]
             live = [
                 dict(
@@ -579,14 +586,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 req.update({k: data[k] for k in ("base_generation", "base_grid_hash") if k in data})
             case ["api", "proposal", key, op] if op in ("accept", "reject"):
-                req = dict(
-                    op=op,
-                    proposal_id=key,
-                    reason=data.get("reason", ""),
-                    restore_missing=data.get("restore_missing"),
-                )
-                if op == "accept" and "panels" in data:
-                    req["panels"] = data["panels"]
+                if data.keys() - {"reason", "restore_missing", "panels", "review_token"}:
+                    raise ValueError("Unknown review field.")
+                req = dict(data, op=op, proposal_id=key)
             case ["api", "history", key, "rollback"]:
                 req = dict(
                     op="rollback",

@@ -1,6 +1,6 @@
 """End-to-end regressions for v16 grammar-first & panel-independent lifecycle overhaul.
 
-Covers every root-cause finding from the 26-figure PA6/PA66 real-paper audit:
+Synthetic regression cases for multi-panel review and grammar.
 1. Multi-sample `layout: "records"` row filtering in direct `views + bindings` (2d/2e/4a).
 2. Ordered categorical `point_line` on `cell_density` and `categorical` (3d).
 3. `replicates` connected condition means + SD + raw points without losing statistics or double-counting (5d).
@@ -26,7 +26,7 @@ from sciplot_core.plot_layout import placements, solver
 from sciplot_core.study import Study, handle, manuscript_ledger, source_data
 
 
-def _init_study(root, title="PA6-PA66 Audit"):
+def _init_study(root, title="Synthetic audit"):
     handle(root, dict(op="init", title=title))
     return Study(root)
 
@@ -36,7 +36,7 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     """2d/2e/4a P0 fix: direct views+bindings on a multi-sample records table must slice rows."""
     study = _init_study(tmp_path)
     rows = ["Sample,Temperature (°C),Heat flow (W/g)"]
-    counts = {"PA6": 5, "PA66": 6, "Blend-20": 7, "Blend-50": 8}
+    counts = {"R1": 5, "R11": 6, "Blend-20": 7, "Blend-50": 8}
     for group, (sample, n) in enumerate(counts.items()):
         for i in range(n):
             rows.append(f"{sample},{50 + i * 20},{group + 0.1 * (i + 1):.2f}")
@@ -61,7 +61,7 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     )
     assert bad["status"] == "blocked"
     assert any(
-        i.get("panel_id") == "Fig2d" and "sample_id" in i["message"] and "PA6" in i["message"]
+        i.get("panel_id") == "Fig2d" and "sample_id" in i["message"] and "R1" in i["message"]
         for i in bad["issues"]
     )
 
@@ -69,15 +69,15 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     filtered_fig = dict(
         name="Fig2d",
         bindings=dict(
-            s_pa6=dict(
+            s_r1=dict(
                 table="dsc",
-                sample_id="PA6",
+                sample_id="R1",
                 x="Temperature (°C)",
                 y="Heat flow (W/g)",
             ),
-            s_pa66=dict(
+            s_r11=dict(
                 table="dsc",
-                sample_id="PA66",
+                sample_id="R11",
                 x="Temperature (°C)",
                 y="Heat flow (W/g)",
             ),
@@ -98,7 +98,7 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
             dict(
                 id="main",
                 rule_id="dsc_curve",
-                bindings=["s_pa6", "s_pa66", "s_b20", "s_b50"],
+                bindings=["s_r1", "s_r11", "s_b20", "s_b50"],
                 legend=True,
             )
         ],
@@ -108,13 +108,13 @@ def test_records_direct_binding_filters_rows_and_rejects_unselected(tmp_path):
     handle(tmp_path, dict(op="accept", proposal_id=prop["proposal_id"]))
     [saved] = study.document()[0]["figures"]
     by_id = {ds_id: len(ds["columns"]["x"]["values"]) for ds_id, ds in saved["datasets"].items()}
-    assert by_id == dict(s_pa6=5, s_pa66=6, s_b20=7, s_b50=8)
+    assert by_id == dict(s_r1=5, s_r11=6, s_b20=7, s_b50=8)
     for group, (sid, key) in enumerate(zip(counts, filtered_fig["bindings"], strict=True)):
         assert saved["bindings"][key]["input"]["sample_id"] == sid
         assert saved["datasets"][key]["columns"]["y"]["values"] == pytest.approx(
             [group + 0.1 * (i + 1) for i in range(counts[sid])]
         )
-    # Check exact 1-based source row preservation for PA6 (rows 1..5) and Blend-50 (rows 19..26).
+    # Check exact 1-based source row preservation for R1 (rows 1..5) and Blend-50 (rows 19..26).
     by_rows = {
         ds_id: ds["provenance"]["sources"][0]["rows"] for ds_id, ds in saved["datasets"].items()
     }
@@ -147,7 +147,7 @@ def test_ordered_categorical_point_line_on_cell_density_and_categorical(tmp_path
     """3d fix: ordered categorical axes accept point_line directly with log scale."""
     study = _init_study(tmp_path)
     (tmp_path / "prepared/density.csv").write_text(
-        "Stage,PA6 (cells/cm3),PA66 (cells/cm3)\n"
+        "Stage,R1 (cells/cm3),R11 (cells/cm3)\n"
         "Core,1.2e6,3.5e6\n"
         "Mid,4.8e6,1.1e7\n"
         "Skin,2.1e7,5.2e7\n"
@@ -161,16 +161,16 @@ def test_ordered_categorical_point_line_on_cell_density_and_categorical(tmp_path
             dict(
                 source="prepared/density.csv",
                 x="Stage",
-                y="PA6 (cells/cm3)",
-                sample_id="PA6",
-                label="PA6",
+                y="R1 (cells/cm3)",
+                sample_id="R1",
+                label="R1",
             ),
             dict(
                 source="prepared/density.csv",
                 x="Stage",
-                y="PA66 (cells/cm3)",
-                sample_id="PA66",
-                label="PA66",
+                y="R11 (cells/cm3)",
+                sample_id="R11",
+                label="R11",
             ),
         ],
     )
@@ -189,10 +189,11 @@ def test_ordered_categorical_point_line_on_cell_density_and_categorical(tmp_path
     marks = [m["type"] for layer in compiled["views"][0]["layers"] for m in layer["marks"]]
     assert "line" in marks and "point" in marks
     assert [(r["sample_id"], r["point_count"]) for r in manuscript_ledger.panel_facts(saved)] == [
-        ("PA6", 3), ("PA66", 3)
+        ("R1", 3),
+        ("R11", 3),
     ]
     rows = list(source_data.rows(saved))
-    assert rows[0] == ["PA6", None, "PA66", None]
+    assert rows[0] == ["R1", None, "R11", None]
     assert rows[2:] == [
         ["Core", 1.2e6, "Core", 3.5e6],
         ["Mid", 4.8e6, "Mid", 1.1e7],
@@ -206,12 +207,12 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
     study = _init_study(tmp_path)
     lines = ["Sample,Condition,Specimen,Value (MPa)"]
     table_data = {
-        ("PA6", "25 °C"): [42.0, 44.0, 46.0],
-        ("PA6", "60 °C"): [31.0, 33.0, 35.0],
-        ("PA6", "100 °C"): [20.0, 22.0, 24.0],
-        ("PA66", "25 °C"): [58.0, 60.0, 62.0],
-        ("PA66", "60 °C"): [45.0, 47.0, 49.0],
-        ("PA66", "100 °C"): [34.0, 36.0, 38.0],
+        ("R1", "25 °C"): [42.0, 44.0, 46.0],
+        ("R1", "60 °C"): [31.0, 33.0, 35.0],
+        ("R1", "100 °C"): [20.0, 22.0, 24.0],
+        ("R11", "25 °C"): [58.0, 60.0, 62.0],
+        ("R11", "60 °C"): [45.0, 47.0, 49.0],
+        ("R11", "100 °C"): [34.0, 36.0, 38.0],
     }
     for (s, c), vals in table_data.items():
         for idx, v in enumerate(vals, 1):
@@ -227,7 +228,7 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
         marks="grouped_points",
         connect=True,
         color_by="condition",
-        order=["PA6", "PA66"],
+        order=["R1", "R11"],
         projection=dict(points=True, errorbar=True),
         legend_columns=2,
     )
@@ -371,14 +372,19 @@ def test_clip_to_limits_non_destructive_display_window(tmp_path):
     fig = dict(
         name="Fig3f",
         rule_id="tensile_curve",
-        series=[dict(source="prepared/long_tail.csv", x=0, y=1, sample_id="PA6", label="PA6")],
+        series=[dict(source="prepared/long_tail.csv", x=0, y=1, sample_id="R1", label="R1")],
         limits=dict(x=[0, 50]),
         clip_to_limits=True,
     )
     with Renderer() as worker:
         outside = handle(
             tmp_path,
-            dict(op="preflight", kind="create", figures=[dict(fig, clip_to_limits=False)], measure=True),
+            dict(
+                op="preflight",
+                kind="create",
+                figures=[dict(fig, clip_to_limits=False)],
+                measure=True,
+            ),
             renderer=worker,
         )
         assert outside["status"] == "blocked"
@@ -416,14 +422,14 @@ def test_axis_display_qualifiers_and_cross_quantity_guard(tmp_path):
         rule_id="tensile_curve",
         x_label="Engineering strain (%)",
         y_label="Engineering stress (MPa)",
-        series=[dict(source="prepared/tensile.csv", x=0, y=1, sample_id="PA6")],
+        series=[dict(source="prepared/tensile.csv", x=0, y=1, sample_id="R1")],
     )
     good_profile = dict(
         name="FigP",
         rule_id="ordinary_xy",
         x_label="Thickness position, x (mm)",
         y_label="Local modulus, E (GPa)",
-        series=[dict(source="prepared/profile.csv", x=0, y=1, sample_id="PA6")],
+        series=[dict(source="prepared/profile.csv", x=0, y=1, sample_id="R1")],
     )
     ok = handle(
         tmp_path,
@@ -616,13 +622,19 @@ def test_unrelated_register_preserves_freshness_while_referenced_stales(tmp_path
         ),
     )
 
+    assert p1["inputs"]["raw/a.txt"] == raw_a_sha
+    assert p1["inputs"]["scripts/a.py"] == script_a_sha
     # Register completely unrelated raw_b and script_b.
     handle(
         tmp_path,
         dict(
             op="register",
             raw=[dict(id="raw_b", path="raw/b.txt")],
-            scripts=[dict(id="script_b", path="scripts/b.py", inputs=["raw_b"], outputs=[])],
+            scripts=[
+                dict(
+                    id="script_b", path="scripts/b.py", inputs=["raw_b"], outputs=["prepared/b.csv"]
+                )
+            ],
         ),
     )
 
@@ -656,9 +668,7 @@ def test_disjoint_create_proposals_auto_rebase_without_staling(tmp_path):
         tmp_path,
         dict(op="propose", kind="create", figures=[mk("Fig2a", "B"), mk("Fig2b", "C")]),
     )
-    p_overlap = handle(
-        tmp_path, dict(op="propose", kind="create", figures=[mk("Fig1c", "D")])
-    )
+    p_overlap = handle(tmp_path, dict(op="propose", kind="create", figures=[mk("Fig1c", "D")]))
 
     # Accept p1 -> p2 must auto-rebase cleanly while overlapping p_overlap becomes stale.
     handle(tmp_path, dict(op="accept", proposal_id=p1["proposal_id"]))
@@ -718,7 +728,10 @@ def test_selective_per_panel_acceptance_and_coupled_group_guard(tmp_path):
     )
 
     # Selectively accept Fig1a and Fig1b, leaving Fig1c pending.
-    res = handle(tmp_path, dict(op="accept", proposal_id=pid, panels=["Fig1a", "Fig1b"]))
+    token = handle(tmp_path, dict(op="brief"))["pending_proposals"][0]["review_token"]
+    res = handle(
+        tmp_path, dict(op="accept", proposal_id=pid, review_token=token, panels=["Fig1a", "Fig1b"])
+    )
     assert res["accepted_panels"] == ["Fig1a", "Fig1b"]
     assert res["remaining_panels"] == ["Fig1c"]
     rem_id = res["remaining_proposal_id"]
@@ -749,17 +762,31 @@ def test_selective_per_panel_acceptance_and_coupled_group_guard(tmp_path):
         dict(
             op="propose",
             kind="create",
-            paper=dict(scale_groups=dict(shared_y=dict(dimension="y"))),
+            paper=dict(
+                scale_groups=dict(
+                    shared_y=dict(
+                        targets=[
+                            dict(panel=name, view="main", axis="y") for name in ("Fig2a", "Fig2b")
+                        ]
+                    )
+                )
+            ),
             figures=[
-                dict(mk("Fig2a", "A"), scale_groups=dict(y="shared_y")),
-                dict(mk("Fig2b", "B"), scale_groups=dict(y="shared_y")),
+                mk("Fig2a", "A"),
+                mk("Fig2b", "B"),
             ],
         ),
     )
+    token = handle(tmp_path, dict(op="brief"))["pending_proposals"][0]["review_token"]
     with pytest.raises(ValueError, match="scale_group|coupled|together"):
         handle(
             tmp_path,
-            dict(op="accept", proposal_id=coupled["proposal_id"], panels=["Fig2a"]),
+            dict(
+                op="accept",
+                proposal_id=coupled["proposal_id"],
+                review_token=token,
+                panels=["Fig2a"],
+            ),
         )
 
 
@@ -768,16 +795,24 @@ def test_manuscript_ledger_splits_actionable_and_stale_proposals(tmp_path):
     """manuscript_ledger reports actionable_proposal_count separately from stale_proposal_count."""
     _init_study(tmp_path)
     (tmp_path / "prepared/xy.csv").write_text("X,Y\n1,2\n2,4\n3,6\n")
-    mk = lambda name: dict(
-        name=name,
-        rule_id="ordinary_xy",
-        series=[dict(source="prepared/xy.csv", x=0, y=1, sample_id="A")],
-    )
+
+    def mk(name):
+        return dict(
+            name=name,
+            rule_id="ordinary_xy",
+            series=[dict(source="prepared/xy.csv", x=0, y=1, sample_id="A")],
+        )
+
     p1 = handle(tmp_path, dict(op="propose", kind="create", figures=[mk("Fig1a")]))
     p_dup = handle(tmp_path, dict(op="propose", kind="create", figures=[mk("Fig1a")]))
     p_disjoint = handle(tmp_path, dict(op="propose", kind="create", figures=[mk("Fig1b")]))
 
     handle(tmp_path, dict(op="accept", proposal_id=p1["proposal_id"]))
+    statuses = {
+        p["proposal_id"]: p.get("stale", False)
+        for p in handle(tmp_path, dict(op="brief"))["pending_proposals"]
+    }
+    assert statuses == {p_dup["proposal_id"]: True, p_disjoint["proposal_id"]: False}
     ledger = handle(tmp_path, dict(op="manuscript_ledger"))
     assert ledger["pending_proposal_count"] == 2
     assert ledger["actionable_proposal_count"] == 1

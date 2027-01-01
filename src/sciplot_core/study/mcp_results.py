@@ -110,6 +110,17 @@ def bounded(result, op, cursor, *, paper):
         summary.update(
             read=dict(tool="sciplot_study_brief", scope=scope, paper=paper), completed=True
         )
+        if op == "accept":
+            summary.update(
+                {
+                    k: data[k]
+                    for k in ("generation", "remaining_proposal_id", "reviewed_generation")
+                    if k in data
+                }
+            )
+            for key in ("accepted_panels", "remaining_panels"):
+                if key in data:
+                    summary[key + "_count"] = len(data[key])
         if op == "register":
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
         if op == "propose":
@@ -363,7 +374,19 @@ def review_answer(data):
     body = {
         k: v
         for k, v in data.items()
-        if (v or k in {"generation", "figure_count", "layout_ok"})
+        if (
+            v
+            or k
+            in {
+                "generation",
+                "figure_count",
+                "layout_ok",
+                "current_export",
+                "pending_proposal_count",
+                "actionable_proposal_count",
+                "stale_proposal_count",
+            }
+        )
         and k
         not in {
             "targets",
@@ -538,7 +561,15 @@ def ledger_answer(data):
         dict(
             **{
                 k: data[k]
-                for k in ("has_accepted_figures", "pending_proposal_count", "status")
+                for k in (
+                    "has_accepted_figures",
+                    "figure_count",
+                    "pending_proposal_count",
+                    "actionable_proposal_count",
+                    "stale_proposal_count",
+                    "current_export",
+                    "status",
+                )
                 if k in data
             },
             generation=data["generation"],

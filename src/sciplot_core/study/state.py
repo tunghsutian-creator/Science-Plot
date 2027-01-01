@@ -260,6 +260,7 @@ class Study:
                 composition = self.root / "composition.json"
                 files[self.state] = dict(
                     format="sciplot-study-3",
+                    study_id=uuid4().hex,
                     output_layout="exports-v1",
                     title=title or self.root.name,
                     raw_files={},

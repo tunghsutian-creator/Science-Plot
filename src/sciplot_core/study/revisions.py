@@ -45,6 +45,20 @@ def take_candidate(ctx, key):
     return notes
 
 
+def split_candidate(ctx, key, successor, names):
+    """Move the latest notes and Pins under the same lease as the decision."""
+    notes = ctx.get("proposal_annotations", {}).get(key)
+    if notes:
+        left = {
+            field: {n: values.pop(n) for n in names if n in values}
+            for field, values in notes.items()
+        }
+        if any(left.values()):
+            ctx["proposal_annotations"][successor] = left
+        if not any(notes.values()):
+            take_candidate(ctx, key)
+
+
 def finish_candidate(ctx, key, *, accept):
     notes = take_candidate(ctx, key)
     if not notes or not accept:

@@ -188,6 +188,8 @@ const english={
   "驳回意见（可选）": "Reason for rejection (optional)",
   "驳回": "Reject",
   "采纳": "Accept",
+  "需一并选择": "Select together",
+  "请确认图组和工作表编号": "Confirm groups and worksheet numbers",
   "本次采纳": "Include",
   "采纳已选 ({selected}/{total})": "Accept selected ({selected}/{total})",
   "已采纳 {accepted} 张，其余 {remaining} 张保留待审": "Accepted {accepted}; {remaining} still pending",

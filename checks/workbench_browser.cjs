@@ -802,6 +802,31 @@ async function humanPreview(){
   }finally{await p.close();await stop()}
 }
 
+async function embeddedSelection(app,open){
+  const root=path.join(tmp,'EmbeddedSelection')
+  study(root,'init',{title:'Embedded selection'})
+  fs.writeFileSync(root+'/prepared/in.csv',sample)
+  const figures=['One','Two'].map((name,i)=>({
+    name,source:'prepared/in.csv',rule_id:'ordinary_xy',x:0,y:i+1,panel_size:'90x55'
+  }))
+  const key=study(root,'propose',{kind:'create',figures}).proposal_id
+  await open(root,'Embedded selection')
+  await app.locator('#review').click()
+  const button=app.locator('.footer [value=accept]')
+  await app.locator('.footer[data-id="'+key+'"]').waitFor()
+  assert(await button.isDisabled())
+  assert.equal(await app.locator('[data-accept-panel]:checked').count(),0)
+  await app.locator('[data-accept-panel=Two]').check()
+  assert.match(await button.innerText(),/1\/2/)
+  await button.click()
+  await app.locator('.footer:not([data-id="'+key+'"])').waitFor()
+  const brief=study(root,'brief')
+  assert.equal(brief.figure_count,1)
+  assert.deepEqual(brief.pending_proposals.map(p=>p.panels),[['One']])
+  assert.equal(await app.locator('.footer').getAttribute('data-id'),brief.pending_proposals[0].proposal_id)
+  console.log('PASS: embedded workbench accepts one exact version and opens its remainder')
+}
+
 async function embedded(){
   const p=await page()
   let hold
@@ -852,6 +877,7 @@ async function embedded(){
     jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'zh-CN',theme:'light'}
   },'*'))
   await app.locator('#guide-done').click()
+  await embeddedSelection(app,open)
   await open(palettePaper,'Palette')
   await p.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({
     jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:{locale:'en',theme:'dark'}
@@ -2632,6 +2658,80 @@ async function firstStyle(){
   }
 }
 
+async function panelAcceptance(){
+  const root=path.join(tmp,'Selection'), p=await page()
+  study(root,'init',{title:'Review selected versions'})
+  const make=name=>{
+    const source='prepared/'+name+'.csv'
+    fs.writeFileSync(path.join(root,source),sample)
+    return {name,source,x:0,y:1,rule_id:'ordinary_xy',panel_size:'90x55'}
+  }
+  const group=study(root,'propose',{kind:'create',figures:['A','B','C'].map(make)})
+  const other=study(root,'propose',{kind:'create',figures:[make('D')]})
+  await start(root)
+  try {
+    const route='/api/proposal/'+group.proposal_id+'/accept'
+    await p.goto(url+'/?proposal='+group.proposal_id)
+    const boxes=p.locator('[data-accept-panel]'), submit=p.locator('[data-action=accept]')
+    const state=()=>p.evaluate(async()=>await (await fetch('/api/state')).json())
+    await boxes.nth(2).waitFor()
+    assert.equal(await boxes.count(),3)
+    assert(await submit.isDisabled())
+    assert.equal(await p.locator('[data-accept-panel]:checked').count(),0)
+    const first=await state()
+    const token=first.reviews.find(r=>r.proposal_id===group.proposal_id).review_token
+    const post=async data=>(await p.request.post(url+route,{
+      headers:{Origin:url},data:{study_epoch:first.study_epoch,review_token:token,...data}
+    })).status()
+    for(const panels of [null,'A',[],['unknown'],['A','A']]){
+      assert.equal(await post({panels}),400)
+    }
+    assert.equal(await post({selection:['A']}),400)
+    assert.equal(study(root,'brief').figure_count,0)
+    study(root,'accept',{proposal_id:other.proposal_id})
+    assert.equal(await post({panels:['A']}),409)
+    assert.equal(study(root,'brief').figure_count,1)
+    // A changed sidecar blocks only C. The replacement page must select explicitly.
+    fs.writeFileSync(root+'/prepared/C.derivation.json','{}')
+    await p.reload()
+    await p.locator('[data-accept-panel=C]:disabled').waitFor()
+    assert(await submit.isDisabled())
+    await p.locator('[data-accept-panel=A]').check()
+    assert.match(await submit.innerText(),/1\/3/)
+    const receipt=p.waitForResponse(r=>r.url().endsWith(route))
+    await submit.click()
+    const response=await receipt
+    assert.deepEqual(response.request().postDataJSON().panels,['A'])
+    assert.notEqual(response.request().postDataJSON().review_token,token)
+    const accepted=await response.json()
+    assert.deepEqual(accepted.accepted_panels,['A'])
+    assert.deepEqual(accepted.remaining_panels,['B','C'])
+    await p.locator('[data-action=accept][data-proposal="'+accepted.remaining_proposal_id+'"]').waitFor()
+    assert(await submit.isDisabled())
+    assert.equal(await boxes.count(),2)
+    assert.equal(study(root,'brief').figure_count,2)
+    fs.unlinkSync(root+'/prepared/C.derivation.json')
+    await p.reload()
+    await p.locator('[data-accept-panel=C]:enabled').waitFor()
+    for(const b of await boxes.all())await b.check()
+    const done=p.waitForResponse(r=>r.url().endsWith('/'+accepted.remaining_proposal_id+'/accept'))
+    await submit.click()
+    const result=await done
+    assert.deepEqual(result.request().postDataJSON().panels,['B','C'])
+    assert.equal(result.status(),200)
+    assert.equal(study(root,'brief').figure_count,4)
+    const shared=study(root,'propose',{kind:'create',figures:['E','F','G'].map(make),
+      paper:{scale_groups:{axis:{targets:['E','F'].map(panel=>({panel,view:'main',axis:'y'})),limits:'auto'}}}})
+    await p.goto(url+'/?proposal='+shared.proposal_id)
+    await p.locator('[data-accept-panel=E]').check()
+    assert(await submit.isDisabled())
+    await p.locator('[data-accept-panel=F]').check()
+    assert(await submit.isEnabled())
+    assert.equal(await p.locator('[data-accept-panel=G]').isChecked(),false)
+    console.log('PASS: explicit panel versions, malformed choices, stale tab, sidecar, remainder and full selection')
+  }finally{await p.close();await stop()}
+}
+
 async function check(){
   setup(A,'Alpha','Y')
   setup(B,'Beta','Z')
@@ -2650,6 +2750,7 @@ async function check(){
   await rebuttalKit()
   await milestoneReview()
   await liveLinks()
+  await panelAcceptance()
   await linkedScaleReview()
   await revisionQueue()
   await derivationReview()

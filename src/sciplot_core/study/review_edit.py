@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from sciplot_core.current import external_stats, project, publication, scale_groups
-from sciplot_core.foundation.strict_json import decode_json
 from . import (
     adjust,
     composer,
@@ -82,15 +81,9 @@ def dependencies(study, state, doc, record, names, evidence):
         # Retain the additional source and publication guards of special reviews.
         inputs = record["inputs"]
     else:
-        _, _, inputs = proposals.dependency_files(dict(state, tables=tables), doc, names)
-        for table in tables.values():
-            path = derivation.sidecar(table["path"])
-            if path in record["inputs"]:
-                inputs[path] = record["inputs"][path]
-        for f in doc["figures"]:
-            if f["name"] in names:
-                for item in f.get("derivations", {}).values():
-                    inputs.update(derivation.inputs(item["receipt"], decode_json(item["text"])))
+        _, inputs = proposals.evidence_inputs(
+            dict(state, tables=tables), doc, names, record["inputs"]
+        )
     inputs.update(evidence)
     record["inputs"] = inputs
     record.pop("equivalent_inputs", None)
@@ -273,9 +266,7 @@ def update(study, req, resolution, renderer, review):
             record["plates"] = plates
     update_review(record, parent, base, doc, changed, kinds, remaining)
     dependencies(study, state, doc, record, remaining, evidence)
-    scope = proposals.registration_scope(record["inputs"], doc, record["panels"], record["tables"])
-    record["registration_scope"] = scope
-    record["registration_hash"] = proposals.scoped_registration_digest(state, scope)
+    proposals.seal_sources(state, base, doc, record, remaining)
     with study.locked(readonly=True):
         proposals.check_base(study, read(study.state), record)
     if review:

@@ -641,7 +641,12 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
         doc, gen = study.view_document()
         pending_rows = proposals.listing(study, pending=True)
         pending = len(pending_rows)
-        stale_count = sum(1 for row in pending_rows if proposals.stale(state, gen, row))
+        from . import selection
+
+        scanned = {}
+        stale_count = sum(
+            selection.status(study, state, gen, row, scanned)["stale"] for row in pending_rows
+        )
         actionable_count = pending - stale_count
         if since_milestone is not None:
             from .milestones import load
@@ -714,6 +719,8 @@ def ledger(study, baseline_sample=None, since_generation=None, since_milestone=N
         **receipt(full_doc["figures"]),
         **extra,
         has_accepted_figures=bool(full_doc["figures"]),
+        figure_count=len(full_doc["figures"]),
+        current_export=selection.current_export(state, gen),
         pending_proposal_count=pending,
         actionable_proposal_count=actionable_count,
         stale_proposal_count=stale_count,
