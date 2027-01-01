@@ -176,3 +176,34 @@ def test_two_conditions_do_not_mix_identical_sample_values_or_masks(tmp_path):
         with pytest.raises(ValueError, match="0 or 1|after row selection"):
             build(path, named(sample_id="B", condition="Wet", row_mask="ok"))
         path.write_text(path.read_text().replace(",2\n", ",1\n"))
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_reordered_identical_measurements_keep_exact_origin_and_specimen(tmp_path, linked):
+    path = tmp_path / "scan.csv"
+    path.write_text(
+        "Sample,Condition,Time (s),Stress (MPa),Specimen\n"
+        "A,Wet,1,7,s1\nB,Dry,1,7,s2\nA,Wet,2,9,s1\nB,Dry,2,9,s2\n"
+    )
+    req = (
+        dict(name="scan", table="r", samples=["A"], rule_id="ordinary_xy", x=2, y=3)
+        if linked
+        else named(sample_id="A")
+    )
+    doc, [panel], _ = build(path, req)
+    key = "source:0" if linked else "curve"
+    assert panel["sources"][0]["specimen_id"] == "s1"
+    assert trace(panel, key)[1]["rows"] == [1, 3]
+    header, *rows = path.read_text().splitlines()
+    path.write_text("\n".join([header, rows[1], rows[0], rows[3], rows[2]]) + "\n")
+    refresh = dict(refresh=[dict(table="r", source=str(path))])
+    revision.refresh(changes.Edit(doc, "base"), refresh)
+    cols, ref = trace(panel, key)
+    assert cols["y"]["values"] == [7, 9]
+    assert ref["rows"] == [2, 4] and ref["sha256"] == sha256(path.read_bytes()).hexdigest()
+    path.write_text(path.read_text().replace("s1", "s3"))
+    with pytest.raises(ValueError, match="specimen|identities"):
+        revision.refresh(changes.Edit(doc, "base"), refresh)
+    path.write_text(path.read_text().replace("s3", "s1", 1))
+    with pytest.raises(ValueError, match="single measured trajectory"):
+        build(path, req)

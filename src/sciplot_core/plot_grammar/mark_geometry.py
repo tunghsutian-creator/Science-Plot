@@ -176,6 +176,11 @@ def data_coordinates(
         )
     if "category_offset" in layer:
         dim = "y" if layer["mappings"]["y"] == "x" else "x"
+        if "condition_name" in layer and any(m["type"] == "line" for m in layer["marks"]):
+            # Only the projected path follows category slots. Frozen values stay
+            # paired with their increasing source rows, even for a shuffled group.
+            order = sorted(range(len(data[dim])), key=data[dim].__getitem__)
+            data = {key: [values[i] for i in order] for key, values in data.items()}
         data[dim] = [v + layer["category_offset"] for v in data[dim]]
     return data
 

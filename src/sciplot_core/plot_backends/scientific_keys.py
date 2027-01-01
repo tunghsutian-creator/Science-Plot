@@ -178,13 +178,18 @@ class _PanelKeys:
                 )
             )
         if layer.get("connected"):
+            # A sparse or hidden group can leave isolated points with no path.
             line = next(
-                m["style"]
-                for series in self.layers
-                for m in series["marks"]
-                if m["type"] == "line" and m["style"]["line_color"] == style["marker_color"]
+                (
+                    m["style"]
+                    for series in self.layers
+                    for m in series["marks"]
+                    if m["type"] == "line" and m["style"]["line_color"] == style["marker_color"]
+                ),
+                None,
             )
-            self.stroke(x - 2.6, y, 5.2, style["marker_color"], line["line_width_pt"])
+            if line:
+                self.stroke(x - 2.6, y, 5.2, style["marker_color"], line["line_width_pt"])
 
     def swatch(self, x, y, dx, color, swatch_height):
         self.page.append(

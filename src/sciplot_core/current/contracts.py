@@ -517,41 +517,32 @@ def _check_axis(name, scale, axis):
     if len(keys) == 1 and keys[0] not in catalog()["axes"]:
         # An unregistered column may have a free title. A known replacement
         # still needs a compatible physical unit.
+        if (
+            "," in title
+            and any(
+                quantity(name, part.strip()) in catalog()["axes"]
+                and quantity(name, part.strip()) != keys[0]
+                for part in title.split(",")
+            )
+            and not (keys[0] == "position" and title == "Thickness position, x")
+        ):
+            raise ValueError(f"Axis {axis['id']} must identify {keys[0]!r}.")
         if unit and not compatible_unit(title, unit):
             raise ValueError(f"Axis {axis['id']} cannot use {unit!r} for {title!r}.")
         return
     if len(keys) == 1 and _matches(name, keys[0], title):
         return  # A single quantity can have both a name and its symbol.
     if len(keys) == 1:
-        base = title.split(",", 1)[0].strip()
-        if base and _matches(name, keys[0], base):
+        # These are display-only descriptions, not aliases for binding a measured column.
+        qualified = {
+            ("tensile_curve", "strain"): {"Engineering strain", "Engineering strain, ε"},
+            ("tensile_curve", "tensile"): {"Engineering stress", "Engineering stress, σ"},
+            ("ordinary_xy", "modulus"): {"Local modulus", "Local modulus, E"},
+        }
+        if title in qualified.get((name, keys[0]), ()):
             return
-        if base and (not unit or compatible_unit(base, unit)):
-            axes_catalog = catalog()["axes"]
-            detected = quantity(name, base, unit)
-            if detected not in axes_catalog:
-                detected = quantity("ordinary_xy", base, unit)
-            if detected not in axes_catalog or detected == keys[0]:
-                canonical_label = axes_catalog[keys[0]][0].lower()
-                head_word = canonical_label.split()[-1] if canonical_label else ""
-                alias_terms = {
-                    canonical_label,
-                    keys[0].replace("_", " ").lower(),
-                    *(
-                        [head_word]
-                        if len(head_word) >= 4
-                        and head_word not in {"rate", "time", "loss", "mean", "data", "value"}
-                        else []
-                    ),
-                    *(
-                        alias.lower()
-                        for alias, target in catalog().get("aliases", {}).items()
-                        if target == keys[0] and len(alias) >= 3
-                    ),
-                }
-                folded = base.lower()
-                if any(term and term in folded for term in alias_terms):
-                    return
+        if keys[0] == "thickness_position" and title == "Thickness position, x":
+            return
     parts = [part.strip() for part in title.split(",")]
     if len(parts) != len(keys) or not all(
         _matches(name, key, text) for key, text in zip(keys, parts, strict=True)
@@ -642,7 +633,9 @@ def validate_labels(fig):
         )
     ):
         raise ValueError("Radar geometry is fixed by its declared performance axes.")
-    owners = {_identity(s["sample"]): s["dataset_id"] for s in fig["sources"]}
+    owners = {}
+    for source in fig["sources"]:
+        owners.setdefault(_identity(source["sample"]), set()).add(source["dataset_id"])
     seen = set()
     for layer, source in bound_layers(fig):
         key = layer["dataset_id"]
@@ -675,7 +668,8 @@ def validate_labels(fig):
         if (
             not label
             or label in seen
-            or owners.get(label, key) != key
+            or label in owners
+            and key not in owners[label]
             or layer["legend"]["label"]
             != (
                 source["link"]["component"]

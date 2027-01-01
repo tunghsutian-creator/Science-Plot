@@ -276,6 +276,19 @@ def bar_notices(fig):
                 )
 
 
+def _connected_runs(points):
+    """Break a path at every absent category, including individually hidden means."""
+    run = []
+    for slot, owner, x, y, color in sorted(points, key=lambda point: point[0]):
+        if run and slot != run[-1][0] + 1:
+            if len(run) > 1:
+                yield run
+            run = []
+        run.append((slot, owner, x, y, color))
+    if len(run) > 1:
+        yield run
+
+
 def drawing(fig, *, fitting=False):
     from .display_gaps import project as project_gaps
 
@@ -324,20 +337,26 @@ def drawing(fig, *, fitting=False):
         paired_points(spec)
     sources = fig["sources"]
     if not any(
+        layer.get("connected") for view in spec["views"] for layer in view["layers"]
+    ) and not any(
         any(s.get("link", {}).get(k) for k in ("stacked", "show_values", "connect"))
         for s in sources
     ):
         return spec, data
     spec, data = deepcopy(spec), dict(data)
+    from sciplot_core.plot_grammar.mark_geometry import data_coordinates
     from sciplot_core.plot_grammar.views import ownership
 
-    layers = []
     heights, paths, stack_tops = {}, {}, {}
 
     def auxiliary(layer, kind, x, y, **style):
-        key = f"aux:{len(layers)}"
+        view = ownership(spec, layer["id"])
+        layers = view["layers"]
+        prefix = "aux" if len(spec["views"]) == 1 else "aux:" + view["id"]
+        key = f"{prefix}:{len(layers)}"
+        columns = data[layer["dataset_id"]]["columns"]
         cols = {
-            k: dict(label=k, unit=data[layer["dataset_id"]]["columns"][k]["unit"], values=v)
+            k: dict(label=k, unit=columns[layer["mappings"][k]]["unit"], values=v)
             for k, v in (("x", x), ("y", y))
         }
         data[key] = dict(
@@ -361,7 +380,7 @@ def drawing(fig, *, fitting=False):
         )
 
     for layer, src in list(bound_layers(dict(fig, spec=spec))):
-        layers = ownership(spec, layer["id"])["layers"]
+        view = ownership(spec, layer["id"])
         link = src.get("link", {})
         key = src["dataset_id"]
         col = data[key]["columns"]
@@ -382,13 +401,38 @@ def drawing(fig, *, fitting=False):
             heights[x[0]] = base + y[0]
             data[key] = deepcopy(data[key])
             data[key]["columns"]["y"]["values"] = [heights[x[0]]]
-        if link.get("connect"):
+        if link.get("connect") or layer.get("connected"):
+            if not layer.get("visible", True):
+                continue
             if len(x) != 1 or link.get("stacked"):
                 raise ValueError("Connect requires one point per sample and condition.")
-            color = layer["marks"][0]["style"]["marker_color"]
+            point = next((m for m in layer["marks"] if m["type"] == "point"), None)
+            if point is None or not point.get("visible", True):
+                continue
+            color = point["style"].get("marker_color", layer.get("local_color", "#777777"))
             if not spec.get("publication_spacing"):
                 color = "#777777"
-            paths.setdefault((link["condition"], color), []).append((x[0], y[0]))
+            condition = link.get("condition", src.get("condition"))
+            group = fig.get("statistics", {}).get(src.get("statistic_id"), {})
+            identity = (
+                view["id"],
+                layer["x_scale"],
+                layer["y_scale"],
+                condition,
+                group.get("component"),
+            )
+            path = paths.setdefault(identity, [])
+            position = data_coordinates(data, layer)
+            slot = (
+                link.get("slot", x[0])
+                if "category" in layer["mapping_semantics"].values()
+                else len(path)
+            )
+            # Preserve the original guide template for single-view linked plots.
+            template = (
+                view["layers"][0] if link.get("connect") and len(spec["views"]) == 1 else layer
+            )
+            path.append((slot, template, position["x"][0], position["y"][0], color))
         if link.get("show_values"):
             if "statistics" not in src:
                 raise ValueError("Specimen points require mean, sd and individual value records.")
@@ -415,16 +459,16 @@ def drawing(fig, *, fitting=False):
                 v,
                 **style,
             )
-            layers[-1]["specimens"] = True
-    for (_, color), points in paths.items():
-        if len(points) > 1:
-            x, y = zip(*points, strict=True)
+            view["layers"][-1]["specimens"] = True
+    for points in paths.values():
+        for run in _connected_runs(points):
+            _, owners, x, y, colors = zip(*run, strict=True)
             auxiliary(
-                layers[0],
+                owners[0],
                 "line",
                 list(x),
                 list(y),
-                line_color=color,
+                line_color=colors[0] if len(set(colors)) == 1 else "#777777",
                 line_style="solid",
             )
     return spec, data

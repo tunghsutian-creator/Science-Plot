@@ -23,7 +23,6 @@ GROUPS = {
     "grouped_bars": "bar",
     "grouped_boxes": "box",
     "grouped_points": "point",
-    "grouped_point_lines": "point_line",
 }
 PAIRS = {"span_bar", "dumbbell"}
 ALIASES = {**{k: k for k in (*GROUPS, *PAIRS, "lollipop")}, "paired_dumbbell": "dumbbell"}
@@ -146,6 +145,13 @@ def inherit_samples(part, profiles, *, legend=False):
             layer = view["layers"][0]
             if any(m["type"] == "bar" and not m.get("span") for m in layer["marks"]):
                 layer["local_color"] = "#526f85"
+        return
+    if any(m["type"] == "line" for layer in view["layers"] for m in layer["marks"]):
+        # A connected series spans several samples. Keep the original row-to-sample map.
+        for src in part["sources"]:
+            src["category_ids"] = {
+                c: identity(c) for c in src["categories"] if identity(c) in profiles
+            }
         return
     parts, sources, layers = {}, [], []
     for src, layer in zip(part["sources"], view["layers"], strict=True):
@@ -389,7 +395,7 @@ def component(options, bindings, contract, cache):
     }:
         raise ValueError(
             "Use a categorical comparison mark (bar, box, point, point_line, line, "
-            "grouped_bars, grouped_boxes, grouped_points, grouped_point_lines, span_bar, dumbbell, lollipop)."
+            "grouped_bars, grouped_boxes, grouped_points, span_bar, dumbbell, lollipop)."
         )
     for label in ("endpoint_labels", "delta_labels"):
         if options.get(label, "none") not in ("none", "auto"):
@@ -551,18 +557,25 @@ def cluster_width(count):
     return width
 
 
-def cluster(view):
+def cluster(view, order=None):
     names = {}
     for layer in view["layers"]:
         if "condition_name" in layer:
             names.setdefault(layer["condition_name"], len(names))
     if len(names) < 2:
         return names
+    if order:
+        from sciplot_core.rendering_contract.palettes import condition_order
+
+        ordered = [name for name in condition_order(names, order) if name in names]
+        names = {name: i for i, name in enumerate(ordered)}
     width = cluster_width(len(names))
     used = set()
     for layer in view["layers"]:
         name = layer["condition_name"]
         index = names[name]
+        if layer.get("connected"):
+            layer["palette_slot"] = index
         offset = (index - (len(names) - 1) / 2) * (width + 0.04)
         layer.update(category_offset=offset, slot_width=width)
         for mark in layer["marks"]:

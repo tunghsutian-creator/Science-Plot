@@ -33,11 +33,7 @@ def assign_roles(view, sources, profiles, color_by, declared):
     local = local_colors(profiles, len(conditions))
     specimens = {}
     for layer in view["layers"]:
-        src = by_data.get(layer["dataset_id"])
-        if src is None:
-            if layer.get("role") == "guide" and layer.get("condition_name") in conditions:
-                layer["local_color"] = local[conditions.index(layer["condition_name"])]
-            continue
+        src = by_data[layer["dataset_id"]]
         sid = src.get("sample_id")
         if "condition" in src:
             index = conditions.index(src["condition"])
@@ -417,7 +413,7 @@ class _PaperStyle:
             and not binding.get("grouped_legend")
             and src.get("series_role") not in ("masked", "flagged", "baseline")
         ):
-            order = conditions or condition_order(shades)
+            order = conditions or condition_order(shades or [name])
             index = order.index(name)
             if name not in shades or (
                 shades[name] == tint(style["color"], condition_tint(index, len(order)))

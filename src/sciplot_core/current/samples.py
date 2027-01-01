@@ -9,13 +9,22 @@ from .figure import token, change_kinds
 from .prepare import only_keys
 
 
+def ordered_sample(src):
+    """A named curve across stages has one owner, unlike one sample per category."""
+    return (
+        "categories" in src
+        and "sample_id" in src
+        and not src.keys() & {"category_ids", "link", "space"}
+    )
+
+
 def identities(src):
     if src.get("series_role") in ("reference", "literature"):
         return
     if "row_samples" in src.get("link", {}):
         for sid in src["link"]["row_samples"]:
             yield sid, sid, "sample_id"
-    elif "categories" in src:
+    elif "categories" in src and not ordered_sample(src):
         for category in src["categories"]:
             key = src.get("category_ids", {}).get(category)
             yield category, key or category, "sample_id" if key else "category"
@@ -43,7 +52,7 @@ def panel_entries(fig):
             count = len(cols["x"]["values"])
             if "row_samples" in link:
                 count = cols["y"]["values"].count(index)
-            elif "categories" in src and not link:
+            elif category is not None and "categories" in src and not link:
                 count = cols["x"]["values"].count(src.get("category_slot", index))
             display = category or layer["label"]
             if link:
@@ -386,6 +395,7 @@ def enroll(doc, fig, definition):
     profiles = view_graph._contract({"samples": provided}, doc, contract)
     for sid in keys:
         fig["sample_contract"][sid] = profiles[identity(sid)]
+    counts = Counter(src.get("sample_id") for src in fig["sources"])
     for layer, src in view_graph.bound_layers(fig):
         sid = src.get("sample_id")
         if sid not in keys or "link" in src:
@@ -415,7 +425,12 @@ def enroll(doc, fig, definition):
             apply_profile(layer, profile, contract, creating=True)
             continue
         label = raw.get("label")
-        if label and profile["legend_label"] == sid and "specimen_id" not in src:
+        if (
+            label
+            and counts[sid] == 1
+            and profile["legend_label"] == sid
+            and "specimen_id" not in src
+        ):
             profile["legend_label"] = label
         elif (
             not label

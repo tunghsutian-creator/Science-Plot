@@ -431,6 +431,12 @@ def _data(fig, view, layer, src, distributions):
         for i, x in enumerate(cols["x"]["values"]):
             pos[int(x) - 1].append(i)
         responses = fields_by_role(cols, labels, exclude="x")
+        from .samples import ordered_sample
+
+        if ordered_sample(src):
+            stages = [cats[int(x) - 1] for x in cols["x"]["values"]]
+            yield "series", label, {cols["x"]["label"]: stages, **responses}
+            return
         for slot, indices in pos.items():
             cat = cats[0 if len(cats) == 1 else slot]
             name = ticks[slot] if not link else label

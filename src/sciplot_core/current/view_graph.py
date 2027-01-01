@@ -253,7 +253,17 @@ def _freeze_selection(raw, src, dataset):
 
 
 def _component(
-    options, bindings, profiles, doc, cache, contract, *, creating=False, named=None, replay=False
+    options,
+    bindings,
+    profiles,
+    doc,
+    cache,
+    contract,
+    *,
+    creating=False,
+    named=None,
+    replay=False,
+    layer_marks=None,
 ):
     from .figure import rule_component
 
@@ -266,6 +276,11 @@ def _component(
         or any(k not in bindings for k in keys)
     ):
         raise ValueError("A view needs distinct, existing binding IDs.")
+    if layer_marks and (
+        options.get("rule_id") == "categorical"
+        or any(bindings[k].keys() & {"replicates", "summary", *intervals.ROLES} for k in keys)
+    ):
+        raise ValueError("Declare the categorical or statistical marks on the view.")
     if options.get("kind") == "media_view":
         from .media import component
 
@@ -323,7 +338,13 @@ def _component(
         bindings = _filter_records_bindings(options, bindings, named, doc, cache, replay=replay)
     if options.get("implicit_series"):
         raw = bindings[keys[0]]
-        opts.update(_source_options(raw, profiles, cache, contract) if "condition" in raw else raw)
+        opts.update(
+            _source_options(raw, profiles, cache, contract)
+            if "condition" in raw
+            or "sample_id" in raw
+            and getattr(raw.get("source"), "selection", None)
+            else raw
+        )
     else:
         opts["series"] = [
             dict(
@@ -345,7 +366,13 @@ def _component(
     if mark == "stick" or isinstance(mark, dict) and mark.get("type") == "stick":
         opts["marks"] = "stick"
     part = rule_component(
-        opts, doc, cache, contract, options.get("links"), options=options if creating else None
+        opts,
+        doc,
+        cache,
+        contract,
+        options.get("links"),
+        options=options if creating else None,
+        layer_marks=layer_marks,
     )
     if opts.get("marks") == "stick":
         for layer in sole_view(part["spec"])["layers"]:
@@ -713,6 +740,7 @@ def bind_views(req, doc, cache):
     queue = []
     spectral_marks = {}
     line_marks = {}
+    layer_marks = {}
     coupled = {}
     declared = {}
     for raw in req["views"]:
@@ -782,6 +810,8 @@ def bind_views(req, doc, cache):
                 for entry in entries:
                     if "marks" in entry:
                         marks = entry.pop("marks")
+                        if marks == ["line", "point"]:
+                            marks = "point_line"
                         if isinstance(marks, str):
                             marks = [marks]
                         if not isinstance(marks, list) or len(marks) != 1:
@@ -804,10 +834,11 @@ def bind_views(req, doc, cache):
                                 and bindings[entry["binding_id"]].get("series_role") == "reference"
                             ):
                                 raise ValueError("Use a stick for a reference spectrum.")
-                            item["marks"] = marks[0]
+                            layer_marks.setdefault(item["id"], {})[entry["binding_id"]] = marks[0]
                         elif marks[0] == "stick" or (
                             isinstance(marks[0], dict) and marks[0].get("type") == "stick"
                         ):
+                            layer_marks.setdefault(item["id"], {})[entry["binding_id"]] = "stick"
                             spectral_marks[item["id"], entry["binding_id"]] = stick(marks[0])
                         else:
                             raise ValueError(
@@ -943,7 +974,15 @@ def bind_views(req, doc, cache):
                 if "bindings" not in item:
                     raise ValueError("Declare view bindings explicitly.")
                 part = _component(
-                    item, bindings, profiles, doc, cache, contract, creating=True, named=named
+                    item,
+                    bindings,
+                    profiles,
+                    doc,
+                    cache,
+                    contract,
+                    creating=True,
+                    named=named,
+                    layer_marks=layer_marks.get(name),
                 )
                 if (
                     item.get("implicit_series")
@@ -993,6 +1032,13 @@ def bind_views(req, doc, cache):
                         inherit_samples(part, profiles, legend=bool(item.get("legend")))
                 view = sole_view(part["spec"])
                 if clip_to_limits:
+                    if not item.get("limits") or not all(
+                        {m["type"] for m in layer["marks"]} <= {"point", "line"}
+                        for layer in view["layers"]
+                    ):
+                        raise ValueError(
+                            "clip_to_limits needs explicit limits on line or point traces."
+                        )
                     view["clip_to_limits"] = True
                 if encoded.get(name) is not None:
                     continuous.bind(view, part["datasets"], encoded[name])
@@ -1026,7 +1072,8 @@ def bind_views(req, doc, cache):
                 ):
                     raise ValueError("Use point_dodge with visible categorical points.")
                 for layer in points:
-                    layer["point_dodge"] = dodge
+                    if not layer.get("connected"):
+                        layer["point_dodge"] = dodge
             view.update(deepcopy(extensions))
             if "mirror_side" in view:
                 from .mirror import orient
@@ -1042,7 +1089,8 @@ def bind_views(req, doc, cache):
                 )
             from .categories import cluster
 
-            conditions = cluster(view)
+            paper_conditions = doc.get("paper", {}).get("conditions")
+            conditions = cluster(view, paper_conditions if item.get("connect") else None)
             if conditions:
                 item.setdefault("legend", True)
             if unified(contract):
@@ -1050,8 +1098,8 @@ def bind_views(req, doc, cache):
                     view,
                     part["sources"],
                     profiles,
-                    item.get("color_by"),
-                    doc.get("paper", {}).get("conditions"),
+                    item.get("color_by", "condition" if item.get("connect") else None),
+                    paper_conditions,
                 )
             if "decorations" in view:
                 from .categories import bracket_positions
@@ -1458,9 +1506,6 @@ def validate_graph(fig):
             for role in intervals.ROLES[1:]:
                 name = source["statistic_id"] + ":" + role
                 sources[name] = owners[name]
-    for key, source in owners.items():
-        if source.get("statistic_role") == "means":
-            sources[key] = source
     if {binding_key(key) for key in sources} != fig["bindings"].keys():
         raise ValueError("Each declared binding must have an input source.")
     if sources.keys() != fig["datasets"].keys():
@@ -1624,6 +1669,16 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
             from .raincloud import rebind_specimens
 
             part = rebind_specimens(candidate, key, raw, patch, cache)
+        elif "summary" in raw or "replicates" in raw:
+            part = statistical_view(
+                key,
+                raw,
+                dict(rule_id="categorical", bindings=[key]),
+                fig["spec"]["rendering_contract"],
+                cache,
+                fig["sample_contract"],
+                prior=fig["statistics"],
+            )
         elif "density" in raw and "derived" in raw:
             from .raincloud import rebind_density
 
@@ -1631,17 +1686,25 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
         elif meta["rule_id"] == "geometry":
             from .geometry import bind
 
+            owner = sources[key]
             selected = raw
-            if sources[key].get("record_selection"):
-                from .records import select_direct_binding
-
-                selected = select_direct_binding(
-                    raw,
-                    cache,
-                    table_name=sources[key].get("paper_table"),
-                    binding_id=key,
-                    replay=True,
+            if owner.get("record_selection") or "paper_table" in owner:
+                # Old projects have no selection flag. Recheck the actual role on a
+                # deliberate refresh, never on reopening or exporting a frozen figure.
+                view, layer = next(
+                    (view, layer)
+                    for view in fig["spec"]["views"]
+                    for layer in view["layers"]
+                    if layer["binding_id"] == key
                 )
+                selected = _filter_records_bindings(
+                    dict(bindings=[key], layers=[layer], coordinate=view.get("coordinate")),
+                    {key: raw},
+                    {(key, None): owner.get("paper_table")},
+                    doc,
+                    cache,
+                    replay=owner.get("record_selection", False),
+                )[key]
             ds, src = bind(key, selected, raw["columns"], cache)
             previous = fig["datasets"][key]["provenance"]["sources"][0]["table_selection"]
             updated = ds["provenance"]["sources"][0]["table_selection"]
@@ -1666,16 +1729,25 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
             split = any(
                 "category_slot" in src and binding_key(k) == key for k, src in sources.items()
             )
-            if split:
+            ordered = meta["rule_id"] == "categorical" and any(
+                binding_key(src["binding_id"]) == key
+                and "categories" in src
+                and any(m["type"] == "line" for m in layer["marks"])
+                for layer, src in bound_layers(fig)
+            )
+            if split or ordered:
                 layer = next(
                     layer
                     for layer, src in bound_layers(fig)
                     if binding_key(src["binding_id"]) == key
                 )
                 kinds = {m["type"] for m in layer["marks"]}
-                component_options["marks"] = (
-                    "box" if "boxplot" in kinds else "bar" if "bar" in kinds else "point"
-                )
+                if ordered:
+                    component_options["marks"] = "point_line" if "point" in kinds else "line"
+                else:
+                    component_options["marks"] = (
+                        "box" if "boxplot" in kinds else "bar" if "bar" in kinds else "point"
+                    )
                 if "boxplot" in kinds and "condition" in raw:
                     boxes = {}
                     for source in sources.values():
@@ -1701,7 +1773,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 named=rebind_named,
                 replay=sources.get(key, {}).get("record_selection", False),
             )
-            if split:
+            if split or ordered:
                 from .categories import inherit_samples
 
                 inherit_samples(part, fig["sample_contract"])
@@ -1711,8 +1783,11 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
             incremental
             and all(
                 candidate["datasets"][ds_id]["columns"] == new_data["columns"]
-                and candidate["datasets"][ds_id]["provenance"]["sources"][0]["rows"]
-                == new_data["provenance"]["sources"][0]["rows"]
+                and all(
+                    candidate["datasets"][ds_id]["provenance"]["sources"][0][field]
+                    == new_data["provenance"]["sources"][0][field]
+                    for field in ("rows", "column_indices")
+                )
                 for ds_id, new_data in part["datasets"].items()
             )
             and all(

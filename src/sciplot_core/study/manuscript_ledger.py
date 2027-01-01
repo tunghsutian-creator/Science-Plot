@@ -70,12 +70,13 @@ def selected(src, columns):
     for pos, (category, sid, _) in enumerate(samples.identities(src), 1):
         if "row_samples" in src.get("link", {}):
             mask = "y"
-        elif "categories" in src and "link" not in src:
+        elif category is not None and "categories" in src and "link" not in src:
             mask = "x"
         else:
             mask = None
         if mask:
-            indices = [i for i, x in enumerate(columns[mask]["values"]) if x == pos]
+            slot = src.get("category_slot", pos)
+            indices = [i for i, x in enumerate(columns[mask]["values"]) if x == slot]
         else:
             indices = range(len(next(iter(columns.values()))["values"]))
         yield sid, category, indices
@@ -276,7 +277,9 @@ def panel_facts(fig):
                         dataset_id=key,
                         sample_id=sid,
                         specimen_id=src.get("specimen_id"),
-                        condition=record.get("condition", link.get("condition")),
+                        condition=record.get(
+                            "condition", link.get("condition", src.get("condition"))
+                        ),
                         component=record.get(
                             "component", link.get("component", parts[0].get("stack_component"))
                         ),

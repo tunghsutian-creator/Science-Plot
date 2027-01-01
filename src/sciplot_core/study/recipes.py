@@ -159,6 +159,8 @@ def projection(view):
             continue
         for m in layer["marks"]:
             kind = m["type"]
+            if kind == "point" and layer.get("connected"):
+                continue  # A mean marker does not request specimen observations.
             options[{"point": "points", "boxplot": "box"}.get(kind, kind)] = True
             if kind == "errorbar" and not m.get("auto_contrast") and "line_color" in m["style"]:
                 options["error_color"] = m["style"]["line_color"]
@@ -184,6 +186,7 @@ def view_recipe(view, ast, requirements):
             "panel_label",
             "bindings",
             "display_stack",
+            "clip_to_limits",
             "style",
         ),
     )
@@ -201,6 +204,8 @@ def view_recipe(view, ast, requirements):
         item["contour"] = take(view["contour"], ("binding_id", "levels", "color_range", "z_label"))
     if any("statistics" in requirements[k] for k in view["bindings"]):
         item["projection"] = projection(view)
+        if any(layer.get("connected") for layer in view["layers"]):
+            item["connect"] = True
     item["axes"] = {}
     for dim, axis in view["axes"].items():
         scale = next(s for s in ast["scales"] if s["id"] == axis["scale_id"])
@@ -302,9 +307,20 @@ def prepare_view(item, recipe, bindings):
             "coordinate",
             "closed_lines",
             "axis_break",
+            "clip_to_limits",
             "projection",
+            "connect",
         ),
     )
+    if view.get("connect"):
+        view["marks"] = "point"
+    if view.get("clip_to_limits"):
+        view["limits"] = {
+            dim: [axis["domain_rule"][end]["value"] for end in ("minimum", "maximum")]
+            for dim, axis in item["axes"].items()
+            if "domain_rule" in axis
+            and all(bound["mode"] == "fixed" for bound in axis["domain_rule"].values())
+        }
     if item.get("panel_label"):
         view["panel_label"] = item["panel_label"]
     if "media" in item:
@@ -352,8 +368,18 @@ def prepare_view(item, recipe, bindings):
         if "bar" in kinds and catalog()["rules"].get(item["rule_id"], {}).get("marks") == "box":
             view["marks"] = "bar"
         if "projection" not in view and "boxplot" not in kinds:
-            basic = [k for k in kinds if k in ("line", "point")]
-            if basic:
+            choices = {
+                layer["binding_id"]: tuple(
+                    m["type"] for m in layer["marks"] if m["type"] in ("line", "point")
+                )
+                for layer in item["layers"]
+            }
+            basic = next(iter(choices.values()))
+            if all(choices.values()) and len(set(choices.values())) > 1:
+                view["layers"] = [
+                    dict(binding_id=key, marks=list(choices[key])) for key in view.pop("bindings")
+                ]
+            elif basic:
                 view["marks"] = "point_line" if len(basic) > 1 else basic[0]
             if "band" in kinds:
                 view["interval_style"] = "band"

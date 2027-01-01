@@ -21,16 +21,16 @@
 ]}
 ```
 
-- 实测按采集顺序用实线，等宽，勿加粗浅线。拟合标 `series_role="fit"`。仅按作者要求设 `line_style`（`solid`/`dashed`/`dotted`/`dashdot`）。长尾、跳零核 `suggested_x_limits`，可设 `limits` + `clip_to_limits:true` 非破坏截窗，保留全程冻结数据。
+- 实测依采集顺序画等宽实线。拟合标 `series_role="fit"`。仅按作者要求设 `line_style`（`solid`/`dashed`/`dotted`/`dashdot`）。长尾、跳零查 `suggested_x_limits`。`limits` 加 `clip_to_limits=true` 只截显示窗。
 - DSC 选稳定升降温段，保留峰区与依据，核实 `exotherm` 方向。重叠峰用 `waterfall={}` 偏移显示，保留原热流。
 - FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。按需设 `x_scale`、`y_scale`、`ticks` 和轴标题。
 - 查 `unit_candidates`，未报用 `x_unit_unreported`/`y_unit_unreported`（可简写 `unit_unreported`）。表检可传这些标志及 `x_quantity`/`y_quantity`。核对 `unresolved_units`，勿用 1 占位。
 
 ## 频扫与温扫
 
-流变与 DMA 全程连线，稀疏标记优先峰谷。保留逐行 Status，其他警告列用 `quality_flag`。按 `quality_notes` 解释空心点和浅虚线，核对 `display_gaps` 防止跨断点连线。
+流变与 DMA 全程连线，峰谷优先标记。保留 Status，其他警告列用 `quality_flag`。按 `quality_notes` 解释空心点和浅虚线，核对 `display_gaps` 防跨断点。
 
-出现 `multi_series_linear_compression` 且响应全正，可用 `{"y_scale":"log"}` 复核。非正值保留，用线性轴或放大。
+遇 `multi_series_linear_compression` 且全正，用 `{"y_scale":"log"}` 复核。非正值保留，用线性轴或放大。
 
 `paper.tables` 复用 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa) 长表。两图共享图例，单独交付时各开图例。
 
@@ -45,7 +45,7 @@
 
 ## 一张明细表画统计图
 
-每行一条观测。默认 Sample、Value (MPa)，可加 Condition、Specimen。异名用 `sample_id`、`value`、`condition`、`specimen_id` 选列。缺号按组内行序编号，作者确认独立重复数。
+每行一测。默认 Sample、Value (MPa)，可加 Condition、Specimen。异名用 `sample_id`、`value`、`condition`、`specimen_id`。缺号按组内行序，作者确认独立重复数。
 
 **均值与误差**。每组至少两行，默认均值 ± 样本 SD，标准误设 `error_definition="SEM"`。
 
@@ -59,15 +59,15 @@
 {"name":"Fig2c","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"},"projection":{"box":true}}
 ```
 
-四分位数按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，保留离群点，用工作台和 Source Data.xlsx 核对。仅有外部统计用 `summary` 或 `boxes`，勿反推试样。
+四分位按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，保留离群点。核对 Source Data.xlsx。外部统计用 `summary` 或 `boxes`，勿反推试样。
 
-**条件比较**。按样品着色，条件由浅至深。长表用 Condition 列，曲线/散点设 `condition`。可用 `paper.conditions` 固定跨图顺序（MCP 用 `paper_config.conditions`）。分类图按条件换色用 `color_by="condition"`。
+**条件比较**。样品同色，工况由浅至深。长表用 Condition 列，曲线用 `condition`。`paper.conditions` 固定顺序（MCP 用 `paper_config.conditions`）。按工况配色用 `color_by="condition"`。
 
 ```json
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","legend_columns":2,"order":["A","B"]}
 ```
 
-簇状箱/点/均值连线用 `categorical` 的 `grouped_boxes`、`grouped_points` 或 `grouped_point_lines`（同 `replicates` 可配 `projection.connect_means:true`）。按编号比较用 `ordinary_xy` 的 point。
+簇状箱用 `grouped_boxes`。有序类别设 `connect=true`。按工况连均值用 `marks="grouped_points"`，连单次实测用顶层 `table`、`samples`、`conditions` 和 `marks="point"`。
 
 ## 纸面复核
 
@@ -87,7 +87,9 @@
 
 Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `reference` 列（不计入实验 n）。外部包络 `polygon` 附 derived 上游，引线用 `point_labels` 的 `mode=leader`。
 
-多视图在具名 `bindings` 选列，单条 `records` 曲线用 `sample_id` 和 `condition` 定位，唯一组可省。多组用顶层 `table` 展开，明确合画整表用 `all_records=true`，不挂单一样品。自由图层在 `mappings` 选列。多曲线主图显式开 legend。插图 `placement` 含父视图、尺寸与锚点，`margins_mm` 按左上右下排。
+具名 `records` 按 `sample_id`、`condition` 取行，唯一组可省。多组用顶层 `table`，整表用 `all_records=true` 且勿标单一样品。
+
+曲线与警示点分设 `label`，在 `layers` 按 `binding_id` 设 `marks` 为 `point_line`、`point`。自由层用 `mappings`。多曲线开 legend。插图 `margins_mm` 按左上右下排。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},

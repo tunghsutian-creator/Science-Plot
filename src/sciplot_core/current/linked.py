@@ -531,6 +531,15 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         or "row_mask" in req
         or "segment_column" in req,
     )
+    groups = list(groups)
+    # A declared masked/flagged series owns its condition. The existing companion
+    # measurements group binds the unqualified rows, just as on a frozen refresh.
+    companions = {
+        (table, sid)
+        for table, _, samples, conditions, role, _, _ in groups
+        if role in ("masked", "flagged") and all(conditions)
+        for sid in samples
+    }
     for table, config, samples, conditions, role, components, stroke in groups:
         if components and (not categorical or base["form"] == "box" or not all(conditions)):
             raise ValueError("Components require named categorical parts.")
@@ -565,7 +574,8 @@ def _bound_series(req, tables, styles, cache, base, name, rule):
         for sid in samples:
             for condition in conditions:
                 link = _sample_link(binding, name, sid, styles[sid], condition, components)
-                cols = pair(config["source"], name, sid, link, cache, resolving=True)
+                explicit_blank = role == "data" and condition is None and (table, sid) in companions
+                cols = pair(config["source"], name, sid, link, cache, resolving=not explicit_blank)
                 if link.get("condition") and condition is None:
                     allowed = cache.get("paper_conditions") or styles[sid].get("conditions")
                     if allowed and link["condition"] not in allowed:

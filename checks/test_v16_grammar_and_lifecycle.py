@@ -17,10 +17,10 @@ Covers every root-cause finding from the 26-figure PA6/PA66 real-paper audit:
 
 from __future__ import annotations
 
-import json
 import pytest
+from openpyxl import load_workbook
 
-from sciplot_core.current import figure, view_graph
+from sciplot_core.current import figure
 from sciplot_core.plot_backends.managed import Renderer
 from sciplot_core.plot_layout import placements, solver
 from sciplot_core.study import Study, handle, manuscript_ledger, source_data
@@ -188,11 +188,21 @@ def test_ordered_categorical_point_line_on_cell_density_and_categorical(tmp_path
     compiled = figure.compile_plot(saved)
     marks = [m["type"] for layer in compiled["views"][0]["layers"] for m in layer["marks"]]
     assert "line" in marks and "point" in marks
+    assert [(r["sample_id"], r["point_count"]) for r in manuscript_ledger.panel_facts(saved)] == [
+        ("PA6", 3), ("PA66", 3)
+    ]
+    rows = list(source_data.rows(saved))
+    assert rows[0] == ["PA6", None, "PA66", None]
+    assert rows[2:] == [
+        ["Core", 1.2e6, "Core", 3.5e6],
+        ["Mid", 4.8e6, "Mid", 1.1e7],
+        ["Skin", 2.1e7, "Skin", 5.2e7],
+    ]
 
 
 @pytest.mark.usefixtures("study_home")
 def test_replicates_connected_means_preserves_statistics_and_no_double_counting(tmp_path):
-    """5d fix: replicates + grouped_point_lines preserves statistics, SD bars, raw points, and Source Data counts."""
+    """5d fix: replicates + connected grouped_points preserves statistics, SD bars, raw points, and Source Data counts."""
     study = _init_study(tmp_path)
     lines = ["Sample,Condition,Specimen,Value (MPa)"]
     table_data = {
@@ -214,9 +224,11 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
         panel_size="90x55",
         quantity="Tensile strength",
         replicates=dict(source="prepared/mod.csv", specimen_id="Specimen"),
-        marks="grouped_point_lines",
+        marks="grouped_points",
+        connect=True,
+        color_by="condition",
         order=["PA6", "PA66"],
-        projection=dict(points=True, errorbar=True, connect_means=True),
+        projection=dict(points=True, errorbar=True),
         legend_columns=2,
     )
     with Renderer() as worker:
@@ -241,9 +253,9 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
 
     compiled = figure.compile_plot(saved)
     layers = compiled["views"][0]["layers"]
-    guide_lines = [l for l in layers if l.get("role") == "guide"]
+    guide_lines = [layer for layer in layers if layer.get("role") == "guide"]
     assert len(guide_lines) == 3  # One connected mean trajectory per condition across samples
-    mark_types = {m["type"] for l in layers for m in l["marks"]}
+    mark_types = {m["type"] for layer in layers for m in layer["marks"]}
     assert {"line", "point", "errorbar"} <= mark_types
 
     # Source Data & manuscript_ledger MUST NOT double-count observations from guide mean lines.
@@ -251,8 +263,18 @@ def test_replicates_connected_means_preserves_statistics_and_no_double_counting(
     assert len(facts) == 6
     assert sum(f["n"] for f in facts) == 18
     out_xlsx = tmp_path / "out_source.xlsx"
-    source_data.write(study, out_xlsx)
+    out_xlsx.write_bytes(source_data.download(study))
     assert out_xlsx.is_file()
+    book = load_workbook(out_xlsx, read_only=True)
+    [sheet] = book.worksheets
+    rows = list(sheet.values)
+    assert len(rows) == 3 + len(table_data)
+    assert len(rows[2]) == 12 + 2 * len(table_data)
+    for (sample, condition), expected in table_data.items():
+        column = rows[1].index(f"{sample} ({condition})")
+        assert [r[column] for r in rows[3:6]] == [f"{sample}_{i}" for i in range(1, 4)]
+        assert [r[column + 1] for r in rows[3:6]] == expected
+    book.close()
 
 
 @pytest.mark.usefixtures("study_home")
@@ -354,6 +376,13 @@ def test_clip_to_limits_non_destructive_display_window(tmp_path):
         clip_to_limits=True,
     )
     with Renderer() as worker:
+        outside = handle(
+            tmp_path,
+            dict(op="preflight", kind="create", figures=[dict(fig, clip_to_limits=False)], measure=True),
+            renderer=worker,
+        )
+        assert outside["status"] == "blocked"
+        assert any("outside_current_domain" in issue["code"] for issue in outside["issues"])
         pre = handle(
             tmp_path,
             dict(op="preflight", kind="create", figures=[fig], measure=True),
@@ -368,6 +397,7 @@ def test_clip_to_limits_non_destructive_display_window(tmp_path):
     ds = next(iter(saved["datasets"].values()))
     assert len(ds["columns"]["x"]["values"]) == 31
     assert max(ds["columns"]["x"]["values"]) == 150.0
+    assert [row[0] for row in list(source_data.rows(saved))[-31:]] == list(range(0, 151, 5))
     assert saved["spec"]["views"][0]["clip_to_limits"] is True
 
 

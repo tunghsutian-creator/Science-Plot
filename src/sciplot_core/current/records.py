@@ -199,7 +199,9 @@ def _used(table, key, name, cache):
     return selected
 
 
-def _select_rows(table, name, cache, sid, condition, *, mask=None, component=False, context=""):
+def _select_rows(
+    table, name, cache, sid, condition, *, mask=None, component=False, context="", frozen=False
+):
     """Intersect the declared keys before masking. An omitted key must be unambiguous."""
     from .samples import identity
 
@@ -209,7 +211,7 @@ def _select_rows(table, name, cache, sid, condition, *, mask=None, component=Fal
         sid = identity(sid)
     key = index(table, cache)
     groups = cache[key]
-    if sid is not None and condition is not None:
+    if sid is not None and (condition is not None or frozen):
         matches = [(sid, condition)] if (sid, condition) in groups else []
     else:
         matches = [
@@ -241,15 +243,23 @@ def _select_rows(table, name, cache, sid, condition, *, mask=None, component=Fal
 
 def _check_specimen(table, rows, context, specimen=None):
     """An identity on a curve cannot replace a selection of actual specimens."""
+    observed = None
     for field in ("Specimen", "Specimen ID"):
         col = _field(table.headers, field)
         if col is not None:
-            specimens = {str(table.rows[n][col]).strip() for n in rows}
-            if len(specimens) != 1 or specimen is not None and specimen not in specimens:
+            specimens = {
+                str(table.rows[n][col]).strip() if table.rows[n][col] is not None else ""
+                for n in rows
+            }
+            if len(specimens) != 1 or any(
+                key is not None and key not in specimens for key in (specimen, observed)
+            ):
                 raise ValueError(
                     context
                     + "A specimen_id is not a row selector. Bind a single measured trajectory."
                 )
+            (observed,) = specimens
+    return observed or None
 
 
 def select(table, rule, sid, link, cache, *, resolving=False):
@@ -267,6 +277,7 @@ def select(table, rule, sid, link, cache, *, resolving=False):
         link.get("component", link["condition"]),
         mask=link.get("row_mask"),
         component="component" in link,
+        frozen=not resolving,
     )
     if "component" not in link and condition != link["condition"]:
         if not resolving or link["x"] == "category" or "axes" in link:
@@ -334,8 +345,8 @@ def select(table, rule, sid, link, cache, *, resolving=False):
             raise ValueError(
                 "Use a measurements table or explicitly select statistic=mean for summary points."
             )
-        if not bounds:
-            _check_specimen(table, rows, f"{table.name} / {sid}: ")
+        if not bounds and (specimen := _check_specimen(table, rows, f"{table.name} / {sid}: ")):
+            details["specimen_id"] = specimen
         columns["x"] = _channel(table, rule, link, "x")
         if "z" in link:
             columns["z"] = _channel(table, rule, link, "z")
@@ -399,8 +410,11 @@ def select_direct_binding(options, cache, *, table_name, binding_id, replay=Fals
         return opts
     if opts.get("sample_row") is not None or opts.get("unit_row") is not None:
         raise ValueError(context + "Use measured records with units in the headers.")
+    details = {"record_selection": True}
     if whole:
         rows = list(range(1, len(table.rows)))
+        if not rows:
+            raise ValueError(context + "No measured rows in the supplied table.")
         _used(table, index(table, cache), table_name, cache).update(rows)
     else:
         if _field(table.headers, "Statistic") is not None:
@@ -416,11 +430,11 @@ def select_direct_binding(options, cache, *, table_name, binding_id, replay=Fals
             mask=opts.pop("row_mask", None),
             context=context,
         )
-        _check_specimen(table, rows, context, opts.get("specimen_id"))
+        if specimen := _check_specimen(table, rows, context, opts.get("specimen_id")):
+            details["specimen_id"] = specimen
         opts["sample_id"] = sid
         if condition is not None:
             opts["condition"] = condition
-    details = {"record_selection": True}
     if isinstance(original, ScopedSource):
         details["relative_path"] = original.path.relative_to(original.root).as_posix()
     trace = dict(rows=rows, start=rows[0], end=rows[-1] + 1, details=details, category_slot=False)

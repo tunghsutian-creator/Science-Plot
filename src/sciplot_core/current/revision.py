@@ -45,6 +45,8 @@ def _category_change(fig, old, src, hit, a, b):
     if src.get("categories") != cats:
         raise ValueError("Preserve the complete category list and order.")
     category = hit["category"]
+    if category is None and "sample_id" in old:
+        return None, {}  # One named series through every stage.
     i = cats.index(category)
 
     def remaining(cols):
@@ -242,6 +244,19 @@ def replace_selected(doc, fig, hit, prepared, sample_id, cache, *, allow_equal):
         same = cells(a) == cells(b)
     else:
         same = all(a[k]["values"] == b[k]["values"] for k in a)
+    # A linked summary keeps its own evidence. Inserting another sample's
+    # replicate may move the summary row without changing any of its measurements.
+    if (
+        old.get("link", {}).get("layout") == "records"
+        and not cats
+        and "z" not in b
+        and "mean_evidence" not in old
+    ):
+        if old.get("specimen_id") != src.get("specimen_id"):
+            raise ValueError("A replacement must preserve the measured specimen ID.")
+        previous = original["provenance"]["sources"][0]
+        if any(previous[k] != origin[k] for k in ("rows", "column_indices")):
+            same = False
     if "quality_flag" in old and "quality_flag" not in src:
         raise ValueError("Preserve the measured status column.")
     if old.get("quality_flag") != src.get("quality_flag") or old.get("dictionaries") != src.get(

@@ -447,7 +447,7 @@ def raw_heat_flow(table, selector, start, values, cols, quantity_key):
     return {"raw_y": raw, "raw_y_column": idx, "raw_y_header": table.headers[idx]}
 
 
-def measurements(request, name, rule, cache, *, independent=None, layers=None):
+def measurements(request, name, rule, cache, *, independent=None, layers=None, layer_marks=None):
     only_keys(request, FIGURE, hint=view_hint(request))
     data, records, shared, categories = {}, [], {}, []
     used_labels = set()
@@ -583,7 +583,10 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
                 role in ("masked", "flagged", "reference", "literature")
                 or role == "data"
                 and (
-                    request.get("marks", rule.get("marks")) == "point"
+                    (layer_marks or {}).get(
+                        opts.get("binding_id"), request.get("marks", rule.get("marks"))
+                    )
+                    == "point"
                     or "marks" not in request
                     and bool({"x_err", "x_low"} & cols.keys())
                 )
@@ -648,7 +651,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             if selection.get("columns") is not None:
                 cols = selection["columns"]
             details.update(selection.get("details", {}))
-            if len(rows) != len(values["x"]["values"]):
+            if "radar_values" not in details and len(rows) != len(values["x"]["values"]):
                 raise ValueError("Selected rows must contain measurements.")
             region.update(data_start_row=selection["start"], data_end_row=selection["end"])
             if labels and selection.get("category_slot", True):
@@ -710,6 +713,7 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None):
             ids = request["category_ids"]
             if (
                 not labels
+                or "sample_id" in opts
                 or not isinstance(ids, dict)
                 or set(ids) != set(labels)
                 or not all(isinstance(x, str) and x and x == x.strip() for x in ids.values())

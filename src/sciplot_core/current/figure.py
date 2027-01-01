@@ -543,7 +543,7 @@ def _figure_axes(req, name, coords, columns, rule, cats, grid, link):
     return scales, axes
 
 
-def _series_layers(req, records, columns, coords, cats, grid, kind, link, contract):
+def _series_layers(req, records, columns, coords, cats, grid, kind, link, contract, kinds):
     layers = []
     if kind == "box" and not link:
         req = {**req, "boxes": {label: req["boxes"][label] for label in cats}}
@@ -555,6 +555,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
         and sum("series_role" not in r for r in records) >= 3
     )
     for i, record in enumerate(records):
+        choice = kinds.get(record["binding_id"], kind)
         ident = f"layer:response:{i}"
         cols = columns[i]
         label = cols["z"]["label"] if grid else record["sample"]
@@ -579,14 +580,14 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
                     {**req, "boxes": record["boxes"]} if link and kind == "box" else req,
                     {
                         # A generic reference carries provenance, not a spectrum-card geometry.
-                        "reference": kind if req.get("rule_id") == "ordinary_xy" else "stick",
+                        "reference": choice if req.get("rule_id") == "ordinary_xy" else "stick",
                         "baseline": "line",
                         "fit": "line",
                         "fit_component": "line",
                         "literature": "point",
                         "masked": "point",
                         "flagged": "point",
-                    }.get(record.get("series_role"), kind),
+                    }.get(record.get("series_role"), choice),
                     cols,
                     grid,
                     contract=contract,
@@ -601,7 +602,7 @@ def _series_layers(req, records, columns, coords, cats, grid, kind, link, contra
             }
         )
         role = record.get("series_role")
-        if sparse and role is None:
+        if sparse and role is None and record["binding_id"] not in kinds:
             for mark in layers[-1]["marks"]:
                 if mark["type"] == "point":
                     mark["sparse"] = True
@@ -679,7 +680,11 @@ def _figure_guides(req, rule, layers, link, grid, kind, cats, contract):
         and len(layers) > 1
         and all(layer["marks"][0]["type"] == "line" for layer in layers),
     )
-    if stacked and (kind != "line" or len(layers) < 2):
+    if stacked and (
+        kind != "line"
+        or len(layers) < 2
+        or any(not any(m["type"] == "line" for m in layer["marks"]) for layer in layers)
+    ):
         raise ValueError("A stack needs multiple lines.")
     guides = (
         []
@@ -730,7 +735,7 @@ def build(req, doc, cache, *, link=None, before_fit=None):
     return fig
 
 
-def rule_component(req, doc, cache, contract, link=None, *, options=None):
+def rule_component(req, doc, cache, contract, link=None, *, options=None, layer_marks=None):
     """Produce a view's rule-bound sources, scales and marks. Never fit a panel here."""
     name, rule = rule_for(req.get("rule_id"))
     if "stack_bars" in req:
@@ -749,11 +754,18 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
         else:
             req.pop("stack_bars")
     req, floor = _drawing_request(req, name, rule, link)
-    data, records, coords, cats = measurements(req, name, rule, cache)
+    data, records, coords, cats = measurements(req, name, rule, cache, layer_marks=layer_marks)
     if "marks" not in req and any("x_low" in ds["columns"] for ds in data.values()):
         req = dict(req, marks="point")
     kind = _mark_kind(req, rule, link, cats)
-    _drawing_options(req, name, kind, coords)
+    kinds = {}
+    if layer_marks:
+        if cats or kind not in ("line", "point_line", "point", "stick"):
+            raise ValueError("Per-layer line, point and stick marks require an XY rule.")
+        for key, choice in layer_marks.items():
+            kinds[key] = _mark_kind(dict(req, marks=choice), rule, link, cats)
+    has_points = any(mark in ("point", "point_line") for mark in kinds.values())
+    _drawing_options(req, name, "point" if has_points else kind, coords)
     columns = [dataset["columns"] for dataset in data.values()]
     if "exotherm" in req or name in {"dsc_curve", "dsc_offset_curve"}:
         from .thermal import set_exotherm
@@ -778,7 +790,7 @@ def rule_component(req, doc, cache, contract, link=None, *, options=None):
         if logs:
             axis_columns = [display_gaps.positive(c, logs) for c in columns]
     scales, axes = _figure_axes(req, name, coords, axis_columns, rule, cats, grid, link)
-    layers = _series_layers(req, records, columns, coords, cats, grid, kind, link, contract)
+    layers = _series_layers(req, records, columns, coords, cats, grid, kind, link, contract, kinds)
     guides, stacked = _figure_guides(req, rule, layers, link, grid, kind, cats, contract)
     spec = single_view_figure(
         scales=scales, axes=axes, layers=layers, guides=guides, binding=contract
