@@ -178,3 +178,66 @@ def test_close_status_runs_are_visible_and_reported_at_print_size(tmp_path):
         item["code"] == "crowded_markers" and item["distance_mm"] < 1
         for item in advice(fig, preflight=True)
     )
+
+
+def test_warning_display_keeps_status_evidence_and_true_gaps(tmp_path):
+    from sciplot_core.current import project, service, view_graph
+    from sciplot_core.plot_grammar.mark_geometry import layer_geometry
+    from sciplot_core.study import source_data
+
+    path = tmp_path / "scan.csv"
+    path.write_text(
+        "Time (s),Stress (MPa),Status\n1,1,AR+\n2,2,OK\n3,3,clipped\n4,4,overload\n"
+        "5,5,TruStrain™\n6,6,Dy_auto\n7,-1,OK\n8,8,OK\n9,9,OK\n10,,OK\n11,11,OK\n12,12,OK\n"
+    )
+    panels = []
+    for mode in (None, "continuous", "isolated"):
+        layer = dict(binding_id="scan", marks="line")
+        if mode:
+            layer["warning_display"] = mode
+        view = dict(
+            id="main", rule_id="ordinary_xy", y_scale="log", interpolation="linear", layers=[layer]
+        )
+        panels.append(
+            dict(
+                name=mode or "default",
+                bindings=dict(scan=dict(source=str(path), x=0, y=1)),
+                views=[view],
+            )
+        )
+    doc = project.new()
+    figs, _, _ = service.assemble(doc, {}, panels)
+    assert len({figure.token(f)["scientific_hash"] for f in figs}) == 1
+    assert len({figure.token(f)["presentation_hash"] for f in figs}) == 3
+    for fig in figs:
+        assert list(source_data.rows(fig)) == list(source_data.rows(figs[0]))
+        receipt = display_gaps.receipt([fig])
+        (info,) = receipt["display_gaps"][fig["name"]]
+        assert info["flagged_rows"] == [4, 5] and info["nonpositive_rows"] == [8]
+        note = receipt["quality_notes"][fig["name"]]
+        assert note["codes"] == ["clipped", "overload"]
+        ir = figure.compile_plot(fig)
+        main, *extra = ir["views"][0]["layers"]
+        runs = [len(p.points) for p in layer_geometry(main, ir["datasets"]) if p.kind == "path"]
+        if fig["name"] == "continuous":
+            assert runs == [6, 2, 2] and not extra and "main trace" in note["message"]
+        else:
+            assert runs == [2, 2, 2, 2]
+            (weak,) = extra
+            assert coordinates(ir, weak)["y"] == [None, None, 3, 4] + [None] * 8
+            default = fig["name"] == "default"
+            assert [m["type"] for m in weak["marks"]] == (
+                ["line", "point"] if default else ["point"]
+            )
+            assert ("dashed" in note["message"]) == default
+
+    path.write_text("Time (s),Stress (MPa),Status\n1,1,OK\n2,2,fault\n3,3,AR+\n")
+    patch = dict(bindings=dict(scan=dict(source=str(path))))
+    view_graph.rebind(figs[1], doc, patch, {})
+    figure.fit(figs[1])
+    assert display_gaps.receipt([figs[1]])["display_gaps"]["continuous"][0]["flagged_rows"] == [3]
+    assert list(source_data.rows(figs[1]))[-2] == [2, 2, "fault"]
+    assert len(figure.compile_plot(figs[1])["views"][0]["layers"]) == 1
+    path.write_text(path.read_text().replace("Status", "Instrument code"))
+    with pytest.raises(ValueError, match="status column"):
+        view_graph.rebind(figs[1], doc, patch, {})

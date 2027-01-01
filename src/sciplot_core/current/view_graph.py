@@ -746,6 +746,7 @@ def bind_views(req, doc, cache):
     spectral_marks = {}
     line_marks = {}
     layer_marks = {}
+    warning_display = {}
     coupled = {}
     declared = {}
     for index, raw in enumerate(req["views"]):
@@ -813,6 +814,10 @@ def bind_views(req, doc, cache):
                 raise ValueError("Declare either layers or a list of binding IDs.")
             if item.get("rule_id", "geometry") != "geometry":
                 for layer_index, entry in enumerate(entries):
+                    if "warning_display" in entry:
+                        warning_display[item["id"], entry["binding_id"]] = entry.pop(
+                            "warning_display"
+                        )
                     if "marks" in entry:
                         field = f"views[{index}].layers[{layer_index}].marks"
                         allowed = ["line", "point_line", "point"]
@@ -1082,6 +1087,13 @@ def bind_views(req, doc, cache):
                         if any(m["type"] == "point" for m in layer["marks"]):
                             options = {**point_options, **options}
                         src = next(s for s in part["sources"] if s["binding_id"] == key)
+                        if (name, key) in warning_display:
+                            mode = warning_display[name, key]
+                            if mode not in ("continuous", "isolated") or "quality_flag" not in src:
+                                raise ValueError(
+                                    "Use warning_display continuous or isolated with Status or quality_flag."
+                                )
+                            layer["warning_display"] = mode
                         configure_labels(layer, src, part["datasets"][key]["columns"], options)
             for layer in view["layers"]:
                 if mark := spectral_marks.get((name, layer["binding_id"])):
@@ -1894,9 +1906,9 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                             }
                         ),
                     )
+            if "quality_flag" in sources[k] and "quality_flag" not in src:
+                raise ValueError("Preserve the measured status column.")
             if src.get("record_selection"):
-                if "quality_flag" in sources[k] and "quality_flag" not in src:
-                    raise ValueError("Preserve the measured status column.")
                 _freeze_selection(raw, src, part["datasets"][k])
             sources[k].update(src)
         candidate["datasets"].update(part["datasets"])

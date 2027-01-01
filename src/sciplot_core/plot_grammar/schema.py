@@ -560,6 +560,7 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
     fields.update(
+        warning_display={"enum": ["continuous", "isolated"]},
         overlay_of=TEXT,
         sample_id=TEXT,
         specimen_id=TEXT,

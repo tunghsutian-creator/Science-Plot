@@ -128,8 +128,10 @@ def _segments(fig, spec, data):
             yield i, j, slot, invalid, flags
 
 
-def _weak_marks(styles, status, flags):
+def _weak_marks(styles, status, flags, display):
     """Use exactly the same mark choices for painting and caption evidence."""
+    if display:
+        return False, False, display == "isolated"
     dense = (
         bool(status.get("policy"))
         and len(flags) > 5
@@ -149,11 +151,15 @@ def receipt(figures):
     for fig in figures:
         codes = set()
         marks = set()
+        continuous = set()
         for i, j, _, bad, flags in _segments(fig, fig["spec"], fig["datasets"]):
             view = fig["spec"]["views"][i]
             layer = view["layers"][j]
             rows = fig["datasets"][layer["dataset_id"]]["provenance"]["sources"][0]["rows"]
             info = dict(view=view["id"], layer=layer["id"])
+            display = layer.get("warning_display")
+            if display:
+                info["warning_display"] = display
             for field, indices in (("nonpositive", bad), ("flagged", flags)):
                 if indices:
                     info[field + "_count"] = len(indices)
@@ -165,7 +171,11 @@ def receipt(figures):
                     for s in fig["sources"]
                     if s["dataset_id"] == layer["dataset_id"]
                 )
-                _, dashed, hollow = _weak_marks({m["type"] for m in layer["marks"]}, status, flags)
+                _, dashed, hollow = _weak_marks(
+                    {m["type"] for m in layer["marks"]}, status, flags, display
+                )
+                if display == "continuous":
+                    continuous.add(layer["label"])
                 if hollow:
                     marks.add("hollow markers")
                 if dashed:
@@ -179,10 +189,13 @@ def receipt(figures):
                     )
         if codes:
             key = " and ".join(sorted(marks, reverse=True)).capitalize()
-            notes[fig["name"]] = dict(
-                codes=sorted(codes),
-                message=f"{key} indicate flagged instrument status ({', '.join(sorted(codes))}).",
-            )
+            prefix = f"{key} indicate flagged" if key else "Flagged"
+            message = f"{prefix} instrument status ({', '.join(sorted(codes))})."
+            if continuous:
+                message += (
+                    f" Flagged readings stay on the main trace for {', '.join(sorted(continuous))}."
+                )
+            notes[fig["name"]] = dict(codes=sorted(codes), message=message)
     return {
         **({"display_gaps": result} if result else {}),
         **({"quality_notes": notes} if notes else {}),
@@ -261,9 +274,14 @@ def project(fig, spec, data):
         data[key] = dict(ds, columns={**ds["columns"], name: column})
         layer["mappings"][k] = name
 
-    for i, j, slot, invalid, flags in changes:
+    for i, j, slot, invalid, warnings in changes:
         view = spec["views"][i]
         layer = view["layers"][j]
+        display = layer.get("warning_display")
+        # Only the drawing mask changes. Log exclusions still split the trace.
+        flags = set() if display == "continuous" else warnings
+        if not flags and not invalid:
+            continue
         columns = data[layer["dataset_id"]]["columns"]
         original = dict(layer["mappings"])
         n = len(columns[original["x"]]["values"])
@@ -296,7 +314,7 @@ def project(fig, spec, data):
         )
         if not status.get("policy"):
             styles = {m["type"]: m["style"] for m in layer["marks"]}
-        dense, dashed, hollow = _weak_marks(styles, status, flags)
+        dense, dashed, hollow = _weak_marks(styles, status, flags, display)
         line = styles.get("line", {})
         point = styles.get("point", {})
         color = line.get("line_color", point.get("marker_color"))
@@ -315,6 +333,7 @@ def project(fig, spec, data):
             continue  # A continuous weak line already represents every observation.
         automatic = (
             view.get("curve_policy") == "v3"
+            and display != "isolated"
             and status.get("policy")
             and point.get("marker_density") == "physical"
         )

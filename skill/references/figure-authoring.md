@@ -28,7 +28,7 @@
 
 ## 频扫与温扫
 
-流变与 DMA 全程连线，峰谷优先标记。保留 Status，其他警告列用 `quality_flag`。按 `quality_notes` 解释空心点和浅虚线，核对 `display_gaps` 防跨断点。
+流变与 DMA 按原序连线，峰谷优先标记。保留 Status，其他警告列用 `quality_flag`。默认分段弱显。作者指定时在 `views[].layers[]` 用 `{"binding_id":"A","marks":"point_line","warning_display":"continuous"}` 沿原序连线，或 `"isolated"` 单独淡显警示点。画法不改变有效性，核对 `quality_notes`、`display_gaps` 和源数据。
 
 遇 `multi_series_linear_compression` 且全正，用 `{"y_scale":"log"}` 复核。非正值保留，用线性轴或放大。
 
