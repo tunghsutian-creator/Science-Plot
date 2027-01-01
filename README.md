@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 15.0.1</h1>
+<h1 align="center">SciPlot 15.1.0</h1>
 
 <p align="center">SciPlot is a research plotting engine and local workbench for AI agents, with fixed print dimensions in millimeters, native data and clearance checks, interactive review and one-click export of editable layered SVG, PDF, traceable Source Data and a statistical reporting summary.</p>
 
@@ -150,7 +150,7 @@ Check `unresolved_units` before acceptance. A familiar heading such as Density m
 
 New figures use v5 strokes of 1 pt for curves, 0.75 pt for frames and 0.5 pt for guides. Typical outer diameters are 2.4 pt for specimen points and 3.8 pt for curve markers. Dense groups can use smaller symbols. Reopened v4 projects retain their frozen styles. Proposals open the workbench for review by default.
 
-SciPlot 15.0.1 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of the drawing style. The v5 style snapshots use the VisualTheme v4 file format. Check your target journal’s current instructions before submission.
+SciPlot 15.1.0 includes 57 rules across seven domains. Use `sciplot_table_inspect` before plotting and `sciplot_rules_catalog` for the matching contract. Custom domains in `~/.sciplot/domains/` are frozen into the study. Journal profiles for Nature, Wiley, ACS and Elsevier set print constraints independently of the drawing style. The v5 style snapshots use the VisualTheme v4 file format. Check your target journal’s current instructions before submission.
 
 - **Check long tables by sample.** Pass `x` and `y` to `sciplot_table_inspect` to try a column pair. Repeated Sample IDs are grouped automatically. Use `group_by` for a different identifier. A constant run can be a genuine plateau. Compare it with the raw trace before making any change in an [external script](skill/references/preprocessing-recipes.md).
 - **Confirm acceptance before delivery.** If `has_accepted_figures` is false, review the pending proposal in the workbench. An accepted study can still have newer proposals waiting. Export uses the accepted figures and reports upstream changes and outstanding statistical reviews separately.
@@ -177,10 +177,10 @@ For an error bar or a box with observations, use [one replicate table](skill/ref
 
 To plot replicates, bind a single table with Sample, optional Condition and Specimen, and Value. Use `projection.box=true` for boxes with observations. For an unreported measurement unit, set `x_unit_unreported=true` or `y_unit_unreported=true` (`unit_unreported` for Y) on the figure, view or binding. Check `unresolved_units` before publication. In the review tab, type a panel number and press Enter to jump to it. MPO photographs display the primary frame with its EXIF orientation.
 
-**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-15.0.1-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
+**1 · Install** on an Apple silicon Mac. Save the trusted Mac build matching this source as `$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip`. If you have an independently verified SHA-256 digest, pass it as the second argument. From the unpacked source directory, run
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-15.0.1-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip"
 ```
 
 **2 · Connect your AI client.** Replace `codex` with `claude-code`, `cursor`, `claude` (Claude Desktop) or `antigravity` as needed.

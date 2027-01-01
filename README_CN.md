@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 15.0.1</h1>
+<h1 align="center">SciPlot 15.1.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
@@ -126,7 +126,7 @@
 
 ## 核对图上每个数字
 
-SciPlot 15.0.1 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 的版面规格与绘图样式分开设置。v5 样式快照沿用 VisualTheme v4 文件格式。投稿前请另行核对目标期刊的最新要求。
+SciPlot 15.1.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 的版面规格与绘图样式分开设置。v5 样式快照沿用 VisualTheme v4 文件格式。投稿前请另行核对目标期刊的最新要求。
 
 - **选图。** 所有内置色板默认用实线绘制实测曲线。拉伸曲线、光谱等连续轨迹默认不加点标。流变与 DMA 频扫、温扫使用稀疏点线。汇总柱图默认只带误差棒，明确要求才叠散点。查看分布时优先用箱线图叠散点。
 - **核对原始记录。** 查看 `unresolved_units`。表头为密度等已知物理量且原表缺少单位时，须对照仪器记录核实默认单位和量级。Mass、Modulus 等泛称缺少单位时，请对照仪器记录从 `unit_candidates` 确认单位。通用 XY 图与分类图保留 Intensity (mV)、Phase (%) 等量名与合法单位。保留状态列，区分采集模式与测量告警。短告警段会保留空心点。按印刷实尺查看，若空心点相接，可在待审时加宽该图，再核对工作簿中的原始行。
@@ -163,10 +163,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-15.0.1-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-15.0.1-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。

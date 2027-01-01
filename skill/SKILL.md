@@ -3,9 +3,9 @@ name: sciplot-materials-analysis
 description: Draw, review and revise scientific plots in SciPlot.
 ---
 
-# SciPlot 15.0.1
+# SciPlot 15.1.0
 
-读课题 AGENTS.md，`sciplot doctor --json` 核实 15.0.1 ready。优先 Study MCP，或用 `sciplot study <目录> --request '<JSON>' --json`。简报、预检、提案用同名 op 和 MCP 参数。
+读课题 AGENTS.md，`sciplot doctor --json` 核实 15.1.0 ready。优先 Study MCP，或用 `sciplot study <目录> --request '<JSON>' --json`。简报、预检、提案用同名 op 和 MCP 参数。
 
 ## 核对样品
 
