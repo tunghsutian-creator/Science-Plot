@@ -600,7 +600,8 @@ async function managedMedia(){
 }
 
 async function filteredGallery(){
-  const root=filteredPaper
+  const root=filteredPaper,home=env.HOME
+  env.HOME=fs.mkdtempSync(path.join(tmp,'Gallery-'))
   setup(root,'Filtered','Y')
   const accept=args=>study(root,'accept',{proposal_id:study(root,'propose',args).proposal_id})
   accept({kind:'create',figures:['Fig1b','Fig2a','S1a'].map(name=>({
@@ -622,6 +623,8 @@ async function filteredGallery(){
   await p.goto(url)
   await p.click('#tools')
   assert(!await p.isVisible('#quick-guide'))
+  await p.click('#style-intro [data-recommended]')
+  await p.locator('#style-intro').waitFor({state:'hidden'})
   const notes=p.locator('[data-flag=note]')
   for(const width of [420,699,700,760,1099,1100,1280]){
     await p.setViewportSize({width,height:860})
@@ -654,7 +657,7 @@ async function filteredGallery(){
   await p.evaluate(()=>window.scrollTo(0,0))
   for(const width of [420,760,1280]){
     await p.setViewportSize({width,height:860})
-    assert(await p.locator('.toolbar').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.offsetHeight<=54))
+    assert(await p.locator('#gallery-tools').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.offsetHeight<=54))
     assert((await p.locator('.tile').first().boundingBox()).y<220)
     assert((await p.locator('.note-list').boundingBox()).width<=820)
     assert(await body.evaluate(b=>b.scrollHeight<=b.clientHeight&&b.scrollWidth<=b.clientWidth))
@@ -695,6 +698,7 @@ async function filteredGallery(){
   assert.equal(await p.locator('#group-menu').evaluate(el=>getComputedStyle(el).backdropFilter),'none')
   await p.close()
   await stop()
+  env.HOME=home
 }
 const palettePaper=path.join(tmp,'Palette')
 async function palettePreview(host,id){
