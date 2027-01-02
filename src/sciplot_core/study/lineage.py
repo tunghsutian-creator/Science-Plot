@@ -222,8 +222,48 @@ def impact(state, links, req):
     )
 
 
+def direct_receipts(figures, tables, used):
+    """Summarize exactly the bound values. Recompute from the saved project on demand."""
+    data = {key: [] for key in sorted(used)[:6]}
+    pages = {key: [] for key in data}
+    for fig in figures:
+        for src in fig["sources"]:
+            key = table_key(src)
+            if key not in data:
+                continue
+            ds = fig["datasets"][src["dataset_id"]]
+            trace = ds["provenance"]["sources"][0]
+            sheet = trace["table_selection"]["sheet"]
+            if sheet is not None and sheet not in pages[key]:
+                pages[key].append(sheet)
+            data[key].append([sheet, trace["column_indices"], ds["columns"]])
+    return {
+        k: dict(tables[k], sheets=pages[k], data_sha256=project.digest(rows))
+        for k, rows in data.items()
+    }
+
+
 def disk_hash(study, path):
     try:
+        if path in (study.source_stamps or {}) or (
+            Path(path).suffix.casefold() in {".csv", ".xlsx"}
+            and not path.startswith(("scripts/", "prepared/"))
+        ):
+            from hashlib import sha256
+            from sciplot_core.current.tables import read_scoped
+
+            return sha256(
+                read_scoped(
+                    study.root,
+                    study.path(path, "raw") if path.startswith("raw/") else study.table_path(path),
+                    expected=(study.source_stamps or {}).get(path),
+                    check_workbook=False,
+                )
+            ).hexdigest()
+        if path.endswith(".derivation.json") and not path.startswith(
+            ("prepared/", "raw/", "scripts/")
+        ):
+            return file_sha256(study.sidecar_path(path))
         return file_sha256(study.path(path, Path(path).parts[0]))
     except (ValueError, OSError):
         return None
@@ -341,7 +381,7 @@ def frozen_only(study, state, path, digest):
         batch["frozen_only"].get(path) == digest for batch in state.get("import_batches", ())
     ):
         return False
-    return not study.path(path, "prepared", exists=False).exists()
+    return not study.table_path(path, exists=False).exists()
 
 
 def detect_drift(study, state, doc, links, *, scanned=None):

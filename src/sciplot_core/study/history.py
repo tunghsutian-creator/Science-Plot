@@ -55,7 +55,8 @@ def snapshot(study, state, proposal, base):
     removed = {n for n, info in proposal["panels"].items() if "removed" in info["change_kinds"]}
     archived = (
         set(proposal["panels"])
-        if proposal["kind"] in revisions.KINDS and "rebuild" not in proposal
+        if (proposal["kind"] in revisions.KINDS or "resolution" in proposal)
+        and "rebuild" not in proposal
         else removed
     )
     archived.difference_update(proposal.get("renames", {}))
@@ -88,7 +89,7 @@ def restore(study, key, base):
         if generation != row["generation"] or doc["project_id"] != base["project_id"]:
             raise ValueError("Snapshot differs from the recorded paper.")
         for source in row["paths"].values():
-            study.path(source, "prepared", exists=False)
+            study.table_path(source, exists=False)
         return doc, row
 
 

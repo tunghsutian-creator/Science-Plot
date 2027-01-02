@@ -281,7 +281,7 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
             if not isinstance(name, str) or not name.strip() or name != name.strip():
                 raise ValueError("Use a nonempty, stable table ID.")
             config = {"source": item} if isinstance(item, str) else item
-            only_keys(config, {"source", *TABLE_FIELDS})
+            only_keys(config, {"source", "sha256", *TABLE_FIELDS})
             before = saved.get(name, existing.get(name, {}))
             defaults = {k: v for k, v in before.items() if k in TABLE_FIELDS}
             config = {"layout": "paired", **defaults, **config}
@@ -291,8 +291,10 @@ def register(doc, supplied, cache, *, refreshing=False, verified=None, review=No
                 and isinstance(config.get("samples"), list)
             ):
                 config["samples"] = [identity(sid) for sid in config["samples"]]
-            path = Path(config["source"]).expanduser().resolve(strict=True)
-            data = snapshot(path, config.get("sheet"), cache)
+            data = snapshot(config["source"], config.get("sheet"), cache)
+            path = data.path
+            if config.get("sha256", data.sha256) != data.sha256:
+                raise ValueError(f"{name}: source changed. Inspect this table again.")
             if data.sheet is not None:
                 by_path.setdefault(path, set()).add(name)
             settings = {k: v for k, v in config.items() if k in TABLE_FIELDS}

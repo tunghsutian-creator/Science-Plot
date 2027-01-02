@@ -206,6 +206,7 @@ def fit_figure_width(
     attempts = []
     fallback = None
     fallback_warnings = []
+    legend_error = None
     guides = spec["guides"]
     packing = [None]
     stack = len(spec["views"]) == 1 and "stack_bars" in spec["views"][0]
@@ -253,6 +254,12 @@ def fit_figure_width(
                     "layout_invalid_plot_extent",
                 }:
                     raise
+                if code == "figure_layout_legend_no_space" and len(widths) == 1:
+                    if (
+                        not legend_error
+                        or exc.issues[0]["deficit_mm"] < legend_error.issues[0]["deficit_mm"]
+                    ):
+                        legend_error = exc
                 attempts.append({"width_mm": width, "status": "no_space", "reason_code": code})
                 if code == "layout_insufficient_plot_space":
                     break
@@ -280,6 +287,8 @@ def fit_figure_width(
                     continue
                 attempts.append({"width_mm": width, "status": "fit"})
                 return candidate, attempts, result["layout_qa"]["soft"]
+    if fallback is None and legend_error:
+        raise legend_error
     return fallback, attempts, fallback_warnings
 
 

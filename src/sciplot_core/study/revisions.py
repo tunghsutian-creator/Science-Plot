@@ -37,6 +37,52 @@ def queue(state, ctx, figures=None, *, study=None):
     return rows
 
 
+def focus(study, ctx, pending, figures):
+    """Inline one review only. More panels and Pins remain in the paged queue."""
+    from . import proposals, previews
+    from .inspection import edit_targets
+
+    key, panel = ctx["selected_proposal"], ctx["selected_panel"]
+    matches = [
+        p
+        for p in pending
+        if not (p.get("stale") or p.get("blocked_panels")) and (not key or p["proposal_id"] == key)
+    ]
+    if len(matches) != 1:
+        return
+    row = matches[0]
+    if not row["panels"]:  # A preference or grid-only review has no drawing to inspect.
+        return
+    if not key and (panel or not figures.keys().isdisjoint(row["panels"])):
+        return
+    key = row["proposal_id"]
+    notes = ctx.get("proposal_annotations", {}).get(key, {})
+    with study.locked(readonly=True):
+        record = proposals.pending(study, key)
+        doc, _ = proposals.candidate_document(study, record)
+    drawings = previews.panels(doc)
+    names = [n for n in row["panels"] if n in drawings and (not panel or n == panel)]
+    names.sort(key=lambda n: n not in notes.get("panel_pins", {}))
+    row["generation"] = record["generation"]
+    row["edit_targets"] = {n: edit_targets(drawings[n], current=True) for n in names[:6]}
+    remaining = 12
+    for name in names[:6]:
+        if note := notes.get("panel_notes", {}).get(name):
+            row.setdefault("panel_notes", {})[name] = note
+        pins = notes.get("panel_pins", {}).get(name, [])[:remaining]
+        if pins:
+            ast = drawings[name]["declaration"]
+            row.setdefault("panel_pins", {})[name] = resolve_pins(catalog(ast), pins, ast["layout"])
+            for pin in pins:
+                resolved = pin["resolved_target"]
+                if resolved["target"] in pin.get("targets_config", {}):
+                    resolved["config"] = pin["targets_config"].pop(resolved["target"])
+            remaining -= len(pins)
+    if len(names) > 6 or sum(len(notes.get("panel_pins", {}).get(n, [])) for n in names) > 12:
+        row["more"] = "scope=revision_queue or panel_inspect"
+    return True
+
+
 def take_candidate(ctx, key):
     by_id = ctx.get("proposal_annotations", {})
     notes = by_id.pop(key, None)

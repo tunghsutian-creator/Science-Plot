@@ -1,6 +1,6 @@
 """Private candidates and a short, generation-checked publication transaction."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 from pathlib import Path
 import os
 import re
@@ -24,7 +24,6 @@ from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.current.panel import panel_size, references
 from sciplot_core.current.themes import label as style_name
 from sciplot_core.current.scene import Panel
-from sciplot_core.current.tables import ScopedSource
 from . import (
     revisions,
     sections,
@@ -41,7 +40,7 @@ from . import (
     lifecycle,
     retarget,
 )
-from .state import install, now, read
+from .state import initial_context, install, now, read
 
 
 PROPOSAL_KINDS = (
@@ -143,7 +142,14 @@ def inputs(study, data, location=()):
             if key in ("source", "script") and isinstance(value, str):
                 folder = "prepared" if key == "source" else "scripts"
                 try:
-                    full = study.path(value, folder)
+                    if key == "source":
+                        # Older proposals can name an absolute file inside this study's prepared/.
+                        source = Path(value)
+                        if source.is_absolute():
+                            source = study.path(source, folder).relative_to(study.root)
+                        full = study.source(source.as_posix())
+                    else:
+                        full = study.path(value, folder)
                 except (ValueError, OSError) as exc:
                     from .diagnostics import path, rejected
 
@@ -151,7 +157,9 @@ def inputs(study, data, location=()):
                     message = (
                         str(exc)
                         if not Path(value).is_absolute()
-                        else f"Use a regular file under {folder}/."
+                        else "Use a relative CSV/XLSX or prepared/ path."
+                        if key == "source"
+                        else "Use a regular file under scripts/."
                     )
                     raise rejected(
                         message,
@@ -159,12 +167,20 @@ def inputs(study, data, location=()):
                             dict(
                                 field=field,
                                 actual=value if not Path(value).is_absolute() else "absolute path",
-                                expected=f"file under {folder}/",
-                                repair=f"Check {field} against the study's {folder}/ directory.",
+                                expected=(
+                                    "relative CSV/XLSX or prepared/ file"
+                                    if key == "source"
+                                    else "file under scripts/"
+                                ),
+                                repair=(
+                                    f"Check {field} against the explicit study directory. Use a clean relative CSV/XLSX or a prepared/ file."
+                                    if key == "source"
+                                    else f"Check {field} against the study's scripts/ directory."
+                                ),
                             )
                         ],
                     ) from exc
-                data[key] = ScopedSource(study.root, full) if key == "source" else str(full)
+                data[key] = full if key == "source" else str(full)
             elif (
                 key == "derived"
                 and isinstance(value, dict)
@@ -482,6 +498,7 @@ def _draw(study, doc, gen, req, grid, paths, state, grouping, *, intermediate, r
         if review and review.issues:
             return authorized
         changes.finalize(doc)
+        lifecycle.release_resized(grid, existing, doc, body["edits"])
         if not intermediate:
             validate_grid(grid, doc)
         return authorized
@@ -668,11 +685,29 @@ def scoped_registration_digest(state, scope_paths):
     return project.digest([raws, scripts])
 
 
+def tray_warnings(record, before, names):
+    placed = {c["panel"] for g in record["grid"] for c in g.get("plate", ()) if "panel" in c}
+    for group in before:
+        for cell in group.get("plate", ()):
+            if (name := cell.get("panel")) in names and name not in placed:
+                record["warnings"].append(
+                    dict(
+                        code="returned_to_tray",
+                        panel=name,
+                        message=f"{name} 将移回待排托盘，请核对拼版。",
+                    )
+                )
+
+
+def follows_plate(obj):
+    """Only a plate-neutral adjustment can follow a newer manual layout."""
+    return obj["kind"] == "adjust" and not obj.get("plates")
+
+
 def stale(state, generation, obj, *, registry=True):
-    # A panel edit has no authority over the independently reviewed plate.
     grid_changed = (
         panel_groups(state["grid"]) != panel_groups(obj["grid"])
-        if obj["kind"] == "adjust"
+        if follows_plate(obj)
         else project.digest(state["grid"]) != obj["base_grid_hash"]
     )
     return (
@@ -771,19 +806,21 @@ def check_base(study, state, obj, *, preview=False, rebinding=False):
     check_locks(
         state,
         set(obj["panels"]).union(obj["review_panels"], obj.get("upstream_panels", [])),
-        state["grid"] if adjust else obj["grid"],
+        state["grid"] if follows_plate(obj) else obj["grid"],
     )
     if "import_files" in obj:
         from . import consolidate
 
         consolidate.verify(obj["import_files"])
     files = obj["inputs"]
-    if adjust:
+    if adjust or obj.get("dependencies"):
         # A preview may show the accepted snapshot during a refresh. Never
         # publish it without rechecking the actual dependencies, even for
         # proposals saved before the input list was populated.
         if isinstance(obj["dependencies"], dict):
-            signature, expected = panel_dependencies(state, doc, obj["panels"])
+            signature, expected = panel_dependencies(
+                state, doc, obj["panels"] if adjust else obj["dependencies"]
+            )
         else:
             signature, expected = dependencies(state, doc, obj["panels"], legacy=True)
         if signature != obj["dependencies"]:
@@ -803,7 +840,15 @@ def check_base(study, state, obj, *, preview=False, rebinding=False):
         return doc
     for path, digest in files.items():
         if digest is None:
-            study.path(path, Path(path).parts[0], exists=False)
+            if path.startswith(("prepared/", "scripts/", "raw/")):
+                missing = study.path(path, Path(path).parts[0], exists=False)
+            elif path.endswith(".derivation.json"):
+                missing = study.sidecar_path(path)
+            else:
+                missing = study.table_path(path, exists=False)
+            if missing.exists():
+                raise project.Conflict(f"{path} changed. Review the new source before proceeding.")
+            continue
         actual = lineage.disk_hash(study, path)
         if actual != digest and actual != obj.get("equivalent_inputs", {}).get(path, digest):
             raise project.Conflict(f"{path} changed. Review the prepared data and propose again.")
@@ -999,8 +1044,37 @@ def _adjust_body(body):
     proposal_fields("adjust", body)
 
 
+def direct_sources(study, doc, tables, affected):
+    """Apply the same direct-table unit checks to first proposals and review edits."""
+    used = {
+        lineage.table_key(src)
+        for fig in doc["figures"]
+        if fig["name"] in affected
+        for src in fig["sources"]
+    }
+    direct = {
+        k
+        for k in used
+        if tables[k]["path"] in study.source_stamps
+        and not tables[k]["path"].startswith("prepared/")
+    }
+    if direct:
+        # A missing header is not permission to adopt a rule's default unit.
+        for issue in unit_review.pending(doc["figures"], undeclared_only=True):
+            if issue["table"] in direct and set(issue["panels"]).intersection(affected):
+                raise ValueError(
+                    f"Confirm the unit for column {issue['column']} ({issue['header']}) "
+                    "in the source or supply its axis unit explicitly. "
+                    "Use registered prepared/ data for unreported units."
+                )
+    return direct
+
+
 def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_theme=False):
-    state, ctx, base, gen = study.snapshot(readonly=review is not None)
+    study = copy(study)
+    study.source_stamps = {}
+    identity = study.fresh_identity() if req.get("kind") == "create" else None
+    creating = identity is not None
     submitted = req
     if not _check_body(req, review):
         return
@@ -1012,6 +1086,29 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
         raise ValueError(
             "Edit a pending proposal with adjust, replace, revise, remove, rename or batch."
         )
+    from . import review_edit
+
+    targets = set()
+    if creating:
+        state = study.initial_state(None, [])
+        ctx, base, gen = initial_context(state), project.new(), None
+    else:
+        with study.locked(readonly=review is not None):
+            state, ctx = read(study.state), read(study.context)
+            base, gen = study.document()
+            if not candidate and not rebuild and req["kind"] in revisions.CANDIDATE_KINDS:
+                names = lifecycle.targets(req["kind"], body)
+                if isinstance(names, list) and all(isinstance(n, str) for n in names):
+                    targets = set(names)
+                if (
+                    gen
+                    and req.get("base_generation") == gen
+                    and targets <= previews.panels(base).keys()
+                ):
+                    targets.clear()  # Explicit accepted-paper repair.
+                if key := review_edit.resolve(study, state, gen, targets):
+                    req = dict(req, proposal_id=key)
+                    candidate = True
     if "resolve_pins" in req or "resolve_pins" in body:
         if not candidate and (req["kind"] not in revisions.KINDS or rebuild):
             raise ValueError("resolve_pins requires adjust, replace or revise.")
@@ -1034,9 +1131,9 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
         _adjust_body(body)
         check_locks(state, body["edits"], grid)
     if candidate:
-        from .review_edit import update
-
-        return update(study, req, resolution, renderer, review, submitted=submitted)
+        return review_edit.update(
+            study, req, resolution, renderer, review, submitted=submitted, targets=targets
+        )
     cascade = rebuild[3] if rebuild else {}
     imported = None
     if req["kind"] == "batch":
@@ -1095,6 +1192,12 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
     check_scale_locks(state, cascade)
     affected = compare(base, doc, restoring=req["kind"] in ("rollback", "batch"))
     tables = lineage.tables(doc, paths)
+    if creating and (
+        not tables
+        or any(Path(t["path"]).suffix.casefold() not in {".csv", ".xlsx"} for t in tables.values())
+    ):
+        raise ValueError("Choose a clean relative CSV/XLSX or initialize the study first.")
+    direct = direct_sources(study, doc, tables, affected)
     evidence = (
         {}
         if imported
@@ -1193,18 +1296,8 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
     if moves:
         record["renames"] = moves
     review_kinds(affected, cascade, req["kind"])
-    if req["kind"] in {"replace", "revise"}:
-        placed = {c["panel"] for g in grid for c in g.get("plate", []) if "panel" in c}
-        for g in state["grid"]:
-            for c in g.get("plate", []):
-                if (name := c.get("panel")) in affected and name not in placed:
-                    record["warnings"].append(
-                        dict(
-                            code="returned_to_tray",
-                            panel=name,
-                            message=f"{name} 尺寸已变，已移回待排托盘。",
-                        )
-                    )
+    if req["kind"] in {"adjust", "replace", "revise", "batch"}:
+        tray_warnings(record, state["grid"], affected.keys() & previews.panels(doc).keys())
     if rebuild:
         record["rebuild"] = rebuild[1]
         record["upstream_panels"] = sorted(
@@ -1256,6 +1349,7 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             if lineage.frozen_only(study, state, path, digest):
                 record["inputs"][path] = None
     if grid != state["grid"] and req["kind"] in (
+        "adjust",
         "import",
         "grid",
         "batch",
@@ -1270,11 +1364,14 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
         if plates := composer.difference(state["grid"], grid):
             record["plates"] = plates
     with (
-        TemporaryDirectory(dir=study.meta) as tmp,
+        TemporaryDirectory(dir=study.root if creating else study.meta, prefix=".candidate-") as tmp,
         publication.worker(renderer) as worker,
     ):
         folder = Path(tmp) / "review"
         folder.mkdir()
+        paint_study = copy(study)
+        if creating:
+            paint_study.meta = Path(tmp)
         if imported:
             from . import consolidate
 
@@ -1308,7 +1405,7 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
                 original = next(o for o in old.values() if o["plot_id"] == f["plot_id"])
                 return before, lifecycle.reuse(study, base, original, f, state, lane, dest)
             return before, render_candidate(
-                study, doc, f, lane, dest, req["kind"], formats, readback[name]
+                paint_study, doc, f, lane, dest, req["kind"], formats, readback[name]
             )
 
         painted = paint_panels(worker, affected, render_pair, submitted) if affected else []
@@ -1358,13 +1455,40 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             )
         key = record["proposal_id"] = project.digest(record)[:32]
         (folder / "proposal.json").write_bytes(project.encode(record))
-        receipt = receipt_for(record, changed_figures, state, readback)
-        with study.locked():
-            latest = read(study.state)
-            check_base(study, latest, record, preview=True)
-            notices = profile_advice(study, latest, record, doc)
-            with study.publish():
-                os.replace(folder, study.proposals / key)
+        receipt = receipt_for(record, changed_figures, state, readback, direct)
+        if creating:
+            study.publish_first(
+                state,
+                ctx,
+                folder,
+                key,
+                identity,
+                lambda: check_base(study, state, record, preview=True),
+            )
+            notices = []
+            receipt["initialized"] = True
+            from . import recent
+
+            try:
+                recent.papers(study, state["title"])
+            except (ValueError, OSError):
+                notices.append(
+                    dict(
+                        code="recent_unavailable",
+                        message="Proposal saved. Open this study by path.",
+                    )
+                )
+        else:
+            with study.locked():
+                latest = read(study.state)
+                if latest.get("study_id") != state.get("study_id"):
+                    raise project.Conflict("Study changed before publication.")
+                check_base(study, latest, record, preview=True)
+                if review_edit.resolve(study, latest, gen, targets):
+                    raise project.Conflict("Review selection changed during proposal.")
+                notices = profile_advice(study, latest, record, doc)
+                with study.publish():
+                    os.replace(folder, study.proposals / key)
     receipt["warnings"] = record["warnings"] + notices
     return receipt
 
@@ -1500,7 +1624,9 @@ def profile_advice(study, state, record, doc, *, replacing=None):
     return notices
 
 
-def receipt_for(record, changed_figures, state, readback):
+def receipt_for(record, changed_figures, state, readback, direct, *, added_names=None):
+    from .inspection import edit_targets
+
     # Advisory only. Registration is optional and cannot prove scientific intent.
     unlinked = {}
     if state["raw_files"] or state["scripts"]:
@@ -1519,9 +1645,18 @@ def receipt_for(record, changed_figures, state, readback):
         for name, row in record["panels"].items()
         if (hints := row.get("receipt", {}).get("soft_warnings"))
     }
-    return dict(
+    added = [
+        f
+        for f in changed_figures
+        if record["panels"][f["name"]]["change_kinds"] == ["added"]
+        and (added_names is None or f["name"] in added_names)
+    ]
+    addresses = {f["name"]: edit_targets(f) for f in added[:6]}
+    receipt = dict(
         record,
         **({"projection": readback} if readback else {}),
+        **({"edit_targets": addresses} if addresses else {}),
+        **({"edit_target_panel_count": len(added)} if len(added) > len(addresses) else {}),
         **({"unlinked_tables": unlinked} if unlinked else {}),
         **unit_review.receipt(changed_figures),
         **display_gaps.receipt(changed_figures),
@@ -1529,6 +1664,13 @@ def receipt_for(record, changed_figures, state, readback):
         soft_warnings=soft,
         **({"layout_issues": issues} if issues else {}),
     )
+    if direct:
+        receipt["direct_sources"] = lineage.direct_receipts(
+            changed_figures, record["tables"], direct
+        )
+        if len(direct) > len(receipt["direct_sources"]):
+            receipt["direct_source_count"] = len(direct)
+    return receipt
 
 
 def artifact(study, obj, name, side):
@@ -1765,7 +1907,7 @@ def decide(
             files[study.state] = state
         if accept:
             check_base(study, state, obj)
-            if obj["kind"] == "adjust" and obj["grid"] != state["grid"]:
+            if follows_plate(obj) and obj["grid"] != state["grid"]:
                 try:
                     composer.validate(state["grid"], doc)
                 except ValueError as exc:
@@ -2000,7 +2142,18 @@ def reject(study, key, reason=""):
 
 
 def batch(
-    study, doc, gen, body, grid, paths, state, *, candidate_ids=None, review=None, wrapped=False
+    study,
+    doc,
+    gen,
+    body,
+    grid,
+    paths,
+    state,
+    *,
+    candidate_ids=None,
+    append_edits=None,
+    review=None,
+    wrapped=False,
 ):
     """Run ordered operations on one private generation. Publish only the final diff."""
     proposal_fields("batch", body)
@@ -2023,6 +2176,8 @@ def batch(
     if candidate_ids is not None:
         allowed &= revisions.CANDIDATE_KINDS
     for i, step in enumerate(deepcopy(steps), 1):
+        if append_edits is not None:
+            allowed = {"create"} if i == len(steps) else {"adjust"}
         if review:
             review.step = i
             review.step_count = len(steps)
@@ -2080,10 +2235,24 @@ def batch(
                 return summary, imported
             if kind == "import":
                 imported = result
+            if append_edits is not None and kind == "create":
+                for family, incoming in groups.items():
+                    for key, definition in before.get("paper", {}).get(family, {}).items():
+                        selection.keep(incoming, key, definition, family)
             cascade = scale_groups.synchronize(before, doc, groups)
             check_scale_locks(state, cascade)
             changed = compare(before, doc, restoring=True)
             if candidate_ids is not None:
+                if append_edits is not None:
+                    if kind == "adjust":
+                        for name, edits in result.items():
+                            append_edits.setdefault(name, set()).update(edits)
+                    else:
+                        candidate_ids.update(
+                            f["plot_id"]
+                            for f in doc["figures"]
+                            if changed.get(f["name"]) == ["added"]
+                        )
                 revisions.check_scope(before, doc, candidate_ids)
             check_locks(state, changed, grid)
             row = dict(kind=kind, panels=list(changed))

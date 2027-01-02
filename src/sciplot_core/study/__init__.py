@@ -93,6 +93,11 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         for p in pending
     }
     actionable = sum(not item["stale"] for item in statuses.values())
+    fields = (
+        ("proposal_id", "kind")
+        if focus
+        else ("proposal_id", "agent", "title", "kind", "created_at")
+    )
     result = dict(
         targets=targets,
         pending_proposal_count=len(pending),
@@ -113,7 +118,7 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         locked_panels=locked,
         drift=drift,
         pending_proposals=[
-            {k: p[k] for k in ("proposal_id", "agent", "title", "kind", "created_at")}
+            {k: p[k] for k in fields}
             | dict(panels=list(p["panels"]))
             | {k: v for k, v in statuses[p["proposal_id"]].items() if v}
             for p in pending
@@ -133,11 +138,14 @@ def brief(study, *, sidebar=False, focus=False, queue=False, cache=None):
         result["import_batches"] = state["import_batches"]
     if focus:
         result["revision_queue_summary"] = queue_summary
-        result["context"] = {
-            k: ctx[k] for k in ("selected_panel", "selected_proposal", "panel_notes", "panel_pins")
-        }
-        if ctx.get("last_feedback"):
-            result["context"]["last_feedback"] = ctx["last_feedback"]
+        context = result["context"] = {k: ctx[k] for k in ("selected_panel", "selected_proposal")}
+        if (
+            not revisions.focus(study, ctx, result["pending_proposals"], figures)
+            and not ctx["selected_proposal"]
+        ):
+            context.update(
+                {k: ctx[k] for k in ("panel_notes", "panel_pins", "last_feedback") if k in ctx}
+            )
         result["preflight_errors"] = errors
         return result
     health = {}
@@ -324,7 +332,8 @@ def handle(path, request, *, renderer=None):
             proposals._check_body(request, None)
             fields["paper_config"] = fields.pop("paper")
         return json_request(path, renderer, "study_propose", fields)
-    study = Study(path)
+    study = Study(path or ".")
+    study.explicit = path is not None
     data = operate(study, request, renderer)
     if op == "propose":
         from .daemon import wake
@@ -454,23 +463,29 @@ def operate(study, request, renderer=None, *, interactive=False):
         return deliver(study, request)
     if op == "inspect":
         name = request["panel"]
-        if "proposal_id" in request:
-            key = request["proposal_id"]
-            with study.locked(readonly=True):
+        from . import review_edit
+
+        key = request.get("proposal_id")
+        with study.locked(readonly=True):
+            ctx = read(study.context)
+            if "proposal_id" not in request:
+                state = read(study.state)
+                doc, gen = study.document()
+                if name not in previews.panels(doc):
+                    key = review_edit.resolve(study, state, gen, {name})
+            if key or "proposal_id" in request:
                 doc, record = study.review_document(key, name)
                 gen = record["generation"]
-                ctx = read(study.context).get("proposal_annotations", {}).get(key, {})
-        else:
-            state, ctx, doc, gen = study.snapshot()
+                ctx = ctx.get("proposal_annotations", {}).get(key, {})
         fig = previews.panels(doc)[name]
         result = inspect_panel(fig, gen, ctx.get("panel_pins", {}).get(name, []), request)
+        if key:
+            result["proposal_id"] = key
         if request.get("detail") == "full" and "target" not in request:
             from .inspection import projection
 
             receipt = (
-                record["panels"][name]["receipt"]
-                if "proposal_id" in request
-                else state.get("renders", {}).get(name, {})
+                record["panels"][name]["receipt"] if key else state.get("renders", {}).get(name, {})
             )
             result.update(
                 projection=projection(fig, figure.compile_plot(fig)),

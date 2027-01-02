@@ -474,16 +474,15 @@ def solve_layout(
                 guide_height,
             ],
         }[guide_side]
-        if (
-            guide_width > width - original["left"] - original["right"]
-            or guide_height > height - original["top"] - original["bottom"]
-        ):
-            fail(
-                "figure_layout_legend_no_space",
-                "The figure legend exceeds its available physical bounds.",
-                "/guides",
-                "legend_space",
-            )
+        from .guides import check_legend_space
+
+        check_legend_space(
+            guide,
+            guide_width,
+            guide_height,
+            width - original["left"] - original["right"],
+            height - original["top"] - original["bottom"],
+        )
     result = {
         "width_mm": width,
         "height_mm": height,

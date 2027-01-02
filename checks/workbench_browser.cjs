@@ -1296,8 +1296,9 @@ async function linkedScaleReview(){
 async function physicalScale(){
   const root=path.join(tmp,'Scale')
   setup(root,'Scale','Y')
+  const base_generation=study(root,'brief').generation
   const changes=['60x110','120x55'].map(size=>[size,
-    study(root,'propose',{kind:'adjust',title:'调整图幅 · '+size.replace('x',' × ')+' mm',edits:{Fig1a:{'panel.size':size}}}).proposal_id])
+    study(root,'propose',{kind:'adjust',base_generation,title:'调整图幅 · '+size.replace('x',' × ')+' mm',edits:{Fig1a:{'panel.size':size}}}).proposal_id])
   await start(root)
   const p=await page()
   await p.goto(url)
@@ -1488,7 +1489,8 @@ async function concurrentEditors(){
   await p.click('#exit-view')
   await p.click('[data-tab=compose]')
   await p.fill('#asset','pending diagram')
-  const propose=size=>study(root,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':size}}})
+  const base_generation=study(root,'brief').generation
+  const propose=size=>study(root,'propose',{kind:'adjust',base_generation,edits:{Fig1a:{'panel.size':size}}})
   const a=propose('120x55'),b=propose('180x55')
   await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
   await expectPills(p)
@@ -1582,7 +1584,8 @@ async function operationOrder(){
   await p.keyboard.press('Meta+z')
   await undo
   assert.equal((await snapshot()).grid_hash,initial)
-  const propose=size=>study(root,'propose',{kind:'adjust',edits:{Fig1a:{'panel.size':size}}})
+  const base_generation=study(root,'brief').generation
+  const propose=size=>study(root,'propose',{kind:'adjust',base_generation,edits:{Fig1a:{'panel.size':size}}})
   const a=propose('120x55'),b=propose('180x55')
   await p.waitForFunction(()=>document.querySelector('#count').textContent==='2')
   await p.click('[data-tab=reviews]')
@@ -2173,7 +2176,7 @@ async function daemonFocus(){
   const control=(...args)=>JSON.parse(execFileSync(cli,['serve',...args,'--json'],{
     env:{...env,HOME:home,TMPDIR:home,SCIPLOT_NO_DAEMON:'0',SCIPLOT_NO_RECENT:'0'},timeout:20000
   }))
-  const create=(paper,size)=>study(paper,'propose',{kind:'adjust',panel:'Fig1a',patch:{'panel.size':size}})
+  const create=(paper,size)=>study(paper,'propose',{kind:'adjust',base_generation:study(paper,'brief').generation,panel:'Fig1a',patch:{'panel.size':size}})
   const a=create(A,'90x55'), b=create(B,'90x55'), another=create(B,'120x55')
   fs.mkdirSync(cfg,{mode:0o700})
   fs.writeFileSync(path.join(cfg,'recent.json'),JSON.stringify([A,B].map(path=>({path,title:path}))))
@@ -2632,7 +2635,7 @@ async function firstStyle(){
     await p.click('[data-action=accept]')
     await p.waitForSelector('.tile')
     study(root,'context',{selected_panel:'Fig1a',note:'Check units'})
-    const current=study(root,'propose',{kind:'adjust',panel:'Fig1a',patch:{'panel.size':'90x55'}})
+    const current=study(root,'propose',{kind:'adjust',base_generation:study(root,'brief').generation,panel:'Fig1a',patch:{'panel.size':'90x55'}})
     await p.waitForSelector('#revision-queue')
     await p.waitForFunction(()=>document.querySelector('#count').textContent==='1')
     for(const lang of ['en','zh']){

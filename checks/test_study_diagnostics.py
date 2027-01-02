@@ -538,3 +538,23 @@ def test_no_alias_or_unverified_rewrite(paper):
     )
     failure = handle(paper, bad)
     assert failure["issues"] and all("binding_example" not in i for i in failure["issues"])
+
+
+def test_structured_pointers_and_units_do_not_bypass_path_redaction():
+    from sciplot_core.study import diagnostics
+
+    pointers = ["/bindings/trace/y", "/series/1/y", "/paper/samples", "/private/demo/report.csv"]
+    rows = [dict(path=p, constraint="type", actual="/tmp/raw/a.csv") for p in pointers]
+    issues = diagnostics.limit(dict(issues=list(diagnostics.figure_issues(rows, {}))))["issues"]
+    assert {issue["path"] for issue in issues} == {
+        "bindings.trace.y",
+        "series[1].y",
+        "paper.samples",
+        "<local path>",
+    }
+    assert all(issue["actual"] == "<local path>" for issue in issues)
+    assert diagnostics.safe_text("Speed /m/s, test /mm/s.") == "Speed /m/s, test /mm/s."
+    assert diagnostics.safe_text("/m/s") == "/m/s"
+    assert diagnostics.safe_text("/m/s/results.csv") == "<local path>"
+    assert diagnostics.safe_text("/Users/a b/data.csv") == "<local path>"
+    assert diagnostics.safe_text("open /paper/hidden/file.csv") == "open <local path>"

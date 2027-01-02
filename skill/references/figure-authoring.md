@@ -75,7 +75,7 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper_config.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 做提案或只读预检。mapping 只读。binding_example 须按 missing_roles 补全。
+`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper_config.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 的网格和三维图可传全套 x/y/z。`binding_ready=true` 才展开 `binding` 做提案或只读预检。mapping 只读。binding_example 须按 missing_roles 补全。
 
 | 任务 | 查询入口 |
 | --- | --- |
@@ -89,7 +89,7 @@ Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `r
 
 具名 `records` 按 `sample_id`、`condition` 取行，唯一组可省。多组用顶层 `table`，整表用 `all_records=true` 且勿标单一样品。
 
-绑定管列和身份，视图管轴和图例。多层例外用 layers 引用 binding_id。局部线宽用 `marks=[{"type":"line","style":{"line_width_pt":1.25}},{"type":"point"}]`。marker_diameter_pt 是外径，旧 marker_size_pt 是半径。自由层用 mappings。插图 margins_mm 按左上右下排。
+绑定管列和身份，视图管轴和图例。多层例外用 layers 引用 binding_id。整图或视图笔画同时匹配多种角色时默认只改实测层。拟合、基线请指定系列或图层。局部线宽用 `marks=[{"type":"line","style":{"line_width_pt":1.25}},{"type":"point"}]`。marker_diameter_pt 是外径，旧 marker_size_pt 是半径。自由层用 mappings。插图 margins_mm 按左上右下排。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},

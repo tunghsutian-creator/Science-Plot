@@ -35,13 +35,19 @@ def independent(record):
         return False
     if record["kind"] == "create":
         return additions(record)
+    # A presentation review can acquire new drawings without losing the original
+    # per-panel dependency seals. Structural batches remain indivisible.
+    mixed = record["kind"] == "batch" and "dependencies" in record
     return (
-        record["kind"] == "adjust"
-        and "edits" in record
+        (mixed or record["kind"] == "adjust" and "edits" in record)
         and not record["review_panels"]
         and all(
-            p["change_kinds"] in (["presentation"], ["linked_scale_sync"])
-            for p in record["panels"].values()
+            (mixed and p["change_kinds"] == ["added"])
+            or (
+                p["change_kinds"] in (["presentation"], ["linked_scale_sync"])
+                and (not mixed or n in record["dependencies"])
+            )
+            for n, p in record["panels"].items()
         )
     )
 
@@ -109,7 +115,7 @@ def status(study, state, gen, record, scanned, *, drift=None):
             proposals.check_locks(
                 state,
                 set(record["review_panels"]).union(record.get("upstream_panels", [])),
-                state["grid"] if record["kind"] == "adjust" else record["grid"],
+                state["grid"] if proposals.follows_plate(record) else record["grid"],
             )
         except ValueError:
             current = False
@@ -302,6 +308,11 @@ def resources(doc, source, figs):
         return
     paper = source["paper"]
     target = doc.setdefault("paper", dict(samples={}, units={}))
+    # Unpacked figures carry just their verified dependencies. Never import
+    # unrelated definitions from other panels or rediscover the local packs.
+    for fig in figs:
+        for digest, pack in fig.get("domain_contracts", {}).items():
+            keep(target.setdefault("embedded_domains", {}), digest, pack, "Domain")
     rows = [row for f in figs for row in samples.panel_entries(f)]
     conditions = {row["condition"] for row in rows if row["condition"]}
     quantities = {row["quantity"] for row in rows}
@@ -400,22 +411,25 @@ def project_review(state, base, gen, record, source, names, *, initial=False):
     elif record["base_generation"] and base["project_id"] != source["project_id"]:
         raise project.Conflict("The candidate belongs to another paper.")
     grid = state["grid"]
-    if part["kind"] == "adjust":
-        for f in figs:
-            if current[f["name"]]["plot_id"] != f["plot_id"]:
-                raise project.Conflict("Panel identity changed.")
-        doc["figures"] = [selected[f["name"]] if f["name"] in names else f for f in doc["figures"]]
+    added = {n: row for n, row in part["panels"].items() if row["change_kinds"] == ["added"]}
+    edits = part["panels"].keys() - added.keys()
+    if edits:
         defaults = source.get("paper", {}).get("group_defaults", {})
-        for f in figs:
-            key = f["plot_id"]
+        for name in edits:
+            key = selected[name]["plot_id"]
+            if name not in current or current[name]["plot_id"] != key:
+                raise project.Conflict("Panel identity changed.")
             if key in defaults:
                 doc["paper"].setdefault("group_defaults", {})[key] = defaults[key]
-    else:
-        if not additions(record) or current.keys() & set(names):
+        doc["figures"] = [selected[f["name"]] if f["name"] in edits else f for f in doc["figures"]]
+    if added:
+        new = dict(part, panels=added)
+        if not additions(new) or not current.keys().isdisjoint(added):
             raise project.Conflict("Cannot replace a reviewed panel with a new addition.")
-        grid = place(state, part, initial=initial)
-        resources(doc, source, figs)
-        doc["figures"].extend(figs)
+        grid = place(state, new, initial=initial)
+        drawings = [selected[n] for n in added]
+        resources(doc, source, drawings)
+        doc["figures"].extend(drawings)
     paths = {k: v["path"] for k, v in state["tables"].items()}
     for f in figs:
         for src in f["sources"]:
@@ -464,9 +478,9 @@ def conflicts(study, state, base, record, source):
     ids = {f["plot_id"] for f in current.values()}
     names = {n.casefold() for n in current}
     blocked = blocked_inputs(state, record, changed_inputs(study, state, record, {}))
-    if record["kind"] == "adjust":
+    if record.get("dependencies"):
         deps, _ = proposals.panel_dependencies(
-            state, base, current.keys() & record["panels"].keys()
+            state, base, current.keys() & record["dependencies"].keys()
         )
         for name, seal in record["dependencies"].items():
             if deps.get(name) != seal:
@@ -475,7 +489,7 @@ def conflicts(study, state, base, record, source):
         name = f["name"]
         if name not in record["panels"]:
             continue
-        if record["kind"] != "adjust":
+        if record["panels"][name]["change_kinds"] == ["added"]:
             if f["plot_id"] in ids or name.casefold() in names:
                 blocked[name] = "Panel identity already in use"
                 continue

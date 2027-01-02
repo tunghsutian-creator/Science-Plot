@@ -15,7 +15,7 @@ def prepare(study, base, generation, changeset):
     edit = changes.Edit(doc, generation)
     named = doc.get("paper", {}).get("tables", {})
     refresh = [
-        dict(table=k, source=ScopedSource(study.root, study.path(r["path"], "prepared")))
+        dict(table=k, source=ScopedSource(study.root, study.table_path(r["path"])))
         for k, r in changeset.items()
         if k in named
     ]
@@ -43,7 +43,7 @@ def prepare(study, base, generation, changeset):
                     continue
                 loc = src["relative_path"]
                 change = changeset.get(lineage.table_key(src))
-                raw = dict(source=ScopedSource(study.root, study.path(loc, "prepared")))
+                raw = dict(source=ScopedSource(study.root, study.table_path(loc)))
                 if change:
                     raw.update(sha256=change["actual"])
                 else:

@@ -36,7 +36,8 @@ def test_standard_frame_or_honest_overflow(tmp_path, worker, width):
         frames.append(after)
         if start == 100000:
             assert failures and failures[0]["deficit_mm"] > 0
-            assert "plot_mm" in failures[0]["fixed_fields"]
+            assert "plot_mm" in failures[0]["auto_fields"]
+            assert 1 < len(failures[0]["margin_trials"]) <= 4
             assert "verified_panel_size" not in failures[0]
         else:
             assert not failures and report["dpi"] == 720
@@ -190,7 +191,7 @@ def test_size_advice_needs_a_successful_native_trial(tmp_path, worker, monkeypat
         width = ir["layout"]["panels"][0]["cell_mm"][2]
         tried.append(width)
         qa = real(ir)
-        if width == 89 or refuse:
+        if width < enough:
             qa.update(
                 status="failed",
                 hard=[
@@ -207,12 +208,12 @@ def test_size_advice_needs_a_successful_native_trial(tmp_path, worker, monkeypat
         return qa
 
     monkeypatch.setattr(worker, "measure", measured)
-    for refuse in (False, True):
+    for enough, widths in [(90, [89, 90]), (120, [89, 90, 120]), (181, [89, 90, 120, 180])]:
         tried.clear()
         report = measurement.probe(f, worker)
         issue = report["attempts"][0]["failures"][0]
-        assert tried == [89, 90] and report["measurements"] == 2
-        assert issue.get("verified_panel_size") == (None if refuse else "90x55")
+        assert tried == widths and report["measurements"] == len(widths)
+        assert issue.get("verified_panel_size") == (None if enough == 181 else f"{enough}x55")
         assert f == original
 
 
@@ -304,3 +305,113 @@ def test_fixed_category_grid_has_room_for_all_native_ticks(tmp_path, worker):
         assert len(ink) == 1 + len(ticks)
         assert min(row["bounds_mm"][0] for row in ink) >= 0.8
     assert all(box == boxes[0] for box in boxes)
+
+
+@pytest.mark.parametrize("bottom", [False, True])
+def test_native_ink_preserves_every_tick_and_axis(tmp_path, worker, bottom):
+    p = tmp_path / "signal.csv"
+    p.write_text("Time (s),Signal (V)\n0,1\n2,2\n4,1\n6,1\n8,7\n10,8\n")
+    ticks = {
+        "x": [0, 2.5, 5, 7.5, 10],
+        "y": [0, 2, 4, 6, 8] if bottom else [v + 0.12345678 for v in (0, 2, 5, 8)],
+    }
+    _, f = make(
+        dict(
+            name="A",
+            rule_id="ordinary_xy",
+            source=str(p),
+            x=0,
+            y=1,
+            ticks=ticks,
+            limits=dict(y=[0, 10]),
+        )
+    )
+    if bottom:
+        f["spec"]["views"][0]["axes"][0]["style"]["font_size_pt"] = 12
+        figure.fit(f)
+    before = deepcopy(f)
+    report = measurement.probe(f, worker)
+    trials = report["attempts"][0]["margin_trials"]
+    assert len(trials) == report["measurements"] <= 4 and report["dpi"] == 720
+    assert trials[0]["deficit_mm"] > 0 and "code" not in trials[-1]
+    assert any(
+        i.get("code") == "tick_labels_omitted" and i["actual"] < i["expected"] for i in trials
+    )
+    left, top, right, low = f["spec"]["layout"]["resolved_margins_mm"]["view:main"]
+    assert (top, right) == (5.5, 4.5)
+    if bottom:
+        assert left == 14 and 11 < low <= 16.5
+    else:
+        assert low == 11 and 14 < left <= 21
+    assert f["spec"] == dict(before["spec"], layout=f["spec"]["layout"])
+    assert figure.token(f)["scientific_hash"] == figure.token(before)["scientific_hash"]
+    qa = worker.measure(figure.compile_plot(f))
+    assert not qa["hard"] and not clearance.targets(f["spec"], qa["measurement"])
+    for dim, values in ticks.items():
+        assert sum(r["id"] == "axis:main:" + dim for r in qa["measurement"]["labels"]) == 1 + len(
+            values
+        )
+    if not bottom:
+        before["spec"]["layout"]["outer_margins_mm"] = dict(left=1, right=1, top=1, bottom=1)
+        figure.fit(before)
+        saved = deepcopy(before)
+        issue = measurement.probe(before, worker)["attempts"][0]["failures"][0]
+        assert "outer_margins_mm" in issue["fixed_fields"] and before == saved
+
+
+@pytest.mark.usefixtures("study_home")
+def test_shared_axis_keeps_both_frames(tmp_path, worker):
+    from test_scale_groups import scales
+
+    handle(tmp_path, dict(op="init"))
+    (tmp_path / "prepared/t.csv").write_text("Time (s),Signal (V)\n0,1\n2,2\n4,1\n6,1\n8,7\n10,8\n")
+    row = dict(
+        rule_id="ordinary_xy",
+        source="prepared/t.csv",
+        x=0,
+        y=1,
+        limits=dict(y=[0, 10]),
+        ticks=dict(y=[0.12345678, 2.12345678, 5.12345678, 8.12345678]),
+    )
+    req = dict(
+        kind="create",
+        figures=[dict(row, name=name) for name in ("A", "B")],
+        paper_config=scales("A", "B", limits=[0, 10]),
+    )
+    result = handle(tmp_path, dict(op="preflight", measure=True, **req), renderer=worker)
+    assert result["status"] == "blocked" and set(result["measured"]) == {"A", "B"}
+    assert all(
+        "plot_mm" in i["fixed_fields"] and "margin_trials" not in i for i in result["issues"]
+    )
+
+
+@pytest.mark.usefixtures("study_home")
+def test_measured_legend_width_is_only_advice(tmp_path, worker):
+    from test_multicurve_palettes import curves
+
+    handle(tmp_path, dict(op="init"))
+    row = curves(
+        tmp_path / "prepared",
+        2,
+        labels=["Batch B after thermal annealing under nitrogen for four hours", "Treated"],
+    )
+    row.update(
+        panel_size="60x55",
+        limits=dict(x=[-1, 7], y=[-1, 20]),
+        ticks=dict(x=[0, 2, 4, 6], y=[0, 5, 10, 15, 20]),
+    )
+    for item in row["series"]:
+        item["source"] = "prepared/series.csv"
+    req = dict(kind="create", figures=[row])
+    for measure in (False, True):
+        result = handle(tmp_path, dict(op="preflight", measure=measure, **req), renderer=worker)
+        [issue] = result["issues"]
+        assert issue["target"] == "guide:legend" and issue["deficit_mm"] > 0
+        assert issue.get("verified_panel_size") == ("120x55" if measure else None)
+    assert [i["size_mm"] for i in issue["width_trials"]] == ["90x55", "120x55"]
+    assert (
+        row["panel_size"] == "60x55"
+        and issue["width_trials"][0]["code"] == "figure_layout_legend_no_space"
+    )
+    row["panel_size"] = issue["verified_panel_size"]
+    assert handle(tmp_path, dict(op="propose", **req), renderer=worker)["status"] == "pending"

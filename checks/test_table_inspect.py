@@ -45,6 +45,11 @@ def test_read_only_finite_gaps_and_cycles(paper):
     )
     assert (y["numeric_count"], y["blank_count"], y["invalid_count"]) == (3, 1, 2)
     assert y["range"] == [1, 6] and y["monotonicity"] == "non_monotonic"
+    assert y["examples"] == [
+        dict(row=3, value=""),
+        dict(row=4, value="NaN"),
+        dict(row=5, value="Inf"),
+    ]
     assert temp["monotonicity"] == "strictly_decreasing" and temp["canonical_unit"] == "°C"
     assert result["mapping"] == {} and result["diagnostics"][0]["code"] == "incomplete_column"
     assert not (paper / ".sciplot").exists()
@@ -61,15 +66,17 @@ def test_workbook_inventory_and_contracts(paper, monkeypatch):
         page.append(row)
     file = paper / "prepared/a.xlsx"
     book.save(file)
+    from sciplot_core.current import tables
+
     reads = []
-    read_bytes = Path.read_bytes
+    read_scoped = tables.read_scoped
 
-    def count(self):
-        if self == file:
-            reads.append(self)
-        return read_bytes(self)
+    def count(root, path, **kw):
+        if path == file:
+            reads.append(path)
+        return read_scoped(root, path, **kw)
 
-    monkeypatch.setattr(Path, "read_bytes", count)
+    monkeypatch.setattr(tables, "read_scoped", count)
     listing = inspect(paper, "prepared/a.xlsx")
     assert listing["sheets"] == ["wrong", "measured"] and listing["selection_required"]
     assert not listing["binding_ready"] and listing["missing_roles"] == ["sheet"]
@@ -157,14 +164,14 @@ print(json.dumps(answer["structuredContent"]))
     assert before == state()
 
 
-def test_stay_in_prepared(paper):
+def test_stay_in_explicit_study(paper):
     (paper / "file.csv").write_text("x,y\n1,2\n")
     (paper / "prepared/link.csv").symlink_to(paper / "file.csv")
     (paper / "prepared/a.csv").write_text("x,y\n1,2\n")
+    assert inspect(paper, "file.csv")["source"] == "file.csv"
     for source in [
         "prepared/link.csv",
         "prepared/../file.csv",
-        "file.csv",
         str(paper / "prepared/a.csv"),
     ]:
         with pytest.raises(ValueError):
@@ -422,6 +429,12 @@ def test_specialist_fields_belong_in_the_figure(paper, name, csv, fields):
     with pytest.raises(ValueError) as exc:
         inspect(paper, rule_id=name, x=0, y=1)
     message = str(exc.value)
+    if name == "scatter_3d":
+        assert "x/y/z together" in message
+        mapped = inspect(paper, rule_id=name, **fields)
+        assert mapped["mapping"] == fields
+        check_binding(paper, mapped)
+        return
     assert name in message and "figures" in message and all(k in message for k in fields)
     failed = mcp.call(
         paper,

@@ -135,6 +135,7 @@ def bounded(result, op, cursor, *, paper):
                         "preview",
                         "preview_error",
                         "supersedes",
+                        "revised_panels",
                         "focus_panel",
                         "resolved_annotations",
                     )
@@ -436,6 +437,10 @@ def compact_coordinates(values):
 
 
 def panel_answer(data):
+    # A full inspection is already scoped by target/prefix in inspection.py.
+    # Text-only clients need the same pins, styles and evidence as rich clients.
+    if "properties" in data:
+        return answer(data)
     if "size_mm" in data:
         data = dict(data, size_mm=compact_coordinates(data["size_mm"]))
     if "axes" in data:
@@ -448,7 +453,16 @@ def panel_answer(data):
         )
     body = {
         k: data[k]
-        for k in ("panel", "size_mm", "targets", "watch", "config", "configs", "quality_notes")
+        for k in (
+            "panel",
+            "proposal_id",
+            "size_mm",
+            "targets",
+            "watch",
+            "config",
+            "configs",
+            "quality_notes",
+        )
         if data.get(k)
     }
     if "layers" in data:
@@ -463,12 +477,18 @@ def panel_answer(data):
     return summarized(without_empty(data, "watch", "decorations", "guides"), body)
 
 
-def table_answer(data):
+def table_answer(data, *, full=False):
+    if full:
+        return answer(data)
     data = without_empty(data, "sheet", "sheet_rows", "sheets", "sample_row")
     body = {
         k: data[k]
         for k in (
             "sheets",
+            "sheet_rows",
+            "sheet_summaries",
+            "sheets_truncated",
+            "next_sheet",
             "sheet",
             "selection_required",
             "applicable_rules",
@@ -489,6 +509,8 @@ def table_answer(data):
         )
         if data.get(k)
     }
+    if "sheet_summaries" in body:
+        body.update(source=data["source"], sha256=data["sha256"])
     if "diagnostics" in body:
         # Preserve the full typed record. In text, do not repeat identical
         # instructions or null panel metadata for a standalone table.
@@ -516,18 +538,32 @@ def table_answer(data):
             {
                 k: c[k]
                 for k in (
+                    "index",
                     "raw_header",
+                    "kind",
+                    "range",
+                    "monotonicity",
                     "canonical_unit",
+                    "unit_candidates",
+                    "all_positive",
                     "turns",
                     "blank_count",
                     "invalid_count",
+                    "examples",
+                    "examples_truncated",
                     "per_group_max_turns",
                 )
-                if c.get(k) or k == "raw_header" or k == "per_group_max_turns" and k in c
+                if k in c
+                and (
+                    k in {"index", "raw_header", "per_group_max_turns"}
+                    or (c.get("numeric_count") if k in {"monotonicity", "all_positive"} else c[k])
+                )
             }
             for c in data["columns"]
         ]
         for col in body["columns"]:
+            if col.get("range"):
+                col["range"] = compact_coordinates(col["range"])
             # The raw heading already states an unchanged unit. Keep conversions and row units.
             if col.get("canonical_unit") == header(col["raw_header"].strip())[1]:
                 col.pop("canonical_unit", None)

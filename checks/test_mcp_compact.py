@@ -49,8 +49,14 @@ def test_inspect_scope_and_pin_projection(tmp_path):
             assert item["errorbar.color"] == "#222222"
             assert not {"dataset_id", "scale_id", "mappings", "binding_id"} & item.keys()
         assert "layer:main:a" not in json.dumps(prefix)
-        assert inspect(detail="full")["pins"] == brief["context"]["panel_pins"]["Fig1a"]
-        full = inspect(target="view:bar", detail="full")
+        detail, text = call(root, worker, "panel_inspect", panel="Fig1a", detail="full")
+        assert text == detail and "key_style" in text["layers"]["layer:main:a"]
+        assert text["pins"] == brief["context"]["panel_pins"]["Fig1a"]
+        assert "projection" in text and "soft_warnings" in text
+        full, text = call(
+            root, worker, "panel_inspect", panel="Fig1a", detail="full", target="view:bar"
+        )
+        assert text == full
         assert full["pins"][0]["resolved_target"] == pin and "layer:main:a" not in json.dumps(full)
         assert inspect(detail="full")["properties"]["panel.size"] == "150x85"
         with pytest.raises(ValueError, match="target"):
@@ -239,3 +245,22 @@ def test_palette_mark_addresses_preserve_every_color_without_mutating_source():
     [legacy] = warning_summary({"Plot": rows})["Plot"]
     assert legacy["layers"] == ["layer:main:a", "layer:main:b"]
     assert legacy["marks"]["imported"] == {"line_color": "#454545"}
+
+
+def test_text_table_evidence_preserves_negative_answers_and_selection_counts(tmp_path):
+    from openpyxl import Workbook
+
+    root = tmp_path / "tables"
+    handle(root, dict(op="init"))
+    path = root / "prepared/data.xlsx"
+    book = Workbook()
+    book.active.title = "Scan"
+    for row in (["Time", "Stress"], [1, -2], [2, 0], [3, 1]):
+        book.active.append(row)
+    book.create_sheet("Other").append(["Other"])
+    book.save(path)
+    data, text = call(root, None, "table_inspect", source="prepared/data.xlsx")
+    assert text["sheet_rows"] == data["sheet_rows"] == {"Scan": 4, "Other": 1}
+    data, text = call(root, None, "table_inspect", source="prepared/data.xlsx", sheet="Scan")
+    assert [c["all_positive"] for c in text["columns"]] == [True, False]
+    assert text["columns"][1]["unit_candidates"] == data["columns"][1]["unit_candidates"]

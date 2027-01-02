@@ -35,7 +35,7 @@ def commands(*, machine=False):
     connect.add_argument("--print", dest="preview", action="store_true")
     sub("rebuild").add_argument("path", nargs="?", default=".")
     study = sub("study")
-    study.add_argument("path", nargs="?", default=".")
+    study.add_argument("path", nargs="?", default=None)
     mode = study.add_mutually_exclusive_group()
     mode.add_argument("--request")
     mode.add_argument("--serve", action="store_true")
@@ -168,7 +168,8 @@ def main(argv=None):
         ):
             from sciplot_core.study.server import serve
 
-            opts.pop("action")
+            if opts.pop("action") == "study" and opts["path"] is None:
+                opts["path"] = "."
             opts.pop("mode", None)
             return serve(**opts)
         if opts["action"] == "mcp":

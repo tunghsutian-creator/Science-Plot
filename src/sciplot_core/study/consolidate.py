@@ -1,7 +1,6 @@
 """Read accepted projects without recovery or MRU writes. Never execute attachments."""
 
 from base64 import b64decode
-from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -10,10 +9,10 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
-import stat
 from uuid import uuid4
 
 from sciplot_core.current import figure, project, samples
+from sciplot_core.current.tables import directory as _directory, read_regular as _read
 from sciplot_core.foundation.strict_json import decode_json
 from . import derivation, lineage
 
@@ -25,42 +24,6 @@ def _root(value):
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError("Supply an absolute directory without traversal.")
     return path
-
-
-@contextmanager
-def _directory(path, parent=None):
-    """Pin every path component, including the parents of an explicitly selected root."""
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.dup(parent) if parent is not None else os.open("/", flags)
-    try:
-        for part in path.parts if parent is not None else path.parts[1:]:
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        yield fd
-    finally:
-        os.close(fd)
-
-
-def _read(fd, path, *, optional=False):
-    path = Path(path)
-    if path.is_absolute() or ".." in path.parts:
-        raise ValueError("Require a relative study file.")
-    try:
-        with _directory(path.parent, fd) as parent:
-            file = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
-    except FileNotFoundError:
-        if optional:
-            return None
-        raise
-    with os.fdopen(file, "rb") as stream:
-        info = os.fstat(file)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > project.MAX_BYTES + 1024**2:
-            raise ValueError("Expected a regular study file within the size limit.")
-        raw = stream.read(info.st_size + 1)
-        if info.st_size != len(raw) or info.st_mtime_ns != os.fstat(file).st_mtime_ns:
-            raise project.Conflict("File changed while reading the accepted snapshot.")
-        return raw
 
 
 def _accepted(fd):
@@ -304,9 +267,17 @@ def _migrate(stage, fd, root, entry):
     paper = doc.get("paper", {})
 
     def copy(source, area, *, dedup=False):
-        src = _relative(source["path"], area)
+        from .state import direct_table
+
+        src = source["path"]
         digest = source["sha256"]
-        dest = f"{area}/imports/{slug}/" + src.split("/", 1)[1]
+        if area == "prepared" and not src.startswith("prepared/"):
+            src = direct_table(src).as_posix()
+            dest = f"prepared/imports/{slug}-direct/{src}"
+            dedup = False
+        else:
+            _relative(src, area)
+            dest = f"{area}/imports/{slug}/" + src.split("/", 1)[1]
         blob = read_source(src)
         if blob is None and digest in resources and area == "prepared":
             blob = b64decode(resources[digest], validate=True)

@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import errno
+from functools import lru_cache
 import hmac
 import os
 import select
@@ -61,11 +62,42 @@ STATIC = {
 }
 
 
-def signature(w, *, inputs_only=False):
+def _direct_sources(record):
+    return tuple(
+        row["path"]
+        for row in record.get("tables", {}).values()
+        if not row["path"].startswith(("prepared/", "raw/"))
+    )
+
+
+@lru_cache(maxsize=128)
+def _watched(path, stamp):
+    # Cache just the filenames, not the project or its measurements, between polls.
+    from .state import read
+
+    item = read(path)
+    return _direct_sources(item) if item.get("status", "pending") == "pending" else ()
+
+
+def signature(w, *, inputs_only=False, records=()):
+    from .derivation import sidecar
+
     paths = []
+    sources = {source for record in records for source in _direct_sources(record)}
     if not inputs_only:
-        paths.extend((w.file, w.state, w.context))
-        paths.extend(w.proposals.glob("*/proposal.json"))
+        paths.extend((w.file, w.context))
+        for path in (w.state, *w.proposals.glob("*/proposal.json")):
+            paths.append(path)
+            try:
+                sources.update(_watched(path, file_identity(path)))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+    for source in sources:
+        try:
+            paths.append(w.table_path(source, exists=False))
+            paths.append(w.sidecar_path(sidecar(source)))
+        except (OSError, ValueError):
+            continue
     for name in ("raw", "scripts", "prepared"):
         paths.extend((w.root / name).rglob("*"))
     result = {}
@@ -136,6 +168,7 @@ class Sidebar:
 
     def inputs(self, study, state, doc, gen, *, scanned=None, pending=()):
         with self.lock:
+            pending = tuple(pending)
             key = (
                 study.root,
                 gen,
@@ -144,7 +177,7 @@ class Sidebar:
                 state["tables"],
                 state.get("equivalent_inputs"),
                 state["grid"],
-                signature(study, inputs_only=True),
+                signature(study, inputs_only=True, records=(state, *pending)),
             )
             if not self.snapshot or self.snapshot[0] != key:
                 links = lineage.graph(state, doc)

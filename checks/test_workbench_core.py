@@ -136,7 +136,7 @@ def test_native_review_and_rollback(tmp_path, monkeypatch):
         old = w.file.read_bytes()
         edits = dict(Fig1a={"panel.size": "120x55"})
         a = submit(kind="adjust", edits=edits)
-        b = submit(kind="adjust", edits=edits)
+        b = submit(kind="adjust", edits=edits, base_generation=w.document()[1])
         assert p.artifact(w, p.load(w, a), "Fig1a", "before") == image
         w.focus(dict(lock="Fig1a"))
         with pytest.raises(ValueError, match="Locked"):

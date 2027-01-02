@@ -4,6 +4,8 @@ MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。
 
 ## 从数据到候选图
 
+干净 CSV/XLSX 可在初始化前查表、预检。明确 paper 绝对目录，source 用相对路径，保留表检返回的 sha256 和 sheet。create 成功才建课题，原件留在原位。其他新课题先用 sciplot_study_init。
+
 用 sciplot_raw_inspect 核原件，sciplot_study_register 登记脚本和输入。sciplot_table_inspect 核工作表、单位和折返。表检索引从 0 计，工作簿行号从 1 计。
 
 ```json
@@ -26,7 +28,7 @@ MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。
 
 核实尺、轴向、重叠点和窄箱。色觉和灰度建议不改变实测与拟合线型。附图号与 workbench_url 交审。
 
-语音或文字直说改动，无需 Pin 或 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 查 pending_proposals[].panels，跳过 stale。核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传顶层 ID，审定稿省略。
+语音或文字直说改动，无需 Pin 或 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 核对 pending_proposals[].panels、批注与 edit_targets。唯一待审图可直接提案。歧义按 selected_proposal 或询问，依 repair 传顶层 proposal_id 或审定 base_generation。勿按新旧猜。
 
 精确定位用灯箱 Pin 标点或 Box-Pin 框选，点「保存并复制返修指令」发回，或从待改意见复制 AI 返修指令。用 scope=revision_queue 按提案查整图意见、驳回原因和 Pin。框选看 at_mm 和可用数据区间。
 
@@ -86,7 +88,7 @@ MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。
 | --- | --- |
 | 图组 | `"kind":"grid"` 列全组，每图一次。组内加图用 create 顶层 grid_target |
 | 拼版 | `"kind":"compose"`，给 group、cells，每格指定 row、col、kind 和 panel |
-| 混合返修 | `"kind":"batch"`，steps 放 2–12 个有序步骤，后续用新图名 |
+| 混合返修 | `"kind":"batch"`，steps 放 2–12 个有序步骤。待审稿可先 adjust，再用最后一个 create 追加独立分图。失败保留父稿，成功核对 supersedes |
 | 跨课题 | 先用 sciplot_study_discover 查已采纳图，再用 `"kind":"import"`，imports 给 source_paper、panels 和 sample_map，核实映射与 frozen_only |
 | 全稿换刊 | `"kind":"retarget"` 指定 target_journal，复核锁图和实际栏宽 |
 | 色卡与偏好 | `"kind":"preference"` 选作用域，查继承和显式覆盖。全稿换色板走工作台，交作者采纳 |

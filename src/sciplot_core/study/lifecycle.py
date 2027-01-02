@@ -5,14 +5,30 @@ from sciplot_core.current import changes, project, publication, scale_groups
 from . import composer, lineage, previews
 
 
+def targets(kind, body):
+    """Only named existing panels identify a review. Never infer one from a new name or table."""
+    if kind in ("batch", "revise") and isinstance(body.get("steps"), list):
+        names, created = [], set()
+        for step in body["steps"]:
+            if not isinstance(step, dict):
+                continue
+            action = step.get("kind", "revise")
+            if action == "create":
+                created.update(targets("replace", step))
+            else:
+                names.extend(n for n in targets(action, step) if n not in created)
+        return names
+    if kind in ("adjust", "revise"):
+        return [body["panel"]] if "panel" in body else list(body.get("edits", {}))
+    if kind == "replace":
+        return [f.get("name") if isinstance(f, dict) else None for f in body.get("figures", [])]
+    if kind == "rename":
+        return list(body.get("renames", {}))
+    return body.get("panels", []) if kind == "remove" else []
+
+
 def select(kind, body, existing, state, grid):
-    names = (
-        body.get("panels")
-        if kind == "remove"
-        else list(body.get("renames", {}))
-        if kind == "rename"
-        else [f.get("name") for f in body.get("figures", [])]
-    )
+    names = targets(kind, body)
     if (
         not isinstance(names, list)
         or not names
@@ -49,14 +65,21 @@ def remove(doc, grid, names, state):
 def restore_slots(doc, grid, existing, added):
     by_name = {f["name"]: f for f in added}
     doc["figures"] = [by_name.get(name, f) for name, f in existing.items()]
+    release_resized(grid, existing, doc, by_name)
+    changes.finalize(doc)
+
+
+def release_resized(grid, existing, doc, changed):
+    """A size change may empty its old slot. Never move a neighbouring cell."""
+    if not any("plate" in group for group in grid):
+        return
     old = composer.sizes(dict(figures=list(existing.values())))
     new = composer.sizes(doc)
     for group in grid:
-        for cell in group.get("plate", []):
+        for cell in group.get("plate", ()):
             name = cell.get("panel")
-            if name in by_name and old[name] != new[name]:
+            if name in changed and old[name] != new[name]:
                 clear(cell)
-    changes.finalize(doc)
 
 
 def rename(doc, grid, moves):

@@ -213,6 +213,8 @@ def proof(before, after, authorized, grid, new_grid, old_png, new_png):
         for key in authorized
         if key.startswith(("layer:", "axis:", "view:", "decoration:"))
     }
+    prior = positions(grid)[before["name"]]
+    current = positions(new_grid)[after["name"]]
     preserved = dict(
         main_view_data=main["before"] == main["after"],
         untouched_axes_domains=check(
@@ -228,10 +230,16 @@ def proof(before, after, authorized, grid, new_grid, old_png, new_png):
             ),
         ),
         untouched_views=check("views", g0, g1, lambda k: k in authorized or k[5:] in changed_views),
-        plate_position=positions(grid)[before["name"]] == positions(new_grid)[after["name"]],
+        plate_position=prior == current,
     )
-    if not preserved["plate_position"]:
-        raise ValueError("An adjust cannot change a plate position.")
+    if prior != current:
+        # Only an explicit physical resize may release this panel's slot.
+        resized = resizing and any(
+            before["spec"]["layout"][k] != after["spec"]["layout"][k]
+            for k in ("width_mm", "height_mm")
+        )
+        if not resized or not prior[3] or current != (*prior[:3], None, prior[4]):
+            raise ValueError("An adjust cannot change a plate position.")
     mm = [after["spec"]["layout"][k] for k in ("width_mm", "height_mm")]
     return dict(
         authorized_targets=sorted(authorized),

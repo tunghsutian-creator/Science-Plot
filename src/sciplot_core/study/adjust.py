@@ -184,7 +184,8 @@ def axis_change(ast, axis, key, value):
     elif key in {"visible", "label_visible", "ticks_visible", "tick_labels_visible"}:
         axis[key] = value
     else:
-        raise ValueError(f"Unsupported axis property {key}.")
+        hint = " Use limits=[low, high], minimum or maximum." if key in {"range", "domain"} else ""
+        raise ValueError(f"Unsupported axis property {key}.{hint}")
 
 
 def _legend(ast, view, visible):
@@ -234,9 +235,34 @@ def _pen_edits(fields, path):
             yield key, (name, value, at(path, key))
 
 
+def _placement_keys(fields):
+    keys = {k.removeprefix("placement.") for k in fields if k.startswith("placement.")}
+    if "placement" in fields:
+        if not isinstance(fields["placement"], dict):
+            raise ValueError("Specify placement as an object.")
+        keys.update(fields["placement"])
+    if keys & {"resolved_padding_mm", "resolved_anchor"}:
+        raise ValueError("The planner owns resolved_anchor and resolved_padding_mm.")
+    boxes = keys & {"box", "box_mm"}
+    if len(boxes) > 1 or boxes and keys & {"anchor", "size_mm", "padding_mm"}:
+        raise ValueError("Choose one inset box or an anchor with optional size_mm and padding_mm.")
+    return keys
+
+
 def assign(ast, target, obj, fields, binding=None, *, path="set", pens=None):
     if not isinstance(fields, dict) or not fields:
         raise ValueError("Supply nonempty properties in set.")
+    if target.startswith("view:"):
+        supplied = _placement_keys(fields)
+        if supplied & {"anchor", "box", "box_mm", "size_mm", "padding_mm"}:
+            placement = obj["placement"]
+            stale = {"resolved_anchor", "resolved_padding_mm"}
+            if supplied & {"box", "box_mm"}:
+                stale.update({"box", "box_mm", "anchor", "size_mm", "padding_mm"})
+            elif supplied & {"anchor", "size_mm"}:
+                stale.update({"box", "box_mm"})
+            for key in stale:
+                placement.pop(key, None)
     if target.startswith("layer:"):
         local = dict(_pen_edits(fields, path))
         if pens is None:
@@ -373,21 +399,6 @@ def assign(ast, target, obj, fields, binding=None, *, path="set", pens=None):
                     origins["frame_closed"] = origins["inset.frame_closed"] = "panel"
                 if first == "container" and (not rest or rest == "background"):
                     origins["inset.background"] = "panel"
-            if first == "placement":
-                if not rest and not isinstance(value, dict):
-                    raise ValueError("Specify placement as an object.")
-                supplied = {rest} if rest else value.keys()
-                if {"resolved_padding_mm", "resolved_anchor"} & supplied:
-                    raise ValueError("The planner owns resolved_anchor and resolved_padding_mm.")
-                if "anchor" in supplied:
-                    obj["placement"].pop("resolved_anchor", None)
-                if {"anchor", "box", "box_mm", "size_mm", "padding_mm"} & supplied:
-                    obj["placement"].pop("resolved_padding_mm", None)
-            if first == "placement" and (
-                key == "placement.box_mm" or isinstance(value, dict) and "box_mm" in value
-            ):
-                for k in ("anchor", "size_mm", "resolved_anchor", "box", "padding_mm"):
-                    obj["placement"].pop(k, None)
             if rest:
                 obj.setdefault(first, {})[rest] = value
             elif first == "placement":
@@ -660,10 +671,16 @@ def apply(study, doc, base, edits, cache):
     # A property dictionary is simultaneous, unlike an ordered operation list.
     grouped = {}
     if isinstance(edits, dict) and not ({"target", "op"} & edits.keys()):
+        placements = {}
         for i, step in enumerate(steps):
+            if step["target"].startswith("view:") and isinstance(step["set"], dict):
+                placements.setdefault(step["target"], {}).update(step["set"])
             if step["target"].startswith("layer:") and isinstance(step["set"], dict):
                 items = grouped.setdefault(step["target"], [])
                 items.extend(pen for _, pen in _pen_edits(step["set"], f"ops[{i}].set"))
+
+        for fields in placements.values():
+            _placement_keys(fields)
 
     def insert(raw, part):
         prefix = f"ops[{step_index}].{part}"

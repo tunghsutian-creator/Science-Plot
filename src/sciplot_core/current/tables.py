@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import csv
+import os
+import stat
 from dataclasses import dataclass
 from hashlib import sha256
 import io
@@ -13,12 +16,92 @@ import re
 from sciplot_core.rendering_contract.quantities import header
 
 
+@contextmanager
+def directory(path, parent=None):
+    """Pin every path component, including the parents of an explicitly selected root."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.dup(parent) if parent is not None else os.open("/", flags)
+    try:
+        for part in path.parts if parent is not None else path.parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def file_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def read_regular(fd, path, *, optional=False, expected=None, limit=None):
+    from . import project
+
+    if limit is None:
+        limit = project.MAX_BYTES + 1024**2
+    path = Path(path)
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError("Require a relative study file.")
+    try:
+        with directory(path.parent, fd) as parent:
+            file = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    with os.fdopen(file, "rb") as stream:
+        info = os.fstat(file)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("Expected a regular study file within the size limit.")
+        stamp = file_stamp(info)
+        if expected is not None and stamp != expected:
+            raise project.Conflict("Source replaced before reading.")
+        raw = stream.read(info.st_size + 1)
+        with directory(path.parent, fd) as parent:
+            latest = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        if (
+            info.st_size != len(raw)
+            or stamp != file_stamp(os.fstat(file))
+            or stamp != file_stamp(latest)
+        ):
+            raise project.Conflict("Source changed during inspection.")
+        return raw
+
+
+def read_scoped(root, path, *, expected=None, check_workbook=True, budget=None):
+    """Pin directory and file identities for the entire snapshot, including workbook inventory."""
+    from . import project
+
+    limit = project.MAX_BYTES if budget is None else min(project.MAX_BYTES, budget["remaining"])
+    with directory(root) as fd:
+        raw = read_regular(fd, path.relative_to(root), expected=expected, limit=limit)
+        if not os.path.samestat(os.fstat(fd), root.lstat()):
+            raise project.Conflict("Study root changed during inspection.")
+    if budget is not None:
+        budget["remaining"] -= len(raw)
+    if check_workbook and path.suffix.casefold() == ".xlsx":
+        from zipfile import BadZipFile, ZipFile
+
+        try:
+            with ZipFile(io.BytesIO(raw)) as book:
+                size = sum(row.file_size for row in book.infolist())
+                if size > limit:
+                    raise ValueError("Expanded workbook exceeds the study size limit.")
+        except BadZipFile as exc:
+            raise ValueError("Invalid XLSX workbook.") from exc
+        if budget is not None:
+            budget["remaining"] -= max(0, size - len(raw))
+    return raw
+
+
 @dataclass(frozen=True)
 class ScopedSource:
     """Open the validated local path, persist only its portable name."""
 
     root: Path
     path: Path
+    stamp: tuple | None = None
 
     def __fspath__(self):
         return str(self.path)
@@ -43,7 +126,11 @@ class Table:
 
 def snapshot(source, sheet, cache):
     """Freeze a workbook once per request even if Excel saves it between tabs."""
-    path = Path(source).expanduser().resolve(strict=True)
+    path = (
+        source.path
+        if isinstance(source, ScopedSource)
+        else Path(source).expanduser().resolve(strict=True)
+    )
     key = (path, sheet)
     if key not in cache:
         frozen = ("workbook", path)
@@ -52,7 +139,11 @@ def snapshot(source, sheet, cache):
         else:
             if not path.is_file():
                 raise ValueError("Provide a regular processed table.")
-            raw = path.read_bytes()
+            raw = (
+                read_scoped(source.root, path, expected=source.stamp)
+                if isinstance(source, ScopedSource)
+                else path.read_bytes()
+            )
             digest = sha256(raw).hexdigest()
             if path.suffix.lower() in (".xls", ".xlsx"):
                 cache[frozen] = raw, digest
@@ -79,6 +170,45 @@ def workbook_rows(path, raw):
         finally:
             book.close()
     return {}
+
+
+def xlsx_rows(page, raw, *, missing=None):
+    """Resolve cached values from the same bytes. Inspection can report missing cells."""
+    from openpyxl import load_workbook
+    from .project import MAX_BYTES
+
+    # One reference per cell already needs eight bytes on the supported runtime.
+    if (page.max_row or 0) * (page.max_column or 0) > MAX_BYTES // 8:
+        raise ValueError("Workbook dimensions exceed the study size limit.")
+    cache = None
+    cached_row = 0
+    try:
+        for i, cells in enumerate(page, 1):
+            row = [cell.value for cell in cells]
+            for cell in cells:
+                if cell.data_type != "f":
+                    continue
+                if cache is None:
+                    cache = load_workbook(
+                        io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
+                    )
+                    values = iter(cache[page.title])
+                while cached_row < i:
+                    cached = next(values)
+                    cached_row += 1
+                value = cached[cell.column - 1]
+                if value.value is None or value.data_type == "e":
+                    if missing is None:
+                        raise ValueError(
+                            f"{page.title}!{cell.coordinate}: recalculate and save the workbook."
+                        )
+                    missing(cell)
+                else:
+                    row[cell.column - 1] = value.value
+            yield row
+    finally:
+        if cache is not None:
+            cache.close()
 
 
 def read_rows(path, sheet, raw):
@@ -119,34 +249,9 @@ def read_rows(path, sheet, raw):
                 sheet = book.sheetnames[0]
             if sheet not in book.sheetnames:
                 raise ValueError(f"Select one worksheet explicitly from {book.sheetnames}.")
-            rows = []
-            formulas = {}
-            for cells in book[sheet]:
-                for cell in cells:
-                    if cell.data_type == "f":
-                        formulas.setdefault(cell.row, []).append(cell.column)
-                rows.append([cell.value for cell in cells])
+            rows = list(xlsx_rows(book[sheet], raw))
         finally:
             book.close()
-        if formulas:
-            # Excel stores the expression and its last calculated value separately.
-            # Bind both views to the same immutable input bytes.
-            values = load_workbook(
-                io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
-            )
-            try:
-                for i, cells in enumerate(values[sheet], 1):
-                    for j in formulas.get(i, ()):
-                        cell = cells[j - 1]
-                        if cell.value is None or cell.data_type == "e":
-                            from openpyxl.utils import get_column_letter
-
-                            raise ValueError(
-                                f"{sheet}!{get_column_letter(j)}{i}: recalculate and save the workbook."
-                            )
-                        rows[i - 1][j - 1] = cell.value
-            finally:
-                values.close()
     else:
         raise ValueError("Provide processed UTF-8 CSV, TSV, XLS or XLSX data.")
     return sheet, rows

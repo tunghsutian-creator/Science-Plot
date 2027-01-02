@@ -217,8 +217,7 @@ def apply(fig, pens, *, creating=False):
         views[view["id"]] = names
     selected = {}
     for name, binding, kind, key, value, path in pens:
-        targets = []
-        roles = set()
+        by_role = {}
         for view in spec["views"]:
             if name is not None and name not in views[view["id"]]:
                 continue
@@ -230,14 +229,26 @@ def apply(fig, pens, *, creating=False):
                     continue
                 if not kinds.intersection({"point"} if key in POINT else {"line", "stick"}):
                     continue
-                targets.append(layer)
-                roles.add(sources.get(layer["dataset_id"], {}).get("series_role", layer["role"]))
-        if not targets or len(roles) > 1:
+                role = sources.get(layer["dataset_id"], {}).get("series_role", layer["role"])
+                by_role.setdefault(role, []).append(layer)
+        if not by_role:
             _reject(
                 path,
                 value,
-                [layer["id"] for layer in targets] or ("point" if key in POINT else "line"),
-                f"Select a matching mark of one role for {key}.",
+                "point" if key in POINT else "line",
+                f"No matching mark for {key}. Select a series or layer with that mark.",
+            )
+        if len(by_role) == 1:
+            targets = next(iter(by_role.values()))
+        elif binding is None and "measurement" in by_role:
+            # A broad default must not restyle fits, baselines or references.
+            targets = by_role["measurement"]
+        else:
+            _reject(
+                path,
+                value,
+                {role: [layer["id"] for layer in layers] for role, layers in by_role.items()},
+                f"Multiple roles match {key}. Set it on the intended series or layer marks[].style.",
             )
         for layer in targets:
             scope = (name is not None) + (binding is not None)

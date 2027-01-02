@@ -1,6 +1,7 @@
 """MCP over stdio. Stdout belongs exclusively to JSON-RPC."""
 
 from contextlib import redirect_stdout
+from copy import copy
 from pathlib import Path
 import sys
 
@@ -57,6 +58,15 @@ def tool(name, description, properties=None, required=()):
                 description="Reuse query with next_cursor.",
             ),
         )
+    if name in {"table_inspect", "raw_inspect"}:
+        properties["sources"] = dict(
+            type="array",
+            items=STRING,
+            minItems=1,
+            maxItems=8,
+            uniqueItems=True,
+            description="Instead of source and its options, list relative files for separate sheet summaries. Never pool readings.",
+        )
     schema = dict(type="object", properties=properties or {}, additionalProperties=False)
     if required:
         schema["required"] = list(required)
@@ -69,8 +79,71 @@ COLUMN = dict(type=["string", "integer"], minimum=0, minLength=1)
 ROWS = dict(type="array", items=OBJECT)
 
 
+def figure_schema():
+    """Describe frequent forms. Declaration and binding still decide legal combinations."""
+    marks = dict(
+        type=["string", "array", "object"],
+        description="Local ink: marks=[{type:'line',style:{line_width_pt:1.2}}].",
+    )
+    view = dict(
+        type="object",
+        properties=dict(
+            id=STRING,
+            rule_id=STRING,
+            bindings=dict(type="array", items=STRING),
+            layers=dict(
+                type="array",
+                items=dict(type="object", properties=dict(binding_id=STRING, marks=marks)),
+            ),
+            zoom=OBJECT,
+            placement=dict(
+                OBJECT,
+                description="Inset: parent_view and one of anchor, box [left,top,width,height] fractions, box_mm.",
+            ),
+        ),
+        description="Choose bindings IDs or layers. Put the rule on each view instead of the panel.",
+    )
+    return dict(
+        type="object",
+        properties=dict(
+            name=STRING,
+            rule_id=STRING,
+            source=STRING,
+            sha256=STRING,
+            sheet=STRING,
+            table=STRING,
+            x=COLUMN,
+            y=dict(type=["integer", "string", "array"]),
+            z=COLUMN,
+            panel_size=dict(STRING, description="Whole panel in mm, e.g. 60x55."),
+            series=ROWS,
+            marks=marks,
+            quantity=STRING,
+            unit=STRING,
+            replicates=dict(
+                OBJECT,
+                properties=dict(
+                    source=STRING,
+                    sheet=STRING,
+                    value=COLUMN,
+                    sample_id=COLUMN,
+                    specimen_id=COLUMN,
+                    condition=COLUMN,
+                ),
+            ),
+            summary=OBJECT,
+            projection=OBJECT,
+            error_definition=dict(enum=["SD", "SEM"]),
+            bindings=OBJECT,
+            views=dict(type="array", items=view),
+        ),
+    )
+
+
 def proposal_tools():
     """One request vocabulary. Only saving a proposal can return a preview."""
+    from sciplot_core.plot_grammar.styles import POINT_MARKERS
+
     fields = dict(
         kind=dict(type="string", enum=list(proposals.PROPOSAL_KINDS)),
         title=STRING,
@@ -79,8 +152,16 @@ def proposal_tools():
         base_generation=dict(type=["string", "null"]),
         paper_config=dict(
             OBJECT,
+            properties=dict(
+                tables=OBJECT,
+                samples=dict(
+                    OBJECT,
+                    description="Optional map by sample ID. Omit to inherit. Marker names: "
+                    + ", ".join(POINT_MARKERS),
+                ),
+            ),
             description=(
-                "Paper settings, not a path. Only referenced tables, palette (ID or 2–16 #RRGGBB), "
+                "paper is a study directory. paper_config holds only referenced tables, palette (ID or 2–16 #RRGGBB), "
                 "conditions light to dark, scale_groups, color_groups. Explicit samples override table styles. "
                 "Without tables supply marker and color or a palette."
             ),
@@ -108,14 +189,15 @@ def proposal_tools():
         target_journal=dict(type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]),
         figures=dict(
             type="array",
-            items=dict(type="object", properties=dict(name=STRING, rule_id=STRING, source=STRING)),
+            items=figure_schema(),
             description=(
-                "Auto from 60x55 mm unless panel_size given. Simple XY uses source, rule_id, x, y. "
+                "With absolute paper + relative CSV/XLSX, create initializes on success. Preflight is read-only. Auto from 60x55 mm. XY uses source, rule_id, x, y. "
                 "Long tables use paper_config.tables={id:{source,layout:'records'}} and table=id. "
                 "Bind one y and sample_id per measured series. Use series_role=fit for fits. "
                 "Named bindings own columns and identity, views own axes (main first). "
-                "Use bindings IDs or layers with binding_id. Geometry maps per layer. "
-                "Line width belongs in marks[].style.line_width_pt. Check unresolved_units. "
+                "Geometry maps per layer. "
+                "Use marks[].style.line_width_pt. With mixed roles, panel/view pens default to "
+                "matching measurements. Set other pens per series or layer. Check unresolved_units. "
                 "Use quantity and replicates={source} with Sample, Value, optional Condition, Specimen "
                 "for mean ± sample SD, error_definition=SEM or projection.box=true. Native whisker_definition "
                 "is iqr or minmax. External boxes supply endpoints. Rainclouds need external density. "
@@ -126,7 +208,7 @@ def proposal_tools():
         preference=OBJECT,
         proposal_id=dict(
             type="string",
-            description="Top-level pending ID for adjust, replace, revise, rename, remove or a batch of these. Successor stays pending.",
+            description="Pending ID takes precedence. Omit for unique candidate-only panel names. On ambiguity choose a repair (proposal_id or accepted base_generation).",
         ),
         resolve_pins=dict(
             type="array",
@@ -146,7 +228,7 @@ def proposal_tools():
         ops=dict(
             ROWS,
             description=(
-                "Ordered {target,set} edits. For new data add_binding with id and binding, then add_layer "
+                "Ordered {target,set} edits. For axis:main:y use set={maximum:50} or {limits:[0,50]}. For new data add_binding with id and binding, then add_layer "
                 "with target and layer.binding_id or add_view with view.bindings. "
                 "For a frozen inset use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}}. "
                 "Box pins give data_box.x/y and view_relative_box.box. Omit placement.anchor for auto."
@@ -172,7 +254,7 @@ def proposal_tools():
         ),
         steps=dict(
             ROWS,
-            description="For batch, use import first followed by grid or compose, or give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. For revise give revision operations.",
+            description="For batch, use import first followed by grid or compose, or give 2–12 ordered create, adjust, revise, replace, remove, rename, grid or compose proposals with kind. A pending batch can append a final create after adjust steps. For revise give revision operations.",
         ),
         profiles=ROWS,
         request=OBJECT,
@@ -257,21 +339,21 @@ TOOLS = [
             "Read only. Map raw or unregistered study-relative TXT/CSV/TSV or XLS/XLSX files to encoding, "
             "delimiter and data blocks. Both row bases are explicit. No processing or registration.",
             dict(source=STRING, sheet=STRING),
-            ["source"],
         ),
         annotations=dict(readOnlyHint=True),
     ),
     dict(
         tool(
             "table_inspect",
-            "Read a prepared/ source. Check sheet, units and turns (zero omitted in text). "
-            "Test rule_id with x/y by header or zero-based index, z only for grids. "
-            "Specialist selectors belong in figures[]. Rows are zero-based. group_by defaults to Sample. "
+            "Read prepared/ or clean relative CSV/XLSX with absolute paper, even before init. Check sheet, units and turns (zero omitted in text). "
+            "Test rule_id with x/y by heading or zero-based index. Use x/y/z together for 3D or grids. "
+            "Other specialist selectors go in figures[]. Rows are zero-based. group_by defaults to Sample. "
             "Only when binding_ready=true, use binding for study_propose or read-only study_preflight. mapping is output only.",
             dict(
                 source=STRING,
                 sheet=STRING,
                 rule_id=STRING,
+                detail=dict(enum=["compact", "full"], default="compact"),
                 x=COLUMN,
                 y=COLUMN,
                 z=COLUMN,
@@ -295,7 +377,6 @@ TOOLS = [
                 unit_row=dict(type=["integer", "null"], minimum=1),
                 sample_row=dict(type=["integer", "null"], minimum=1),
             ),
-            ["source"],
         ),
         annotations=dict(readOnlyHint=True),
     ),
@@ -351,7 +432,7 @@ TOOLS = [
     ),
     tool(
         "study_init",
-        "Initialize and select a new study at an explicit absolute paper directory. Put input tables in prepared/.",
+        "Initialize and select a new study at an explicit absolute paper directory. Optional for clean CSV/XLSX.",
         dict(title=STRING),
         ["paper"],
     ),
@@ -472,15 +553,26 @@ def rules(args):
     from sciplot_core.rendering_contract import archetypes
 
     template = args.get("archetype")
+    domain = args.get("domain")
+    query = args.get("query", "")
+    # Templates are general-purpose. Never bypass a requested domain or category.
+    templates = domain in (None, "general") and "category" not in args
     if template is not None:
+        if template in archetypes.NAMES and not templates:
+            return dict(rules=[])
         if template in archetypes.NAMES:
             return archetypes.recipe(template)
         # A rule is not necessarily an archetype. Reuse the exact rule lookup.
-        args = dict(rule_id=template)
-    if args.keys() == {"query"}:
-        if name := archetypes.match(args["query"]):
-            return archetypes.recipe(name)
-        if example := archetypes.authoring_example(args["query"]):
+        args = dict(args, rule_id=template)
+    if templates and query and args.keys() <= {"query", "domain"}:
+        if name := archetypes.match(query):
+            card = archetypes.recipe(name)
+            if name == "raincloud" and archetypes.terms(query) & {"violin", "小提琴图"}:
+                card["usage"] = (
+                    "Related half-density raincloud only. Supply external density and observed points. No automatic violin estimate."
+                )
+            return card
+        if example := archetypes.authoring_example(query):
             return example
     with using({}, local=True) as data:
         groups = data["domains"]
@@ -519,17 +611,20 @@ def rules(args):
                 contract = dict(contract, **example)
             category = contract.get("marks", "line")
             summary = f"{category} · {contract.get('x', 'x')} / {contract.get('y', name)}"
-            key = " ".join(
-                [name, summary, contract.get("keywords", ""), contract.get("description", "")]
-            ).lower()
-            if any(args.get(field, "").lower() not in key for field in ("category", "query")):
-                continue
             keys = [
                 q
                 for role in "xyz"
                 for q in contract.get(role + "_options", [contract.get(role)])
                 if isinstance(q, str) and q in data["axes"]
             ]
+            if query or "category" in args:
+                aliases = [k for k, v in data["rule_aliases"].items() if v == name]
+                labels = [data["axes"][k][0] for k in keys]
+                key = " ".join([name, summary, *aliases, *labels, str(contract)]).casefold()
+                if args.get("category", "").casefold() not in key:
+                    continue
+                if query and not archetypes.contains(key, query):
+                    continue
             rows.append(
                 dict(
                     rule_id=name,
@@ -538,6 +633,14 @@ def rules(args):
                     contract=contract,
                     axes={k: data["axes"][k] for k in keys},
                     dimensions={k: data["definitions"][k]["dimension"] for k in keys},
+                )
+            )
+        if query:
+            exact = data["rule_aliases"].get(query.casefold(), query.casefold())
+            rows.sort(
+                key=lambda r: (
+                    r["rule_id"] != exact,
+                    archetypes.terms(r["rule_id"]) != archetypes.terms(query),
                 )
             )
         return dict(rules=rows, condition_colors_usage=data["condition_colors_usage"])
@@ -594,6 +697,12 @@ def bind_study(path, op, args, server):
         if not Path(selector).is_absolute():
             raise ValueError("Supply the absolute directory for the new study.")
         return Study(selector)
+    if (
+        op in {"table_inspect", "raw_inspect", "preflight", "propose"}
+        and selector
+        and Path(selector).is_absolute()
+    ):
+        return Study(selector)
     if op == "recipe" and "source_paper" in args:
         return None
     if (
@@ -622,10 +731,19 @@ def invoke(study, worker, op, args, server):
         from .consolidate import discover
 
         return discovery_answer(discover(**args))
-    if op == "raw_inspect":
+    if op in {"table_inspect", "raw_inspect"}:
         from . import raw_inspect
 
-        return answer(raw_inspect.inspect(study, **args))
+        if args.keys() == {"sources"}:
+            return answer(
+                raw_inspect.summaries(study, args["sources"], prepared=op == "table_inspect")
+            )
+        if "source" not in args or "sources" in args:
+            raise ValueError(
+                "Use one source with optional selectors, or sources alone for summaries."
+            )
+        if op == "raw_inspect":
+            return answer(raw_inspect.inspect(study, **args))
     if op == "summary":
         from .statistical_report import summary
 
@@ -699,9 +817,10 @@ def invoke(study, worker, op, args, server):
             data.pop("project_file")
             data["soft_warnings"] = warning_summary(data["soft_warnings"], compact=True, focus=True)
         data["app"] = dict(paper=str(study.root), panel=data["context"]["selected_panel"])
-        return review_answer(data) if args.get("scope") == "full" else focus_answer(data)
+        return answer(data) if args.get("scope") == "full" else focus_answer(data)
     if "paper_config" in args and op not in ("preflight", "propose"):
         args["paper"] = args.pop("paper_config")
+    detail = args.pop("detail", "compact") if op == "table_inspect" else None
     return_preview = op == "propose" and args.pop("return_preview", False)
     data = operate(study, {**args, "op": op}, renderer=worker)
     if op in {"preflight", "propose"} and "soft_warnings" in data:
@@ -709,21 +828,34 @@ def invoke(study, worker, op, args, server):
     if op == "preflight":
         return preflight_answer(data)
     if op == "propose":
+        if server and data.get("initialized"):
+            server.activate(study, study.root.name)
         app = dict(paper=str(study.root))
         panels = list(data["panels"])
         sizes = {n: r["after_size"] for n, r in data["panels"].items() if r.get("after_size")}
+        repairs = {
+            n: r["layout_repair"]
+            for n, r in data["panels"].items()
+            if r.get("layout_repair", {}).get("margin_trials")
+        }
         changes = {name: info["change_kinds"] for name, info in data["panels"].items()}
         data = {
             k: data[k]
             for k in (
                 "proposal_id",
+                "initialized",
+                "direct_sources",
+                "direct_source_count",
                 "supersedes",
+                "revised_panels",
                 "resolved_annotations",
                 "focus_panel",
                 "status",
                 "title",
                 "layout_ok",
                 "projection",
+                "edit_targets",
+                "edit_target_panel_count",
                 "unresolved_units",
                 "display_gaps",
                 "unlinked_tables",
@@ -743,6 +875,8 @@ def invoke(study, worker, op, args, server):
             if k in data and (k != "warnings" or data[k])
         }
         data["panels"] = panels
+        if repairs:
+            data["layout_repair"] = repairs
         if sizes:
             data["size_mm"] = sizes
         if ["linked_scale_sync"] in changes.values():
@@ -767,7 +901,11 @@ def invoke(study, worker, op, args, server):
         if not return_preview:
             return review_answer(data)
         try:
-            info, image = preview_blocks(study, worker, data["proposal_id"])
+            show = None
+            if len(sizes) > 6 and data.get("revised_panels"):
+                changed = [*data["revised_panels"], *data.get("edit_targets", {})]
+                show = list(dict.fromkeys(n for n in changed + list(sizes) if n in sizes))[:6]
+            info, image = preview_blocks(study, worker, data["proposal_id"], show)
         except (ValueError, OSError, KeyError) as exc:
             # The proposal already exists. Never ask the caller to submit it twice.
             data["preview_error"] = str(exc)
@@ -781,7 +919,7 @@ def invoke(study, worker, op, args, server):
     if op == "inspect":
         return panel_answer(data)
     if op == "table_inspect":
-        return table_answer(data)
+        return table_answer(data, full=detail == "full")
     return answer(data)
 
 
@@ -802,7 +940,12 @@ def schema_example(name):
             ],
         ),
         "study_preflight": dict(kind="adjust", panel="Fig1a", patch={"view:main.legend": True}),
-        "study_propose": dict(kind="adjust", panel="Fig1a", patch={"axis:main:y.limits": [0, 100]}),
+        "study_propose": dict(
+            kind="adjust",
+            panel="Fig1a",
+            patch={"axis:main:y.limits": [0, 100]},
+            return_preview=True,
+        ),
         "panel_inspect": dict(panel="Fig1a", target="view:main", detail="compact"),
         "panel_recipe": dict(panel="Fig1a"),
         "proposal_preview": dict(proposal_id="0" * 32, panels=["Fig1a"]),
@@ -842,7 +985,10 @@ def validated(name, args):
             if name == "sciplot_table_inspect":
                 from .table_inspect import selector_hint
 
-                hint = "Supply source under prepared/. " + selector_hint(args.get("rule_id"))
+                hint = (
+                    "Use a relative CSV/XLSX with absolute paper or a prepared/ source. "
+                    + selector_hint(args.get("rule_id"))
+                )
                 if "mapping" in args:
                     hint = "mapping is a result field. " + hint
                 elif "binding" in args or "figures" in args:
@@ -868,7 +1014,7 @@ def validated(name, args):
     return args.copy()
 
 
-def dispatch(path, worker, name, args, server=None):
+def dispatch(path, worker, name, args, server=None, *, explicit=True):
     """Share selection, pagination and rendering without flattening Study exceptions."""
     cursor = args.pop("cursor", None)
     op = (
@@ -883,7 +1029,12 @@ def dispatch(path, worker, name, args, server=None):
         cursor = args.pop("view_cursor")
     if op == "milestone" and args["action"] == "create" and cursor is not None:
         raise ValueError("Only milestone list and inspect support a cursor.")
+    selector = args.get("paper")
+    chosen = Path(selector).is_absolute() if selector else bool(path and explicit)
     study = bind_study(path, op, args, server)
+    if not chosen and op in {"table_inspect", "raw_inspect", "propose", "preflight"}:
+        study = copy(study)
+        study.explicit = False
     result = invoke(study, worker, op, args, server)
     if op == "milestone" and args["action"] == "create":
         action = "create_milestone"
@@ -908,7 +1059,7 @@ def json_request(path, renderer, op, fields):
         with worker(renderer) as engine:
             result = dispatch(path, engine, name, args)
     else:
-        result = dispatch(path, renderer, name, args)
+        result = dispatch(path or ".", renderer, name, args, explicit=path is not None)
     data = result.get("structuredContent", {})
     for block in result["content"]:
         if block["type"] == "image":
@@ -1000,13 +1151,20 @@ def serve(path=None):
                 if (
                     response
                     and not response.get("result", {}).get("isError", True)
-                    and msg.get("params", {}).get("name")
-                    in ("sciplot_study_switch", "sciplot_study_init")
+                    and (
+                        msg.get("params", {}).get("name")
+                        in ("sciplot_study_switch", "sciplot_study_init")
+                        or response["result"].get("structuredContent", {}).get("initialized")
+                    )
                 ):
                     # A temporary paper has no global MRU entry. Keep the
                     # selection local to this stdio session instead.
                     data = response["result"]["structuredContent"]
-                    selected = data.get("path") or str(Path(data["project_file"]).parent)
+                    selected = (
+                        data.get("path")
+                        or data.get("app", {}).get("paper")
+                        or str(Path(data["project_file"]).parent)
+                    )
                     path = None if recent.tracked(selected) else selected
             except ValueError:
                 response = dict(

@@ -1,10 +1,8 @@
 """Preflight uses the proposal builder on a private snapshot, stopping before publication."""
 
 from sciplot_core.current import (
-    clearance,
     color_review,
     display_gaps,
-    feedback,
     figure,
     measurement,
     print_review,
@@ -118,13 +116,14 @@ def panel_path(issue, row, root):
     field = issue["field"]
     if issue.get("semantic_id"):
         if issue["code"] == "tick_labels_omitted":
-            if "x" in row.get("ticks", {}):
-                return root + ".ticks.x"
+            dim = issue.get("axis", "x")
+            if dim in row.get("ticks", {}):
+                return root + ".ticks." + dim
             for i, view in enumerate(row.get("views", [])):
-                if "view:" + view.get("id", "main") == issue.get("view_id") and "x" in view.get(
+                if "view:" + view.get("id", "main") == issue.get("view_id") and dim in view.get(
                     "ticks", {}
                 ):
-                    return f"{root}.views[{i}].ticks.x"
+                    return f"{root}.views[{i}].ticks.{dim}"
         # Generated ink has a semantic target, never a request key.
         if issue.get("expected") is None and issue.get("deficit_mm") is not None:
             issue["expected"] = "within available bounds (mm)"
@@ -217,16 +216,6 @@ def measured_panel(fig):
     return dict(size_mm=panel_size(fig), **({"binding_rows": counts} if counts else {}))
 
 
-def layout_failures(fig, ir, qa):
-    """Apply the same measured publication boundary to previews and submissions."""
-    report = dict(
-        warnings=publication.layout_warnings(ir, qa), zoom_layers=feedback.zoom_layers(fig)
-    )
-    failures = [dict(w) for w in feedback.layout_findings(report)]
-    clearance.describe(fig["spec"], failures)
-    return failures
-
-
 def layout_problems(name, failures):
     return [
         problem(name, item.get("code", "layout"), item.get("message", "Check layout."), **item)
@@ -236,13 +225,15 @@ def layout_problems(name, failures):
 
 class Report(Review):
     def __init__(self, rows, *, measure=False):
-        super().__init__(rows, discover=False)
+        super().__init__(rows, discover=True)
         self.measure = measure
         self.step = None
         self.step_count = 0
         self.assets = {}
         self.capacity = None
         self.measured = []
+        self.group_defaults = {}
+        self.width_trials = []
         self.ready = {}
         self.consistency = {}
         self.wrapper = ""
@@ -253,6 +244,9 @@ class Report(Review):
         self.failed_tables = set()
         self.dependents = set()
         self.body = {}
+
+    def _identify(self, item, cache):
+        return super()._identify(item, cache, explicit_pair=True)
 
     def begin(self, req):
         """Remember the actual spelling before aliases, defaults or links expand."""
@@ -328,7 +322,8 @@ class Report(Review):
                 target=panels[0] if len(panels) == 1 else "paper",
                 actual=extra,
                 expected=keep,
-                repair=fix + ". Keep the files and existing registrations.",
+                repair=fix
+                + ". Keep the files and existing registrations. To use a named table set figures[i].table to its ID.",
                 affected_panels=panels,
             )
         return bool(extra)
@@ -407,6 +402,23 @@ class Report(Review):
                 )
             row = self.origins[name][2] if name in self.origins else None
             self.issues.extend(details(name, error, submitted=row, **context))
+            if hasattr(error, "width_trial"):
+                fig, columns = error.width_trial
+                item = self.issues[-1]
+                item.update(
+                    field=item["guide_id"],
+                    semantic_id=item["guide_id"],
+                    target=item["guide_id"],
+                    actual=item["available_size_mm"],
+                    expected=item["required_size_mm"],
+                )
+                self.width_trials.append((fig, columns, item))
+
+    def measure_widths(self, worker):
+        for fig, columns, item in self.width_trials:
+            measurement.width_advice(
+                fig, worker, item, calls=[], budget=measurement.MAX_EXTRA, auto_columns=columns
+            )
 
     def error(self, exc, **fields):
         if "name" not in self.panel and None in self.origins:
@@ -438,6 +450,9 @@ class Report(Review):
         )
 
     def reject(self):
+        if self.width_trials:
+            with publication.worker() as worker:
+                self.measure_widths(worker)
         self.locate()
         issue = self.issues[0]
         code = issue["code"]
@@ -455,6 +470,7 @@ class Report(Review):
         raise diagnostics.rejected(issue["message"], self.issues, code=code)
 
     def check_capacity(self, doc, base):
+        self.group_defaults = doc.get("paper", {}).get("group_defaults", {})
         self.capacity = media_preflight.capacity(doc, project.archive_size(base)["archive_bytes"])
         if self.capacity["remaining_bytes"] < 0:
             media_preflight.overflow(self, list(self.ready), self.capacity)
@@ -464,22 +480,34 @@ class Report(Review):
 
         print_notes = {}
         projections = {}
+        repairs = {}
         if (
             self.measure
-            and self.ready
+            and (self.ready or self.width_trials)
             and not any(i.get("code") == "project_capacity" for i in self.issues)
         ):
             with publication.worker(renderer) as worker:
+                self.measure_widths(worker)
                 for name, fig in self.ready.items():
                     try:
-                        info, ir = measurement.plan(fig, worker, include_soft=True)
+                        info, ir = measurement.plan(
+                            fig,
+                            worker,
+                            include_soft=True,
+                            shared=fig["plot_id"] in self.group_defaults,
+                        )
                         if info["measurements"]:
                             self.measured.append(name)
                         failures = info["attempts"][info["selected"]]["failures"]
                         if not failures:
+                            if trials := info["attempts"][info["selected"]].get("margin_trials"):
+                                repairs[name] = dict(
+                                    margin_trials=trials,
+                                    resolved_margins_mm=info["resolved_margins_mm"],
+                                )
                             print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                             projections[name] = projection(fig, ir)
-                            failures = layout_failures(fig, ir, info)
+                            failures = measurement.layout_failures(fig, ir, info)
                         self.issues.extend(layout_problems(name, failures))
                     except INVALID as exc:
                         self.problem(name, exc)
@@ -501,8 +529,11 @@ class Report(Review):
         for name in self.measured:
             if name not in blocked:
                 panels[name].update(measured_panel(self.ready[name]))
+                if name in repairs:
+                    panels[name]["layout_repair"] = repairs[name]
         for name, views in projections.items():
             panels[name]["projection"] = views
+            panels[name]["rule_id"] = self.ready[name]["rule_id"]
         soft = {}
         for name, fig in self.ready.items():
             rows = list(thermal.warnings(fig))

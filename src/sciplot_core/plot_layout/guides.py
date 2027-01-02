@@ -11,6 +11,23 @@ from sciplot_core.plot_document.errors import fail
 from .decorations import PT_MM, guide_metrics, text_width_mm
 
 
+def check_legend_space(guide, needed_width, needed_height, plot_width, plot_height):
+    if guide["visible"] and (needed_width > plot_width or needed_height > plot_height):
+        fail(
+            "figure_layout_legend_no_space",
+            f"The legend including clearance needs {needed_width:.2f} × {needed_height:.2f} mm. "
+            f"The plot provides {plot_width:.2f} × {plot_height:.2f} mm. Review the labels and key layout. "
+            "Keep every series and the requested axis limits.",
+            "/guides",
+            "legend_space",
+            guide_id=guide["id"],
+            deficit_mm=round(max(needed_width - plot_width, needed_height - plot_height), 6),
+            entry_count=len(guide.get("entries", [])),
+            required_size_mm=[needed_width, needed_height],
+            available_size_mm=[plot_width, plot_height],
+        )
+
+
 def _fraction(value: float, scale: dict[str, Any]) -> float:
     low, high = scale["domain"]
     if scale["transform"] == "log":
@@ -148,20 +165,7 @@ def resolve_guides(
                 # alternative here. The authored request remains unchanged.
                 columns = 2
                 width, height, _ = guide_metrics(dict(guide, columns=columns))
-            needed_width, needed_height = width + 2.0, height + 2.0
-            if guide["visible"] and (needed_width > plot_width or needed_height > plot_height):
-                fail(
-                    "figure_layout_legend_no_space",
-                    f"The legend including clearance needs {needed_width:.2f} × {needed_height:.2f} mm. "
-                    f"The plot provides {plot_width:.2f} × {plot_height:.2f} mm. Review the labels and key layout. "
-                    "Keep every series and the requested axis limits.",
-                    "/guides",
-                    "legend_space",
-                    guide_id=guide["id"],
-                    entry_count=len(guide.get("entries", [])),
-                    required_size_mm=[needed_width, needed_height],
-                    available_size_mm=[plot_width, plot_height],
-                )
+            check_legend_space(guide, width + 2.0, height + 2.0, plot_width, plot_height)
             x = (
                 x0 + inset
                 if guide["location"].endswith("left")

@@ -62,7 +62,13 @@ def test_direct_revision_uses_focus_and_exact_pending_identity_without_pins(tmp_
     assert updated["supersedes"] == unique and updated["status"] == "pending"
 
     # Two drafts of the same panel have no implicit winner. Use the author's choice.
-    other = call("study_propose", kind="adjust", panel=panel, patch={"panel.size": "90x55"})
+    other = call(
+        "study_propose",
+        kind="adjust",
+        panel=panel,
+        patch={"panel.size": "90x55"},
+        base_generation=brief["generation"],
+    )
     assert candidates() == ({updated["proposal_id"], other["proposal_id"]}, None)
     op(tmp_path, "context", selected_proposal=updated["proposal_id"])
     ids, focus = candidates()
@@ -161,7 +167,14 @@ def test_same_name_isolation_and_rejection(tmp_path):
     )
     initial = queue(root)
     key = op(root, "propose", **ADJUST)["proposal_id"]
-    other = op(root, "propose", **ADJUST)["proposal_id"]
+    check = op(root, "preflight", **ADJUST)
+    assert check["status"] == "blocked"
+    [issue] = check["issues"]
+    assert issue["code"] == "ambiguous_review"
+    options = {c.get("proposal_id"): c for c in issue["choices"]}
+    assert options[key]["repair"] == dict(proposal_id=key)
+    assert options[None]["repair"] == dict(base_generation=first["generation"])
+    other = op(root, "propose", **ADJUST, **options[None]["repair"])["proposal_id"]
     pin(root, key, note="candidate")
     pin(root, other, text="separate")
     rows = queue(root)
@@ -170,6 +183,17 @@ def test_same_name_isolation_and_rejection(tmp_path):
     assert by_id[key]["panel_notes"] == "candidate"
     assert by_id[key]["pins"][0]["at_mm"] == [60, 16.5]
     assert op(root, "brief", scope="focus")["revision_queue_summary"]["pin_count"] == 3
+    op(root, "context", selected_proposal=key, selected_panel="Fig1b")
+    [reply] = stdio(root, [("study_brief", {})])
+    for data in reply["structuredContent"], json.loads(reply["content"][0]["text"]):
+        chosen = next(row for row in data["pending_proposals"] if row["proposal_id"] == key)
+        assert chosen["panel_pins"]["Fig1b"][0]["resolved_target"]["config"]
+        assert chosen["panel_notes"] == {"Fig1b": "candidate"}
+        assert all(
+            secret not in json.dumps(data) for secret in ("published", "original", "separate")
+        )
+    with pytest.raises(ValueError, match="Choose one version"):
+        op(root, "propose", **ADJUST)
     with pytest.raises(ValueError, match="resolve_pins"):
         op(
             root,
@@ -279,6 +303,31 @@ def test_candidate_interrupted_and_concurrent(tmp_path, monkeypatch):
     assert not (Study(root).meta / "history/resolved-candidates.json").exists()
 
 
+def test_implicit_target_rechecked_on_publication(tmp_path, monkeypatch):
+    request = create(tmp_path)
+    draft = op(tmp_path, "propose", **request)
+    study = Study(tmp_path)
+    key = draft["proposal_id"]
+    pin(tmp_path, key, "Fig1a")
+    original = queue(tmp_path)
+    from sciplot_core.study import review_edit
+
+    publish = review_edit.replace
+
+    def competing(*args):
+        op(tmp_path, "propose", **request)
+        return publish(*args)
+
+    monkeypatch.setattr(review_edit, "replace", competing)
+    with pytest.raises(ValueError, match="Choose one version"):
+        op(tmp_path, "propose", kind="adjust", panel="Fig1a", patch={"panel.size": "90x55"})
+    assert queue(tmp_path) == original and len(proposals.listing(study, pending=True)) == 2
+    assert (
+        proposals.pending(study, key)["generation"] == draft["generation"]
+        and not study.file.exists()
+    )
+
+
 def test_candidate_rollback_after_swap(tmp_path, monkeypatch):
     root = tmp_path
     draft = op(root, "propose", **create(root))
@@ -322,11 +371,19 @@ def test_candidate_box_and_projection_after_resize(tmp_path):
         view_relative_box=dict(view_id="main", box=[0.2, 0.2, 0.3, 0.3]),
     )
     op(root, "context", proposal_id=key, selected_panel="Fig1a", add_pin=box)
+    focus, detail = stdio(
+        root, [("study_brief", {}), ("panel_inspect", dict(panel="Fig1a", detail="full"))]
+    )
+    for data in focus["structuredContent"], json.loads(focus["content"][0]["text"]):
+        [candidate] = data["pending_proposals"]
+        [review] = candidate["panel_pins"]["Fig1a"]
+        assert review["box_mm"] == box["box_mm"] and review["resolved_target"]["config"]
+        assert "axis:main:y" in candidate["edit_targets"]["Fig1a"]["limits"]
+    assert detail["structuredContent"]["proposal_id"] == key
     result = op(
         root,
         "propose",
         kind="adjust",
-        proposal_id=key,
         panel="Fig1a",
         patch={"panel.size": "90x55"},
         resolve_pins=[],
@@ -349,6 +406,7 @@ def test_large_receipt_still_identifies_successor(monkeypatch, tmp_path):
     keys = dict(
         proposal_id="b" * 32,
         supersedes="a" * 32,
+        revised_panels=["Fig1b"],
         status="pending",
         resolved_annotations=3,
         focus_panel="Fig1b",

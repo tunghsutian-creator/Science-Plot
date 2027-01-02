@@ -47,7 +47,66 @@ def _overflow(b, a):
     return [a[0] - b[0], a[1] - b[1], b[0] + b[2] - a[0] - a[2], b[1] + b[3] - a[1] - a[3]]
 
 
-def describe(spec, failures):
+def free_frame(spec, shared):
+    """Leave shared, aligned and explicitly framed plots at their requested margins."""
+    view = spec["views"][0]
+    return (
+        not shared
+        and len(spec["views"]) == 1
+        and "outer_margins_mm" not in spec["layout"]
+        and not spec["composition"].get("resolve")
+        and not view.get("align")
+    )
+
+
+def ink_deficits(spec, labels, retry):
+    from sciplot_core.plot_layout.decorations import axis_ink_deficits
+
+    bottom = (
+        spec["layout"]["height_mm"]
+        if free_frame(spec, False) and standard_frame(spec, spec["views"][0])
+        else None
+    )
+    return axis_ink_deficits(spec["views"], labels, retry=retry, bottom=bottom)
+
+
+def check_ticks(spec, qa):
+    """Veusz may drop a tick when the axis title is clamped to the page."""
+    view = spec["views"][0]
+    if qa["hard"] or len(spec["views"]) != 1 or not standard_frame(spec, view):
+        return qa
+    labels = qa["measurement"]["labels"]
+    missing = []
+    for axis in view["axes"]:
+        if axis.get("ticks_mode") != "fixed" and "resolved_margins_mm" not in spec["layout"]:
+            continue
+        if not (axis["visible"] and axis.get("tick_labels_visible", True) and axis["ticks"]):
+            continue
+        expected = len(axis["ticks"])
+        painted = sum(label["id"] == axis["id"] for label in labels)
+        painted -= bool(axis["label_visible"] and axis["label"])
+        if painted >= expected:
+            continue
+        dim = "y" if axis["side"] == "left" else "x"
+        msg = f"{axis['id']} printed {max(0, painted)} of {expected} tick labels. Allow more space for the axis."
+        issue = dict(
+            code="tick_labels_omitted",
+            view_id=view["id"],
+            semantic_id=axis["id"],
+            role="tick_label",
+            axis=dim,
+            actual=max(0, painted),
+            expected=expected,
+            message=msg,
+        )
+        for gap in ink_deficits(spec, labels, True):
+            if gap["semantic_id"] == axis["id"]:
+                issue.update(deficit_mm=gap["deficit_mm"], retry_mm=gap["retry_mm"])
+        missing.append(issue)
+    return dict(qa, status="failed", hard=missing) if missing else qa
+
+
+def describe(spec, failures, *, shared=False):
     """Retain the native witnesses and identify the controls that actually apply."""
     layout = spec["layout"]
     canvas = [0, 0, layout["width_mm"], layout["height_mm"]]
@@ -60,14 +119,14 @@ def describe(spec, failures):
             for field in ("box", "box_mm", "anchor", "size_mm", "padding_mm", "margins_mm"):
                 if field in place and place[field] != "auto":
                     fixed.append(field)
-                elif field == "margins_mm" or (
+                elif (
                     field not in {"box", "box_mm"}
                     and not {"box", "box_mm"} & place.keys()
                     and (field != "anchor" or place.get("anchor") == "auto")
                 ):
                     auto.append(field)
         elif view and standard_frame(spec, view):
-            fixed.append("plot_mm")
+            (auto if free_frame(spec, shared) else fixed).append("plot_mm")
         if "outer_margins_mm" in layout:
             fixed.append("outer_margins_mm")
         if view:
@@ -100,7 +159,9 @@ def describe(spec, failures):
             target += f" needs {issue['deficit_mm']:.4g} mm more clearance"
         hint = "Review the indicated positions or change the available space and measure again."
         if "plot_mm" in fixed and issue.get("role") in {"axis_label", "tick_label"}:
-            hint = "Fixed frame. Review axis text, units or tick notation before remeasuring."
+            hint = "Fixed frame. Review the alignment or available margins before remeasuring."
+        elif "plot_mm" in auto and issue.get("role") in {"axis_label", "tick_label"}:
+            hint = "Review the frame or axis spacing. No size change applied."
         elif view and "placement" in view:
             hint = "Review placement.margins_mm and the inset box, or allow automatic placement."
         issue.update(fixed_fields=fixed, auto_fields=auto)
@@ -108,9 +169,11 @@ def describe(spec, failures):
         issue.setdefault("message", issue["suggestion"])
 
 
-def advance(fig, ir, failures):
+def advance(fig, ir, failures, *, shared=False):
     spec = fig["spec"]
     panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
+    independent = free_frame(spec, shared)
+    flexible = independent and standard_frame(spec, spec["views"][0])
     margins = {}
     deficits = {}
     wrapped = False
@@ -156,27 +219,29 @@ def advance(fig, ir, failures):
                 if failure.get("edge") in anchor.split("-"):
                     padding[key] = max(padding.get(key, 0), failure["deficit_mm"] + 0.15)
             continue
-        movable = (
-            "margins_mm" not in place
-            if place
-            else ("outer_margins_mm" not in spec["layout"] and not standard_frame(spec, view))
-        )
-        if code == "left_axis_ink":
+        movable = not {"margins_mm", "box", "box_mm"} & place.keys() if place else independent
+        if (
+            code in {"left_axis_ink", "bottom_axis_ink", "tick_labels_omitted"}
+            and "deficit_mm" in failure
+        ):
             if movable:
                 current = margins.setdefault(key, [0.0] * 4)
-                current[0] = max(current[0], failure["deficit_mm"] + 0.45)
+                side = 3 if failure.get("axis") == "x" else 0
+                current[side] = max(
+                    current[side], failure["deficit_mm"] + failure.get("retry_mm", 0) + 0.45
+                )
             continue
         if bounds and (
             role in ("axis_label", "tick_label", "colorbar", "facet_strip")
             or code in ("axis_label_clipping", "tick_label_clipping", "frame_overflow")
         ):
-            if not movable:
+            if not movable or (flexible and role not in {"axis_label", "tick_label"}):
                 continue
             allowed = failure.get("allowed_bounds_mm", panel["cell_mm"])
             measured = _overflow(bounds, allowed)
             current = margins.setdefault(key, [0.0] * 4)
             for i, delta in enumerate(measured):
-                if delta > 0:
+                if delta > 0 and (not flexible or i in (0, 3)):
                     current[i] = max(current[i], delta + 0.45)
             continue
         if code not in {
@@ -222,9 +287,18 @@ def advance(fig, ir, failures):
             continue
         p = panels[key]
         x, y, w, h = p["plot_mm"]
+        old = _overflow(p["cell_mm"], [x, y, w, h])
+        if flexible:
+            from sciplot_core.rendering_contract import contract_value
+
+            # Total increase across all trials is at most half the nominal gutter.
+            for i, side in ((0, "left"), (3, "bottom")):
+                nominal = contract_value(f"frame.{side}_mm", spec["rendering_contract"])
+                extra[i] = min(extra[i], max(0, 1.5 * nominal - old[i]))
+            if max(extra) < 1e-6:
+                return False
         if min(w - extra[0] - extra[2], h - extra[1] - extra[3]) < 4:
             return False
-        old = _overflow(p["cell_mm"], [x, y, w, h])
         resolved[key] = [round(max(0.0, a) + b, 6) for a, b in zip(old, extra, strict=True)]
     for view in spec["views"]:
         if view["id"] in padding:
@@ -232,58 +306,86 @@ def advance(fig, ir, failures):
             rule["resolved_padding_mm"] = round(inset_padding(rule) + padding[view["id"]], 6)
     if not resolved and not deficits and not wrapped and not padding:
         return False
+    if flexible and (resolved or "resolved_margins_mm" in spec["layout"]) and (deficits or wrapped):
+        return False
     if resolved:
         spec["layout"].setdefault("resolved_margins_mm", {}).update(resolved)
     for s in spec["scales"]:
         for (sid, end), bound in deficits.items():
             if s["id"] == sid:
                 s["domain_rule"].setdefault("auto_headroom", {})[end] = bound
-    figure.fit(fig)
+    if flexible and resolved:
+        # Recompile the unchanged scales and ticks, without fitting new domains.
+        declaration.refresh(fig)
+    else:
+        figure.fit(fig)
     return True
 
 
 def targets(spec, measurement, *, retry=False):
-    from sciplot_core.plot_layout.decorations import left_ink_deficits
     from sciplot_core.plot_layout.physical import crowded_keys
     from sciplot_core.rendering_contract.registry import unified
 
     if not unified(spec.get("rendering_contract")):
         return []
     return [
-        *left_ink_deficits(spec["views"], measurement.get("labels", []), retry=retry),
+        *ink_deficits(spec, measurement.get("labels", []), retry),
         *crowded_keys(spec, measurement.get("legend_clearance", {}), retry=retry),
     ]
 
 
-def refine(fig, worker, measurement, *, include_soft=False, calls=None, ir=None):
+def refine(fig, worker, measurement):
     """Improve a private candidate without adding a measurement pass to unaffected plots."""
     if needs := targets(fig["spec"], measurement):
-        return repair(
-            fig,
-            worker,
-            ir if ir is not None else figure.compile_plot(fig),
-            needs,
-            include_soft=include_soft,
-            refine=True,
-            calls=calls,
-        )
+        return repair(fig, worker, figure.compile_plot(fig), needs, refine=True)
 
 
-def repair(fig, worker, ir, failures, *, include_soft=False, refine=False, calls=None, limit=3):
+def repair(
+    fig,
+    worker,
+    ir,
+    failures,
+    *,
+    include_soft=False,
+    refine=False,
+    calls=None,
+    limit=3,
+    shared=False,
+    history=None,
+):
     """Commit only a fully remeasured candidate. Failed attempts never change the drawing."""
     trial = deepcopy(fig)
     fallback = None
     from .measurement import measure
 
+    spec = fig["spec"]
+    margin = (
+        free_frame(spec, shared)
+        and standard_frame(spec, spec["views"][0])
+        and any(i.get("role") in {"axis_label", "tick_label"} for i in failures)
+    )
+
+    def record(issues):
+        if history is not None and margin:
+            describe(trial["spec"], issues)
+            worst = max(issues, key=lambda i: i.get("deficit_mm", 0), default={"deficit_mm": 0})
+            x, y, _, h = ir["layout"]["panels"][0]["plot_mm"]
+            row = dict(left_mm=x, bottom_mm=round(spec["layout"]["height_mm"] - y - h, 6))
+            for key in ("code", "semantic_id", "deficit_mm", "actual", "expected"):
+                if key in worst:
+                    row[key] = worst[key]
+            history.append(row)
+
+    record(failures)
     for n in range(1, limit + 1):
         try:
-            if not advance(trial, ir, failures):
+            if not advance(trial, ir, failures, shared=shared):
                 break
             ir = figure.compile_plot(trial)
         except (ValueError, OverflowError):
             break
         try:
-            qa = measure(worker, ir, calls, "repair")
+            qa = measure(worker, ir, calls, "repair", trial["spec"])
         except (ValueError, OSError):
             break
         failures = qa["hard"]
@@ -292,14 +394,17 @@ def repair(fig, worker, ir, failures, *, include_soft=False, refine=False, calls
             if include_soft:
                 result["soft"] = qa.get("soft", [])
             failures = targets(trial["spec"], qa["measurement"], retry=True)
+            record(failures)
             if not failures:
                 declaration.refresh(trial)
                 fig.update(trial)
                 return result, n, ir
-            if not refine:
+            if not refine and not margin:
                 # Keep a successful hard repair if an optional refinement cannot fit.
                 fallback = deepcopy(trial), result, n, ir
                 refine = True
+        else:
+            record(failures)
     if fallback:
         trial, result, n, ir = fallback
         declaration.refresh(trial)

@@ -1,6 +1,7 @@
 """Compact drawing recipes. Share column roles between inspection and the visual catalog."""
 
 from json import dumps
+import re
 
 NAMES = {
     "grouped_bars": (
@@ -14,8 +15,25 @@ NAMES = {
     "span_bar": ("energy level", "homo", "lumo", "span bar", "floating bar", "区间浮柱", "能级"),
     "dumbbell": ("paired dumbbell", "哑铃"),
     "lollipop": ("棒棒糖",),
-    "raincloud": ("beeswarm", "rain cloud", "云雨图", "蜜蜂群"),
-    "step_area_zoom": ("step", "area fill", "zoom", "阶梯", "放大框"),
+    "raincloud": (
+        "beeswarm",
+        "rain cloud",
+        "violin",
+        "violin plot",
+        "小提琴图",
+        "云雨图",
+        "蜜蜂群",
+    ),
+    "step_area_zoom": (
+        "step",
+        "area fill",
+        "zoom",
+        "inset zoom",
+        "zoomed inset",
+        "局部放大",
+        "阶梯",
+        "放大框",
+    ),
     "bubble_4d": ("bubble", "气泡图"),
     "parametric_curves": ("parameter", "parametric", "参数曲线"),
     "tradeoff_cross": ("pareto", "tradeoff", "error cross", "权衡图"),
@@ -37,9 +55,44 @@ NAMES = {
 }
 
 
+def terms(text):
+    """Tokenize names, headings and aliases consistently without stemming quantities."""
+    forms = {
+        "boxes": "box",
+        "bars": "bar",
+        "plots": "plot",
+        "points": "point",
+        "curves": "curve",
+        "spectra": "spectrum",
+        "sweeps": "sweep",
+        "insets": "inset",
+        "boxplots": "boxplot",
+    }
+    return {forms.get(word, word) for word in re.findall(r"[^\W_]+", text.casefold())}
+
+
+def contains(text, query):
+    translations = {
+        "应力应变": "stress strain",
+        "应力应变曲线": "stress strain",
+        "拉伸曲线": "tensile curve",
+        "拉伸强度": "tensile strength",
+        "频率扫描": "frequency sweep",
+    }
+    words = terms(translations.get(query.strip(), query))
+    return bool(words) and (words <= terms(text) or query.casefold().strip() in text)
+
+
 def match(query):
     word = " ".join(query.casefold().split())
-    return next((key for key, words in NAMES.items() if word == key or word in words), None)
+    for key, words in NAMES.items():
+        if word == key or word in words:
+            return key
+    tokens = terms(word)
+    return next(
+        (key for key, words in NAMES.items() if any(tokens == terms(v) for v in (key, *words))),
+        None,
+    )
 
 
 def table_example(name):
@@ -297,6 +350,32 @@ def records_example(source, key, figure):
 def authoring_example(query, *, path="prepared/a.csv"):
     """Exact requests for a binding choice. No new rules or archetypes."""
     query = " ".join(query.casefold().split())
+    words = terms(query)
+    if words in (
+        {"error", "bar"},
+        {"errorbar"},
+        {"replicates"},
+        {"误差棒"},
+        {"boxplot"},
+        {"box", "plot"},
+        {"箱线图"},
+    ):
+        box = bool(words & {"box", "boxplot", "箱线图"})
+        fig = dict(quantity="Strength", replicates=dict(source=path), projection=dict(points=True))
+        if box:
+            fig["projection"]["box"] = True
+        else:
+            fig.update(error_definition="SD")
+        return dict(
+            example=dict(kind="create", figures=[fig]),
+            usage="Confirm independent specimens. "
+            + (
+                "Median and 1.5 IQR whiskers with observations."
+                if box
+                else "Mean ± sample SD and observations. Set error_definition=SEM for standard errors."
+            ),
+            csv="Sample,Specimen,Value (MPa)\nA,1,1\nA,2,2\nA,3,3\nB,1,3\nB,2,5\nB,3,7\n",
+        )
     if query in ("single_values", "single values", "单值连线"):
         fig = dict(
             rule_id="cell_density",

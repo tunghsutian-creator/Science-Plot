@@ -222,8 +222,11 @@ def test_locked_panels_block_refresh_and_edit(paper):
 
 def test_concurrent_proposals_generation_conflict(paper):
     before = fingerprint(paper)
-    alt = dict(kind="adjust", edits={"Fig1b": {"panel.size": "60x110"}})
-    with subprocess.Popen(command(paper, "propose", **ADJUST), stdout=subprocess.PIPE) as proc:
+    gen = op(paper, "brief")["generation"]
+    alt = dict(kind="adjust", base_generation=gen, edits={"Fig1b": {"panel.size": "60x110"}})
+    with subprocess.Popen(
+        command(paper, "propose", base_generation=gen, **ADJUST), stdout=subprocess.PIPE
+    ) as proc:
         second = cli(paper, "propose", **alt)
         first = json.loads(proc.communicate(timeout=45)[0])
         assert proc.returncode == 0
@@ -818,7 +821,9 @@ def test_study_output_collection(paper):
     meta = paper / ".sciplot"
     before = {p.name for p in (meta / "cache").glob("*.png")}
     pending = op(paper, "propose", **ADJUST)["proposal_id"]
-    alt = op(paper, "propose", **ADJUST)["proposal_id"]
+    alt = op(paper, "propose", base_generation=op(paper, "brief")["generation"], **ADJUST)[
+        "proposal_id"
+    ]
     op(paper, "reject", proposal_id=alt, reason="lighter")
     assert not (meta / "proposals" / alt).exists()
     assert op(paper, "brief")["context"]["last_feedback"] == "lighter"

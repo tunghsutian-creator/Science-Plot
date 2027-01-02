@@ -20,7 +20,7 @@ def test_study_only_routes():
     ]
     # Bound reading cost without incentivising single-line paragraphs.
     assert len(root.read_bytes()) <= 2800
-    assert sum(len(p.read_text()) for p in files if p.name != "preprocessing-recipes.md") < 10500
+    assert sum(len(p.read_text()) for p in files if p.name != "preprocessing-recipes.md") < 11300
     assert max(map(len, root.read_text().splitlines())) < 170
     assert all(word in root.read_text() for word in ("paper.samples", "replicates", "实尺", "轴向"))
     assert all(

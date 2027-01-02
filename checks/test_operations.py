@@ -275,8 +275,17 @@ def test_only_one_current_proposal_wins(tmp_path, study_home):
     w = managed_study(tmp_path)
     old = w.document()[0]["figures"][1]
     before = w.file.read_bytes()
+    generation = w.document()[1]
     entries = [
-        handle(tmp_path, dict(op="propose", kind="adjust", edits={"Fig1a": {"panel.size": size}}))
+        handle(
+            tmp_path,
+            dict(
+                op="propose",
+                kind="adjust",
+                base_generation=generation,
+                edits={"Fig1a": {"panel.size": size}},
+            ),
+        )
         for size in ["90x55", "120x55"]
     ]
     assert before == w.file.read_bytes()

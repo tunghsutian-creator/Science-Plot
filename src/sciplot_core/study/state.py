@@ -4,6 +4,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from copy import deepcopy
 from math import isfinite
+import os
 from sciplot_core.current.addresses import catalog
 from pathlib import Path
 from .regions import validate_box, validate_segment
@@ -19,9 +20,9 @@ GUIDE = """<!-- sciplot-study-3 -->
 在课题根目录先运行 `sciplot study . --request '{"op":"brief"}' --json`。
 查看当前选中的图、样品、上次驳回意见、置顶决策与 locked_panels。
 从 context.panel_notes 读整图批注，context.panel_pins 按图列出点选与框选批注。框选的 data_box 是数据区间，view_relative_box.box 可用于插图 placement.box。
-target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。待审图按 proposal_id 分组，预检及提交 adjust、replace、revise、rename、remove 或组合 batch 时均传同一顶层 ID，更新后用新 ID 继续待审。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
+target 标识样品、坐标轴、图例或放大窗。x、y 为相对整张分图的 0–1 坐标，从左上向右、向下。用 scope=revision_queue 汇总全稿。待审图按 proposal_id 分组。图名唯一时可直接返修。歧义时按 repair 选定待审 ID 或审定代次，更新后用新 ID 继续待审。采纳修订后默认归档该图已审阅的批注，部分处理用 resolve_pins 指定 ID。
 检查 drift 和 untracked_files。改表前用 impact 查询影响及定稿锁。
-保留 raw/ 原件。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
+干净 CSV/XLSX 可直接引用课题内相对路径。保留原件和 raw/。将清洗脚本和输出分别放在 scripts/ 和 prepared/，用 register 登记。
 所有建图、改图、刷新和图组调整通过 propose 提交，等待用户在侧边栏比较并采纳。
 不要代替用户解锁或采纳。不得直接改写 Paper.sciplot、figures/ 或 .sciplot/。
 可用 sciplot mcp . 通过标准输入输出接入其他 AI 客户端。
@@ -171,23 +172,138 @@ def edit_pins(ctx, req, figures):
             del pins[name]
 
 
+def initial_context(state):
+    return dict(
+        selected_group=state["grid"][0]["id"],
+        selected_panel=None,
+        selected_sample=None,
+        selected_proposal=None,
+        panel_notes={},
+        panel_pins={},
+        updated_at=now(),
+    )
+
+
+def direct_table(value):
+    """Only ordinary relative data files outside the managed input tree."""
+    path = Path(value)
+    if (
+        not path.parts
+        or path.is_absolute()
+        or "\x00" in str(value)
+        or "\\" in str(value)
+        or any(part.startswith(".") for part in path.parts)
+        or path.parts[0].casefold() in {"prepared", "scripts", "figures", "delivery", "exports"}
+        or path.suffix.casefold() not in {".csv", ".xlsx"}
+    ):
+        raise ValueError("Choose a relative CSV/XLSX in this study, or a file under prepared/.")
+    return path
+
+
 class Study:
     def __init__(self, path, *, publish=nullcontext, view=None):
         self.view = view
         self.publish = publish
-        self.root = Path(path).expanduser().resolve()
+        self.requested_root = Path(path).expanduser().absolute()
+        self.root = self.requested_root.resolve()
+        self.explicit = True
+        self.source_stamps = None
         self.meta = self.root / ".sciplot"
         self.file = self.root / "Paper.sciplot"
         self.state = self.meta / "study.json"
         self.context = self.meta / "context.json"
         self.proposals = self.meta / "proposals"
 
+    def initial_state(self, title, names):
+        return dict(
+            format="sciplot-study-3",
+            study_id=uuid4().hex,
+            output_layout="exports-v1",
+            title=title or self.root.name,
+            raw_files={},
+            scripts={},
+            tables={},
+            locked_panels=[],
+            decisions=[],
+            grid=[
+                dict(id="Fig1", title="Figure 1", panels=names),
+                dict(id="SI", title="Supporting Information", panels=[]),
+            ],
+        )
+
+    def check_root(self):
+        if (
+            self.requested_root != self.root
+            or self.root.is_symlink()
+            or self.root.resolve() != self.root
+        ):
+            raise ValueError("Choose the study directory directly, without links or traversal.")
+
+    def uninitialized(self):
+        """Called with the root lease. An incomplete managed folder is never a new study."""
+        self.check_root()
+        if self.meta.is_symlink():
+            raise ValueError("Linked study directory.")
+        if self.meta.exists():
+            return False
+        if not self.explicit:
+            raise ValueError("Choose the absolute study directory explicitly.")
+        if any(p.exists() or p.is_symlink() for p in (self.file, self.root / "composition.json")):
+            raise ValueError("Open or repair the existing project before creating a proposal.")
+        for name in FOLDERS:
+            folder = self.root / name
+            if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+                raise ValueError(f"Invalid study directory: {name}")
+        return True
+
+    def fresh_identity(self):
+        self.check_root()
+        with project.directory_lock(self.root) as fd:
+            return os.fstat(fd) if self.uninitialized() else None
+
+    def check_inspection(self):
+        return {} if self.fresh_identity() else self.snapshot(readonly=True)[2]
+
+    def table_path(self, value, *, exists=True):
+        path = Path(value)
+        if path.parts[:1] == ("prepared",):
+            return self.path(path, "prepared", exists=exists)
+        self.check_root()
+        return self.path(direct_table(value), None, exists=exists)
+
+    def sidecar_path(self, name):
+        if name.startswith("prepared/"):
+            return self.path(name, "prepared", exists=False)
+        if not name.endswith(".derivation.json"):
+            raise ValueError("Expected a derivation manifest.")
+        direct_table(name.removesuffix(".derivation.json") + ".csv")
+        return self.path(name, None, exists=False)
+
+    def source(self, value):
+        from sciplot_core.current.tables import ScopedSource, file_stamp
+
+        if Path(value).is_absolute():
+            raise ValueError("Provide a relative source.")
+        path = self.table_path(value)
+        rel = path.relative_to(self.root)
+        if rel.parts[0] != "prepared":
+            if not self.explicit:
+                raise ValueError("Set paper to the absolute study directory for a direct table.")
+            if self.sidecar_path(rel.with_suffix(".derivation.json").as_posix()).exists():
+                raise ValueError("Use a registered prepared/ table for a derivation manifest.")
+        stamp = file_stamp(path.lstat())
+        if self.source_stamps is not None:
+            stamp = self.source_stamps.setdefault(rel.as_posix(), stamp)
+        return ScopedSource(self.root, path, stamp)
+
     def path(self, value, folder, *, exists=True):
         """Never follow symlinks, even through an intermediate directory."""
         path = Path(value)
         if path.is_absolute():
             path = path.relative_to(self.root)
-        if len(path.parts) < 2 or path.parts[0] != folder or ".." in path.parts:
+        if ".." in path.parts or (
+            folder is not None and (len(path.parts) < 2 or path.parts[0] != folder)
+        ):
             raise ValueError(f"Expected a file inside {folder}/")
         full = self.root
         for part in path.parts:
@@ -258,21 +374,7 @@ class Study:
                 doc, generation = self.document()
                 names = [f["name"] for f in doc["figures"]]
                 composition = self.root / "composition.json"
-                files[self.state] = dict(
-                    format="sciplot-study-3",
-                    study_id=uuid4().hex,
-                    output_layout="exports-v1",
-                    title=title or self.root.name,
-                    raw_files={},
-                    scripts={},
-                    tables={},
-                    locked_panels=[],
-                    decisions=[],
-                    grid=[
-                        dict(id="Fig1", title="Figure 1", panels=names),
-                        dict(id="SI", title="Supporting Information", panels=[]),
-                    ],
-                )
+                files[self.state] = self.initial_state(title, names)
                 if generation and composition.exists():
                     if composition.is_symlink():
                         raise ValueError("Linked composition file.")
@@ -284,7 +386,7 @@ class Study:
                     proposals.validate_grid(saved["grid"], doc)
                     bound = lineage.tables(doc, saved.get("paths", {}))
                     for table in bound.values():
-                        self.path(table["path"], "prepared", exists=False)
+                        self.table_path(table["path"], exists=False)
                     renders = saved.get("renders", {})
                     if renders:
                         for fig in doc["figures"]:
@@ -301,17 +403,8 @@ class Study:
             elif read(self.state).get("format") != "sciplot-study-3":
                 raise ValueError("Use a new paper directory for a 3.0 study.")
             if not self.context.exists():
-                files[self.context] = dict(
-                    selected_group=(files[self.state] if self.state in files else read(self.state))[
-                        "grid"
-                    ][0]["id"],
-                    selected_panel=None,
-                    selected_sample=None,
-                    selected_proposal=None,
-                    panel_notes={},
-                    panel_pins={},
-                    updated_at=now(),
-                )
+                state = files[self.state] if self.state in files else read(self.state)
+                files[self.context] = initial_context(state)
             guide = self.root / "AGENTS.md"
             if not guide.exists() and not guide.is_symlink():
                 files[guide] = GUIDE.encode()
@@ -322,6 +415,61 @@ class Study:
         title = read(self.state)["title"]
         recent.papers(self, title)
         return dict(project_file=str(self.file), title=title)
+
+    def publish_first(self, state, ctx, folder, key, identity, verify):
+        """Stage the complete managed tree. A single directory rename makes it visible."""
+        from .transaction import sync, write
+
+        stage = folder.parent / ".sciplot"
+        stage.mkdir()
+        (stage / "cache").mkdir()
+        (stage / "proposals").mkdir()
+        write(stage / "study.json", state)
+        write(stage / "context.json", ctx)
+        os.replace(folder, stage / "proposals" / key)
+        sync(stage / "proposals")
+        sync(stage)
+        staged = stage.lstat()
+        guide = self.root / "AGENTS.md"
+        draft = folder.parent / "guide"
+        write(draft, GUIDE.encode())
+        with project.directory_lock(self.root) as fd, self.publish():
+            if not os.path.samestat(identity, os.fstat(fd)) or not self.uninitialized():
+                raise project.Conflict("Study changed during initialization.")
+            created = []
+            linked = False
+            try:
+                for name in FOLDERS:
+                    if name.startswith(".sciplot"):
+                        continue
+                    dest = self.root / name
+                    if not dest.exists():
+                        dest.mkdir()
+                        created.append((dest, dest.lstat()))
+                if not guide.exists() and not guide.is_symlink():
+                    os.link(draft, guide)
+                    linked = True
+                verify()
+                if not os.path.samestat(identity, self.root.lstat()) or not self.uninitialized():
+                    raise project.Conflict("Study changed during initialization.")
+                os.rename(stage, self.meta)
+            except BaseException as exc:
+                if self.meta.exists() and os.path.samestat(staged, self.meta.lstat()):
+                    # A transport may report failure after committing the directory swap.
+                    raise project.SyncFailed(None) from exc
+                if linked and guide.exists() and draft.samefile(guide):
+                    guide.unlink()
+                for dest, info in reversed(created):
+                    try:
+                        if os.path.samestat(info, dest.lstat()):
+                            dest.rmdir()
+                    except OSError:
+                        pass  # A concurrent writer may already own content here.
+                raise
+            try:
+                sync(self.root)
+            except OSError as exc:
+                raise project.SyncFailed(None) from exc
 
     def commit(self, files, *, retire=(), generation=None):
         """Save a user edit under the existing directory lease, with a single undo log."""

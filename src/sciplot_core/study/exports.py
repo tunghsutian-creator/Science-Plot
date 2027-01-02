@@ -478,11 +478,17 @@ class Publication:
                     )
                 ),
             )
+            bound = {row["path"] for row in self.state["tables"].values()}
             for path, digest in tables.items():
                 folder = path.split("/", 1)[0]
-                if folder not in ("prepared", "scripts", "raw"):
+                if path in bound and folder != "prepared":
+                    from sciplot_core.current.tables import read_scoped
+
+                    raw = read_scoped(self.study.root, self.study.table_path(path))
+                elif folder in ("prepared", "scripts", "raw"):
+                    raw = self.study.path(path, folder).read_bytes()
+                else:
                     raise ValueError("Invalid project input directory.")
-                raw = self.study.path(path, folder).read_bytes()
                 if previews.sha(raw) != digest:
                     raise project.Conflict(f"{path} 已变化，请重新导出。")
                 z.writestr(path, raw)

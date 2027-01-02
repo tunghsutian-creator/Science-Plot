@@ -1080,14 +1080,22 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None, benchmark
         result["passed"] &= result["first_pass_rate"] == 1 and len(rows) == 50
     if agent is reference and encoding == "o200k_base":
         costs = {r["case"]: r["payload_tokens"] for r in rows}
+        # v7 includes compact column ranges, direction, and concrete editable IDs.
+        limits = (
+            (68_000, 75_000, 88_000, 94_000)
+            if benchmark_version == 7
+            else (65_000, 70_000, 86_000, 86_000)
+        )
+        ceilings = dict(zip((25, 30, 42, 43), limits, strict=True))
+        result["token_and_latency_budget"]["prefix_limits"] = ceilings
         result["passed"] &= (
             sum(costs[k] for k in BASE_CASES) <= 22_000
             and sum(costs[k] for k in list(TASKS)[:15]) <= 40_000
             and sum(costs[k] for k in list(TASKS)[:20]) <= 52_000
-            and result["token_and_latency_budget"]["legacy_25_payload_tokens"] <= 65_000
-            and result["token_and_latency_budget"]["legacy_30_payload_tokens"] <= 70_000
-            and result["token_and_latency_budget"]["legacy_42_payload_tokens"] <= 86_000
-            and result["token_and_latency_budget"]["legacy_43_payload_tokens"] <= 86_000
+            and all(
+                result["token_and_latency_budget"][f"legacy_{n}_payload_tokens"] <= cap
+                for n, cap in ceilings.items()
+            )
             and max(costs["pin"], costs["toughness"]) <= 3_800
         )
     return result

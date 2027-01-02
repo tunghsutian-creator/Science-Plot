@@ -143,3 +143,52 @@ def test_exact_span(height, rows):
     if height != 110:
         bottom = composer.box(composer.cell(rows - 1, 4), {})
         assert composer.box(c, {})[3] == bottom[1] + bottom[3]
+
+
+def test_adjust_releases_only_resized_slot_after_review(root):
+    study = Study(root)
+    before, _, doc, _ = study.snapshot()
+    plate = before["grid"][0]["plate"]
+    edit = dict(kind="adjust", panel="Fig1b", patch={"panel.size": "90x55"})
+    assert op(root, "preflight", **edit)["status"] == "ready"
+    proposal = op(root, "propose", **edit)
+    proof = proposal["invariance_report"]["Fig1b"]["preserved"]
+    assert proof["main_view_data"] and not proof["plate_position"]
+    assert proposal["plates"][0]["before"] == plate
+    revised = op(
+        root,
+        "propose",
+        kind="adjust",
+        proposal_id=proposal["proposal_id"],
+        panel="Fig1b",
+        patch={"axis:main:y.limits": [0, 80]},
+    )
+    assert [w["panel"] for w in revised["warnings"] if w["code"] == "returned_to_tray"] == ["Fig1b"]
+    assert study.snapshot()[0]["grid"] == before["grid"]
+    assert study.document()[0] == doc
+    accept(root, revised)
+    state, _, current, _ = study.snapshot()
+    assert state["grid"][0]["plate"] == [plate[0], composer.cell(0, 2), *plate[2:]]
+    assert current["figures"][::2] == doc["figures"][::2]
+    assert current["figures"][1]["datasets"] == doc["figures"][1]["datasets"]
+    assert composer.sizes(current)["Fig1b"] == (90, 55)
+    undo(root)
+    assert study.snapshot()[0]["grid"] == before["grid"]
+
+
+def test_adjust_cannot_overwrite_later_plate_or_release_locked_panel(root):
+    study = Study(root)
+    req = dict(kind="adjust", panel="Fig1b", patch={"panel.size": "90x55"})
+    candidate = op(root, "propose", **req)
+    op(root, "context", lock="Fig1b")
+    with pytest.raises(ValueError, match="Locked"):
+        accept(root, candidate)
+    op(root, "context", unlock="Fig1b")
+    group = study.snapshot()[0]["grid"][0]["id"]
+    cells = [dict(row=1, col=0, kind="panel", panel="Fig1b")]
+    accept(root, op(root, "propose", kind="compose", group=group, cells=cells))
+    latest = study.snapshot()[0]["grid"]
+    with pytest.raises(project.Conflict):
+        accept(root, candidate)
+    assert study.snapshot()[0]["grid"] == latest
+    assert composer.sizes(study.document()[0])["Fig1b"] == (60, 55)

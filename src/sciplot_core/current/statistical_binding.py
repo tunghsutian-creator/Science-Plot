@@ -158,6 +158,11 @@ def repeated_values(req, cache):
     for field, role in (("x", "sample_id"), ("y", "value"), ("condition", "condition")):
         if field in req and index_for(table.headers, req[field]) != cols.get(role):
             return False
+    return repeated_groups(table, cols)
+
+
+def repeated_groups(table, cols):
+    """Repeated group keys alone never establish specimen independence."""
     keys = [cols[k] for k in ("sample_id", "condition") if k in cols]
     return len({tuple(row[j] for j in keys) for row in table.rows[1:]}) < len(table.rows) - 1
 

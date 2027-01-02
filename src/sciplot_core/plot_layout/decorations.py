@@ -129,20 +129,24 @@ def suppression(layout: dict[str, Any], axes: list[dict[str, Any]]) -> set[str]:
     return hidden
 
 
-def left_ink_deficits(views, labels, *, retry=False):
+def axis_ink_deficits(views, labels, *, retry=False, bottom=None):
     """Use native glyph bounds for both raised title runs and the widest visible tick."""
     axes = {
-        a["id"]: v["id"]
+        a["id"]: (v["id"], a["id"], a["side"])
         for v in views
         if "coordinate" not in v
         for a in v["axes"]
-        if a["side"] == "left" and a["visible"] and a["label_visible"]
+        if (a["side"] == "left" or (bottom is not None and a["side"] == "bottom"))
+        and a["visible"]
+        and a["label_visible"]
     }
     left, pinned, ticks = {}, {}, {}
     for label in labels:
         key = axes.get(label["id"])
         if key and label["role"] in {"axis_label", "tick_label"}:
-            x, _, width, height = label["bounds_mm"]
+            x, y, width, height = label["bounds_mm"]
+            if key[2] == "bottom":
+                x, width, height = bottom - y - height, height, width
             left[key] = min(left.get(key, 0.8), x)
             if height > width and abs(x) < 1e-6:
                 pinned[key] = width
@@ -156,7 +160,16 @@ def left_ink_deficits(views, labels, *, retry=False):
             if retry and key in pinned:
                 width = pinned[key]
                 extra = max(width / 2, 2 * width - ticks.get(key, width))
-            yield dict(code="left_axis_ink", view_id=key, deficit_mm=0.8 - x + extra)
+            view, axis, side = key
+            yield dict(
+                code=side + "_axis_ink",
+                role="axis_label",
+                view_id=view,
+                semantic_id=axis,
+                axis="y" if side == "left" else "x",
+                deficit_mm=round(0.8 - x, 6),
+                retry_mm=extra,
+            )
 
 
 def extra_title_mm(axis, default_size):

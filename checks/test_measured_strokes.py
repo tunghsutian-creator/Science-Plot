@@ -10,6 +10,7 @@ import pytest
 from benchmarks.sciplot_bench import raw_checks
 from benchmarks.sciplot_bench.vector_ink import check_continuous_pdf, check_solid_svg, rgb
 from sciplot_core.current import figure, project, service, themes
+from sciplot_core.plot_document.errors import DocumentError
 from sciplot_core.rendering_contract import palettes
 from sciplot_core.study import Study, previews, proposals
 from test_study_consistency import crossing
@@ -135,6 +136,14 @@ def test_roles_and_benchmark_rejection(tmp_path):
     doc = project.new()
     [fig], _, _ = service.assemble(doc, dict(paper=dict(palette="control_plus_cobalt")), [req])
     assert [s["line_style"] for s in traces(fig)] == ["solid", "dashed", "dotted"]
+    # Without a matching measurement, never guess between the fit and baseline.
+    ambiguous = dict(req, series=req["series"][1:], line_width_pt=1.4)
+    with pytest.raises(DocumentError, match="Multiple roles") as error:
+        service.assemble(project.new(), {}, [ambiguous])
+    [issue] = error.value.issues
+    assert issue["field"] == "line_width_pt"
+    assert set(issue["expected"]) == {"fit", "baseline"}
+    assert all(len(ids) == 1 for ids in issue["expected"].values())
     current = project.new()
     [fig], _, _ = service.assemble(
         current, dict(paper=dict(palette="nature_npg")), [crossing(tmp_path, "tensile_curve", 3)]
@@ -264,3 +273,43 @@ def test_linked_stroke_and_frozen_palette_on_append(tmp_path, monkeypatch):
     assert old["paper"]["samples"]["M0"]["color"] == "#1F5AA6"
     themes.switch_palette(old, "refined_bright_8", [])
     assert [s["line_color"] for s in traces(old["figures"][0])] == ["#1f242b", "#2b5c8f"]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_broad_pen_scopes_to_measurements_and_keeps_local_fit_override(tmp_path, named):
+    path = tmp_path / "curves.csv"
+    path.write_text("Strain (%),Tensile stress (MPa),Fit,Base\n0,0,1,0\n1,4,5,1\n2,7,8,1\n")
+    series = [
+        dict(y=1, label="M"),
+        dict(y=2, label="F", series_role="fit"),
+        dict(y=3, label="B", series_role="baseline"),
+    ]
+    if named:
+        bindings = {s["label"]: dict(s, source=str(path), x=0) for s in series}
+        layers = [dict(binding_id=k, marks="line") for k in bindings]
+        view = dict(id="main", rule_id="tensile_curve", layers=layers)
+        req = dict(name="Mixed", bindings=bindings, views=[view])
+        scope = view
+    else:
+        req = dict(name="Mixed", source=str(path), x=0, rule_id="tensile_curve", series=series)
+        scope = req
+
+    def draw():
+        [fig], _, _ = service.assemble(project.new(), {}, [req])
+        return fig
+
+    original = draw()
+    scope["line_width_pt"] = 1.7
+    adjusted = draw()
+    assert traces(adjusted)[0]["line_width_pt"] == 1.7
+    assert traces(adjusted)[1:] == traces(original)[1:]
+    if named:
+        layers[1]["marks"] = [dict(type="line", style=dict(line_width_pt=1.3))]
+    else:
+        series[1]["line_width_pt"] = 1.3
+    local = draw()
+    assert traces(local)[1]["line_width_pt"] == 1.3
+    assert traces(local)[1]["line_style"] == "dashed"
+    assert traces(local)[2] == traces(original)[2]
+    assert figure.token(original)["scientific_hash"] == figure.token(local)["scientific_hash"]
+    assert original["datasets"] == local["datasets"]

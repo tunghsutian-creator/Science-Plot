@@ -18,6 +18,7 @@ def _profile(table, index, rows, sample_row, unit_row, *, grouped=False):
     row_unit = table.rows[unit_row][index] if unit_row else None
     unit = inline if inline is not None else str(row_unit or "").strip()
     numbers = blanks = invalid = turns = 0
+    examples = []
     lo = hi = previous = None
     direction = 0
     strict = True
@@ -26,12 +27,16 @@ def _profile(table, index, rows, sample_row, unit_row, *, grouped=False):
         value = table.rows[i][index]
         if value is None or not str(value).strip():
             blanks += 1
+            if len(examples) < 3:
+                examples.append(dict(row=i, value=""))
             direction, previous = 0, None
             continue
         try:
             value = tables.number(value, i, index)
         except ValueError:
             invalid += 1
+            if len(examples) < 3:
+                examples.append(dict(row=i, value=str(value)))
             direction, previous = 0, None
             continue
         lo = value if lo is None else min(lo, value)
@@ -62,6 +67,15 @@ def _profile(table, index, rows, sample_row, unit_row, *, grouped=False):
             monotonicity=order,
             turns=turns,
         )
+    evidence = {}
+    if numbers and examples:
+        from .raw_inspect import excerpt
+
+        for item in examples:
+            item["value"] = excerpt(item, item["value"])
+        evidence["examples"] = examples
+        if blanks + invalid > len(examples):
+            evidence["examples_truncated"] = True
     return dict(
         index=index,
         raw_header=raw,
@@ -72,6 +86,7 @@ def _profile(table, index, rows, sample_row, unit_row, *, grouped=False):
         numeric_count=numbers,
         blank_count=blanks,
         invalid_count=invalid,
+        **evidence,
         range=[lo, hi] if numbers else None,
         all_positive=bool(complete and numbers and lo > 0),
         monotonicity=order,
@@ -306,9 +321,12 @@ def selector_hint(name):
     roles = _special(name) if isinstance(name, str) else {}
     if not roles:
         return "Test x/y by header or zero-based index, plus z only for grids."
+    from sciplot_core.current.spatial import RULES
+
+    if name in RULES:
+        return f"For {name}, supply x/y/z together by header or zero-based index. For a matrix omit x/y/z and set matrix=true in figures[] at preflight."
     detail = {
         "matrix_plot": " For a square matrix omit selectors and give value_label with units.",
-        "surface_3d": " For an X-header/Y-first-column matrix use matrix=true without x/y/z.",
         "energy_pathway": " Use x for steps, y for energy column(s), optional kind_column, records=true for long paths.",
         "parallel_coordinates": " Choose 4–12 ordered axes with a column each.",
     }.get(name, "")
@@ -333,6 +351,8 @@ def _special_columns(name, names, table, spec, missing):
         if "pathway" in names and "sample" in names:
             missing.append("pathway")
     for field, example in roles.items():
+        if field in spec:
+            continue
         # Physical axes need a deliberate choice of order. Spatial axes have
         # no prescribed quantities, so never assign Time, Load, etc. by analogy.
         if field == "axes":
@@ -357,7 +377,7 @@ def _special_columns(name, names, table, spec, missing):
 def _suggest(result, table, names, source, spec, series, missing):
     """Without a requested rule, offer compatible shapes but never choose a method."""
     from sciplot_core.current.guide import guide
-    from sciplot_core.current.statistical_binding import _long_columns
+    from sciplot_core.current.statistical_binding import _long_columns, repeated_groups
 
     series = [
         i for i in series if names[i] not in {"sample", "sample_id", "specimen", "specimen_id", "n"}
@@ -365,9 +385,39 @@ def _suggest(result, table, names, source, spec, series, missing):
     for kind, value in (("summary", "mean"), ("replicates", "value")):
         fields = list(_long_columns(table, summary=kind == "summary"))
         keys = dict(fields)
-        if not {"sample_id", value} <= keys.keys():
+        if "sample_id" not in keys:
             continue
-        if kind == "replicates" and "specimen_id" not in keys:
+        # A named measurement beside specimen IDs needs an explicit value selector.
+        if (
+            kind == "replicates"
+            and len(fields) == len(keys)
+            and len(series) == 1
+            and not result["unit_row"]
+            and not result["sample_row"]
+            and repeated_groups(table, keys)
+        ):
+            if "value" not in keys and "specimen_id" in keys and len(keys) == len(names) - 1:
+                j = series[0]
+                if j not in keys.values():
+                    spec["replicates"] = dict(source, value=j)
+                    result["applicable_rules"] = ["categorical"]
+                    missing.append("quantity")
+                    return {"value": j}
+            if "specimen_id" not in keys and (
+                ("value" in keys and len(keys) == len(names))
+                or (len(names) == 2 and set(keys) == {"sample_id"})
+            ):
+                j = keys.get("value", series[0])
+                example = source if "value" in keys else dict(source, value=j)
+                spec.update(source)
+                result.update(
+                    applicable_rules=["categorical"],
+                    binding_hint="Repeated Sample/Value groups. Confirm independence, specimen IDs, quantity and statistic before using replicates. Row order alone is not evidence of independent samples.",
+                    binding_example=dict(kind="create", figures=[dict(replicates=example)]),
+                )
+                missing.extend(["quantity", "measurement_design"])
+                return {"value": j}
+        if value not in keys or kind == "replicates" and "specimen_id" not in keys:
             continue
         result["applicable_rules"] = ["categorical"]
         missing.append("quantity")
@@ -401,6 +451,26 @@ def _suggest(result, table, names, source, spec, series, missing):
         x, y = (table.headers[i] for i in series)
         if all(h and h.isprintable() and len(h) <= 128 for h in (x, y)):
             candidates = guide(dict(x=x, y=y), candidates=True).get("matches", [])
+    if (
+        candidates
+        and len(names) == 2
+        and not result["sample_row"]
+        and not result["diagnostics"]
+        and all(
+            result["columns"][i]["unit"]
+            and not result["columns"][i]["invalid_count"]
+            and not result["columns"][i]["blank_count"]
+            for i in series
+        )
+    ):
+        # The caller still chooses the experiment. Try only the shared column mapping.
+        example = dict(source, x=series[0], y=series[1])
+        if result["unit_row"]:
+            example["unit_row"] = result["unit_row"]
+        result["binding_example"] = dict(kind="create", figures=[example])
+        result["binding_hint"] = (
+            "Choose figures[0].rule_id from applicable_rules for the intended experiment."
+        )
     if len(series) >= 2:
         candidates.append("ordinary_xy")
     if "sample" in names:
@@ -440,7 +510,12 @@ def _table_id(source, sheet):
         # Table IDs disallow outer whitespace. Keep ordinary spaces and Unicode readable.
         return re.sub(r"[%#]|^\s|\s\Z", lambda m: quote(m[0]), part)
 
-    key = escape(Path(source).relative_to("prepared").as_posix())
+    path = Path(source)
+    key = escape(
+        path.relative_to("prepared").as_posix()
+        if path.parts[0] == "prepared"
+        else "./" + path.as_posix()
+    )
     return key if sheet is None else key + "#" + escape(sheet)
 
 
@@ -466,7 +541,7 @@ def ordered_source(row, config, paper):
         or contracts.rule_for(row["rule_id"])[1]["x"] != "category"
     ):
         return
-    source = {k: row.pop(k) for k in ("source", "sheet") if k in row}
+    source = {k: row.pop(k) for k in ("source", "sheet", "sha256") if k in row}
     key = _table_id(source["source"], source.get("sheet"))
     target = dict(source, layout="records")
     if "conditions" not in config and "conditions" not in paper:
@@ -617,6 +692,8 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
 
     name = result.get("rule_id")
     source = dict(source=result["source"])
+    if not result["source"].startswith("prepared/"):
+        source["sha256"] = result["sha256"]
     if table.sheet is not None:
         source["sheet"] = table.sheet
     missing = []
@@ -629,7 +706,7 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         spec.update(rule_id=request.get("rule_id", name))
         spec.update({k: request[k] for k in request if k in _OPTIONS})
         if rule is None:
-            spec.update(source)
+            spec.update(source, **selected)
             measured = _special_columns(name, names, table, spec, missing)
             if (group is not None or "sample" in names) and not (
                 spec.get("records") or "sample_id" in spec
@@ -741,7 +818,9 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         and not result["diagnostics"]
     ):
         result["binding_example"] = body
-        result["binding_hint"] = "Set figures[0].quantity and confirm the statistic."
+        result["binding_hint"] = (
+            "Set figures[0].quantity and confirm the statistic and independent specimens."
+        )
     if missing:
         result["missing_roles"] = list(dict.fromkeys(missing))
     if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
@@ -766,16 +845,15 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
 
 
 def inspect_table(study, request):
+    doc = study.check_inspection()
     name = request.get("rule_id")
     generic = (
         name in ("ordinary_xy", "categorical") or not name and ("x" in request or "y" in request)
     )
     if not generic and (not name or name in catalog()["rules"]):
         return _inspect(study, request)
-    from sciplot_core.current import project
     from sciplot_core.rendering_contract import domains
 
-    doc = project.read(study.file)[0] if study.file.is_file() else {}
     with domains.using(doc, local=generic) as data:
         if generic or name in data["rules"]:
             return _inspect(study, request)
@@ -804,12 +882,17 @@ def _inspect(study, request):
     selectors = {k: request[k] for k in ("x", "y", "z") if k in request}
     special = name and _special(name)
     if special and selectors:
-        raise ValueError(selector_hint(name))
+        from sciplot_core.current.spatial import RULES
+
+        if name not in RULES or selectors.keys() != set("xyz"):
+            raise ValueError(selector_hint(name))
     source = request.get("source")
     if not isinstance(source, str) or Path(source).is_absolute():
-        raise ValueError("Supply a relative prepared/ source.")
-    path = study.path(source, "prepared")
-    raw = path.read_bytes()
+        raise ValueError("Supply a relative CSV/XLSX or prepared/ source.")
+    src = study.source(source)
+    path = src.path
+    source = path.relative_to(study.root).as_posix()
+    raw = tables.read_scoped(study.root, path, expected=src.stamp)
     rows = tables.workbook_rows(path, raw)
     sheet = request.get("sheet")
     result = dict(
@@ -823,6 +906,11 @@ def _inspect(study, request):
         diagnostics=[],
     )
     if result["selection_required"]:
+        from . import raw_inspect
+
+        summary = raw_inspect.workbook(raw, path.suffix.lower(), summary=True)
+        result["sheet_summaries"] = summary.pop("sheets")
+        result.update(summary)
         result["missing_roles"] = ["sheet"]
         return result
     sheet, cells = tables.read_rows(path, sheet, raw)
@@ -850,6 +938,9 @@ def _inspect(study, request):
     rule = None
     if special:
         result["rule_id"] = name
+        selected = {role: tables.index_for(headers, col) for role, col in selectors.items()}
+        if len(set(selected.values())) != len(selected) or group in selected.values():
+            raise ValueError("Choose distinct measurement and grouping columns.")
     elif "rule_id" in request or selectors or request.keys() & contracts.AXIS_INPUTS:
         name, rule = contracts.rule_for(request.get("rule_id", "ordinary_xy"))
         result["rule_id"] = name
@@ -876,6 +967,27 @@ def _inspect(study, request):
         result["diagnostics"].append(dict(code="no_measurements", message="No measurement rows."))
     rows = range(start, len(cells))
     columns = [_profile(table, i, rows, sr, ur) for i in range(len(headers))]
+    for column in columns:
+        if not column["numeric_count"] and (
+            column["index"] == category
+            or tables.normal(column["title"])
+            in {
+                "sample",
+                "sample_id",
+                "specimen",
+                "specimen_id",
+                "condition",
+                "component",
+                "status",
+                "source_node",
+                "target_node",
+                "row",
+                "col",
+                "step",
+                "statekind",
+            }
+        ):
+            column.update(kind="label", invalid_count=0)
     if "rule_id" not in result or result["rule_id"] in contracts.GENERAL_RULES:
         for col in columns:
             if col["numeric_count"] and not col["unit"] and col["index"] != group:
@@ -917,7 +1029,7 @@ def _inspect(study, request):
             result["record_groups"] = records.record_groups(table, {"normalize_sample_ids": True})
         except ValueError as exc:
             result["binding_hint"] = str(exc)
-    if selected:
+    if selected and not special:
         result["axes"] = _validate(
             table, name, rule, selected, columns, ur, result["diagnostics"], request
         )
@@ -938,6 +1050,8 @@ def _inspect(study, request):
         thermal.inspect(result, request, table, groups, **pair)
         _review(result, table, groups, **pair)
     _binding(result, request, table, rule, selected, uncertain, series, group)
+    if special and selected and result["binding_ready"]:
+        result["mapping"] = selected
     for item in result["diagnostics"]:
         if axis := item.get("axis"):
             field = item.setdefault(

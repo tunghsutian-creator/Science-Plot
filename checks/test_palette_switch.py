@@ -201,7 +201,7 @@ def test_layer_override_and_lock_after_preview(tmp_path):
     assert changed["figures"][0]["datasets"] == doc["figures"][0]["datasets"]
 
 
-def test_mcp_brief_omits_drawer_defaults_in_text_only(tmp_path):
+def test_mcp_brief_omits_drawer_defaults_only_in_focus_text(tmp_path):
     from sciplot_core.study import mcp_results
 
     run(tmp_path, "init")
@@ -210,9 +210,11 @@ def test_mcp_brief_omits_drawer_defaults_in_text_only(tmp_path):
         data = reply["structuredContent"]
         text = json.loads(reply["content"][0]["text"])
         assert data["journal"] == "house" and text["figure_count"] == 0
-        assert not {"palettes", "journal", "panels"} & text.keys()
         if args:
             assert data["palettes"] == palettes.catalog()
+            assert text == data
+        else:
+            assert not {"palettes", "journal", "panels"} & text.keys()
         changed = mcp_results.review_answer(dict(data, journal="nature", palette="nature_npg"))
         text = json.loads(changed["content"][0]["text"])
         assert text["journal"] == "nature" and text["palette"] == "nature_npg"

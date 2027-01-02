@@ -141,6 +141,7 @@ def render(
             if hit := cached(study, renderer, doc, fig, entry):
                 return hit
     from sciplot_core.current import (
+        clearance,
         color_review,
         display_gaps,
         media,
@@ -150,7 +151,6 @@ def render(
     )
     from sciplot_core.current.publication import layout_warnings, sample_names
     from sciplot_core.plot_backends.managed import NativeLayoutConflict
-    from .proposal_review import layout_failures
 
     with TemporaryDirectory(dir=study.meta) as tmp:
         receipt = None
@@ -174,15 +174,22 @@ def render(
 
         target = None
         if review:
-            info, ir = measurement.plan(fig, renderer, paint=paint)
+            info, ir = measurement.plan(
+                fig,
+                renderer,
+                paint=paint,
+                shared=fig["plot_id"] in doc.get("paper", {}).get("group_defaults", {}),
+            )
             if failures := info["attempts"][info["selected"]]["failures"]:
                 raise NativeLayoutConflict(failures, info.get("ir_hash"))
         else:
             ir = figure.compile_plot(fig)
         if receipt is None or receipt["ir_hash"] != ir["ir_hash"]:
             # Only a newly selected repair still needs artwork.
-            paint(ir)
-        if review and (failures := layout_failures(fig, ir, receipt["publication_qa"])):
+            qa = paint(ir)
+            if review and (omitted := clearance.check_ticks(fig["spec"], qa)["hard"]):
+                raise NativeLayoutConflict(omitted, ir["ir_hash"])
+        if review and (failures := measurement.layout_failures(fig, ir, receipt["publication_qa"])):
             raise NativeLayoutConflict(failures, ir["ir_hash"])
         identity = project.digest(fig)
         advice = color_review.review(fig, doc, ir=ir)["soft_warnings"] + print_review.dpi_warnings(
@@ -216,9 +223,11 @@ def render(
         publication_qa="passed",
         warnings=layout_warnings(ir, receipt["publication_qa"]) + list(crossing_warnings(ir)),
     )
-    from sciplot_core.current.clearance import resolution
-
-    if correction := resolution(fig["spec"], ir, receipt["publication_qa"].get("legend_clearance")):
+    if correction := clearance.resolution(
+        fig["spec"], ir, receipt["publication_qa"].get("legend_clearance")
+    ):
+        if review and (trials := info["attempts"][info["selected"]].get("margin_trials")):
+            correction["margin_trials"] = trials
         evidence["layout_repair"] = correction
     if note := display_gaps.quality_note(fig):
         evidence["quality_notes"] = note

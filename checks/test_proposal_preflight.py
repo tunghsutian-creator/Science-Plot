@@ -148,11 +148,13 @@ def test_independent_problems_and_ready_panel(tmp_path):
     assert snapshot(tmp_path) == before
 
 
-def test_actual_native_failures_aggregated_and_zero_changes(tmp_path):
+def test_actual_native_failures_aggregated_and_zero_changes(tmp_path, monkeypatch):
     from test_view_graph import synthetic
 
     rows = figures(tmp_path, 1)
-    inset = synthetic(tmp_path / "prepared")["hidden"]
+    with monkeypatch.context() as mp:
+        mp.chdir(tmp_path)
+        inset = synthetic("prepared")["hidden"]
     inset["views"][-1]["placement"]["anchor"] = "top-right"
     req = dict(kind="create", figures=[dict(inset, name=name) for name in ("Alpha", "Beta")] + rows)
     before = snapshot(tmp_path)

@@ -435,3 +435,38 @@ def test_zoom_reuses_accepted_layers_offline(tmp_path):
     parent, child = result["spec"]["views"]
     assert child["zoom_of"] == parent["id"] and child["callout"] == "corners"
     assert child["layers"][0]["dataset_id"] == parent["layers"][0]["dataset_id"]
+
+
+def test_inset_placement_changes_mode_without_clearing_parent_or_margins(tmp_path):
+    before, stats, child = start(tmp_path)
+    child["placement"].update(margins_mm=[13, 2, 2, 10])
+    create = [dict(op="add_binding", id="stats", binding=stats), dict(op="add_view", view=child)]
+    initial = accept(tmp_path, adjust(tmp_path, ops=create))
+    pos = initial["declaration"]["views"][-1]["placement"]
+    stable = {k: pos[k] for k in ("parent_view", "kind", "margins_mm")}
+    anchored = dict(anchor="bottom-right", size_mm=[48, 26], padding_mm=1.5)
+    relative = [0.60, 0.55, 0.35, 0.36]
+    for change, expected in [
+        ({"placement": anchored}, anchored),
+        ({"placement.box": relative}, dict(box=relative)),
+        ({"placement": dict(box_mm=[81, 40, 48, 26])}, dict(box_mm=[81, 40, 48, 26])),
+        (
+            {"placement.anchor": "bottom-right", "placement.size_mm": [48, 26]},
+            dict(anchor="bottom-right", size_mm=[48, 26]),
+        ),
+    ]:
+        entry = adjust(tmp_path, patch={"view:bar." + k: v for k, v in change.items()})
+        fig = accept(tmp_path, entry)
+        placement = fig["declaration"]["views"][-1]["placement"]
+        assert {
+            k: v for k, v in placement.items() if not k.startswith("resolved_")
+        } == stable | expected
+        assert fig["datasets"] == initial["datasets"]
+        assert fig["declaration"]["views"][0] == before["declaration"]["views"][0]
+    for patch in (
+        {"view:bar.placement": dict(anchor="auto", box=relative)},
+        {"view:bar.placement.box": relative, "view:bar.placement.anchor": "auto"},
+        {"view:bar.placement.box_mm": [81, 40, 48, 26], "view:bar.placement.box": relative},
+    ):
+        with pytest.raises(ValueError, match="Choose one inset"):
+            adjust(tmp_path, patch=patch)

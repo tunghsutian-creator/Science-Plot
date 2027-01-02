@@ -252,3 +252,117 @@ def test_instrument_point_number_and_dimensionless_units(tmp_path):
     )
     (block,) = inspect(tmp_path)["blocks"]
     assert block["unit_line_1based"] == 3 and block["row_count"] == 1
+
+
+@pytest.mark.parametrize("op", ["raw_inspect", "table_inspect"])
+def test_separate_file_observations_and_failures(tmp_path, op, monkeypatch):
+    from sciplot_core.current import project
+    from sciplot_core.study import mcp_results
+
+    for name, token in (("a.csv", "OVER"), ("b.csv", "")):
+        (tmp_path / name).write_text(f"Run {name}\nTime (s),Force (N)\n0,1\n1,{token}\n2,3\n")
+    (tmp_path / "bad.csv").write_bytes(codecs.BOM_UTF16_BE + b"\xff")
+    (tmp_path / "link.csv").symlink_to(tmp_path / "a.csv")
+    files = ["a.csv", "bad.csv", "link.csv", "../outside.csv", "b.csv"]
+    req = dict(op=op, sources=files)
+    before = snapshot(tmp_path)
+    out = handle(tmp_path, req)
+    assert not out["binding_ready"]
+    a, bad, link, outside, b = out["sources"]
+    assert bad["error"] and link["error"] and outside["error"]
+    assert a["sha256"] != b["sha256"]
+    for page, token in ((a, "OVER"), (b, "")):
+        assert page["examples"] == [dict(line_1based=4, column_1based=2, value=token)]
+        assert page["preamble"]["preview"][0]["text"] == "Run " + page["source"]
+        (block,) = page["blocks"]
+        assert block["units"] == ["s", "N"] and block["row_count"] == 3
+    assert before == snapshot(tmp_path)
+    for changes in [
+        dict(source="a.csv"),
+        dict(sheet="x"),
+        dict(sources=[]),
+        dict(sources=list("abcdefghi")),
+    ]:
+        with pytest.raises(ValueError):
+            handle(tmp_path, req | changes)
+    with monkeypatch.context() as limits:
+        limits.setattr(project, "MAX_BYTES", (tmp_path / "a.csv").stat().st_size)
+        a, b = handle(tmp_path, dict(op=op, sources=["a.csv", "b.csv"]))["sources"]
+        assert a["examples"] and "size limit" in b["error"]
+    monkeypatch.setattr(mcp_results, "BUDGET", 2000)
+    first = handle(tmp_path, req)
+    second = handle(tmp_path, dict(req, cursor=first["next_cursor"]))
+    assert second["start"] == len(first["entries"])
+    (tmp_path / "b.csv").write_text("Time,Force\n1,2\n")
+    with pytest.raises(ValueError, match="changed"):
+        handle(tmp_path, dict(req, cursor=first["next_cursor"]))
+
+
+def test_summary_uses_one_snapshot_and_does_not_allow_uncached_formulas(tmp_path, monkeypatch):
+    from sciplot_core.current import tables
+
+    path = tmp_path / "book.xlsx"
+    book = Workbook()
+    book.active.title = "Empty"
+    sheet = book.create_sheet("Test")
+    sheet.append(["Time", "Force", "Force"])
+    sheet.append(["s", "N", "N"])
+    sheet.append([0, 1, "=B3+1"])
+    sheet.append([1, 2, 3])
+    for i in range(5):
+        book.create_sheet(str(i)).append(["X", "Y"])
+    book.save(path)
+    reads = []
+    original = tables.read_scoped
+
+    def read(*args, **kw):
+        reads.append(args[1])
+        return original(*args, **kw)
+
+    monkeypatch.setattr(tables, "read_scoped", read)
+    req = dict(op="table_inspect", source=path.name)
+    out = handle(tmp_path, req)
+    assert reads == [path] and out["selection_required"] and not out["binding_ready"]
+    assert out["sheets_truncated"] and out["next_sheet"] == "4"
+    empty, data, *_ = out["sheet_summaries"]
+    assert empty["error"] and data["sheet"] == "Test"
+    assert data["blocks"][0]["columns"] == ["Time", "Force", "Force"]
+    assert data["blocks"][0]["units"] == ["s", "N", "N"]
+    assert dict(cell="C3", issue="formula_cache_unavailable") in data["examples"]
+    with pytest.raises(ValueError, match="Test!C3"):
+        handle(tmp_path, dict(req, sheet="Test"))
+
+
+def test_truncated_previews_keep_original_line_numbers(tmp_path):
+    path = tmp_path / "long.txt"
+    path.write_text("A" * 120 + "\nMore\nNote\n" + ("Time,Value\n0,1\n1,ERROR\n" * 8))
+    (page,) = handle(tmp_path, dict(op="raw_inspect", sources=[path.name]))["sources"]
+    assert page["blocks_truncated"] and page["block_count"] == 8
+    assert page["preamble"]["truncated"] and page["blocks"][0]["header_line_1based"] == 4
+    assert page["examples_truncated"] and page["examples"][0]["line_1based"] == 6
+
+
+def test_cached_values_and_shared_expansion_limit(tmp_path, monkeypatch):
+    import re
+    from zipfile import ZIP_DEFLATED, ZipFile
+    from sciplot_core.current import project, tables
+
+    path = tmp_path / "values.xlsx"
+    book = Workbook()
+    book.active.append(["X", "Y"])
+    book.active.append([1, "=A2+1"])
+    book.active.append(["=1+1", "=A3+1"])
+    book.save(path)
+    with ZipFile(path) as z:
+        parts = {k: z.read(k) for k in z.namelist()}
+    xml = "xl/worksheets/sheet1.xml"
+    for v in (2, 2, 3):
+        parts[xml] = re.sub(rb"<v(?: */>|></v>)", f"<v>{v}</v>".encode(), parts[xml], count=1)
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as z:
+        for k, v in parts.items():
+            z.writestr(k, v)
+    assert tables.read_rows(path, None, path.read_bytes())[1][1:] == [[1, 2], [2, 3]]
+    (tmp_path / "copy.xlsx").write_bytes(path.read_bytes())
+    monkeypatch.setattr(project, "MAX_BYTES", sum(map(len, parts.values())) + path.stat().st_size)
+    one, two = handle(tmp_path, dict(op="raw_inspect", sources=[path.name, "copy.xlsx"]))["sources"]
+    assert "examples" not in one["sheets"][0] and "Expanded workbook" in two["error"]

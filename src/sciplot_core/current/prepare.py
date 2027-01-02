@@ -331,8 +331,8 @@ def _bindings(request, rule_id, rule, cache):
                 "source",
                 "Each series needs a source table.",
                 "missing",
-                "prepared/ file",
-                repair="Supply source under prepared/ for this series.",
+                "relative CSV/XLSX or prepared/ file",
+                repair="Supply a relative CSV/XLSX or prepared/ source for this series.",
                 **({"binding": number} if "series" in request else {}),
             )
         table = opts["source"]

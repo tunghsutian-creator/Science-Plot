@@ -12,6 +12,35 @@ def select(obj, *keys):
     return {k: obj[k] for k in keys if k in obj}
 
 
+def edit_targets(fig, *, current=False):
+    """Bound the new-panel receipt. Only actual editable declaration IDs are exposed."""
+    handles = catalog(fig["declaration"])
+    addresses = list(handles)[:14]
+    result = dict(rule_id=fig["rule_id"], targets=addresses)
+    if current:
+        scales = Panel(fig).scales
+        result["limits"] = {t: scales[t]["domain"] for t in addresses if t in scales}
+        result["placements"] = {
+            t: handles[t]["placement"]
+            for t in addresses
+            if t.startswith("view:") and "parent_view" in handles[t]["placement"]
+        }
+        if not result["placements"]:
+            del result["placements"]
+    if len(handles) > len(addresses):
+        result["total"] = len(handles)
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
+    roles = {
+        t: s["series_role"]
+        for t in addresses
+        if t.startswith("layer:")
+        and (s := sources.get(handles[t].get("dataset_id"), {})).get("series_role")
+    }
+    if roles:
+        result["series_role"] = roles
+    return result
+
+
 def projection(fig, ir):
     """Summarize the selected PlotIR. Counts describe mapped marks, not raster glyphs or n."""
     from collections import Counter

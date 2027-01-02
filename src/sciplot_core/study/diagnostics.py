@@ -115,7 +115,9 @@ def figure_issues(rows, submitted):
     for raw in rows:
         pointer = raw.get("path", "")
         if not raw.get("constraint") or not re.fullmatch(
-            r"/(?:views|layout|guides|scales|annotations|figure)(?:/(?:[a-zA-Z_]\w*|\d+))*", pointer
+            r"/(?:views|layout|guides|scales|annotations|figure|bindings|series|paper|paper_config)"
+            r"(?:/(?:[a-zA-Z_]\w*|\d+))*",
+            pointer,
         ):
             yield raw
             continue
@@ -174,10 +176,22 @@ def figure_issues(rows, submitted):
 _ABSOLUTE = re.compile(r"""(?<![\w.])/(?:[^/\s'"]+/)+[^\s'"\],}]*""")
 
 
+def _redact(match):
+    # A slash introducing a known compound unit (e.g. "Speed /m/s") is
+    # typography. Arbitrary slash-separated words are still private paths.
+    from sciplot_core.rendering_contract.quantities import builtin_catalog, canonical_unit
+
+    token = match.group()
+    unit = token[1:].rstrip(".,:;)")
+    if canonical_unit(unit) in builtin_catalog()["units"]:
+        return token
+    return "<local path>"
+
+
 def safe_text(value, size=800):
-    if value.startswith("/") and "/" in value[1:]:
+    if value.startswith("/") and "/" in value[1:] and not _ABSOLUTE.fullmatch(value):
         return "<local path>"
-    text = _ABSOLUTE.sub("<local path>", value)
+    text = _ABSOLUTE.sub(_redact, value)
     return text if len(text) <= size else text[:size] + "…"
 
 

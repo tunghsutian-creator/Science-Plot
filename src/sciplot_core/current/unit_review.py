@@ -35,7 +35,7 @@ def issue(label, unit, quantity, *, metadata=False):
     )
 
 
-def pending(figures):
+def pending(figures, *, undeclared_only=False):
     from .contracts import unit_unreported
     from .view_graph import binding_key
 
@@ -91,6 +91,8 @@ def pending(figures):
                     )
                 )
                 if not reason:
+                    continue
+                if undeclared_only and reason != "unreported" and inp.get(d + "_unit"):
                     continue
                 row = groups.setdefault(
                     (table, select["sheet"], idx, trace["sha256"], col["unit"]),

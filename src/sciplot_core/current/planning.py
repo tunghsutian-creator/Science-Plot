@@ -58,17 +58,22 @@ class Review:
         error.issues = self.issues
         raise error
 
-    def _identify(self, item, cache):
-        """Offer a unique rule in a read-only plan. Require that plan to draw it."""
+    def _identify(self, item, cache, *, explicit_pair=False):
+        """Study requires an explicit measured pair. Standalone drawing requires a plan."""
         from .guide import guide
 
-        if not self.discover or not item.get("source") or "series" in item:
+        if (
+            not self.discover
+            or not item.get("source")
+            or "series" in item
+            or (explicit_pair and not {"x", "y"} <= item.keys())
+        ):
             self.issues.append(
                 dict(
                     self.panel,
                     code="rule_required",
                     field="rule_id",
-                    message="Give the measurement rule or plan a single table first.",
+                    message="Specify rule_id. Check source with table_inspect and select a compatible rule from rules_catalog.",
                 )
             )
             return False
@@ -93,11 +98,41 @@ class Review:
         labels = {}
         for role, j in cols.items():
             title = headings[j]
-            unit = table.rows[ur][j] if ur else item.get(role + "_unit")
+            unit = table.rows[ur][j] if ur else None
+            if not ur and not explicit_pair:
+                unit = item.get(role + "_unit")
             if unit and header(title)[1] is None:
                 title += f" ({unit})"
             labels[role] = title
         match = guide(labels)
+        if explicit_pair:
+            choices = (
+                guide(labels, candidates=True).get("matches", [])
+                if "need" in match
+                else [match["rule_id"]]
+            )
+            if (
+                len(choices) != 1
+                or len(headings) != 2
+                or any(
+                    not header(label)[1]
+                    or item.get(f"{role}_unit_unreported")
+                    or item.get("unit_unreported")
+                    for role, label in labels.items()
+                )
+                or len(set(cols.values())) != 2
+            ):
+                self.issues.append(
+                    dict(
+                        self.panel,
+                        code="rule_required",
+                        field="rule_id",
+                        expected=choices or "rule_id",
+                        headers=labels,
+                        message="Confirm the measurement rule and source units. Set rule_id explicitly or inspect the table.",
+                    )
+                )
+                return False
         if "need" in match:
             self.issues.append(
                 dict(

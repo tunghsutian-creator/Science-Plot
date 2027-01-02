@@ -151,9 +151,11 @@ def sidecar(path):
 def registered(study, state, path, script_id=None):
     """Read exact external bytes once and pin the output, executable and raw inputs together."""
     name = sidecar(path)
-    file = study.path(name, "prepared", exists=False)
+    file = study.sidecar_path(name)
     if not file.exists():
         return None
+    if not path.startswith("prepared/"):
+        raise ValueError("Use a registered prepared/ table for a derivation manifest.")
     raw = study.path(name, "prepared").read_bytes()
     data = decode_json(raw)
     groups(data)
@@ -472,7 +474,7 @@ def drift(study, state, doc, links, scanned):
             else:
                 name = sidecar(path)
                 try:
-                    if not study.path(name, "prepared", exists=False).exists():
+                    if not study.sidecar_path(name).exists():
                         continue
                 except ValueError:
                     files = {name: "invalid_path"}

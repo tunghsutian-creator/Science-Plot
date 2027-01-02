@@ -273,10 +273,19 @@ def fit(fig, *, auto_columns=False):
 
     resolve_error_floors(fig)
     prepared, data = drawing(fig, fitting=True)
-    fitted, attempts, warnings = fit_figure_width(prepared, data, widths, auto_columns=auto_columns)
+    from sciplot_core.plot_document.errors import DocumentError
+
+    try:
+        fitted, attempts, warnings = fit_figure_width(
+            prepared, data, widths, auto_columns=auto_columns
+        )
+    except DocumentError as exc:
+        if fixed and exc.reason_code == "figure_layout_legend_no_space":
+            exc.width_trial = (fig, auto_columns)
+        raise
     if fitted is None:
         raise ValueError(
-            f"No declared size fits the axes and legend. Shorten labels or hide the legend. {attempts}"
+            f"No declared size fits the axes and legend. Review the available space. {attempts}"
         )
     for view in fitted["views"]:
         display_gaps.restore(view, spec)

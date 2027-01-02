@@ -223,7 +223,13 @@ def test_same_panel_edit_is_not_renewed_over_a_new_revision(tmp_path):
     key = op(root, "propose", kind="adjust", edits={n: {"panel.size": "120x55"} for n in "AB"})[
         "proposal_id"
     ]
-    competitor = op(root, "propose", kind="adjust", edits={"A": {"panel.size": "100x55"}})
+    competitor = op(
+        root,
+        "propose",
+        kind="adjust",
+        base_generation=Study(root).document()[1],
+        edits={"A": {"panel.size": "100x55"}},
+    )
     assert op(root, "accept", proposal_id=competitor["proposal_id"])["renewed"] == [key]
     assert row(root, key)["panels"] == ["B"]
     first = Study(root).document()[0]["figures"][0]
@@ -645,3 +651,68 @@ def test_local_radar_identity_survives_renewal(tmp_path, order):
     refreshed = {f["name"]: f for f in revised["figures"]}
     assert refreshed["C"] != frozen["C"]
     assert refreshed["R"]["spec"]["views"][0]["layers"] == frozen["R"]["spec"]["views"][0]["layers"]
+
+
+@pytest.mark.parametrize("first", ["Lab", "Plain"])
+def test_domain_projection_tracks_only_reviewed_figures(tmp_path, first):
+    from pathlib import Path
+    from test_domains import PACK, call
+
+    op(tmp_path, "init")
+    digest = call("domain_save", domain=PACK)["sha256"]
+    (tmp_path / "prepared/signal.csv").write_text("Elapsed (ms),Stress (MPa)\n1,1\n2,3\n3,1\n")
+    lab = dict(name="Lab", source="prepared/signal.csv", rule_id="lab_signal", x=0, y=1)
+    draft = op(tmp_path, "propose", kind="create", figures=[lab, curve(tmp_path, "Plain")])
+    key = draft["proposal_id"]
+    study = Study(tmp_path)
+    original, _ = proposals.candidate_document(study, proposals.load(study, key))
+    (Path.home() / ".sciplot/domains/lab.json").unlink()
+    peer = create(tmp_path, ["Peer"])
+    assert op(tmp_path, "accept", proposal_id=peer)["renewed"] == [key]
+    remaining = pick(tmp_path, key, first)["remaining_proposal_id"]
+    doc, _ = study.document()
+    assert set(doc["paper"].get("embedded_domains", {})) == ({digest} if first == "Lab" else set())
+    pick(tmp_path, remaining, "Plain" if first == "Lab" else "Lab")
+    doc, _ = study.document()
+    assert list(doc["paper"]["embedded_domains"]) == [digest]
+    assert next(f for f in doc["figures"] if f["name"] == "Lab") == original["figures"][0]
+
+
+@pytest.mark.parametrize("first", ["A", "New"])
+def test_independent_append_to_display_review(tmp_path, first):
+    op(tmp_path, "init")
+    op(tmp_path, "accept", proposal_id=create(tmp_path, "AB"))
+    store = Study(tmp_path)
+    original = store.file.read_bytes()
+
+    def edit(name, upper):
+        return dict(kind="adjust", panel=name, patch={"axis:main:y.maximum": upper})
+
+    key = op(tmp_path, "propose", **edit("A", 8))["proposal_id"]
+    op(
+        tmp_path,
+        "context",
+        selected_panel="A",
+        proposal_id=key,
+        add_pin=dict(x=0.1, y=0.3, text="keep"),
+    )
+    add = dict(kind="create", figures=[curve(tmp_path, "New", 2)])
+    with pytest.raises(ValueError, match="outside"):
+        op(tmp_path, "propose", proposal_id=key, kind="batch", steps=[edit("B", 10), add])
+    result = op(
+        tmp_path,
+        "propose",
+        proposal_id=key,
+        kind="batch",
+        steps=[edit("A", 10), add],
+        resolve_pins=[],
+    )
+    successor = result["proposal_id"]
+    assert row(tmp_path, successor)["selectable"] and store.file.read_bytes() == original
+    doc, _ = proposals.candidate_document(store, proposals.pending(store, successor))
+    decision = pick(tmp_path, successor, first)
+    assert len(store.snapshot()[0]["tables"]) == (3 if first == "New" else 2)
+    assert decision["remaining_panels"] == ["New" if first == "A" else "A"]
+    op(tmp_path, "accept", proposal_id=decision["remaining_proposal_id"])
+    assert store.document()[0] == doc
+    assert queue(tmp_path)[0]["pins"][0]["text"] == "keep"

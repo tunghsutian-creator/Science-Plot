@@ -338,7 +338,12 @@ def boundaries(root):
 
     a, b = inspect(), inspect("Fig1b")
     entries = [
-        op("propose", kind="adjust", edits={"Fig1a": {"panel.size": size}})
+        op(
+            "propose",
+            kind="adjust",
+            base_generation=a["generation"],
+            edits={"Fig1a": {"panel.size": size}},
+        )
         for size in ("90x55", "120x55")
     ]
     assert p.read_bytes() == before
@@ -368,7 +373,11 @@ def boundaries(root):
     assert changed["revision"] == 1 and changed["scientific_hash"] == a["scientific_hash"]
     sample.write_text("X\tY\n0\t0\n100\t12\n200\t15\n")
     revised = op(
-        "propose", kind="revise", panel="Fig1a", prepared=dict(source=req["source"], x="X", y="Y")
+        "propose",
+        kind="revise",
+        base_generation=changed["generation"],
+        panel="Fig1a",
+        prepared=dict(source=req["source"], x="X", y="Y"),
     )
     sample.write_text("X\tY\n0\t0\n100\t12\n200\t18\n")
     saved = p.read_bytes()

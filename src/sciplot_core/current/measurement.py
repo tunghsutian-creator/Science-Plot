@@ -5,17 +5,19 @@ import logging
 from time import perf_counter_ns
 
 from sciplot_core.plot_layout.placements import candidates, resolve
-from . import project
+from . import project, clearance
 from .figure import compile_plot
 from .print_review import dpi_warnings
 
+MAX_EXTRA = 3
 
-def measure(worker, ir, calls, purpose):
+
+def measure(worker, ir, calls, purpose, spec):
     """Count the actual RPC including exceptions. Timing must never enter a plan seal."""
     started = perf_counter_ns()
     passed = False
     try:
-        qa = worker.measure(ir)
+        qa = clearance.check_ticks(spec, worker.measure(ir))
         passed = qa["status"] == "passed" and not qa["hard"] and qa["dpi"] == 720
         if not passed and not qa["hard"]:
             raise ValueError("Missing 720 dpi native layout certificate.")
@@ -34,35 +36,74 @@ def measure(worker, ir, calls, purpose):
         )
 
 
-def _width_advice(fig, worker, calls):
-    """Check one wider same-height copy. A failed or unmeasured size is never advised."""
-    from . import figure, panel, feedback, publication
+def layout_failures(fig, ir, qa):
+    """Apply the same measured publication boundary to previews and submissions."""
+    from . import feedback, publication
+
+    report = dict(
+        warnings=publication.layout_warnings(ir, qa), zoom_layers=feedback.zoom_layers(fig)
+    )
+    failures = [dict(w) for w in feedback.layout_findings(report)]
+    clearance.describe(fig["spec"], failures)
+    return failures
+
+
+def width_advice(fig, worker, issue, *, calls, budget, auto_columns=False):
+    """Measure legal widths in order, on private copies at the requested height."""
+    from . import figure, panel
 
     spec = fig["spec"]
+    current = fig.get("fixed_width_mm") or spec["layout"]["width_mm"]
     widths = panel.candidate_widths(
-        spec["rendering_contract"], spec["layout"]["width_mm"], journal=spec.get("journal")
+        spec["rendering_contract"], current, journal=spec.get("journal")
     )
-    width = next((w for w in widths if w > spec["layout"]["width_mm"]), None)
-    if width is None:
-        return
-    trial = deepcopy(fig)
-    trial["fixed_width_mm"] = width
-    try:
-        figure.fit(trial)
-        ir = compile_plot(trial)
-        qa = measure(worker, ir, calls, "width")
-        if (
-            not qa["hard"]
-            and qa["status"] == "passed"
-            and not feedback.layout_issues(
-                dict(
-                    warnings=publication.layout_warnings(ir, qa),
-                    zoom_layers=feedback.zoom_layers(trial),
-                )
+    for width in sorted(widths):
+        if width <= current or len(calls) >= budget:
+            continue
+        trial = deepcopy(fig)
+        trial["fixed_width_mm"] = width
+        item = dict(size_mm=f"{width:g}x{spec['layout']['height_mm']:g}")
+        issue.setdefault("width_trials", []).append(item)
+        try:
+            figure.fit(trial, auto_columns=auto_columns)
+            if "width_mm" in spec["layout"] and (
+                trial["spec"]["scales"] != spec["scales"]
+                or [v["axes"] for v in trial["spec"]["views"]] != [v["axes"] for v in spec["views"]]
+            ):
+                item["code"] = "axis_projection_changed"
+                continue
+            ir = compile_plot(trial)
+        except (ValueError, OSError, OverflowError) as exc:
+            item["code"] = getattr(exc, "reason_code", "layout_failed")
+            if item["code"] == "figure_layout_legend_no_space":
+                item["deficit_mm"] = exc.issues[0]["deficit_mm"]
+            continue
+        try:
+            qa = measure(worker, ir, calls, "width", trial["spec"])
+        except (ValueError, OSError, OverflowError):
+            item["code"] = "measurement_failed"
+            continue
+        failures = (
+            qa["hard"]
+            or layout_failures(trial, ir, qa)
+            or clearance.targets(trial["spec"], qa["measurement"])
+        )
+        if failures:
+            clearance.describe(trial["spec"], failures)
+            item.update(
+                {
+                    k: failures[0][k]
+                    for k in ("code", "semantic_id", "deficit_mm")
+                    if k in failures[0]
+                }
             )
-        ):
-            return panel.panel_size(trial)
-    except (ValueError, OSError, OverflowError):
+            continue
+        item["passed"] = True
+        size = item["size_mm"]
+        issue["verified_panel_size"] = size
+        hint = f" Native trial passed at {size} mm. Request this size to change it."
+        field = "repair" if "repair" in issue else "suggestion"
+        issue[field] = issue.get(field, "") + hint
         return
 
 
@@ -85,7 +126,7 @@ def probe(fig, worker, *, include_soft=False):
     return plan(fig, worker, include_soft=include_soft)[0]
 
 
-def plan(fig, worker, *, include_soft=False, paint=None):
+def plan(fig, worker, *, include_soft=False, paint=None, shared=False):
     """Keep the selected IR private. A staged paint already measures the same native document."""
     from sciplot_core.plot_backends.managed import NativeLayoutConflict
 
@@ -100,7 +141,11 @@ def plan(fig, worker, *, include_soft=False, paint=None):
         ir = None
         try:
             ir = compile_plot(fig)
-            qa = paint(ir) if paint else measure(worker, ir, calls, "placement")
+            qa = (
+                clearance.check_ticks(fig["spec"], paint(ir))
+                if paint
+                else measure(worker, ir, calls, "placement", fig["spec"])
+            )
             result = dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"])
             errors = qa["hard"]
             if include_soft:
@@ -125,37 +170,48 @@ def plan(fig, worker, *, include_soft=False, paint=None):
         if not errors:
             break
     from .declaration import refresh
-    from .clearance import describe, repair, refine, resolution
+    from .clearance import describe, repair, resolution
 
     ranked.sort()
     _, index, result, selected_ir = ranked[0]
     viable = [row for row in ranked if row[2]]
     # Each position starts with the original constraints. Share three additional
     # native calls across all repairs, optional refinements and width advice.
-    budget = len(calls) + 3
+    budget = len(calls) + MAX_EXTRA
     for _, i, candidate, ir in viable:
         if len(calls) >= budget:
             break
         resolve(fig["spec"], choices[i])
         failures = attempts[i]["failures"]
-        if not failures:
-            fixed = refine(fig, worker, candidate, include_soft=include_soft, calls=calls, ir=ir)
-        else:
-            left = budget - len(calls)
-            limit = left if i == viable[-1][1] else max(1, left - 1)
-            fixed = repair(
-                fig,
-                worker,
-                ir,
-                failures,
-                include_soft=include_soft,
-                calls=calls,
-                limit=limit,
-            )
+        needs = failures or clearance.targets(fig["spec"], candidate)
+        if not needs:
+            break
+        history = []
+        left = budget - len(calls)
+        limit = left if not failures or i == viable[-1][1] else max(1, left - 1)
+        fixed = repair(
+            fig,
+            worker,
+            ir,
+            needs,
+            include_soft=include_soft,
+            refine=not failures,
+            calls=calls,
+            limit=limit,
+            shared=shared,
+            history=history,
+        )
         if fixed:
             result, steps, selected_ir = fixed
             index = i
             attempts[i].update(initial_failures=failures, failures=[], repairs=steps)
+        if history:
+            if fixed:
+                attempts[i]["margin_trials"] = history
+            else:
+                if not failures:
+                    failures.extend(needs)
+                failures[0]["margin_trials"] = history
         if fixed or not failures:
             break
     resolve(fig["spec"], choices[index])
@@ -163,17 +219,17 @@ def plan(fig, worker, *, include_soft=False, paint=None):
     if result:
         result.update(resolution(fig["spec"]))
         if failures := attempts[index]["failures"]:
-            describe(fig["spec"], failures)
+            describe(fig["spec"], failures, shared=shared)
             if len(calls) < budget and any(
                 f["code"] in {"legend_clearance", "legend_outside_allowed_bounds", "text_collision"}
                 or f.get("kind") in {"legend", "sibling"}
+                or (
+                    f.get("role") in {"axis_label", "tick_label"}
+                    and clearance.free_frame(fig["spec"], shared)
+                )
                 for f in failures
             ):
-                if size := _width_advice(fig, worker, calls):
-                    failures[0]["verified_panel_size"] = size
-                    failures[0]["suggestion"] += (
-                        f" Native trial passed at {size} mm. Request this size to change it."
-                    )
+                width_advice(fig, worker, failures[0], calls=calls, budget=budget)
     return dict(
         stage="native_measurement",
         candidate_limit=len(choices),
