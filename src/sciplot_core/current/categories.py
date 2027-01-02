@@ -28,6 +28,17 @@ PAIRS = {"span_bar", "dumbbell"}
 ALIASES = {**{k: k for k in (*GROUPS, *PAIRS, "lollipop")}, "paired_dumbbell": "dumbbell"}
 
 
+def record_columns(view):
+    """Flatten explicit categorical record roles without overwriting another selector."""
+    raw = view.pop("records")
+    if not isinstance(raw, dict):
+        raise ValueError("Map records to a prepared table and its columns.")
+    for role, value in raw.items():
+        key = {"sample_id": "x", "value": "y"}.get(role, role)
+        if view.setdefault(key, value) != value:
+            raise ValueError(f"Conflicting {role} and {key} for records.")
+
+
 def normalize(req):
     """Map shortcuts onto ordinary categorical views, leaving stack semantics intact."""
     for view in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
@@ -41,12 +52,7 @@ def normalize(req):
         if not isinstance(view.get("marks", "bar"), str):
             continue
         if "records" in view:
-            raw = view.pop("records")
-            if not isinstance(raw, dict):
-                raise ValueError("Map records to a prepared table and its columns.")
-            if "value" in raw and "y" not in raw:
-                raw["y"] = raw.pop("value")
-            view.update(raw)
+            record_columns(view)
         if "condition" in view:
             if "x" not in view and "sample_id" in view:
                 view["x"] = view.pop("sample_id")
@@ -83,6 +89,7 @@ def registered(req, tables):
     """Keep the registered table ID when mapping a raw records or wide binding."""
     if (
         "table" not in req
+        or "order" in req
         or req["table"] not in tables
         or not (
             req.get("rule_id") in ALIASES
@@ -341,6 +348,7 @@ VIEW_FIELDS = AXIS_OPTIONS | {
     "container",
     "bar_panel_fraction",
     "projection",
+    "connect",
     "color_by",
     "panel_label",
     "axis_break",
@@ -383,7 +391,6 @@ def component(options, bindings, contract, cache):
             "delta_labels",
             "endpoint_labels",
             "arrow",
-            "connect",
         },
         hint=view_hint(options),
     )
@@ -612,6 +619,8 @@ def cluster(view, order=None):
         visible = layer.get("visible", True) and name not in used
         layer["legend"].update(visible=visible, label=name)
         if visible:
+            if {"point", "errorbar"} <= {m["type"] for m in layer["marks"]}:
+                layer["group_point_legend"] = True
             used.add(name)
     return names
 

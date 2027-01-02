@@ -180,6 +180,7 @@ def bounded(result, op, cursor, *, paper):
         "ledger",
         "summary",
         "inspect",
+        "preflight",
         "table_inspect",
         "raw_inspect",
         "discover",
@@ -210,7 +211,7 @@ def bounded(result, op, cursor, *, paper):
     return reply
 
 
-def warning_summary(by_panel):
+def warning_summary(by_panel, *, compact=False, focus=False):
     """Project print advice for the agent without editing the full receipt."""
     out = {}
     advised = set()
@@ -218,7 +219,7 @@ def warning_summary(by_panel):
     def color_hint(row):
         # Keep each distinct suggestion once per response, and every measured pair.
         code = row["code"]
-        if code in advised:
+        if (focus and "vision_modes" in row) or code in advised:
             return {k: v for k, v in row.items() if k not in {"message", "suggestion"}}
         if not advised:
             note = "Review only. No need to resubmit a pending proposal."
@@ -242,6 +243,16 @@ def warning_summary(by_panel):
                 dict.fromkeys(row["channels"], row["color"])
             )
         for key, (layers, colors) in groups.items():
+            if compact and len(colors) > 1:
+                hints.append(
+                    dict(
+                        code="off_palette_color",
+                        palette_id=key,
+                        mark_count=len(colors),
+                        message="Review only. For colors use panel_inspect detail=full.",
+                    )
+                )
+                continue
             palette = dict(
                 code="off_palette_color",
                 palette_id=key,
@@ -293,10 +304,62 @@ def registration_answer(data):
     return summarized(data, paths)
 
 
+def catalog_answer(data):
+    """A reusable declaration in text, the complete runnable fixture in structuredContent."""
+    if "csv" in data and "example" in data:
+        return summarized(data, {k: v for k, v in data.items() if k != "csv"})
+    rules = data.get("rules", [])
+    if len(rules) == 1 and "csv" in (contract := rules[0]["contract"]) and "example" in contract:
+        return summarized(
+            data,
+            dict(
+                rules=[
+                    dict(
+                        rule_id=rules[0]["rule_id"],
+                        contract={
+                            k: contract[k] for k in ("description", "example") if k in contract
+                        },
+                    )
+                ]
+            ),
+        )
+    return answer(data)
+
+
+def short_projection(views):
+    """Emphasise the actual marks and statistical choices. Exact axes stay in the receipt."""
+    return {
+        name: {
+            k: v
+            for k, v in view.items()
+            if k != "axes"
+            and not (
+                k in ("conditions", "samples") and v == view.get("legend") and isinstance(v, list)
+            )
+        }
+        for name, view in views.items()
+    }
+
+
 def preflight_answer(data):
     """One correction per distinct cause, retaining every original issue on the wire."""
+    capacity = data.get("capacity", {})
+    if not capacity.get("asset_bytes") and capacity.get("remaining_bytes", 0) >= 0:
+        data = {k: v for k, v in data.items() if k != "capacity"}
+    body = without_empty(data, "issues", "measured")
+    if panels := data.get("panels"):
+        body["panels"] = {}
+        for name, panel in panels.items():
+            brief = body["panels"][name] = dict(panel)
+            brief.pop("binding_rows", None)
+            if panel.get("status") == data["status"]:
+                brief.pop("status", None)
+            if "projection" in panel:
+                brief["projection"] = short_projection(panel["projection"])
+        if not any(body["panels"].values()):
+            body.pop("panels")
     if not data["issues"]:
-        return answer(data)
+        return summarized(data, body)
     grouped = {}
     for row in data["issues"]:
         item = {
@@ -306,6 +369,15 @@ def preflight_answer(data):
         }
         if item.get("repair") == item.get("message"):
             item.pop("repair", None)
+        elif "binding_example" in item:
+            item.pop("message", None)
+        if item.get("target") == item.get("panel_id"):
+            item.pop("target", None)
+        if item.get("path", "").endswith("." + item.get("field", "")) and item.get("constraint"):
+            item.pop("field", None)
+        if isinstance(item.get("expected"), dict):
+            for key in ("allowed", "constraint", "missing", "unsupported"):
+                item.pop(key, None)
         if "suggestion" in item and item["suggestion"] == item.get("message"):
             item.pop("suggestion")
         if data.get("message") and item.get("message") == data["message"]:
@@ -318,7 +390,7 @@ def preflight_answer(data):
         group = grouped.setdefault(key, item)
         if "binding" in row:
             group.setdefault("bindings", []).append(row["binding"])
-    return summarized(data, dict(data, issues=list(grouped.values())))
+    return summarized(data, dict(body, issues=list(grouped.values())))
 
 
 def without_empty(data, *keys):
@@ -414,7 +486,6 @@ def table_answer(data):
             "exotherm",
             "grouped_by",
             "row_counts",
-            "record_groups",
         )
         if data.get(k)
     }
@@ -432,6 +503,7 @@ def table_answer(data):
             for row in body["diagnostics"]
         ]
     if data.get("binding_ready"):
+        body.pop("binding_example", None)
         body.pop("mapping", None)
         body.pop("sheet", None)
         body.update(binding_ready=True, binding=data["binding"])
@@ -459,6 +531,21 @@ def table_answer(data):
             # The raw heading already states an unchanged unit. Keep conversions and row units.
             if col.get("canonical_unit") == header(col["raw_header"].strip())[1]:
                 col.pop("canonical_unit", None)
+        # Keep each original heading and canonical unit. Avoid empty metadata and an
+        # undefined range, sign or direction for purely categorical columns.
+        data["columns"] = [
+            {
+                k: v
+                for k, v in c.items()
+                if not (
+                    (k == "sample" and v is None)
+                    or (k == "title" and v == c["raw_header"])
+                    or (k == "unit" and not v and not c["canonical_unit"])
+                    or (k in ("all_positive", "range", "monotonicity") and not c["numeric_count"])
+                )
+            }
+            for c in data["columns"]
+        ]
     return summarized(data, body)
 
 
@@ -485,6 +572,9 @@ def revision_answer(data):
 def focus_answer(data):
     """Keep explicit null selections and print advice for structured clients."""
     data = without_empty(data, "preflight_errors", "targets")
+    if "targets" in data:
+        # The focus selector needs names. panel_inspect owns the object catalog.
+        data["panels"] = list(data.pop("targets"))
     if data.get("revision_queue_summary") == dict(panel_count=0, pin_count=0, panels=[]):
         data.pop("revision_queue_summary")
     if not any(data["context"].values()):
@@ -533,6 +623,10 @@ def review_answer(data):
         body.pop("stale_proposal_count", None)
     if "proposal_id" in data:
         data = without_empty(data, "review_panels")
+        if "projection" in data:
+            body["projection"] = {
+                name: short_projection(v) for name, v in data["projection"].items()
+            }
         if body.get("panels") == list(body.get("size_mm", {})):
             # A removal, rename or mixed batch may include panels with no after size.
             body.pop("panels")

@@ -10,11 +10,18 @@ from sciplot_core.rendering_contract.native_key_budget import native_key_budget
 
 PT_MM = 25.4 / 72.0
 VISIBLE_GUTTERS = "visible_gutters_v3"
+PHYSICAL_PROJECTIONS = "physical_projections_v4"
+VISIBLE_POLICIES = (VISIBLE_GUTTERS, PHYSICAL_PROJECTIONS)
 DECORATED_AXIS_POLICIES = (
     "decorated_secondary_sides_v1",
     "decorated_secondary_sides_v2",
-    VISIBLE_GUTTERS,
+    *VISIBLE_POLICIES,
 )
+
+
+def physical_projection(ir):
+    margins = ir.get("style_provenance", {}).get("figure:panel_margins_mm", {})
+    return margins.get("policy") == PHYSICAL_PROJECTIONS
 
 
 def text_width_mm(text: str, font_size_pt: float) -> float:

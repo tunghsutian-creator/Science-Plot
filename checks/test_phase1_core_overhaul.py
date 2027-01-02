@@ -425,11 +425,10 @@ def test_linked_custom_statistics_and_sample_map(tmp_path):
 
     assert len(frozen_proof(path, tmp_path / "submission")["panels"]) == 2
     with pymupdf.open(tmp_path / "submission/figures/Fig1b.pdf") as pdf:
-        # The measured cells are vector rectangles, only the scale is a raster.
-        (bar_image,) = pdf[0].get_image_info()
-        box = pymupdf.Rect(bar_image["bbox"])
-        assert bar_image["width"] * 72 / box.width >= 300
-        assert bar_image["height"] * 72 / box.height >= 300
+        from test_universal_gallery import check_vector_key
+
+        frame = check_vector_key(pdf[0])
+        assert abs(frame.width * 25.4 / 72 - 2.4) < 0.01
     del figures[0]["y_unit"]
     with pytest.raises(ValueError, match="unit"):
         service.create(dict(req, project_file=tmp_path / "unbound.sciplot"))

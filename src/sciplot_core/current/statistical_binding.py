@@ -343,6 +343,12 @@ def _join(binding, cache):
         order = binding["order"]
         if summary is None and len(order) == len(set(sequence)) and set(order) == set(sequence):
             positions = {sid: i for i, sid in enumerate(order)}
+            conditions = cache.get("paper_conditions")
+            if grouped and conditions:
+                from sciplot_core.rendering_contract.palettes import condition_order
+
+                condition_order((r["condition"] for r in result), conditions)
+                result.sort(key=lambda r: conditions.index(r["condition"]))
             result.sort(key=lambda r: positions[r["sample_id"]])
         elif order not in (sequence, list(dict.fromkeys(sequence))):
             raise ValueError("Summary group order differs from the sample contract.")
@@ -392,24 +398,82 @@ def source(table, indices, rows, key, columns, record, quantity, options, group,
     return ds, src
 
 
-def statistical_view(binding_id, binding, options, contract, cache, samples, *, prior=None):
+def _projection(options, contract, grouped, repeats, interval, external_boxes):
+    """Resolve the existing defaults once, independently of observation and trial IDs."""
+    from .categories import GROUPS
+
+    if "marks" in options and options["marks"] not in (*GROUPS, "bar", "box", "point"):
+        raise ValueError(
+            "Choose bar, box, point, grouped_bars, grouped_boxes or grouped_points. "
+            "For ordered means use marks=grouped_points and connect=true on the view."
+        )
+    choice = options.get("marks", "bar")
+    if choice in GROUPS and not grouped:
+        raise ValueError("Grouped statistics require multiple conditions.")
+    main = GROUPS.get(choice, choice)
+    supplied = options.get("projection", {})
+    if not isinstance(supplied, dict):
+        raise ValueError("projection must be a JSON object of statistical marks.")
+    if supplied.keys() & {"connect", "connect_means", "mean_line"}:
+        raise ValueError("Move connect=true out of projection onto the categorical view or figure.")
+    connected = options.get("connect", False)
+    if type(connected) is not bool and connected not in ("mean", "median"):
+        raise ValueError("Use connect=true for ordered means. Specimen pairing is not supported.")
+    box = main == "box" or unified(contract) and supplied.get("box", False)
+    bars = main == "bar" and not box
+    projection = {
+        "bar": bars,
+        "errorbar": (bars or connected and not box) and interval,
+        "points": main == "point"
+        and (not connected or repeats)
+        or bool(unified(contract) and box and repeats),
+        "box": box,
+        **supplied,
+    }
+    if connected is True and projection["box"]:
+        raise ValueError('Choose connect="mean" or "median" for a box plot.')
+    if connected == "median" and not projection["box"]:
+        raise ValueError("A median guide needs a visible box with a bound median.")
+    if connected and projection["box"] and (not repeats or projection["bar"]):
+        raise ValueError("Use a box with replicates and no bar for a center guide.")
+    if not repeats and (projection["points"] or projection["box"] and not external_boxes):
+        raise ValueError(
+            "A summary has no measured points. Supply external boxes or bind replicates."
+        )
+    if projection["errorbar"] and not interval:
+        raise ValueError("The summary does not report an interval.")
+    only_keys(
+        projection,
+        {"bar", "errorbar", "points", "box", "error_color"},
+    )
+    if any(type(v) is not bool for k, v in projection.items() if k != "error_color") or not (
+        connected or any(projection[k] for k in ("bar", "errorbar", "points", "box"))
+    ):
+        raise ValueError("Select one or more statistical marks.")
+    return projection, ("replicates" if connected == "median" else "summary" if connected else None)
+
+
+def statistical_view(
+    binding_id, binding, options, contract, cache, samples, *, prior=None, joined=None
+):
     from sciplot_core.rendering_contract.projection import specimen_style
-    from .categories import GROUPS, VIEW_FIELDS, categorical_spec
+    from .categories import VIEW_FIELDS, categorical_spec
     from .figure import marks
+
+    from sciplot_core.plot_document.errors import DocumentError, at
 
     only_keys(
         options,
-        VIEW_FIELDS | {"connect"},
+        VIEW_FIELDS,
         hint=view_hint(options)
-        or (
-            "Put quantity, unit and the supplied summary or replicates together in one binding. "
-            'Use rule_id="categorical", bindings=["s"] and optional projection on the view.'
-        ),
+        or "Put quantity, unit and summary or replicates on one binding and projection on the categorical view.",
     )
-    from sciplot_core.plot_document.errors import DocumentError, at
-
     try:
-        groups, wide, repeats, axis = _join(binding, cache)
+        if joined is None:
+            joined = {}
+        if binding_id not in joined:
+            joined[binding_id] = _join(binding, cache)
+        groups, wide, repeats, axis = joined[binding_id]
     except DocumentError as exc:
         for issue in exc.issues:
             field = issue.get("field")
@@ -432,57 +496,11 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
             ]
         except KeyError as exc:
             raise ValueError("Changing group keys requires a new declaration.") from exc
-    if "marks" in options and options["marks"] not in (*GROUPS, "bar", "box", "point"):
-        raise ValueError(
-            "Choose bar, box, point, grouped_bars, grouped_boxes or grouped_points. "
-            "For ordered means use marks=grouped_points and connect=true on the view."
-        )
     grouped = len({r.get("condition") for r in groups}) > 1
-    if options.get("marks") in GROUPS and not grouped:
-        raise ValueError("Grouped statistics require multiple conditions.")
-    quantity = groups[0]["quantity"]
-    unit = groups[0]["unit"]
-    supplied = options.get("projection", {})
-    if not isinstance(supplied, dict):
-        raise ValueError("projection must be a JSON object of statistical marks.")
-    if supplied.keys() & {"connect", "connect_means", "mean_line"}:
-        raise ValueError("Move connect=true out of projection onto the categorical view or figure.")
-    connected = options.get("connect", False)
-    if type(connected) is not bool and connected not in ("mean", "median"):
-        raise ValueError("Use connect=true for ordered means. Specimen pairing is not supported.")
-    is_box = options.get("marks") in ("grouped_boxes", "box") or (
-        unified(contract) and supplied.get("box")
+    quantity, unit = groups[0]["quantity"], groups[0]["unit"]
+    projection, center = _projection(
+        options, contract, grouped, bool(repeats), "low" in groups[0], "boxes" in binding
     )
-    is_points = options.get("marks") in ("grouped_points", "point")
-    bars = not (is_points or is_box)
-    projection = {
-        "bar": bars,
-        "errorbar": (bars or connected and not is_box) and "low" in groups[0],
-        "points": (is_points and (not connected or bool(repeats)))
-        or bool(unified(contract) and is_box and repeats),
-        "box": bool(is_box),
-        **supplied,
-    }
-    if connected is True and projection["box"]:
-        raise ValueError('Choose connect="mean" or "median" for a box plot.')
-    if connected == "median" and not projection["box"]:
-        raise ValueError("A median guide needs a visible box with a bound median.")
-    if connected and projection["box"] and (not repeats or projection["bar"]):
-        raise ValueError("Use a box with replicates and no bar for a center guide.")
-    if not repeats and (projection["points"] or projection["box"] and "boxes" not in binding):
-        raise ValueError(
-            "A summary has no measured points. Supply external boxes or bind replicates."
-        )
-    if projection["errorbar"] and "low" not in groups[0]:
-        raise ValueError("The summary does not report an interval.")
-    only_keys(
-        projection,
-        {"bar", "errorbar", "points", "box", "error_color"},
-    )
-    if any(type(v) is not bool for k, v in projection.items() if k != "error_color") or not (
-        connected or any(projection[k] for k in ("bar", "errorbar", "points", "box"))
-    ):
-        raise ValueError("Select one or more statistical marks.")
     data, sources, layers, records = {}, [], [], {}
     categories = []
     for index, r in enumerate(groups, 1):
@@ -534,9 +552,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
             data[key] = ds
             sources.append(src)
             ident = "layer:" + key
-            anchor = bool(connected) and (
-                kind == "replicates" if connected == "median" else kind == "summary"
-            )
+            anchor = kind == center
             if kind == "summary" and (repeats or not projection["box"]):
                 symbols = marks(
                     ident,
@@ -547,20 +563,19 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
                     contract=contract,
                     slots=len(groups),
                 )
-                if unified(contract):
-                    for mark in symbols:
-                        if mark["type"] == "errorbar":
-                            mark["auto_contrast"] = True
-                            mark["style"].pop("line_color", None)
-                enabled = [m for m in symbols if m["type"] == "point" or projection[m["type"]]]
-                if not enabled:
-                    enabled = [symbols[0]]
+                enabled = [
+                    m for m in symbols if m["type"] == "point" or projection[m["type"]]
+                ] or symbols[:1]
                 show = anchor or projection["bar"] or projection["errorbar"]
-                if "error_color" in projection:
-                    for mark in enabled:
-                        if mark["type"] == "errorbar":
-                            mark.pop("auto_contrast", None)
-                            mark["style"]["line_color"] = projection["error_color"]
+                for mark in enabled:
+                    if mark["type"] != "errorbar":
+                        continue
+                    if "error_color" in projection:
+                        mark.pop("auto_contrast", None)
+                        mark["style"]["line_color"] = projection["error_color"]
+                    elif unified(contract):
+                        mark["auto_contrast"] = True
+                        mark["style"].pop("line_color", None)
             else:
                 enabled = []
                 if projection["box"]:

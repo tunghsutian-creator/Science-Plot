@@ -82,6 +82,13 @@ def failure_message(exc):
 
 
 def probe(fig, worker, *, include_soft=False):
+    return plan(fig, worker, include_soft=include_soft)[0]
+
+
+def plan(fig, worker, *, include_soft=False, paint=None):
+    """Keep the selected IR private. A staged paint already measures the same native document."""
+    from sciplot_core.plot_backends.managed import NativeLayoutConflict
+
     choices = candidates(fig["spec"])
     attempts = []
     calls = []
@@ -90,14 +97,21 @@ def probe(fig, worker, *, include_soft=False):
         resolve(fig["spec"], anchors)
         errors = []
         result = {}
+        ir = None
         try:
             ir = compile_plot(fig)
-            qa = measure(worker, ir, calls, "placement")
+            qa = paint(ir) if paint else measure(worker, ir, calls, "placement")
             result = dict(qa["measurement"], ir_hash=ir["ir_hash"], dpi=qa["dpi"])
             errors = qa["hard"]
             if include_soft:
                 result["soft"] = qa.get("soft", [])
+        except NativeLayoutConflict as exc:
+            # A rejected paint has no artefacts, but the native witnesses are valid.
+            result = dict(ir_hash=exc.ir_hash)
+            errors = exc.issues
         except (ValueError, OSError) as exc:
+            if paint and ir is not None:
+                raise
             errors = [
                 dict(
                     code=getattr(exc, "reason_code", "measurement_failed"),
@@ -107,39 +121,39 @@ def probe(fig, worker, *, include_soft=False):
             ]
         attempts.append(dict(index=index, anchors=anchors, failures=errors))
         score = (not bool(result), len(errors), sum(row.get("deficit_mm", 0) for row in errors))
-        ranked.append((score, index, result))
+        ranked.append((score, index, result, ir))
         if not errors:
             break
     from .declaration import refresh
     from .clearance import describe, repair, refine, resolution
 
     ranked.sort()
-    _, index, result = ranked[0]
+    _, index, result, selected_ir = ranked[0]
     viable = [row for row in ranked if row[2]]
     # Each position starts with the original constraints. Share three additional
     # native calls across all repairs, optional refinements and width advice.
     budget = len(calls) + 3
-    for _, i, candidate in viable:
+    for _, i, candidate, ir in viable:
         if len(calls) >= budget:
             break
         resolve(fig["spec"], choices[i])
         failures = attempts[i]["failures"]
         if not failures:
-            fixed = refine(fig, worker, candidate, include_soft=include_soft, calls=calls)
+            fixed = refine(fig, worker, candidate, include_soft=include_soft, calls=calls, ir=ir)
         else:
             left = budget - len(calls)
             limit = left if i == viable[-1][1] else max(1, left - 1)
             fixed = repair(
                 fig,
                 worker,
-                compile_plot(fig),
+                ir,
                 failures,
                 include_soft=include_soft,
                 calls=calls,
                 limit=limit,
             )
         if fixed:
-            result, steps = fixed
+            result, steps, selected_ir = fixed
             index = i
             attempts[i].update(initial_failures=failures, failures=[], repairs=steps)
         if fixed or not failures:
@@ -168,20 +182,7 @@ def probe(fig, worker, *, include_soft=False):
         selected=index,
         attempts=attempts,
         **result,
-    )
-
-
-def resolve_automatic(fig, worker):
-    if len(candidates(fig["spec"])) < 2:
-        return
-    report = probe(fig, worker)
-    failures = report["attempts"][report["selected"]]["failures"]
-    if failures:
-        error = ValueError(f"{fig['name']}: no automatic inset position passed native clearance.")
-        error.reason_code = "native_layout_failed"
-        error.issues = [dict(failure, panel=fig["name"]) for failure in failures]
-        error.pairs = report.get("pairs", [])
-        raise error
+    ), selected_ir
 
 
 def receipt(stamp, indices, results):

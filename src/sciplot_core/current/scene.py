@@ -159,8 +159,12 @@ class Panel:
             layer = _target(self.layers, alias)
             cols = self.columns(layer)
             xs = cols["x"]["values"]
-            if not isinstance(items, list) or not items or len(items) + count > 24:
-                raise ValueError("Watch 1–24 samples in total.")
+            if not isinstance(items, list) or not items:
+                raise ValueError(f"{alias}: watch 1–24 samples in total.")
+            if len(items) + count > 24:
+                raise ValueError(
+                    f"Watch 1–24 samples in total. {alias} requests {len(items)} with {24 - count} remaining."
+                )
             count += len(items)
             rows = []
             for item in items:

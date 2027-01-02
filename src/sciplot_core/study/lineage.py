@@ -9,47 +9,7 @@ from .state import read
 def register(study, req):
     with study.locked():
         state = read(study.state)
-        changed = False
-        for key, field, folder in (
-            ("raw_files", "raw", "raw"),
-            ("scripts", "scripts", "scripts"),
-        ):
-            for item in req.get(field, []):
-                name = item.get("id") or item[field.rstrip("s") + "_id"]
-                if not isinstance(name, str) or not name.strip():
-                    raise ValueError("Supply a stable file ID.")
-                path = study.path(item["path"], folder)
-                data = dict(
-                    path=str(path.relative_to(study.root)),
-                    sha256=file_sha256(path),
-                    note=item.get("note", ""),
-                )
-                if field == "raw":
-                    data["kind"] = item.get("kind", "")
-                else:
-                    inputs, outputs = item["inputs"], item["outputs"]
-                    if (
-                        not isinstance(inputs, list)
-                        or not inputs
-                        or not set(inputs) <= state["raw_files"].keys()
-                        or not isinstance(outputs, list)
-                        or not outputs
-                    ):
-                        raise ValueError("Declare registered inputs and prepared outputs.")
-                    paths = [study.path(p, "prepared", exists=False) for p in outputs]
-                    data.update(
-                        inputs=inputs,
-                        outputs=[str(p.relative_to(study.root)) for p in paths],
-                    )
-                before = state[key].get(name)
-                state[key][name] = data
-                if field == "scripts":
-                    from . import derivation
-
-                    derivation.register(study, state, name)
-                if before != data:
-                    changed = True
-        if changed:
+        if _register(study, state, req):
             with study.publish():
                 study.commit({study.state: state})
     result = dict(raw_files=state["raw_files"], scripts=state["scripts"])
@@ -58,6 +18,94 @@ def register(study, req):
             dict(table=path, reason="unreported") for path in sorted(unresolved)
         ]
     return result
+
+
+def _register(study, state, req):
+    changed = False
+    for key, field, folder in (
+        ("raw_files", "raw", "raw"),
+        ("scripts", "scripts", "scripts"),
+    ):
+        for item in req.get(field, []):
+            name = item.get("id") or item[field.rstrip("s") + "_id"]
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Supply a stable file ID.")
+            path = study.path(item["path"], folder)
+            data = dict(
+                path=str(path.relative_to(study.root)),
+                sha256=file_sha256(path),
+                note=item.get("note", ""),
+            )
+            if field == "raw":
+                data["kind"] = item.get("kind", "")
+            else:
+                inputs, outputs = item["inputs"], item["outputs"]
+                if (
+                    not isinstance(inputs, list)
+                    or not inputs
+                    or not set(inputs) <= state["raw_files"].keys()
+                    or not isinstance(outputs, list)
+                    or not outputs
+                ):
+                    raise ValueError("Declare registered inputs and prepared outputs.")
+                paths = [study.path(p, "prepared", exists=False) for p in outputs]
+                data.update(
+                    inputs=inputs,
+                    outputs=[str(p.relative_to(study.root)) for p in paths],
+                )
+            before = state[key].get(name)
+            state[key][name] = data
+            if field == "scripts":
+                from . import derivation
+
+                derivation.register(study, state, name)
+            if before != data:
+                changed = True
+    return changed
+
+
+def archive_sources(state, files):
+    """Only bound producers, their inputs and the registered sidecars are private project files."""
+    from .derivation import sidecar
+
+    scripts, raw = {}, {}
+    tables = set(files)
+    for key, script in state["scripts"].items():
+        outputs = [p for p in script["outputs"] if p in tables]
+        if not outputs:
+            continue
+        row = scripts[key] = dict(script, outputs=outputs)
+        files[row["path"]] = row["sha256"]
+        for name in row["inputs"]:
+            item = raw[name] = state["raw_files"][name]
+            files[item["path"]] = item["sha256"]
+        if receipts := row.pop("derivations", {}):
+            for path in outputs:
+                if path in receipts:
+                    entry = receipts[path]
+                    files[sidecar(path)] = entry["manifest_sha256"]
+                    row.setdefault("derivations", {})[path] = entry
+    return dict(raw_files=raw, scripts=scripts)
+
+
+def restore_sources(study, state, saved):
+    """Import through normal registration, comparing the saved hashes before committing."""
+    if "scripts" not in saved and "raw_files" not in saved:
+        return
+    raw, scripts = saved["raw_files"], saved["scripts"]
+    bound = {t["path"] for t in state["tables"].values()}
+    if any(not set(s["outputs"]) <= bound for s in scripts.values()):
+        raise ValueError("Unbound script in project archive.")
+    _register(
+        study,
+        state,
+        dict(
+            raw=[dict(row, id=k) for k, row in raw.items()],
+            scripts=[dict(row, id=k) for k, row in scripts.items()],
+        ),
+    )
+    if state["raw_files"] != raw or state["scripts"] != scripts:
+        raise project.Conflict("Registered sources differ from the archived project.")
 
 
 def unreported_outputs(state):

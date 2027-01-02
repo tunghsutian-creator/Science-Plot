@@ -538,7 +538,8 @@ def overlay(fig, recipe, source, origin, overrides, same_paper):
                 and sid == previous.get("sample_id")
                 and sid not in overrides.get("samples", {})
             )
-            if keep_sample and len(templates) != count:
+            explicit_layer = inherited.get(previous["id"], {})
+            if keep_sample and (len(templates) != count or explicit_layer.get("label") == "panel"):
                 layer["label"] = layer["legend"]["label"] = previous["label"]
             if previous["id"] in inherited:
                 if previous["binding_id"] != layer["binding_id"]:
@@ -562,6 +563,12 @@ def overlay(fig, recipe, source, origin, overrides, same_paper):
                     original_mark = next(
                         (m for m in previous["marks"] if m["type"] == mark["type"]), None
                     )
+                    if (
+                        original_mark
+                        and mark["type"] == "point"
+                        and explicit_layer.get("point.marker") == "panel"
+                    ):
+                        mark["style"]["marker"] = original_mark["style"]["marker"]
                     if original_mark and (colors := original_mark.get("color_overrides")):
                         mark["color_overrides"] = deepcopy(colors)
                         mark["style"].update(colors)

@@ -76,7 +76,7 @@ function exportMenu(state) {
   ${responseMenu(state)}
   <button id="source-data">${icon('sheet')}${t('单独导出 Source Data.xlsx')}</button>
   <button id="statistical-summary">${icon('note')}${t('下载统计与复现声明（Markdown）')}</button>
-  <button data-output="archive">${icon('layers')}${t('导出完整工程包')}</button>
+  <button data-output="archive" title="${t('含关联原件和脚本，仅供内部交接')}">${icon('layers')}${t('导出完整工程包')}</button>
   <button id="open-milestones">${icon('lock')}${t('投稿里程碑封存')}</button>`
 }
 

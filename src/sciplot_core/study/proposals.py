@@ -363,6 +363,10 @@ def _draw(study, doc, gen, req, grid, paths, state, grouping, *, intermediate, r
             else:
                 defaults(fig, definition)
 
+        from .table_inspect import ordered_source
+
+        for row in body["figures"]:
+            ordered_source(row, config, doc.get("paper", {}))
         review.check_references(config, paths, doc.get("paper", {}).get("tables", {}))
         if config:
             body["paper"] = config
@@ -431,10 +435,13 @@ def _draw(study, doc, gen, req, grid, paths, state, grouping, *, intermediate, r
             if None in rejected:
                 return
             rows = [row for row in rows if row.get("name") not in rejected]
-        added, _, _ = service.assemble(
+        added, _, cache = service.assemble(
             doc, body, rows, verified=verified, replacing=replacing, author=author, review=review
         )
         if review.issues:
+            from .table_inspect import binding_repairs
+
+            binding_repairs(review, rows, cache)
             return
         # Only promote a checked version when the new binding actually consumed it.
         promoted = {}
@@ -1281,6 +1288,9 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             record["submission_hash"] = target
             formats = state["submission_formats"]
 
+        # Return a read-only view of the final painted IR. Keep sealed records unchanged.
+        readback = {name: {} for name in affected if name in new and not reuse}
+
         def render_pair(lane, name):
             prev, f = old.get(name), new.get(name)
             before = None
@@ -1297,9 +1307,11 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             if reuse:
                 original = next(o for o in old.values() if o["plot_id"] == f["plot_id"])
                 return before, lifecycle.reuse(study, base, original, f, state, lane, dest)
-            return before, render_candidate(study, doc, f, lane, dest, req["kind"], formats)
+            return before, render_candidate(
+                study, doc, f, lane, dest, req["kind"], formats, readback[name]
+            )
 
-        painted = previews.batch(worker, affected, render_pair) if affected else []
+        painted = paint_panels(worker, affected, render_pair, submitted) if affected else []
         if doc == base:
             record["generation"] = gen
         else:
@@ -1346,12 +1358,15 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
             )
         key = record["proposal_id"] = project.digest(record)[:32]
         (folder / "proposal.json").write_bytes(project.encode(record))
+        receipt = receipt_for(record, changed_figures, state, readback)
         with study.locked():
             latest = read(study.state)
             check_base(study, latest, record, preview=True)
+            notices = profile_advice(study, latest, record, doc)
             with study.publish():
                 os.replace(folder, study.proposals / key)
-    return receipt_for(record, changed_figures, state)
+    receipt["warnings"] = record["warnings"] + notices
+    return receipt
 
 
 def record_panel(
@@ -1418,37 +1433,74 @@ def record_panel(
             )
 
 
-def render_candidate(study, doc, f, lane, dest, kind, formats):
-    from sciplot_core.current.measurement import resolve_automatic
+def render_candidate(study, doc, f, lane, dest, kind, formats, readback):
+    return previews.render(
+        study,
+        doc,
+        f,
+        lane,
+        readback=readback,
+        vector=dest.with_suffix(".svg"),
+        review=kind not in {"rollback", "import", "rename"},
+        tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
+    )
+
+
+def paint_panels(worker, names, render, submitted):
+    """Report all measured conflicts in submission order before publishing any panel."""
     from sciplot_core.plot_backends.managed import NativeLayoutConflict
-    from sciplot_core.current.clearance import repair
+    from .proposal_review import Report, layout_problems
 
-    def paint():
-        return previews.render(
-            study,
-            doc,
-            f,
-            lane,
-            vector=dest.with_suffix(".svg"),
-            refine=kind not in {"rollback", "import", "rename"},
-            tiff=dest.with_suffix(".tiff") if "tiff" in formats else None,
-        )
+    def attempt(lane, name):
+        try:
+            return render(lane, name)
+        except NativeLayoutConflict as exc:
+            return exc
 
-    if kind == "rollback":
-        return paint()
-    resolve_automatic(f, lane)
+    results = previews.batch(worker, names, attempt)
+    failures = [
+        (n, r) for n, r in zip(names, results, strict=True) if isinstance(r, NativeLayoutConflict)
+    ]
+    if failures:
+        report = Report([])
+        report.begin(submitted)
+        for name, exc in failures:
+            report.issues.extend(layout_problems(name, exc.issues))
+        report.locate()
+        error = failures[0][1]
+        error.issues = report.issues
+        error.state = "unchanged"
+        raise error
+    return results
+
+
+def profile_advice(study, state, record, doc, *, replacing=None):
+    """Compare simultaneous additions without changing a seal or reserving a profile."""
+    if not selection.additions(record) or not doc.get("paper", {}).get("samples"):
+        return []
+    incoming, profiles = selection.review_profiles(doc, record["panels"])
+    if not profiles:
+        return []
+    notices, scanned = [], {}
     try:
-        return paint()
-    except NativeLayoutConflict as exc:
-        if not repair(f, lane, figure.compile_plot(f), exc.issues):
-            from sciplot_core.current.clearance import describe
+        for peer in listing(study, pending=True):
+            key = peer["proposal_id"]
+            if key == replacing or not selection.additions(peer):
+                continue
+            status = selection.status(study, state, record["base_generation"], peer, scanned)
+            if status["stale"]:
+                continue
+            source, _ = candidate_document(study, peer)
+            names = peer["panels"].keys() - status["blocked_panels"].keys()
+            existing, other = selection.review_profiles(source, names)
+            if diff := selection.profile_differences(other, profiles):
+                notices.append(selection.profile_notice(key, diff, existing, incoming))
+    except (ValueError, OSError, KeyError):
+        notices.append(dict(code="profile_comparison_incomplete", message="部分待审候选无法核对。"))
+    return notices
 
-            describe(f["spec"], exc.issues)
-            raise
-        return paint()
 
-
-def receipt_for(record, changed_figures, state):
+def receipt_for(record, changed_figures, state, readback):
     # Advisory only. Registration is optional and cannot prove scientific intent.
     unlinked = {}
     if state["raw_files"] or state["scripts"]:
@@ -1469,6 +1521,7 @@ def receipt_for(record, changed_figures, state):
     }
     return dict(
         record,
+        **({"projection": readback} if readback else {}),
         **({"unlinked_tables": unlinked} if unlinked else {}),
         **unit_review.receipt(changed_figures),
         **display_gaps.receipt(changed_figures),
@@ -1834,9 +1887,19 @@ def renew(study, other, accepted, gen, temp):
     ):
         raise project.Conflict("The original group or paper changed.")
     record = selection.scoped(state, base, source, other)
-    blocked = selection.conflicts(study, state, base, record, source)
-    if blocked and (not selection.independent(record) or len(blocked) == len(record["panels"])):
-        raise project.Conflict("No independent panels remain.")
+    blocked, differences = selection.conflicts(study, state, base, record, source)
+    detail = None
+    if blocked:
+        detail = dict(proposal_id=key, code="panel_conflict")
+        covered = set()
+        if differences:
+            figs = [f for f in source["figures"] if f["name"] in blocked]
+            detail = selection.profile_notice(key, differences, base["figures"], figs)
+            covered = {n for d in detail["differences"] for n in d["candidate_panels"]}
+        if reasons := {n: v for n, v in blocked.items() if n not in covered}:
+            detail["blocked_panels"] = reasons
+        if not selection.independent(record) or len(blocked) == len(record["panels"]):
+            return False, detail
     names = [n for n in record["panels"] if n not in blocked]
     initial = (
         not other["base_generation"]
@@ -1854,7 +1917,7 @@ def renew(study, other, accepted, gen, temp):
         folder = temp / key
         successor = selection.remainder(study, folder, other, retained, raw)
         files[study.proposals / successor] = folder
-        part["partitioned"] = successor
+        part["partitioned"] = detail["partitioned"] = successor
     seal = project.digest({k: v for k, v in part.items() if k != "proposal_id"})[:32]
     files[study.proposals / key / "proposal.json"] = project.encode(part)
     with study.locked():
@@ -1872,6 +1935,7 @@ def renew(study, other, accepted, gen, temp):
         files[study.state] = latest
         with study.publish():
             install(study.meta, files)
+    return True, detail
 
 
 def accept(study, key, renderer=None, *, restore=False, interactive=False, **options):
@@ -1916,11 +1980,17 @@ def accept(study, key, renderer=None, *, restore=False, interactive=False, **opt
             if not (selection.independent(other) or composed):
                 continue
             try:
-                renew(study, other, accepted, result["generation"], Path(temp))
-            except (ValueError, KeyError, RuntimeError, OSError):
-                result["renewal_conflicts"].append(other["proposal_id"])
-            else:
-                result["renewed"].append(other["proposal_id"])
+                renewed, detail = renew(study, other, accepted, result["generation"], Path(temp))
+            except (ValueError, KeyError, RuntimeError, OSError) as exc:
+                renewed = False
+                detail = dict(
+                    proposal_id=other["proposal_id"],
+                    code="renewal_error",
+                    message=str(exc) if isinstance(exc, project.Conflict) else type(exc).__name__,
+                )
+            result["renewed" if renewed else "renewal_conflicts"].append(other["proposal_id"])
+            if detail:
+                result.setdefault("renewal_details", []).append(detail)
         return result
 
 

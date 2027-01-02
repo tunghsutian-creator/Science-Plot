@@ -52,6 +52,41 @@ def index(table, cache):
     return key
 
 
+def ordered_comparison(table, drawing, groups):
+    """Only a confirmed ordering of single observations can use the linked shorthand."""
+    from .tables import index_for
+
+    for role, name in (("x", "Sample"), ("condition", "Condition")):
+        if index_for(table.headers, drawing.get(role, name)) != _field(
+            table.headers, name, required=True
+        ):
+            raise ValueError(f"Select the {name} column for {role}.")
+    order = drawing.pop("order", drawing.get("samples"))
+    if order is not None and drawing.setdefault("samples", order) != order:
+        raise ValueError("Conflicting order and samples.")
+    drawing.pop("condition", None)
+    for key, field in (("samples", "sample_id"), ("conditions", "condition")):
+        observed = list(dict.fromkeys(g[field] for g in groups))
+        values = drawing.setdefault(key, observed)
+        if (
+            not isinstance(values, list)
+            or not all(isinstance(s, str) and s for s in values)
+            or sorted(values) != sorted(observed)
+        ):
+            raise ValueError(f"Confirm the complete {key} order for this comparison.")
+    if not groups or any(g["rows"] != 1 for g in groups):
+        raise ValueError(
+            "Require one value per sample and condition. Confirm replicates for means."
+        )
+
+
+def record_groups(table, cache):
+    return [
+        dict(sample_id=sid, condition=condition, rows=len(indices))
+        for (sid, condition), indices in cache[index(table, cache)].items()
+    ]
+
+
 def _channel(table, rule, link, role):
     key = link[role]
     policy = catalog()["rules"][rule]

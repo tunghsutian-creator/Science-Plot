@@ -239,8 +239,13 @@ def test_measured_preflight_reports_same_window_clipping_as_proposal(tmp_path):
     graph.update(marks="point_line", limits={"x": [30, 75]})
     request = dict(kind="create", figures=[graph])
     preflight = handle(tmp_path, dict(op="preflight", measure=True, **request))
-    draft = handle(tmp_path, dict(op="propose", **request))
-    assert not draft["layout_ok"]
+    from sciplot_core.plot_backends.managed import NativeLayoutConflict
+    from test_proposal_preview import snapshot
+
+    before = snapshot(tmp_path)
+    with pytest.raises(NativeLayoutConflict) as failed:
+        handle(tmp_path, dict(op="propose", **request))
+    assert failed.value.issues == preflight["issues"] and snapshot(tmp_path) == before
     assert preflight["status"] == "blocked"
     assert any(i["code"] == "geometry_outside_current_domain" for i in preflight["issues"])
 

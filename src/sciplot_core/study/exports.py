@@ -110,6 +110,10 @@ def reveal(study, target, stem=None):
         path = location(study, state, "archive")
         if not state.get("archive_hash") or archive_hash(path) != state["archive_hash"]:
             raise ValueError("请先导出工程包。")
+        doc, gen = study.document()
+        key, _, _ = archive_inputs(state, gen, ensure_current(study, state, doc))
+        if key != state.get("archive_key"):
+            raise project.Conflict("论文或来源已更新，请重新导出工程包。")
         return path
     if target in ("plate", "submitted_page"):
         doc, _ = study.document()
@@ -452,7 +456,7 @@ class Publication:
             submission_grid=project.digest(self.state["grid"]),
         )
 
-    def archive(self, gen, tables, paper):
+    def archive(self, gen, tables, paper, sources):
         buf = BytesIO()
         with ZipFile(buf, "w", compression=ZIP_DEFLATED) as z:
             z.writestr(self.study.file.name, paper)
@@ -462,6 +466,7 @@ class Publication:
                     dict(
                         grid=self.state["grid"],
                         generation=gen,
+                        **sources,
                         paths={k: v["path"] for k, v in self.state["tables"].items()},
                         renders=self.receipts,
                         equivalent_inputs={
@@ -474,7 +479,10 @@ class Publication:
                 ),
             )
             for path, digest in tables.items():
-                raw = self.study.path(path, "prepared").read_bytes()
+                folder = path.split("/", 1)[0]
+                if folder not in ("prepared", "scripts", "raw"):
+                    raise ValueError("Invalid project input directory.")
+                raw = self.study.path(path, folder).read_bytes()
                 if previews.sha(raw) != digest:
                     raise project.Conflict(f"{path} 已变化，请重新导出。")
                 z.writestr(path, raw)
@@ -537,6 +545,17 @@ def export(study, req, renderer):
         return publish(study, req, renderer)
 
 
+def archive_inputs(state, gen, scanned):
+    from sciplot_core import __version__
+
+    files = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
+    sources = lineage.archive_sources(state, files)
+    key = project.digest(
+        [gen, state["grid"], files, sources, workbook.SCHEMA, svg_markers.FORMAT, __version__]
+    )
+    return key, files, sources
+
+
 def publish(study, req, renderer):
     bundle = req.get("archive", False)
     formats = {"pdf", "svg"} if bundle else set(req.get("formats", ["svg", "pdf"]))
@@ -565,17 +584,23 @@ def publish(study, req, renderer):
         old_archive = archive_hash(target)
         if old_archive and old_archive != state.get("archive_hash"):
             raise ValueError("完整工程包已在外部修改。")
-        tables = {t["path"]: scanned[t["path"]] for t in state["tables"].values()}
-        from sciplot_core import __version__
-
-        key = project.digest([gen, grid, tables, workbook.SCHEMA, svg_markers.FORMAT, __version__])
+        key, tables, sources = archive_inputs(state, gen, scanned)
         if old_archive and key == state.get("archive_key"):
-            return dict(
-                path=str(target),
-                panels=len(doc["figures"]),
-                plates=len(plates.planned(state["grid"])),
-                reused=True,
-            )
+            with study.locked():
+                latest = read(study.state)
+                if (
+                    study.document()[1] != gen
+                    or latest != state
+                    or archive_hash(target) != old_archive
+                    or ensure_current(study, latest, doc) != scanned
+                ):
+                    raise project.Conflict("工程包或输入已变化。")
+                return dict(
+                    path=str(target),
+                    panels=len(doc["figures"]),
+                    plates=len(plates.planned(state["grid"])),
+                    reused=True,
+                )
     restore = bundle or req.get("restore_missing") is True
     previous = existing(root, state, restore=restore)
     if restore and not bundle:
@@ -591,7 +616,7 @@ def publish(study, req, renderer):
         job.build(worker)
     files = {}
     if bundle:
-        data = job.archive(gen, tables, paper)
+        data = job.archive(gen, tables, paper, sources)
         files[target] = data
         update = dict(archive_hash=previews.sha(data), archive_key=key)
     else:
@@ -666,7 +691,7 @@ def proof_panels(doc, gen):
             for _, sid, _ in identities(src):
                 style = doc["paper"]["samples"][sid]
                 condition = src["link"]["condition"]
-                paint = style["conditions"][condition] if condition else style["color"]
+                paint = style.get("conditions", {}).get(condition, style["color"])
                 label = style.get("label", sid)
                 if (
                     names.setdefault(sid, (label, style["marker"])) != (label, style["marker"])

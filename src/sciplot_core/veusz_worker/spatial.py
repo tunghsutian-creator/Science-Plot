@@ -242,4 +242,4 @@ def verify_pdf(path):
     if list(page.images) or any(
         op == b"INLINE IMAGE" for args, op in page.get_contents().operations
     ):
-        raise ValueError("Spatial PDF contains an unexpected image.")
+        raise ValueError("Vector PDF contains an unexpected image.")

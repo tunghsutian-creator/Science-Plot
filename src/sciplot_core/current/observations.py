@@ -285,9 +285,18 @@ def _headings(fig, view, layer, src, cols):
     coord = view.get("coordinate", {})
     if coord.get("kind") == "polar" and not cols["x"]["unit"]:
         labels["x"] += unit_suffix("°" if coord.get("unit", "deg") == "deg" else "rad")
-    if not coord and (not src.get("dictionaries") or view.get("orientation") == "vertical"):
+    if (
+        not coord
+        and "z" not in cols
+        and (not src.get("dictionaries") or view.get("orientation") == "vertical")
+    ):
         for key, axis in zip(("x", "y"), view.get("axes", ()), strict=False):
-            if key in cols and axis.get("label"):
+            if (
+                key in cols
+                and axis.get("visible", True)
+                and axis.get("label_visible", True)
+                and axis.get("label")
+            ):
                 labels[layer["mappings"][key] if view.get("orientation") == "vertical" else key] = (
                     axis["label"]
                 )
@@ -646,7 +655,10 @@ def trace_graph_rows(fig):
             if k not in ("x", "y", "z", "y_low", "y_high")
         }
     )
-    yield headers + extras
+    # A linked radar binds one wide source row. The plotted x/y vertices
+    # have neither the original units nor a one-to-one source row mapping.
+    axes = next((s["link"]["axes"] for s in fig["sources"] if "radar_values" in s), ())
+    yield headers + extras + [a["name"] + unit_suffix(a["unit"]) for a in axes]
     seen = set()
     covered = covered_observations(fig, fig["datasets"])
     for src in fig["sources"]:
@@ -694,17 +706,34 @@ def trace_graph_rows(fig):
             def value(role, cols=columns, i=index):
                 return cols[role]["values"][i] if role in cols else None
 
+            binding = key if key.startswith("source:") else key.split(":")[0]
+            sample = src.get("sample_id", src["sample"])
+            if "radar_values" in src:
+                yield [
+                    binding,
+                    sample,
+                    specimen,
+                    context.get("condition"),
+                    None,
+                    "Radar",
+                    *[None] * (8 + len(extras)),
+                    *src["radar_values"],
+                ]
+                continue
+            profiles = context.get("row_samples")
+            if profiles:
+                sample = profiles[int(value("y")) - 1]
             yield [
-                key if key.startswith("source:") else key.split(":")[0],
-                src.get("sample_id", src["sample"]),
+                binding,
+                sample,
                 specimen,
                 context.get("condition"),
                 context.get("component"),
-                src["y_quantity"],
+                context["z"] if profiles else src["y_quantity"],
                 None if record else (columns["x"]["unit"] or None),
                 None if record else value("x"),
-                columns["y"]["unit"] or None,
-                value("y"),
+                None if profiles else columns["y"]["unit"] or None,
+                None if profiles else value("y"),
                 value("y_low"),
                 value("y_high"),
                 columns.get("z", {}).get("unit") or None,

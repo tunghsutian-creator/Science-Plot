@@ -130,7 +130,9 @@ def cached(study, renderer, doc, fig, entry):
     return raw, image, entry
 
 
-def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, refine=False):
+def render(
+    study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, review=False, readback=None
+):
     if entry and not (vector or tiff):
         if entry.get("binding") == project.digest(
             [project.digest(fig), entry["ir_hash"], entry["pdf_sha256"]]
@@ -138,23 +140,55 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
             check_receipt(fig, entry)
             if hit := cached(study, renderer, doc, fig, entry):
                 return hit
-    identity = project.digest(fig)
-    ir = figure.compile_plot(fig)
-    from sciplot_core.current import color_review, display_gaps, media, print_review, thermal
-
-    advice = color_review.review(fig, doc, ir=ir)["soft_warnings"] + print_review.dpi_warnings(
-        media.manifest(ir)
+    from sciplot_core.current import (
+        color_review,
+        display_gaps,
+        media,
+        measurement,
+        print_review,
+        thermal,
     )
-    advice.extend(thermal.warnings(fig))
-    with TemporaryDirectory(dir=study.meta) as tmp:
-        root = Path(tmp)
-        target = root / "figures"
-        target.mkdir()
-        from sciplot_core.current.publication import layout_warnings, sample_names
+    from sciplot_core.current.publication import layout_warnings, sample_names
+    from sciplot_core.plot_backends.managed import NativeLayoutConflict
+    from .proposal_review import layout_failures
 
-        receipt = renderer.paint(
-            ir, target, tiff is not None, **({"svg": sample_names(fig)} if vector else {})
+    with TemporaryDirectory(dir=study.meta) as tmp:
+        receipt = None
+
+        def paint(ir):
+            nonlocal receipt, target
+            target = Path(tmp) / ir["ir_hash"]
+            target.mkdir()
+            receipt = renderer.paint(
+                ir, target, tiff is not None, **({"svg": sample_names(fig)} if vector else {})
+            )
+            qa = receipt["publication_qa"]
+            if (
+                receipt["ir_hash"] != ir["ir_hash"]
+                or qa["dpi"] != 720
+                or qa["status"] != "passed"
+                or qa["hard"]
+            ):
+                raise ValueError("Missing 720 dpi native layout certificate.")
+            return qa
+
+        target = None
+        if review:
+            info, ir = measurement.plan(fig, renderer, paint=paint)
+            if failures := info["attempts"][info["selected"]]["failures"]:
+                raise NativeLayoutConflict(failures, info.get("ir_hash"))
+        else:
+            ir = figure.compile_plot(fig)
+        if receipt is None or receipt["ir_hash"] != ir["ir_hash"]:
+            # Only a newly selected repair still needs artwork.
+            paint(ir)
+        if review and (failures := layout_failures(fig, ir, receipt["publication_qa"])):
+            raise NativeLayoutConflict(failures, ir["ir_hash"])
+        identity = project.digest(fig)
+        advice = color_review.review(fig, doc, ir=ir)["soft_warnings"] + print_review.dpi_warnings(
+            media.manifest(ir)
         )
+        advice.extend(thermal.warnings(fig))
         raw = (target / "figure.pdf").read_bytes()
         digest = sha(raw)
         if (
@@ -165,11 +199,6 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
             or receipt["pdf_sha256"] != digest
         ):
             raise ValueError("Unverified native rendering.")
-        if refine:
-            from sciplot_core.current import clearance
-
-            if clearance.refine(fig, renderer, receipt["publication_qa"].get("measurement", {})):
-                return render(study, doc, fig, renderer, vector=vector, tiff=tiff)
         if tiff:
             (target / "figure.tiff").replace(tiff)
         if vector:
@@ -197,6 +226,10 @@ def render(study, doc, fig, renderer, entry=None, *, vector=None, tiff=None, ref
         evidence["tiff_300_sha256"] = receipt["tiff_300_sha256"]
     if vector:
         evidence["svg_sha256"] = receipt["svg_sha256"]
+    if readback is not None:
+        from .inspection import projection
+
+        readback.update(projection(fig, ir))
     remember_ir((identity, ir["ir_hash"]))
     return raw, image, evidence
 

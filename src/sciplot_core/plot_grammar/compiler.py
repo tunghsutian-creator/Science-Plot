@@ -15,7 +15,7 @@ from sciplot_core.plot_layout import (
     structural_publication_qa,
 )
 
-from sciplot_core.plot_layout.decorations import VISIBLE_GUTTERS
+from sciplot_core.plot_layout.decorations import PHYSICAL_PROJECTIONS, VISIBLE_POLICIES
 from .house_legends import legend_marks, resolve_house_legends
 from .house import StyleResolver, axis_flow, resolved_layout_input, series_layers
 from .validation import validate_bound_data, validate_figure_spec
@@ -391,6 +391,7 @@ def _project_views(spec, scales, scopes, resolver):
         )
         for series_index, layer in series_layers(layer_order):
             resolved = {key: deepcopy(value) for key, value in layer.items() if key != "style"}
+            group_point = resolved.pop("group_point_legend", False)
             for mark in resolved["marks"]:
                 mark["style"] = resolver.resolve(
                     mark["id"],
@@ -400,6 +401,9 @@ def _project_views(spec, scales, scopes, resolver):
                     index=series_index,
                     statistical="palette_slot" in layer,
                 )
+                if group_point and mark["type"] == "point":
+                    # Clearance belongs to this observation, not its entire condition.
+                    resolved["legend_point_style"] = mark["style"].copy()
             result["layers"].append(resolved)
         if spec.get("publication_spacing"):
             _curve_depth(result["layers"])
@@ -452,6 +456,9 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
             first,
             any(g["visible"] for g in composite),
             contract_value("canvas.width_mm", resolver.binding),
+            projection_height=contract_value("canvas.height_mm", resolver.binding)
+            if spec.get("axis_layout_policy") == PHYSICAL_PROJECTIONS
+            else None,
         )
     if "spokes" in first:
         resolver.resolve("radar:outline", "line", scopes, {})
@@ -483,7 +490,7 @@ def _frame(spec, views, datasets, scopes, resolver, composite):
             not first.get("facet")
             and len(views) == 1
             and (
-                spec.get("axis_layout_policy") != VISIBLE_GUTTERS
+                spec.get("axis_layout_policy") not in VISIBLE_POLICIES
                 or any(
                     m.get("colorbar_visible", True)
                     for layer in views[0]["layers"]
@@ -760,6 +767,8 @@ def _layout_trace(spec, resolver, layout_input, layout, panel_margins, scalar_gr
         additional = []
         assert panel_margins is not None  # A bound house layout has explicit physical margins.
         layout_policy = spec.get("axis_layout_policy")
+        if layout_policy == PHYSICAL_PROJECTIONS:
+            resolver.trace["figure:panel_margins_mm"]["policy"] = layout_policy
         for panel in layout["panels"] if layout_policy is not None else []:
             cx, cy, cw, ch = panel["cell_mm"]
             px, py, pw, ph = panel["plot_mm"]
@@ -813,7 +822,7 @@ def _project_layout(spec, datasets):
         spec["views"],
         scales,
         spec["layout"].get("resolved_margins_mm"),
-        legacy=spec.get("axis_layout_policy") != VISIBLE_GUTTERS,
+        legacy=spec.get("axis_layout_policy") not in VISIBLE_POLICIES,
     )
     # Insets, equal aspect and colour keys can further constrain the usable width.
     for axis in flat_axes:

@@ -229,6 +229,8 @@ def test_palette_mark_addresses_preserve_every_color_without_mutating_source():
     [single] = warning_summary({"Plot": rows})["Plot"]
     assert single["layers"] == ["layer:main:a"]
     rows.append(dict(rows[0], layer_id="layer:main:b", mark_id="layer:main:b:line:0"))
+    [summary] = warning_summary({"Plot": rows}, compact=True)["Plot"]
+    assert summary["mark_count"] == 2 and "panel_inspect" in summary["message"]
     [warning] = warning_summary({"Plot": rows})["Plot"]
     assert warning["marks"] == {f"layer:main:{k}:line:0": {"line_color": "#454545"} for k in "ab"}
     assert "layers" not in warning

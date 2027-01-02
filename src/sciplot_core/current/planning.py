@@ -218,7 +218,9 @@ class Review:
                             observed.append(cell)
                     axis = bound_axis(item, name, rule, opts, role, title, observed)
                 except ValueError as exc:
-                    self.error(exc, field=role, **location)
+                    from .prepare import heading_error
+
+                    self.error(heading_error(exc, names[j], rule, role), field=role, **location)
                     continue
                 if role + "_label" not in item or (role == "y" and len(item.get("series", [])) > 1):
                     continue

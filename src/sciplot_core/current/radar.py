@@ -98,5 +98,8 @@ def extent(axes, panel_size, contract):
     cx, cy, radius = frame["radar_mm" if wide else "radar_single_mm"]
     half = 25 if wide else 17
     if min(cx, width - cx, cy, height - cy) < half:
-        raise ValueError("Insufficient panel.size for the radar labels and frame.")
+        raise ValueError(
+            f"Insufficient panel.size for the radar labels and frame. "
+            f"Need at least {cx + half:g} × {cy + half:g} mm, got {width:g} × {height:g} mm."
+        )
     return half / radius

@@ -79,6 +79,96 @@ def schema_issues(errors):
         )
 
 
+def _style_target(submitted, parts, keys):
+    """Status layers can repeat one author mark. Only remap an unambiguous style."""
+    view = submitted
+    prefix = []
+    if parts[:1] == ["views"] and len(parts) > 1 and isinstance(parts[1], int):
+        prefix = parts[:2]
+        views = submitted.get("views", [])
+        if not isinstance(views, list) or parts[1] >= len(views):
+            return
+        view = views[parts[1]]
+    if not isinstance(view, dict):
+        return
+    candidates = []
+    for i, layer in enumerate(view.get("layers", [view])):
+        if not isinstance(layer, dict) or not isinstance(layer.get("marks"), list):
+            continue
+        where = prefix + ([] if layer is view else ["layers", i])
+        for j, mark in enumerate(layer["marks"]):
+            if (
+                isinstance(mark, dict)
+                and isinstance(mark.get("style"), dict)
+                and set(keys) <= mark["style"].keys()
+            ):
+                candidates.append((where + ["marks", j, "style"], mark))
+    if len(candidates) == 1:
+        return candidates[0]
+
+
+def figure_issues(rows, submitted):
+    """Translate validator pointers into request paths before redacting free text."""
+    from sciplot_core.current.service import STYLES
+
+    issues = []
+    for raw in rows:
+        pointer = raw.get("path", "")
+        if not raw.get("constraint") or not re.fullmatch(
+            r"/(?:views|layout|guides|scales|annotations|figure)(?:/(?:[a-zA-Z_]\w*|\d+))*", pointer
+        ):
+            yield raw
+            continue
+        parts = [int(v) if v.isdecimal() else v for v in pointer[1:].split("/")]
+        if parts[:2] == ["views", 0] and "views" not in submitted:
+            parts = parts[2:]
+        row = dict(raw, path=path(parts))
+        keys = row.get("unsupported", [])
+        if keys and parts[-1:] == ["style"] and (match := _style_target(submitted, parts, keys)):
+            target, mark = match
+            style = mark["style"]
+            row["path"] = path(target)
+            if len(keys) == 1:
+                key = keys[0]
+                row.update(path=path([*target, key]), actual=brief(style[key]))
+                _, dest = STYLES.get(f"style.{mark.get('type')}.{key}", (None, None))
+                if (
+                    dest == "marker_thin_factor"
+                    and dest in row["allowed"]
+                    and not {dest, "marker_density"} & style.keys()
+                    and type(style[key]) is int
+                    and style[key] > 0
+                ):
+                    row.update(
+                        expected={dest: style[key], "marker_density": "manual"},
+                        message=f"Replace {key} with marker_thin_factor and manual marker_density. Thin only displayed markers, keeping the measurements and line.",
+                    )
+        if row.get("missing") == ["at"] and "decorations" in parts:
+            source = submitted
+            try:
+                for part in parts:
+                    source = source[part]
+            except (IndexError, KeyError, TypeError):
+                source = None
+            if isinstance(source, dict) and all(
+                type(source.get(k)) in (float, int) for k in ("x", "y")
+            ):
+                row.update(
+                    actual=["x", "y"],
+                    expected=dict(at=[source["x"], source["y"]]),
+                    message="Replace x and y with at=[x,y] in the same coordinate system.",
+                )
+        if row not in issues:
+            issues.append(row)
+    for row in issues.copy():
+        if row.get("missing") == ["at"] and "actual" in row:
+            for extra in issues.copy():
+                if extra["path"] == row["path"] and extra.get("unsupported") == ["x", "y"]:
+                    row.update(unsupported=extra["unsupported"], allowed=extra["allowed"])
+                    issues.remove(extra)
+    yield from issues
+
+
 # Paths on disk can appear in OSError or a validator's quoted input. Keep
 # relative study paths, but never send a local absolute path as a diagnostic.
 _ABSOLUTE = re.compile(r"""(?<![\w.])/(?:[^/\s'"]+/)+[^\s'"\],}]*""")
@@ -91,7 +181,7 @@ def safe_text(value, size=800):
     return text if len(text) <= size else text[:size] + "…"
 
 
-def _bounded(value, depth=0):
+def _bounded(value, depth=0, levels=4):
     if isinstance(value, str):
         return safe_text(value)
     if not isinstance(value, (list, dict, tuple)):
@@ -100,15 +190,20 @@ def _bounded(value, depth=0):
             if value is None or isinstance(value, (int, float, bool))
             else type(value).__name__
         )
-    if depth >= 4:
+    if depth >= levels:
         return "…"
     if isinstance(value, dict):
         keys = list(value)[:64]
-        result = {safe_text(str(k)): _bounded(value[k], depth + 1) for k in keys}
+        result = {
+            safe_text(str(k)): _bounded(
+                value[k], depth + 1, 7 if depth == 0 and k == "binding_example" else levels
+            )
+            for k in keys
+        }
         if len(keys) < len(value):
             result["…"] = "truncated"
         return result
-    return [_bounded(v, depth + 1) for v in value[:64]] + (["…"] if len(value) > 64 else [])
+    return [_bounded(v, depth + 1, levels) for v in value[:64]] + (["…"] if len(value) > 64 else [])
 
 
 def limit(data):

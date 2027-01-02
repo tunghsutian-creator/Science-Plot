@@ -16,6 +16,13 @@ def outer_colorbar(view):
     return field.get("colorbar_location") == "outer-right" and field.get("colorbar_visible", True)
 
 
+def inscribe(x, y, w, h, ratio, *, gutter=0):
+    """Largest centred physical rectangle with the projected domain's aspect."""
+    height = min(h, (w - 2 * gutter) / ratio)
+    width = height * ratio
+    return [x + (w - width) / 2, y + (h - height) / 2, width, height]
+
+
 def fit_content(view, frame, multi, *, legacy=False):
     from sciplot_core.plot_grammar.scalar_grids import COLORBAR_RIGHT_MARGIN_MM
 
@@ -82,9 +89,7 @@ def fit_content(view, frame, multi, *, legacy=False):
         x, y, w, h = box
         if coord.get("sector_legend"):
             w -= 13
-        height = min(h - top - bottom, (w - 2 * gutter) / ratio)
-        width = height * ratio
-        box[:] = [x + (w - width) / 2, y + top + (h - top - bottom - height) / 2, width, height]
+        box[:] = inscribe(x, y + top, w, h - top - bottom, ratio, gutter=gutter)
         frame["inset_bounds"] = "cell"
     if min(box[2:]) < 4 and (
         view.get("coordinate")
@@ -127,11 +132,9 @@ def fit_aspect(view, frame, scales):
         dx, dy = (s["domain"][1] - s["domain"][0] for s in axes)
         ratio = dx / dy
     x, y, w, h = frame["plot_mm"]
-    height = min(h, w / ratio)
-    width = height * ratio
-    if min(height, width) < 4:
+    frame["plot_mm"] = inscribe(x, y, w, h, ratio)
+    if min(frame["plot_mm"][2:]) < 4:
         raise InsetSizeError("Aspect leaves insufficient space for axes.")
-    frame["plot_mm"] = [x + (w - width) / 2, y + (h - height) / 2, width, height]
 
 
 def inset_padding(rule):

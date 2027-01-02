@@ -48,6 +48,57 @@ def colorbar_resolution(ir):
         utils.makeColorbarImage = original
 
 
+def _sampled_ramps(page):
+    """Encode Qt's centre-sampled RGB ramps as single PDF functions before cloning."""
+    from pypdf.generic import (
+        ArrayObject,
+        DecodedStreamObject,
+        FloatObject,
+        NameObject,
+        NumberObject,
+    )
+
+    for name, ref in page["/Resources"].get("/Pattern", {}).items():
+        pattern = ref.get_object()
+        if "/Shading" not in pattern:
+            continue
+        shade = pattern["/Shading"]
+        if shade["/ShadingType"] != 2 or shade["/ColorSpace"] != "/DeviceRGB":
+            continue
+        func = shade["/Function"]
+        if not isinstance(func, dict) or func.get("/FunctionType") != 3:
+            continue
+        bounds = func["/Bounds"]
+        n = len(bounds)
+        if (
+            n < 2
+            or func["/Domain"] != [0, 1]
+            or func["/Encode"] != [0, 1] * (n + 1)
+            or any(abs(t - (i + 0.5) / n) > 1e-7 for i, t in enumerate(bounds))
+        ):
+            continue
+        # Qt pads both ends and stitches one linear sub-function per interval.
+        # Some readers reject long chains. Keep every original 8-bit RGB sample.
+        parts = [item.get_object() for item in func["/Functions"]]
+        if any(part["/FunctionType"] != 2 or part["/N"] != 1 for part in parts):
+            continue
+        sampled = DecodedStreamObject()
+        sampled[NameObject("/FunctionType")] = NumberObject(0)
+        sampled[NameObject("/Domain")] = func["/Domain"]
+        sampled[NameObject("/Range")] = ArrayObject(map(NumberObject, [0, 1] * 3))
+        sampled[NameObject("/Size")] = ArrayObject([NumberObject(n)])
+        sampled[NameObject("/BitsPerSample")] = NumberObject(8)
+        # t=(i+1/2)/n maps to i. PDF clamps outside [0,n-1] as SVG does.
+        sampled[NameObject("/Encode")] = ArrayObject(map(FloatObject, [-0.5, n - 0.5]))
+        sampled.set_data(bytes(round(c * 255) for part in parts[1:] for c in part["/C0"]))
+        shade[NameObject("/Function")] = sampled
+        # A shading supplies its own colour. Qt's /PCSp also expects three
+        # operands for an uncoloured tile, which underflows in CoreGraphics.
+        content = page["/Contents"]
+        use = b" cs\n" + name.encode("ascii") + b" scn\n"
+        content.set_data(content.get_data().replace(b"/PCSp" + use, b"/Pattern" + use))
+
+
 def _stable_page(raw):
     """Serialize the single Qt page in resource traversal order, retaining native streams."""
     from io import BytesIO
@@ -57,6 +108,7 @@ def _stable_page(raw):
 
     source = PdfReader(BytesIO(raw), strict=True)
     (page,) = source.pages
+    _sampled_ramps(page)
     writer = PdfWriter()
     writer.pdf_header = source.pdf_header
     result = writer.add_page(page)

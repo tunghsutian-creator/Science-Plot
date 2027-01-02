@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from sciplot_core.current import project
-from sciplot_core.plot_backends.managed import Renderer
+from sciplot_core.plot_backends.managed import NativeLayoutConflict, Renderer
 from sciplot_core.study import Study, handle, proposals
 from test_entrypoint_parity import study
 from test_proposal_preview import call, figures, snapshot
@@ -168,6 +168,9 @@ def test_actual_native_failures_aggregated_and_zero_changes(tmp_path):
         reply = call(tmp_path, worker, "study_preflight", measure=True, **req)
         assert reply["structuredContent"]["status"] == "blocked"
         assert reply["structuredContent"]["issues"] == check["issues"]
+        with pytest.raises(NativeLayoutConflict) as failed:
+            handle(tmp_path, dict(op="propose", **req), renderer=worker)
+        assert failed.value.state == "unchanged" and failed.value.issues == check["issues"]
     assert snapshot(tmp_path) == before
 
 
@@ -212,7 +215,94 @@ def test_measured_preflight_includes_native_legend_collision(tmp_path):
         before = snapshot(root)
         report = handle(root, dict(op="preflight", measure=True, **options), renderer=worker)
         assert snapshot(root) == before
-        draft = handle(root, dict(op="propose", **options), renderer=worker)
-        assert "Fig1a · text_data_collision" in draft["layout_issues"]
+        with pytest.raises(NativeLayoutConflict) as failed:
+            handle(root, dict(op="propose", **options), renderer=worker)
+        assert failed.value.issues == report["issues"] and snapshot(root) == before
         assert report["status"] == "blocked"
         assert any(i["code"] == "text_data_collision" for i in report["issues"])
+
+
+def test_clear_create_one_paint_same_intent_and_native_output(tmp_path):
+    from unittest.mock import patch
+    from sciplot_core.current import figure, measurement
+    from sciplot_core.study import mcp
+    from test_proposal_preview import decode
+
+    example = mcp.rules(dict(query="connected_means"))
+    handle(tmp_path, dict(op="init"))
+    (tmp_path / "prepared/a.csv").write_text(example["csv"])
+    req = example["example"]
+    study_root = Study(tmp_path)
+    with Renderer() as worker:
+
+        def submit():
+            reply = call(tmp_path, worker, "study_propose", return_preview=True, **req)
+            data = reply["structuredContent"]
+            assert data["status"] == "pending" and not study_root.file.exists()
+            folder = study_root.proposals / data["proposal_id"]
+            (fig,) = project.read(folder / "candidate.sciplot")[0]["figures"]
+            return (
+                data["projection"],
+                figure.compile_plot(fig),
+                decode(reply),
+                {
+                    p.name: p.read_bytes()
+                    for p in (folder / "figures").iterdir()
+                    if p.suffix in (".pdf", ".svg")
+                },
+            )
+
+        with (
+            patch.object(measurement, "compile_plot", wraps=measurement.compile_plot) as compile_ir,
+            patch.object(worker, "measure", wraps=worker.measure) as measure,
+            patch.object(worker, "paint", wraps=worker.paint) as paint,
+        ):
+            direct = submit()
+            assert (compile_ir.call_count, measure.call_count, paint.call_count) == (1, 0, 1)
+        assert len(list(study_root.proposals.iterdir())) == 1
+        before = snapshot(tmp_path)
+        ready = call(tmp_path, worker, "study_preflight", measure=True, **req)["structuredContent"]
+        assert snapshot(tmp_path) == before and ready["status"] == "ready"
+        assert direct[0] == {k: v["projection"] for k, v in ready["panels"].items()}
+        assert {Path(k).suffix for k in direct[3]} == {".pdf", ".svg"}
+        assert direct == submit()
+
+
+@pytest.mark.parametrize("stage", ["source", "response", "publish"])
+def test_staged_proposal_failure_can_retry(tmp_path, monkeypatch, stage):
+    import os
+
+    req = dict(op="propose", kind="create", figures=figures(tmp_path, 1))
+    paper = Study(tmp_path)
+    src = tmp_path / "prepared/in.csv"
+    initial = src.read_bytes()
+    before = snapshot(tmp_path)
+    receipt = proposals.receipt_for
+    replace = os.replace
+
+    def after_paint(*args):
+        if stage == "response":
+            raise PermissionError("response")
+        if stage == "source":
+            src.write_bytes(initial + b"5,7\n")
+        return receipt(*args)
+
+    def commit(path, target):
+        if Path(target).parent == paper.proposals and stage == "publish":
+            raise PermissionError("publish")
+        return replace(path, target)
+
+    with Renderer() as worker:
+        with monkeypatch.context() as m:
+            m.setattr(proposals, "receipt_for", after_paint)
+            m.setattr(os, "replace", commit)
+            with pytest.raises(project.Conflict if stage == "source" else PermissionError):
+                handle(tmp_path, req, renderer=worker)
+        after = snapshot(tmp_path)
+        if stage == "source":
+            assert after.pop("prepared/in.csv") != before.pop("prepared/in.csv")
+            src.write_bytes(initial)
+        assert before == after and not list(paper.proposals.iterdir())
+        result = handle(tmp_path, req, renderer=worker)
+        assert result["status"] == "pending" and not paper.file.exists()
+        assert list(paper.proposals.iterdir()) == [paper.proposals / result["proposal_id"]]

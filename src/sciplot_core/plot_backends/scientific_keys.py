@@ -2,6 +2,7 @@
 
 from sciplot_core.rendering_contract.registry import render_value
 from .key_layout import Ink, advance
+from sciplot_core.plot_layout.decorations import physical_projection
 from sciplot_core.plot_layout.physical import template
 from math import sin, cos, tau, ceil
 from textwrap import wrap
@@ -453,6 +454,12 @@ class _PanelKeys:
                     baseline - self.size * 25.4 / 72 * 0.35,
                 )
                 gap, symbol_x, label_x = group_step - dy, 1, 4
+                if physical_projection(self.ir):
+                    y += (
+                        self.panel["plot_mm"][1]
+                        + self.panel["plot_mm"][3] / 2
+                        - self.frame["radar_mm"][1]
+                    )
             else:
                 y = top + (available_height - dy * (n - 1)) / 2
             if (
@@ -495,6 +502,7 @@ class _PanelKeys:
         reserve = self.layout.get("figure_guide_bounds_mm")
         cx, cy = px + w / 2, py + h / 2
         radius = w / 2 / self.scales[self.layers[0]["x_scale"]]["domain"][1]
+        fixed = self.polar and len(spokes) == 5 and not physical_projection(self.ir)
         for (x, y), axis in zip(rays(len(spokes)), spokes, strict=True):
             a, b = cx + x * radius, cy - y * radius
             lines = [*wrap(axis["name"], 18), f"({axis['unit']})"]
@@ -507,21 +515,17 @@ class _PanelKeys:
             limit = self.width - (self.group_width + 1.5 if self.groups and not self.wide else 0)
             if left < 0.1 or left + extent > limit - 0.1:
                 raise ValueError(
-                    "Radar outer values exceed their slot. Review unit notation or measure a wider panel."
+                    f"Radar {axis['name']} tick {tick} needs "
+                    f"{max(0.1 - left, left + extent - limit + 0.1):.2f} mm more horizontal clearance."
                 )
-            if self.polar and len(spokes) == 5 and not x and len(lines) > 2:
+            if fixed and not x and len(lines) > 2:
                 raise ValueError("Shorten the top axis name to fit its fixed radar label slot.")
             self.text(tick, tx, b - y * 2.15, align, role="tick_label")
             lw = max(advance(line, self.legend) for line in lines)
-            u = max(
-                1 + lw / 2,
-                min(
-                    cx + x * (radius + 6),
-                    self.width - self.group_width - lw / 2 - 3
-                    if self.groups
-                    else self.width - lw / 2 - 1,
-                ),
-            )
+            right = self.width - self.group_width - 3 if self.groups else self.width - 1
+            if reserve and physical_projection(self.ir):
+                right = reserve[0] - 2
+            u = max(1 + lw / 2, min(cx + x * (radius + 6), right - lw / 2))
             sign = 1 if y >= 0 else -1
             mid = b - sign * (3.7 + len(lines) * unit / 2)
             if abs(x) > 0.8:
@@ -530,7 +534,7 @@ class _PanelKeys:
                 1 + unit * len(lines) / 2,
                 min(mid, self.height - 1 - unit * len(lines) / 2),
             )
-            if self.polar and len(spokes) == 5:
+            if fixed:
                 # Slots are anchored to the five rays, independent of legend text.
                 unit, north, side, south = self.frame["radar_label_mm"]
                 u = cx if not x else (cx + x * (radius + (4 if y > 0 else 10)))

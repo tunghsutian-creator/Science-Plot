@@ -1,7 +1,7 @@
 """End-to-end 3.4.1 contract checks using independent native plots."""
 
 from copy import deepcopy
-from math import sin, pi
+from math import sin, pi, dist
 
 import pymupdf
 import pytest
@@ -318,6 +318,24 @@ def test_radar_fixed_frames(tmp_path, renderer, count, size, key):
     _, (fig,) = make(tmp_path, {"p": rows}, [panel], styles)
     page = paint(renderer, tmp_path, fig)
     assert all(page.rect.contains(block[:4]) for block in page.get_text("blocks"))
+    radius = 14 if size == "60x55" else 17.25
+    paths = page.get_drawings()
+    rings = [
+        d
+        for d in paths
+        if d["type"] == "s" and tuple(round(v * 255) for v in d["color"]) == (177, 182, 190)
+    ]
+    assert len(rings) == 4
+    for j, ring in enumerate(sorted(rings, key=lambda d: d["rect"].width), 1):
+        edge = 2 * radius * j / 4 * sin(pi / count)
+        if ring["items"][0][0] == "qu":
+            quad = ring["items"][0][1]
+            vertices = [quad.ul, quad.ur, quad.lr, quad.ll]
+        else:
+            vertices = [item[1] for item in ring["items"]]
+        assert len(vertices) == count
+        for a, b in zip(vertices, vertices[1:] + vertices[:1], strict=True):
+            assert dist(a, b) * MM == pytest.approx(edge, abs=0.01)
 
 
 def test_space_separated_labels_do_not_expand_a_clear_frame(tmp_path):
@@ -365,3 +383,143 @@ def test_profile_map_binds_sample_rows_position_and_color_units(tmp_path):
         dest.mkdir()
         with pytest.raises(ValueError, match="axis:z"):
             make(dest, {"p": rows}, [dict(panel, z_label=invalid)])
+
+
+def sparse_radar(root, size):
+    axes = [
+        dict(
+            name=name,
+            unit=unit,
+            scale_min=0,
+            scale_max=100,
+            direction="higher_is_better" if j else "lower_is_better",
+        )
+        for j, (name, unit) in enumerate(
+            [("Mass", "g"), ("Depth", "mm"), ("Force", "N"), ("Stress", "MPa"), ("Work", "J")]
+        )
+    ]
+    names = [f"{a['name']} ({a['unit']})" for a in axes]
+    samples, rows, expected = {}, ["Sample," + ",".join(names)], {}
+    for i, n in enumerate([5, 5, 3, 2, 2, 2, 2, 2, 3, 3, 2, 2]):
+        sid = f"S{i}"
+        samples[sid] = dict(color=f"#{0x103060 + i * 0x100703:06x}", marker="circle")
+        if i >= 2:
+            samples[sid].update(role="reference", group="Prior work")
+        values = [""] * 5
+        for k in range(n):
+            j = (i + 2 * k) % 5
+            values[j] = str(20 + i * 4 + j * 6)
+            expected[sid, names[j]] = int(values[j])
+        rows.append(",".join([sid, *values]))
+    path = root / "axes.csv"
+    path.write_text("\n".join(rows) + "\n")
+    file = root / "radar.sciplot"
+    service.create(
+        dict(
+            project_file=file,
+            paper=dict(
+                samples=samples,
+                tables=dict(r=dict(source=str(path), layout="records", samples=list(samples))),
+            ),
+            figures=[
+                dict(
+                    name="Radar", table="r", rule_id="performance_radar", axes=axes, panel_size=size
+                )
+            ],
+        )
+    )
+    return project.read(file)[0]["figures"][0], expected, names
+
+
+@pytest.mark.parametrize(
+    "size,cx,cy,radius", [("120x55", 28.8, 26.3, 17.25), ("180x170", 58.8, 83.8, 37.95)]
+)
+def test_sparse_radial_exports(tmp_path, renderer, size, cx, cy, radius):
+    from math import cos, tau
+    from xml.etree import ElementTree as ET
+    from openpyxl import load_workbook
+    from sciplot_core.current import public_data, workbook
+    from sciplot_core.study.panel_points import snapshot
+
+    fig, expected, names = sparse_radar(tmp_path, size)
+    result = renderer.paint(figure.compile_plot(fig), tmp_path, False, svg={})
+    page = pymupdf.open(result["pdf"])[0]
+    svg = ET.parse(tmp_path / "figure.svg")
+    assert not page.get_images() and not svg.findall(".//{*}image")
+    assert svg.find(".//{*}g[@data-view-type='radar']").get("data-x-domain") is None
+    assert (page.rect.width * MM, page.rect.height * MM) == pytest.approx(
+        tuple(map(float, size.split("x"))), abs=0.01
+    )
+    # Physical predictions use the requested page and source values only.
+    centers = {}
+    for (sid, title), value in expected.items():
+        j = names.index(title)
+        theta = tau * j / 5
+        length = radius * (value if j else 100 - value) / 100
+        centers[sid, title] = ((cx - length * sin(theta)) / MM, (cy - length * cos(theta)) / MM)
+
+    def consume(measured, wanted):
+        points = list(wanted)
+        for p in measured:
+            q = min(points, key=lambda pos: dist(p, pos))
+            assert dist(p, q) < 0.05
+            points.remove(q)
+        assert not points
+
+    for layer in snapshot(fig)["layers"]:
+        sid = layer["sample"]
+        points = layer["points"]
+        wanted = [pos for (s, _), pos in centers.items() if s == sid]
+        assert all(
+            p["row"] == int(sid[1:]) + 1
+            and expected[sid, f"{p['axis']} ({p['unit']})"] == p["value"]
+            for p in points
+        )
+        consume([(p["x_mm"] / MM, p["y_mm"] / MM) for p in points], wanted)
+        group = svg.find(f".//{{*}}g[@data-target='layer:main:{sid}']")
+        consume([tuple(map(float, p.attrib["transform"][10:-1].split(","))) for p in group], wanted)
+    paths = page.get_drawings()
+    contours = [d for d in paths if d["type"] == "fs" and len(d["items"]) == 5]
+    assert len(contours) == 2
+    for i in range(2):
+        color = fig["sample_contract"][f"S{i}"]["color"]
+        (path,) = [
+            d
+            for d in contours
+            if "#" + "".join(f"{round(c * 255):02x}" for c in d["color"]) == color.lower()
+        ]
+        consume([item[1] for item in path["items"]], [centers[f"S{i}", name] for name in names])
+    book = tmp_path / "observations.xlsx"
+    workbook.write(book, dict(Radar=public_data.sheet(fig)))
+    with book.open("rb") as f:
+        rows = list(load_workbook(f).active.values)
+    from sciplot_core.current.observations import trace_graph_rows
+    from sciplot_core.study.statistical_report import audit_panel
+
+    header, *trace = list(trace_graph_rows(fig))
+    assert (
+        header[-5:] == names
+        and len(trace) == 12
+        and all(r[7] is None and r[9] is None for r in trace)
+    )
+    assert {
+        (row[1], name): v
+        for row in trace
+        for name, v in zip(names, row[-5:], strict=True)
+        if v is not None
+    } == expected
+    report = audit_panel(fig, "Fig 1a", [])
+    assert "23 literature points excluded from n" in report.notes
+    assert not report.sizes and all("n =" not in s for s in report.counts)
+    groups, headings, values = rows
+    actual = {}
+    for group, key, value in zip(groups, headings, values, strict=True):
+        if group:
+            sid = group
+        assert (sid, key) not in actual
+        actual[sid, key] = value
+    assert (
+        actual == expected
+        and len(actual) == 33
+        and len(names) * len(fig["sources"]) - len(actual) == 27
+    )

@@ -17,7 +17,7 @@ function inverse(d,axis,f){
 
 function inDomain(d){
   // Vertical curves already carry rotated, physical x/y domains in the SVG.
-  return d.xDomain&&d.yDomain&&(!d.viewType||(d.viewType==='axis_break'&&d.segment!==undefined))
+  return !d.facet&&d.xDomain&&d.yDomain&&(!d.viewType||(d.viewType==='axis_break'&&d.segment!==undefined))
 }
 
 function region(start,end,width,height){

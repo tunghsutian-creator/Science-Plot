@@ -174,12 +174,13 @@ def test_ten_linked_measurements_report_reused_swatches(tmp_path, palette):
     )
     # Distinct samples still cannot be assigned the same ink before the palette is exhausted.
     paper["samples"] = {sid: dict(color="#335577", marker="circle") for sid in ids[:2]}
-    with pytest.raises(ValueError, match="indistinguishable"):
+    with pytest.raises(ValueError, match="indistinguishable") as conflict:
         service.assemble(
             project.new(),
             dict(paper=paper),
             [dict(name="Two", rule_id="tensile_curve", table="t", legend=False)],
         )
+    assert {pair[0] for pair in conflict.value.issues[0]["actual"]} == set(ids[:2])
 
 
 def test_cobalt_steps_on_white_paper():

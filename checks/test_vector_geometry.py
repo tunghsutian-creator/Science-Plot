@@ -43,14 +43,19 @@ def create(project, **kw):
 
 
 def test_contours(project):
-    f, svg, _ = create(
-        project,
-        layers=[
-            dict(type="contour", source="prepared/xy.csv", z="Z", levels=[2, 3, 4, 5]),
-            dict(type="polygon"),
-            dict(type="annotation", at=[1, 1], text="Phase"),
-        ],
-    )
+    from sciplot_core.plot_backends.managed import NativeLayoutConflict
+
+    layers = [
+        dict(type="contour", source="prepared/xy.csv", z="Z", levels=[2, 3, 4, 5]),
+        dict(type="polygon"),
+        dict(type="annotation", at=[1, 1], text="Phase"),
+    ]
+    with pytest.raises(NativeLayoutConflict) as rejected:
+        create(project, layers=layers)
+    assert rejected.value.issues[0]["code"] == "text_data_collision"
+    assert not list(Study(project).proposals.iterdir())
+    layers[-1]["at"] = [1, 2.6]
+    f, svg, _ = create(project, layers=layers, limits=dict(y=[0, 3]))
     assert f["spec"]["views"][0]["contour"]["binding_id"] == "source:0"
     assert "Phase" in "".join(svg.itertext())
     faces = [

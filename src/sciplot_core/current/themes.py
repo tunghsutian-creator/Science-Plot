@@ -193,7 +193,7 @@ def _recolor_panel(fig, policy, name):
     for layer, src in bound_layers(fig):
         sid = src.get("sample_id")
         if sid in samples and "link" not in src:
-            apply_profile(layer, samples[sid], after)
+            apply_profile(layer, samples[sid], after, fig=fig)
     if any("link" in src for src in fig["sources"]):
         style_panel(fig, policy["samples"], restyle=True)
     figure.fit(fig)

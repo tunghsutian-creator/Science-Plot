@@ -220,7 +220,7 @@ def test_inspect_categorical_groups_without_assuming_order_or_replication(tmp_pa
     )
     req = dict(op="table_inspect", source="prepared/density.csv", rule_id="cell_density")
     report = handle(tmp_path, req)
-    assert not report["binding_ready"] and report["missing_roles"] == ["condition"]
+    assert not report["binding_ready"] and report["missing_roles"] == ["samples", "conditions"]
     assert len(report["record_groups"]) == 4
     assert report["record_groups"][0] == dict(sample_id="B", condition="Wet", rows=1)
     assert "connect=true" in report["binding_hint"]

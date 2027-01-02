@@ -36,7 +36,10 @@ def operations(edits):
             for key, value in edits.items():
                 address, dot, field = key.partition(".")
                 result.append(dict(target=address, set={field: value} if dot else value))
-            edits = result
+            # A simultaneous exact layer override wins over view and wildcard defaults.
+            edits = sorted(
+                result, key=lambda op: op["target"].startswith("layer:") and "*" not in op["target"]
+            )
     if (
         not isinstance(edits, list)
         or not 1 <= len(edits) <= 100
@@ -98,10 +101,10 @@ def style(layer, key, value, binding=None):
     if key in {"line_opacity", "marker_opacity", "marker", "marker_fill_color"}:
         kind = "line" if key == "line_opacity" else "point"
         prop = key
-        if key == "marker" and isinstance(value, str):
-            from sciplot_core.plot_grammar.styles import normalize_marker
+    if prop == "marker" and isinstance(value, str):
+        from sciplot_core.plot_grammar.styles import normalize_marker
 
-            value = normalize_marker(value)
+        value = normalize_marker(value)
     for mark in layer["marks"]:
         if mark["type"] == "stick" and kind == "line" and prop in STICK_FIELDS:
             mark["style"][prop] = value
@@ -322,7 +325,14 @@ def assign(ast, target, obj, fields, binding=None, *, path="set", pens=None):
                     obj[first] = value
                 continue
             style(obj, key, value, binding)
+            if key == "label":
+                for guide in ast["guides"].values():
+                    if target in guide.get("labels", {}):
+                        guide["labels"][target] = value
             field = {
+                "label": "label",
+                "marker": "point.marker",
+                "point.marker": "point.marker",
                 "line_opacity": "line.opacity",
                 "marker_thin_factor": "marker.thin_factor",
                 "point.every": "marker.thin_factor",
@@ -641,6 +651,7 @@ def apply(study, doc, base, edits, cache):
     """Do not mutate a stored declaration or expose provisional bindings on failure."""
     fig = deepcopy(base)
     ast = fig["declaration"]
+    sources = {s["dataset_id"]: s for s in fig["sources"]}
     pending = {}
     binding_ops = {}
     authorized = set()
@@ -871,6 +882,20 @@ def apply(study, doc, base, edits, cache):
                 and "*" in target
                 and fnmatchcase(k, target)
             ]
+            if "where" in op:
+                where = op["where"]
+                only_keys(where, {"sample_id", "condition", "statistic_role"})
+                if not where or not target.startswith("layer:"):
+                    raise ValueError("Use a layer target and a nonempty where filter.")
+                selected = []
+                for key in matches:
+                    src = sources.get(objects[key].get("dataset_id"), {})
+                    facts = {**src.get("link", {}), **src}
+                    if where.items() <= facts.items():
+                        selected.append(key)
+                if not selected:
+                    raise ValueError(f"No layers match {target} and {where}.")
+                matches = selected
             if not matches:
                 from difflib import get_close_matches
 
@@ -888,11 +913,30 @@ def apply(study, doc, base, edits, cache):
                 grouped[target] = []
             for key in matches:
                 try:
+                    fields = op["set"]
+                    if (
+                        key.startswith("view:")
+                        and isinstance(fields, dict)
+                        and "condition_labels" in fields
+                    ):
+                        from sciplot_core.current.paper_style import label_conditions
+
+                        view = objects[key]
+                        guide = addresses.local_legend(ast, view["id"])
+                        if not guide:
+                            raise ValueError("condition_labels requires a local legend.")
+                        authorized.update(
+                            label_conditions(guide, view, sources, fields["condition_labels"])
+                        )
+                        authorized.add(guide["id"])
+                        fields = {k: v for k, v in fields.items() if k != "condition_labels"}
+                        if not fields:
+                            continue
                     assign(
                         ast,
                         key,
                         objects[key],
-                        op["set"],
+                        fields,
                         fig["spec"]["rendering_contract"],
                         path=f"ops[{step_index}].set",
                         pens=pens,

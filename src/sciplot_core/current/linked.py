@@ -13,7 +13,7 @@ from sciplot_core.rendering_contract.quantities import (
 from .contracts import GENERAL_RULES, quantity, rule_for, unit_unreported
 from .prepare import STROKE_FIELDS, only_keys
 from .link_options import GROUP_FIELDS, KEY_FIELDS, binding_options, measured_key, normalize_legend
-from .paper_style import series_label, style_panel
+from .paper_style import check_labels, series_label, style_panel
 from .tables import snapshot, normal
 
 
@@ -612,15 +612,8 @@ def _check_statistics(req, series):
 
 def _check_conditions(req, series, links):
     mode = req.get("legend_mode")
-    labels = req.get("condition_labels", {})
     keys = {s["condition"] for s in links}
-    if (
-        not isinstance(labels, dict)
-        or not labels.keys() <= keys
-        or any(not isinstance(v, str) or not v.strip() for v in labels.values())
-        or len({labels.get(k, k) for k in keys}) != len(keys)
-    ):
-        raise ValueError("Map known conditions to distinct nonempty labels.")
+    check_labels(req.get("condition_labels", {}), {k: k for k in keys})
     if mode == "layered":
         pairs = {(s["sample_id"], b["condition"]) for s, b in zip(series, links, strict=True)}
         if (
@@ -638,6 +631,12 @@ def _check_conditions(req, series, links):
 def expand(req, tables, styles, cache):
     name, rule = rule_for(req["rule_id"])
     req = dict(req)
+    local = req.pop("samples") if isinstance(req.get("samples"), dict) else None
+    if "order" in req and "table" in req and rule["x"] == "category":
+        from . import records
+
+        table = tables[req["table"]]["source"]
+        records.ordered_comparison(table, req, records.record_groups(table, cache))
     normalize_legend(req)
     base, drawing = binding_options(req, name, rule)
     series, links = _bound_series(req, tables, styles, cache, base, name, rule)
@@ -667,6 +666,10 @@ def expand(req, tables, styles, cache):
         for link in links:
             link["grouped_legend"] = args.get("legend", True)
         args.setdefault("legend", True)
+    if not args.get("legend", True):
+        args.pop("condition_labels", None)
+    if local is not None:
+        args["samples"] = local
     return {**args, "series": series}, links
 
 

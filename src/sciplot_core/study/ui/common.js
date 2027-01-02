@@ -14,6 +14,16 @@ export function displayGrid(grid){
   return grid.map(g=>initial&&!g.plate&&!g.section ?
     {...g,panels:[...g.panels].sort((a,b)=>naturalPanel(panelName(a),panelName(b)))} : g)
 }
+export function renewalMessage(result){
+  const detail=result.renewal_details?.find(r=>r.differences)?.differences[0]
+  const summary=t('已采纳，其他提案未能更新')
+  if(!detail)return summary
+  const values=Object.entries(detail.fields).map(([field,v])=>
+    field+' '+JSON.stringify(v.existing)+' / '+JSON.stringify(v.candidate))
+  return [summary,detail.sample_id,detail.existing_panels.join(', ')+' / '+detail.candidate_panels.join(', '),
+    values.join(', '),t('请核对样品身份和条件，同一样品请复用全稿档案。')].join(' · ')
+}
+
 export function reviewNames(review,state){
   const remaining=new Set(Object.keys(review.panels))
   const groups=displayGrid(review.grid??state.grid)

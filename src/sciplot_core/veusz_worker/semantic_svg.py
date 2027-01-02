@@ -190,6 +190,8 @@ def groups(ir, names):
 
 
 def view_metadata(ir):
+    from sciplot_core.plot_layout.decorations import physical_projection
+
     panels = {p["view_id"]: p for p in ir["layout"]["panels"]}
     scales = {s["id"]: s for s in ir["scales"]}
     result = {}
@@ -210,7 +212,11 @@ def view_metadata(ir):
             attrs["data-view-type"] = view["record_plot"]["kind"]
         elif "coordinate" in view:
             attrs["data-view-type"] = view["coordinate"]["kind"]
+        elif physical_projection(ir) and any("spokes" in layer for layer in view["layers"]):
+            attrs["data-view-type"] = "radar"
         else:
+            if physical_projection(ir) and any(layer.get("facet") for layer in view["layers"]):
+                attrs["data-facet"] = "horizontal"
             if "waterfall" in view:
                 attrs["data-view-type"] = "waterfall"
             elif "segment" in panels[key]:

@@ -203,6 +203,94 @@ def keep(target, key, value, label):
         raise project.Conflict(f"{label} {key} conflicts with the accepted paper.")
 
 
+def sample_refs(figs, rows):
+    refs = {}
+    for row in rows:
+        if row["match"] != "original_name":
+            refs.setdefault(row["sample_id"], set()).add(row["name"])
+    for f in figs:
+        for src in f["sources"]:
+            if "sample_id" in src:
+                refs.setdefault(src["sample_id"], set()).add(f["name"])
+    return refs
+
+
+def profiles(paper, figs, rows):
+    """Project exactly the identities and condition colours this selection can publish."""
+    result = {}
+    for sid in sample_refs(figs, rows).keys() & paper["samples"].keys():
+        profile = dict(paper["samples"][sid])
+        colors = profile.pop("conditions", {})
+        used = {r["condition"] for r in rows if r["sample_id"] == sid}
+        if common := colors.keys() & used:
+            profile["conditions"] = {c: colors[c] for c in common}
+        result[sid] = profile
+    return result
+
+
+def review_profiles(doc, names):
+    figs = [f for f in doc["figures"] if f["name"] in names]
+    rows = [row for f in figs for row in samples.panel_entries(f)]
+    return figs, profiles(doc["paper"], figs, rows) if "paper" in doc else {}
+
+
+def profile_differences(existing, incoming):
+    def fields(left, right, path=""):
+        keys = left.keys() & right.keys() if path == "conditions." else left.keys() | right.keys()
+        for key in sorted(keys):
+            a, b = left.get(key), right.get(key)
+            if key == "conditions" and not path:
+                yield from fields(a or {}, b or {}, "conditions.")
+            elif isinstance(a, dict) and isinstance(b, dict):
+                yield from fields(a, b, path + key + ".")
+            elif key not in left or key not in right or a != b:
+                yield path + key, dict(existing=a, candidate=b)
+
+    return {
+        sid: diff
+        for sid in sorted(existing.keys() & incoming.keys())
+        if (diff := dict(fields(existing[sid], incoming[sid])))
+    }
+
+
+def profile_notice(key, differences, existing, incoming):
+    def refs(figs):
+        rows = [r for f in figs for r in samples.panel_entries(f)]
+        names = sample_refs(figs, rows)
+        for sid, fields in differences.items():
+            if all(k.startswith("conditions.") for k in fields):
+                names[sid] = {
+                    r["name"]
+                    for r in rows
+                    if r["sample_id"] == sid and f"conditions.{r['condition']}" in fields
+                }
+        return names
+
+    prior, current = refs(existing), refs(incoming)
+    return dict(
+        code="sample_profile_conflict",
+        proposal_id=key,
+        differences=[
+            dict(
+                sample_id=sid,
+                existing_panels=sorted(prior.get(sid, ())),
+                candidate_panels=sorted(current[sid]),
+                fields=fields,
+            )
+            for sid, fields in sorted(differences.items())
+        ],
+        message="两份档案不能直接合并。请核对身份和条件，同一样品请复用已有档案后重新提案。",
+    )
+
+
+class ProfileConflict(project.Conflict):
+    def __init__(self, differences):
+        self.differences = differences
+        super().__init__(
+            f"Sample profile {', '.join(differences)} conflicts with the accepted paper."
+        )
+
+
 def resources(doc, source, figs):
     """A stored sample_contract is a palette snapshot, not a list of references."""
     keys = {lineage.table_key(s) for f in figs for s in f["sources"]}
@@ -215,8 +303,6 @@ def resources(doc, source, figs):
     paper = source["paper"]
     target = doc.setdefault("paper", dict(samples={}, units={}))
     rows = [row for f in figs for row in samples.panel_entries(f)]
-    used = {row["sample_id"] for row in rows if row["match"] != "original_name"}
-    used.update(s["sample_id"] for f in figs for s in f["sources"] if "sample_id" in s)
     conditions = {row["condition"] for row in rows if row["condition"]}
     quantities = {row["quantity"] for row in rows}
     quantities.update(s.get("x_quantity") for f in figs for s in f["sources"])
@@ -232,14 +318,14 @@ def resources(doc, source, figs):
         if [c for c in previous if c in order] != [c for c in order if c in previous]:
             raise project.Conflict("Condition order changed.")
         target["conditions"] = previous if len(previous) > len(order) else order
-    for sid in used & paper["samples"].keys():
-        profile = dict(paper["samples"][sid])
+    incoming = profiles(paper, figs, rows)
+    if differences := profile_differences(target["samples"], incoming):
+        raise ProfileConflict(differences)
+    for sid, profile in incoming.items():
         colors = profile.pop("conditions", {})
-        current = target["samples"].setdefault(sid, profile.copy())
-        if {k: v for k, v in current.items() if k != "conditions"} != profile:
-            raise project.Conflict(f"Sample profile {sid} conflicts with the accepted paper.")
-        for condition in colors.keys() & {r["condition"] for r in rows if r["sample_id"] == sid}:
-            keep(current.setdefault("conditions", {}), condition, colors[condition], "Condition")
+        current = target["samples"].setdefault(sid, profile)
+        if colors:
+            current.setdefault("conditions", {}).update(colors)
     for key, value in paper["units"].items():
         if key.split(".")[-1] in quantities:
             keep(target["units"], key, value, "Unit")
@@ -373,6 +459,7 @@ def remainder(study, folder, parent, part, raw):
 
 
 def conflicts(study, state, base, record, source):
+    differences = {}
     current = previews.panels(base)
     ids = {f["plot_id"] for f in current.values()}
     names = {n.casefold() for n in current}
@@ -400,9 +487,12 @@ def conflicts(study, state, base, record, source):
                         raise project.Conflict(f"Table {key} changed.")
             except project.Conflict as exc:
                 blocked[name] = str(exc)
+                if isinstance(exc, ProfileConflict):
+                    for sid, fields in exc.differences.items():
+                        differences.setdefault(sid, {}).update(fields)
     for name in linked_set(record, blocked):
         blocked.setdefault(name, "Linked panel needs review")
-    return blocked
+    return blocked, differences
 
 
 def current_export(state, gen):

@@ -14,6 +14,68 @@ from .contracts import _check_axis, axis_title, quantity
 from .series import style_parts
 
 
+def check_labels(labels, current):
+    if (
+        not isinstance(labels, dict)
+        or not labels.keys() <= current.keys()
+        or any(not isinstance(v, str) or not v.strip() for v in labels.values())
+        or len(set((current | labels).values())) != len(current)
+    ):
+        raise ValueError("Map known conditions to distinct nonempty labels.")
+
+
+def label_conditions(guide, view, sources, labels):
+    """Ordinary keys use v4 guide labels. Composite keys have a shared printed caption."""
+    current, targets, affected = {}, [], set()
+    for layer in view["layers"]:
+        if "condition_key" in layer:
+            name = sources[layer["dataset_id"]]["link"]["condition"]
+            dest, key = layer, "condition_key"
+        elif "condition_name" in layer and layer["legend"]["visible"]:
+            name = layer["condition_name"]
+            dest, key = guide["labels"], layer["id"]
+        else:
+            continue
+        current[name] = dest.get(key, layer["legend"]["label"])
+        targets.append((name, dest, key))
+    check_labels(labels, current)
+    for name, dest, key in targets:
+        if name in labels:
+            dest[key] = labels[name]
+            if key == "condition_key":
+                affected.add(dest["id"])
+    return affected
+
+
+def local_points(view, samples, origins):
+    """A figure.samples map styles existing points. It never selects rows or changes a profile."""
+    from .prepare import only_keys
+    from sciplot_core.plot_grammar.styles import normalize_marker
+
+    used = set()
+    for layer in view["layers"]:
+        sid = layer.get("sample_id")
+        if sid not in samples:
+            continue
+        fields = samples[sid]
+        only_keys(fields, {"legend_label", "color", "marker"})
+        point = next((m for m in layer["marks"] if m["type"] == "point"), None)
+        if not point or not fields:
+            raise ValueError(f"Set a local point style on a point layer for {sid}.")
+        used.add(sid)
+        if "legend_label" in fields:
+            layer["label"] = layer["legend"]["label"] = fields["legend_label"]
+            origins.setdefault(layer["id"], {})["label"] = "panel"
+        if "marker" in fields:
+            point["style"]["marker"] = normalize_marker(fields["marker"])
+            origins.setdefault(layer["id"], {})["point.marker"] = "panel"
+        if "color" in fields:
+            point["style"]["marker_color"] = fields["color"]
+            point.setdefault("color_overrides", {})["marker_color"] = fields["color"]
+    if used != samples.keys():
+        raise ValueError(f"Unknown point samples in this view: {sorted(samples.keys() - used)}.")
+
+
 def _set_condition(layer, index, count):
     line = any(m["type"] == "line" for m in layer["marks"])
     layer["condition_tint"] = condition_tint(index, count, line=line)
@@ -88,7 +150,20 @@ def mark_style(kind, profile, contract, layer, *, auto_error=False):
     return {}
 
 
-def apply_profile(layer, profile, contract, *, creating=False, check=False):
+def panel_owns(fig, layer, field):
+    origins = fig.get("declaration", {}).get("preference_origin", {})
+    return origins.get(layer["id"], {}).get(field) == "panel"
+
+
+def _overrides(expected, fig, layer, mark):
+    if fig and mark["type"] == "point" and panel_owns(fig, layer, "point.marker"):
+        expected.pop("marker", None)
+    if fig and mark["type"] == "errorbar" and panel_owns(fig, layer, "errorbar.color"):
+        expected.pop("line_color", None)
+    expected.update(mark.get("color_overrides", {}))
+
+
+def apply_profile(layer, profile, contract, *, creating=False, check=False, fig=None):
     """All direct bindings, recolors, imports and validation project the same channels."""
     if "local_color" in layer:
         profile = dict(color=layer["local_color"])
@@ -106,7 +181,7 @@ def apply_profile(layer, profile, contract, *, creating=False, check=False):
             }
             if colors:
                 mark["color_overrides"] = colors
-        expected.update(mark.get("color_overrides", {}))
+        _overrides(expected, fig, layer, mark)
         if check:
             if any(mark["style"].get(k) != v for k, v in expected.items()):
                 raise ValueError(
@@ -292,7 +367,11 @@ class _PaperStyle:
         ):
             raise ValueError("Material differs from its sample profile.")
         expected_label = series_label(style, sid, binding, role)
-        if self.restyle:
+        if panel_owns(self.fig, layer, "label"):
+            expected_label = layer["legend"]["label"]
+            if expected_label != sid and expected_label in self.styles:
+                raise ValueError("Do not borrow another sample ID as a display label.")
+        elif self.restyle:
             layer["label"] = layer["legend"]["label"] = expected_label
         if layer["label"] != expected_label:
             raise ValueError(f"{sid}: legend differs from the paper sample.")
@@ -328,7 +407,15 @@ class _PaperStyle:
                 and self.swatches <= {key[0] for key in self.used}
             )
             if not repeated:
-                raise ValueError("Two samples have indistinguishable paper styles in one panel.")
+                from .contracts import invalid_field
+
+                raise invalid_field(
+                    "samples",
+                    "Two samples have indistinguishable paper styles in one panel.",
+                    [list(s) if isinstance(s, tuple) else s for s in (self.used[identity], owner)],
+                    "distinct color, marker or line pattern",
+                    repair="Review both identities and distinguish their shared sample styles.",
+                )
         if role not in ("masked", "flagged", "baseline"):
             self.used[identity] = owner
 
@@ -433,7 +520,13 @@ class _PaperStyle:
             layer.pop("condition_tint")
         (color, marker, owner, palette_entry), base_color = self._colors(src, layer, style)
         self._labels(src, layer, style, i)
-        self._check_identity(src, layer, color, marker, owner)
+        ink = color
+        for mark in layer["marks"]:
+            if mark["type"] == "point":
+                ink = mark.get("color_overrides", {}).get("marker_color", color)
+                if panel_owns(self.fig, layer, "point.marker"):
+                    marker = mark["style"]["marker"]
+        self._check_identity(src, layer, ink, marker, owner)
         point = self._point(style, binding, layer, color, marker, palette_entry)
         bar, box = self._fills(style, binding, point, color, base_color)
         if "stack_component" in layer:
@@ -484,6 +577,7 @@ class _PaperStyle:
                 == contract_value("specimen.opacity", self.contract)
             ):
                 expected = dict(expected, marker_opacity=mark["style"]["marker_opacity"])
+            _overrides(expected, self.fig, layer, mark)
             if self.write:
                 mark["style"].update(expected)
             elif any(mark["style"].get(k) != v for k, v in expected.items()):

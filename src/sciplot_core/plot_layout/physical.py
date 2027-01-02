@@ -7,7 +7,7 @@ def template(binding):
     return contract_value("layout.frame", binding)
 
 
-def regions(frame, canvas, margins, first, with_key, column, plan=None):
+def regions(frame, canvas, margins, first, with_key, column, *, projection_height=None):
     width, height = canvas["width_mm"], canvas["height_mm"]
     side = None
     if first.get("facet"):
@@ -27,6 +27,26 @@ def regions(frame, canvas, margins, first, with_key, column, plan=None):
     if "spokes" in first:
         cx, cy, _ = frame["radar_mm"]
         half = 25 if width >= 2 * column else 17
+        if projection_height is not None:
+            # Preserve the house label allowances. The key takes one column
+            # only when visible. Extra width and height can enlarge the disc.
+            wide = width >= 2 * column
+            key = with_key and "key_group" in first
+            slot = width - (column if wide else 21) if key else width
+            if side:
+                side[0] += slot - column
+                side[2] -= slot - column
+            if not wide:
+                cx, cy, _ = frame["radar_single_mm"]
+            reference = column - 21 if key and not wide else column
+            if not key:
+                cx = column / 2
+            return dict(
+                left=cx - half,
+                right=width - slot + reference - cx - half,
+                top=cy - half,
+                bottom=projection_height - cy - half,
+            ), side
         if "key_group" not in first:
             cx = width / 2
         elif width < 2 * column:
@@ -122,7 +142,7 @@ def projection(spec, properties, *, view, plot_size=None):
     layout, margins = resolved_layout_input(spec)
     key = any(g["visible"] for g in spec["guides"])
     first = layers[0]
-    margins, _ = regions(frame, layout, margins, first, key, value("canvas.width_mm"), None)
+    margins, _ = regions(frame, layout, margins, first, key, value("canvas.width_mm"))
     from .decorations import extra_title_mm
 
     for axis in view["axes"]:
@@ -400,7 +420,7 @@ def scale_budgets(spec, properties):
     if len(spec["views"]) > 1 or "bubble" in spec["views"][0] or "continuous" in spec["views"][0]:
         from sciplot_core.plot_grammar.house import resolved_layout_input
         from .solver import solve_layout
-        from .decorations import VISIBLE_GUTTERS
+        from .decorations import VISIBLE_POLICIES
         from .placements import insert_children
 
         layout, margins = resolved_layout_input(spec)
@@ -421,7 +441,7 @@ def scale_budgets(spec, properties):
             frames,
             spec["views"],
             resolved_margins_mm=spec["layout"].get("resolved_margins_mm"),
-            legacy=spec.get("axis_layout_policy") != VISIBLE_GUTTERS,
+            legacy=spec.get("axis_layout_policy") not in VISIBLE_POLICIES,
         )
         sizes = {p["view_id"]: p["plot_mm"][2:] for p in frames["panels"]}
     budgets = {}
@@ -563,3 +583,36 @@ def next_bound(scale, length, deficit, edge, *, fine=False):
     else:
         target = max(lo - 0.35 * span, floor((lo - extra) / unit) * unit)
     return 10**target if log else target
+
+
+def facet_bounds(i, n, ir):
+    frame = template(ir.get("rendering_contract"))
+    if frame:
+        w = ir["layout"]["panels"][0]["plot_mm"][2]
+        gap = frame["facet_mm"][4] / w
+        tile = (1 - gap * (n - 1)) / n
+        if tile * w < 15:
+            needed = 15 * n + frame["facet_mm"][4] * (n - 1)
+            raise ValueError(
+                f"{n} profile labels need {needed:g} mm of plot width, have {w:g} mm. "
+                f"Increase panel width by at least {needed - w:g} mm or use fewer facets."
+            )
+        start = i * (tile + gap)
+        return start, min(1.0, start + tile)
+    gap = 0.09 / (n - 1)
+    start = i * (0.91 / n + gap)
+    return start, start + 0.91 / n
+
+
+def profile_window(ir, xs, domain):
+    """Restrict new horizontal bands to their own sampled interval."""
+    from .decorations import physical_projection
+
+    if not physical_projection(ir):
+        return domain
+    low, high = max(domain[0], xs[0]), min(domain[1], xs[-1])
+    if low >= high:
+        raise ValueError(
+            f"Profile span [{xs[0]:g}, {xs[-1]:g}] has no width inside x limits {domain}."
+        )
+    return low, high

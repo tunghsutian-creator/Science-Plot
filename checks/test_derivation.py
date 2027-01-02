@@ -315,3 +315,66 @@ def test_never_trust_rewritten_manifest_or_new_hash(tmp_path):
     with pytest.raises(ValueError, match="Linked"):
         op(tmp_path, "register", **reg)
     assert not Study(tmp_path).snapshot(readonly=True)[0]["scripts"]
+
+
+def test_private_archive_reopens_bound_sources_and_reexports_one_edit(tmp_path):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import pymupdf
+    from sciplot_core.study import exports
+
+    original, copy = tmp_path / "original", tmp_path / "internal"
+    figures, _, _, _ = setup(original)
+    (original / "raw/extra.csv").write_text("unrelated")
+    op(original, "register", raw=[dict(id="extra", path="raw/extra.csv")])
+    gen = accept(original, kind="create", figures=figures)
+    public = Path(op(original, "export")["path"])
+    assert not any((public / part).exists() for part in ("raw", "scripts", "prepared"))
+    archive = Path(op(original, "export", archive=True)["path"])
+    assert op(original, "export", archive=True)["reused"]
+    with ZipFile(archive) as package:
+        assert "raw/extra.csv" not in package.namelist()
+        assert package.read("Paper.sciplot") == Study(original).file.read_bytes()
+        for path in ("raw/batch.csv", "scripts/external.py", "prepared/summary.derivation.json"):
+            assert package.read(path) == (original / path).read_bytes()
+        for name in (exports.BOOK, exports.SUMMARY):
+            assert package.read(name) == (public / name).read_bytes()
+        package.extractall(copy)
+    original.rename(tmp_path / "offline")
+    op(copy, "init")
+    paper = Study(copy)
+    assert paper.document()[1] == gen and not op(copy, "brief")["drift"]
+    query = dict(panel="Bars", target="layer:main:bars-A")
+    evidence = op(copy, "derivation", **query)["cards"]
+    assert evidence[0]["verified"] and evidence[0]["summary"]["n"] == 3
+    revised = accept(copy, kind="adjust", panel="Trace", patch={"panel.size": "120x55"})
+    assert gen != revised and op(copy, "derivation", **query)["cards"] == evidence
+    updated = Path(op(copy, "export", archive=True)["path"])
+    assert exports.reveal(paper, "archive") == updated
+    with ZipFile(updated) as package:
+        assert (
+            project.unpack(package.read("Paper.sciplot"))[1]
+            == json.loads(package.read("composition.json"))["generation"]
+            == revised
+        )
+        for name in (exports.BOOK, exports.SUMMARY, "figures/Bars.pdf", "figures/Bars.svg"):
+            assert package.read(name) == (copy / name).read_bytes()
+        with pymupdf.open(stream=package.read("figures/Trace.pdf"), filetype="pdf") as pdf:
+            assert pdf[0].rect.width * 25.4 / 72 == pytest.approx(120, abs=0.01)
+            assert not pdf[0].get_images()
+        svg = package.read("figures/Trace.svg")
+        assert b"<text" in svg and b"<image" not in svg
+    accept(copy, kind="adjust", panel="Trace", patch={"panel.size": "90x55"})
+    with pytest.raises(project.Conflict):
+        exports.reveal(paper, "archive")
+    (copy / "raw/batch.csv").write_text("changed")
+    with pytest.raises(ValueError, match="drift"):
+        op(copy, "export", archive=True)
+    damaged = tmp_path / "damaged"
+    with ZipFile(updated) as z:
+        z.extractall(damaged)
+    (damaged / "scripts/external.py").write_text("modified")
+    with pytest.raises(ValueError, match="script_sha256"):
+        op(damaged, "init")
+    assert not Study(damaged).state.exists()

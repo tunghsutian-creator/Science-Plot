@@ -295,6 +295,7 @@ class Study:
                         renders=renders,
                         equivalent_inputs=saved.get("equivalent_inputs", {}),
                     )
+                    lineage.restore_sources(self, files[self.state], saved)
                 elif names:
                     files[self.state]["tables"] = lineage.tables(doc, {})
             elif read(self.state).get("format") != "sciplot-study-3":

@@ -216,6 +216,14 @@ def only_keys(mapping, allowed, *, hint=""):
         for key in unknown:
             matches = get_close_matches(key, sorted(allowed), n=2, cutoff=0.72)
             repair = hint or (f"Check {', '.join(matches)}." if matches else f"Omit {key} here.")
+            if key == "colorbar_ticks" and "color_range" in allowed:
+                matches = []
+                repair = "Omit colorbar_ticks. Ticks are automatic. Keep the measured color_range."
+            if key == "column_gap_mm" and (
+                "grid" in allowed or "facet" in allowed or "gap_x_mm" in allowed
+            ):
+                matches = []
+                repair = "Omit column_gap_mm. Only a multi-view grid has grid.gap_x_mm. Facet spacing is automatic."
             value = mapping[key]
             issues.append(
                 dict(
@@ -401,6 +409,33 @@ def bound_options(request, name, opts, role, title):
     if name == "gcd_curve" and role == "x" and normal(title) == role:
         options.setdefault("x_quantity", catalog()["rules"][name][role])
     return options
+
+
+def heading_error(exc, raw, rule, role):
+    """A direction and a unit alone cannot identify the measured quantity."""
+    from sciplot_core.rendering_contract.quantities import exo_direction
+    from .contracts import invalid_field
+
+    direction = exo_direction(raw)
+    if direction and rule.get(role) in catalog()["axes"]:
+        title, inline = header(raw)
+        if (
+            inline is None
+            and title.startswith("(")
+            and title.endswith(")")
+            and canonical_unit(title[1:-1]) == catalog()["axes"][rule[role]][1]
+        ):
+            unit = title[1:-1]
+            label = catalog()["axes"][rule[role]][0]
+            expected = f"{label} ({unit})"
+            return invalid_field(
+                role,
+                f"Exo {direction} and {unit} detected. Confirm the missing quantity before naming the prepared column {expected}. Preserve the direction and signed values.",
+                dict(raw_header=raw, exotherm=direction, unit=unit),
+                expected,
+                code="quantity_conflict",
+            )
+    return exc
 
 
 def bound_axis(request, name, rule, opts, role, title, observed):

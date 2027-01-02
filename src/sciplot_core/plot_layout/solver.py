@@ -10,7 +10,8 @@ from sciplot_core.plot_document.validation import validate_wire
 
 from .decorations import (
     DECORATED_AXIS_POLICIES,
-    VISIBLE_GUTTERS,
+    PHYSICAL_PROJECTIONS,
+    VISIBLE_POLICIES,
     PT_MM,
     compact_right_power10_budget,
     decoration_budget,
@@ -109,7 +110,13 @@ def solve_layout(
     }
     _validate_grid(layout, views)
     rows, columns = layout["rows"], layout["columns"]
-    visible_gutters = secondary_axis_policy == VISIBLE_GUTTERS
+    visible_gutters = secondary_axis_policy in VISIBLE_POLICIES
+    radial = {
+        v["id"]
+        for v in views
+        if secondary_axis_policy == PHYSICAL_PROJECTIONS
+        and any("spokes" in layer for layer in v["layers"])
+    }
 
     # The domain pass precedes axis text resolution. Honour the same switches
     # there as in the final native frame, without mutating the saved child flags.
@@ -174,7 +181,7 @@ def solve_layout(
                 resolved.update(left=0.0, right=0.0, bottom=0.0)
                 if not view.get("panel_label"):
                     resolved["top"] = 0.0
-            else:
+            elif view_id not in radial:
                 local_axes = (
                     (a for a in axes if a["view_id"] == view_id)
                     if axes or not visible_gutters
@@ -396,6 +403,11 @@ def solve_layout(
                 budgets[view_id][side] for side in ("left", "top", "right", "bottom")
             )
         plot = [x + left, y + top, cell_width - left - right, cell_height - top - bottom]
+        if view_id in radial:
+            # Even explicit/resolved margins cannot stretch a radial projection.
+            from .placements import inscribe
+
+            plot = inscribe(*plot, 1)
         if plot[2] < budgets[view_id]["min_width"] or plot[3] < budgets[view_id]["min_height"]:
             fail(
                 "figure_layout_no_space",

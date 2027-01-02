@@ -461,8 +461,29 @@ def operate(study, request, renderer=None, *, interactive=False):
                 gen = record["generation"]
                 ctx = read(study.context).get("proposal_annotations", {}).get(key, {})
         else:
-            _, ctx, doc, gen = study.snapshot()
-        return inspect_panel(
-            previews.panels(doc)[name], gen, ctx.get("panel_pins", {}).get(name, []), request
-        )
+            state, ctx, doc, gen = study.snapshot()
+        fig = previews.panels(doc)[name]
+        result = inspect_panel(fig, gen, ctx.get("panel_pins", {}).get(name, []), request)
+        if request.get("detail") == "full" and "target" not in request:
+            from .inspection import projection
+
+            receipt = (
+                record["panels"][name]["receipt"]
+                if "proposal_id" in request
+                else state.get("renders", {}).get(name, {})
+            )
+            result.update(
+                projection=projection(fig, figure.compile_plot(fig)),
+                soft_warnings=receipt.get("soft_warnings", []),
+            )
+        return result
+    alias = op.removeprefix("sciplot_")
+    if alias.startswith("study_") and alias != "study_switch":
+        from .mcp import TOOLS
+
+        if any(t["name"] == "sciplot_" + alias for t in TOOLS):
+            short = alias.removeprefix("study_")
+            raise ValueError(
+                f'Unknown study operation. Use op="{short}" for Study or sciplot_{alias} for MCP.'
+            )
     raise ValueError("Unknown study operation.")

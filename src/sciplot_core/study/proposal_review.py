@@ -1,6 +1,7 @@
 """Preflight uses the proposal builder on a private snapshot, stopping before publication."""
 
 from sciplot_core.current import (
+    clearance,
     color_review,
     display_gaps,
     feedback,
@@ -49,7 +50,7 @@ def problem(panel, code, message, /, **fields):
     )
 
 
-def details(panel, exc, **fields):
+def details(panel, exc, *, submitted=None, **fields):
     code = getattr(exc, "reason_code", "invalid_request")
     message = f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
     fields.update(getattr(exc, "axis_policy", {}))
@@ -69,7 +70,10 @@ def details(panel, exc, **fields):
     for field in ("actual", "expected"):
         if hasattr(exc, field):
             fields[field] = getattr(exc, field)
-    for row in getattr(exc, "issues", None) or [{}]:
+    rows = getattr(exc, "issues", None) or [{}]
+    if code == "figure_spec_invalid":
+        rows = diagnostics.figure_issues(rows, submitted or {})
+    for row in rows:
         values = {**fields, **row}
         if (
             "path" in row
@@ -213,6 +217,23 @@ def measured_panel(fig):
     return dict(size_mm=panel_size(fig), **({"binding_rows": counts} if counts else {}))
 
 
+def layout_failures(fig, ir, qa):
+    """Apply the same measured publication boundary to previews and submissions."""
+    report = dict(
+        warnings=publication.layout_warnings(ir, qa), zoom_layers=feedback.zoom_layers(fig)
+    )
+    failures = [dict(w) for w in feedback.layout_findings(report)]
+    clearance.describe(fig["spec"], failures)
+    return failures
+
+
+def layout_problems(name, failures):
+    return [
+        problem(name, item.get("code", "layout"), item.get("message", "Check layout."), **item)
+        for item in failures
+    ]
+
+
 class Report(Review):
     def __init__(self, rows, *, measure=False):
         super().__init__(rows, discover=False)
@@ -246,11 +267,12 @@ class Report(Review):
         self.declared = []
         self.failed_tables.clear()
         self.dependents.clear()
+        self.origins.pop(None, None)
         for i, row in enumerate(self.definitions):
             if not isinstance(row, dict):
                 continue
             name = row.get("name")
-            if isinstance(name, str):
+            if isinstance(name, str) or (name is None and len(self.definitions) == 1):
                 self.origins[name] = (self.step, i, row)
             for key, location in table_references(row, f"figures[{i}]"):
                 self.refs.setdefault(key, {}).setdefault(
@@ -383,9 +405,12 @@ class Report(Review):
                 context["explicit_views"] = (
                     name in self.origins and "views" in self.origins[name][2]
                 )
-            self.issues.extend(details(name, error, **context))
+            row = self.origins[name][2] if name in self.origins else None
+            self.issues.extend(details(name, error, submitted=row, **context))
 
     def error(self, exc, **fields):
+        if "name" not in self.panel and None in self.origins:
+            fields.setdefault("scope", "panel")
         self.problem(self.panel.get("name"), exc, **fields)
 
     def table_error(self, key, exc):
@@ -435,7 +460,10 @@ class Report(Review):
             media_preflight.overflow(self, list(self.ready), self.capacity)
 
     def finish(self, renderer):
+        from .inspection import projection
+
         print_notes = {}
+        projections = {}
         if (
             self.measure
             and self.ready
@@ -444,41 +472,22 @@ class Report(Review):
             with publication.worker(renderer) as worker:
                 for name, fig in self.ready.items():
                     try:
-                        info = measurement.probe(fig, worker, include_soft=True)
+                        info, ir = measurement.plan(fig, worker, include_soft=True)
                         if info["measurements"]:
                             self.measured.append(name)
                         failures = info["attempts"][info["selected"]]["failures"]
                         if not failures:
-                            # Include native text/mark intersections as well as structural
-                            # clipping. Use the selected placement, including any repairs.
-                            ir = figure.compile_plot(fig)
                             print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
-                            for code in feedback.layout_issues(
-                                dict(
-                                    warnings=publication.layout_warnings(ir, info),
-                                    zoom_layers=feedback.zoom_layers(fig),
-                                )
-                            ):
-                                self.add(
-                                    name,
-                                    code,
-                                    "Check axis limits, legend placement and displayed geometry.",
-                                )
-                        for item in failures:
-                            self.issues.append(
-                                problem(
-                                    name,
-                                    item.get("code", "layout"),
-                                    item.get("message", "Check layout."),
-                                    **item,
-                                )
-                            )
+                            projections[name] = projection(fig, ir)
+                            failures = layout_failures(fig, ir, info)
+                        self.issues.extend(layout_problems(name, failures))
                     except INVALID as exc:
                         self.problem(name, exc)
         elif not self.measure:
             for name, fig in self.ready.items():
                 try:
                     ir = figure.compile_plot(fig)
+                    projections[name] = projection(fig, ir)
                     print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                 except INVALID as exc:
                     self.problem(name, exc)
@@ -492,6 +501,8 @@ class Report(Review):
         for name in self.measured:
             if name not in blocked:
                 panels[name].update(measured_panel(self.ready[name]))
+        for name, views in projections.items():
+            panels[name]["projection"] = views
         soft = {}
         for name, fig in self.ready.items():
             rows = list(thermal.warnings(fig))

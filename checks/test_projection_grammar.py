@@ -8,6 +8,7 @@ import pytest
 from sciplot_core.current import figure, project, service, view_graph
 from sciplot_core.plot_grammar.mark_geometry import data_coordinates, mark_data_geometry
 from sciplot_core.study import manuscript_ledger, recipes, source_data, statistical_report
+from sciplot_core.study.inspection import projection
 
 
 def assemble(req, paper=None):
@@ -221,6 +222,41 @@ def projected(panel):
     ]
 
 
+@pytest.mark.parametrize("fill", ["#126784", "#ffffff"])
+def test_condition_symbol_precedes_first_mean_cap_clearance(tmp_path, fill):
+    path = tmp_path / "trials.csv"
+    path.write_text(
+        "Sample,Condition,Specimen,Value (MPa)\n"
+        + "".join(
+            f"{sample},{condition},r{i},{value}\n"
+            for sample in ("Alpha", "Beta")
+            for condition in ("Dry", "Wet")
+            for i, value in enumerate(
+                [24.95, 25, 25.05] if (sample, condition) == ("Alpha", "Dry") else [30, 34, 38]
+            )
+        )
+    )
+    req = dict(statistics(path), name="Load", order=["Alpha", "Beta"], color_by="condition")
+    _, panel = assemble(req, dict(conditions=["Dry", "Wet"]))
+    first = panel["spec"]["views"][0]["layers"][0]
+    first["marks"][0]["style"].update(marker_fill_color=fill, marker_size_pt=1.8)
+    ir = figure.compile_plot(panel)
+    dry, wet = ir["guides"][0]["entries"]
+    assert dry["layer_id"] == first["id"]
+    data = ir["views"][0]["layers"][0]["marks"]
+    dot = data[0]["style"]
+    assert (dot["marker_fill_color"], dot["marker_size_pt"]) == ("#ffffff", 1)
+    key = dry["marks"][0]["style"]
+    assert (key["marker_fill_color"], key["marker_size_pt"]) == (fill, 1.8)
+    assert dry["marks"][1] == data[1]
+    # Frozen declarations without the group policy replay the original key.
+    first.pop("group_point_legend")
+    legacy = figure.compile_plot(panel)
+    assert legacy["guides"][0]["entries"][0]["marks"] == data
+    assert legacy["guides"][0]["entries"][1] == wet
+    assert legacy["scientific_hash"] == ir["scientific_hash"]
+
+
 def test_sample_sd_and_measured_ids_survive_rebinding_and_one_mean_path_per_condition(tmp_path):
     path = tmp_path / "measurements.csv"
     cells = repeats(path)
@@ -289,7 +325,17 @@ def test_sample_sd_and_measured_ids_survive_rebinding_and_one_mean_path_per_cond
     assert panel == before
 
 
-def test_missing_and_hidden_cells_do_not_join_across_slots_or_views(tmp_path):
+def test_missing_and_hidden_cells_do_not_join_across_slots_or_views(tmp_path, monkeypatch):
+    from sciplot_core.current import statistical_binding
+
+    calls = []
+    join = statistical_binding._join
+
+    def counted(binding, cache):
+        calls.append(binding)
+        return join(binding, cache)
+
+    monkeypatch.setattr(statistical_binding, "_join", counted)
     path = tmp_path / "measurements.csv"
     repeats(path, missing={("E2", "50%")})
     req = statistics(path)
@@ -309,6 +355,7 @@ def test_missing_and_hidden_cells_do_not_join_across_slots_or_views(tmp_path):
         dict(name="Fig5d", panel_size="120x112.5", bindings=dict(stats=raw), views=views),
         dict(conditions=CONDITIONS),
     )
+    assert len(calls) == 1
     for lines in projected(panel):
         assert sorted([p["y"] for p in lines]) == [[22, 32, 42, 52], [45, 55]]
     assert not clone_view(panel)["projection"]["bar"]
@@ -317,6 +364,10 @@ def test_missing_and_hidden_cells_do_not_join_across_slots_or_views(tmp_path):
             layer["visible"] = False
     first, second = projected(panel)
     assert len(first) == 2 and [p["y"] for p in second] == [[22, 32]]
+    views = projection(panel, figure.compile_plot(panel))
+    assert views["view:all"]["marks"] == dict(point=42, line=2, bar=0, errorbar=7)
+    assert views["view:means"]["marks"] == dict(point=5, line=1, bar=0, errorbar=5)
+    assert views["view:means"]["statistics"]["raw_points"] == 0
 
 
 def test_connect_cannot_invent_stats_or_redefine_the_projection(tmp_path):
@@ -357,6 +408,9 @@ def test_external_summary_connects_only_supplied_means_and_cannot_show_observati
     assert [p["y"] for p in projected(panel)[0]] == [[11, 15], [12, 18]]
     assert clone_view(panel)["projection"]["points"] is False
     assert len(panel["datasets"]) == 4
+    stats = projection(panel, figure.compile_plot(panel))["view:main"]["statistics"]
+    assert stats["input"] == ["summary"] and stats["raw_points"] == 0
+    assert stats["groups"] == stats["mean_points"] == 4 and set(stats["n"]) == {3, 4}
     assert list(source_data.rows(panel))[-1] == ["B", "Wet", 4, 18, 3, 15, 21]
     with pytest.raises(ValueError, match="no measured points"):
         assemble(dict(req, projection=dict(points=True)))
@@ -444,3 +498,130 @@ def test_center_guides_use_evidence_without_new_observations(tmp_path, kind, cen
         for layer in panel["spec"]["views"][0]["layers"]:
             if layer.get("connected"):
                 assert {m["type"] for m in layer["marks"]} == {"bar", "errorbar"}
+
+
+def test_equivalent_replicate_inputs_keep_selection_statistics_and_ink(tmp_path):
+    path = tmp_path / "measurements.csv"
+    repeats(path)
+    paper = dict(conditions=CONDITIONS)
+    req = statistics(path)
+    raw = dict(source=str(path), sample_id=0, condition=1, specimen_id=2, value=3)
+    view = dict(rule_id="categorical", marks=req["marks"], connect=True, order=SAMPLES)
+    top = dict(name=req["name"], panel_size=req["panel_size"])
+    direct = dict(
+        top,
+        **view,
+        source=str(path),
+        x=0,
+        condition=1,
+        specimen_id=2,
+        y=3,
+        quantity=req["quantity"],
+    )
+    named = dict(
+        top,
+        bindings=dict(observations=dict(quantity=req["quantity"], replicates=raw)),
+        views=[dict(view, id="main", bindings=["observations"])],
+    )
+    _, base = assemble(req, paper)
+    output = projection(base, figure.compile_plot(base))["view:main"]
+    assert output["legend"] == output["conditions"] == CONDITIONS
+    for other in [direct, named, dict(req, replicates=raw)]:
+        _, candidate = assemble(other, paper)
+        for key in ("statistics", "datasets", "sources", "spec", "sample_contract"):
+            assert candidate[key] == base[key], key
+    with pytest.raises(ValueError, match="Conflicting"):
+        assemble(dict(direct, value=2), paper)
+    for flags, counts in [
+        (dict(points=False), (8, 8, 0)),
+        (dict(errorbar=False), (48, 0, 0)),
+        (dict(bar=True), (40, 8, 8)),
+    ]:
+        _, changed = assemble(dict(req, projection=flags), paper)
+        assert changed["statistics"] == base["statistics"]
+        summary = projection(changed, figure.compile_plot(changed))["view:main"]
+        assert tuple(summary["marks"].get(k, 0) for k in ("point", "errorbar", "bar")) == counts
+        assert projected(changed) == projected(base)
+
+
+@pytest.mark.usefixtures("study_home")
+def test_condition_legend_and_width_are_one_local_adjustment(tmp_path):
+    from sciplot_core.study import Study, proposals
+    from test_workbench_3_0 import op
+
+    op(tmp_path, "init")
+    study = Study(tmp_path)
+    path = "prepared/trials.csv"
+    repeats(tmp_path / path)
+    req = statistics(path)
+    create = dict(kind="create", paper=dict(conditions=CONDITIONS), figures=[req])
+    assert op(tmp_path, "preflight", measure=True, **create)["status"] == "ready"
+    key = op(tmp_path, "propose", **create)["proposal_id"]
+
+    def candidate():
+        return proposals.candidate_document(study, proposals.load(study, key))[0]["figures"][0]
+
+    before = candidate()
+    labels = {"33%": "Low", "50%": "High"}
+    change = dict(kind="adjust", panel=req["name"], proposal_id=key)
+    with pytest.raises(ValueError, match="distinct"):
+        op(tmp_path, "propose", **change, patch={"view:main.condition_labels": {"33%": "50%"}})
+    result = op(
+        tmp_path,
+        "propose",
+        **change,
+        patch={"panel.size": "60x55", "view:main.condition_labels": labels},
+    )
+    key = result["proposal_id"]
+    after = candidate()
+    assert after["spec"]["layout"]["width_mm"] == 60
+    assert projection(after, figure.compile_plot(after))["view:main"]["legend"] == ["Low", "High"]
+    for field in ["datasets", "statistics", "sources", "sample_contract"]:
+        assert before[field] == after[field]
+    assert before["spec"]["views"][0]["layers"] == after["spec"]["views"][0]["layers"]
+    _, same = assemble(
+        dict(statistics(tmp_path / path), condition_labels=labels, panel_size="60x55"),
+        dict(conditions=CONDITIONS),
+    )
+    assert same["spec"]["guides"] == after["spec"]["guides"]
+    report = proposals.load(study, key)["invariance_report"][req["name"]]
+    assert report["preserved"]["untouched_layers"]
+    assert {d["target"] for d in report["unexpected_drift"]} == {"view:main"}
+    change["proposal_id"] = key
+    highlight = dict(
+        target="layer:main:*",
+        where=dict(condition="33%", statistic_role="summary"),
+        set={"point.color": "#127799", "errorbar.color": "#123456"},
+    )
+    with pytest.raises(ValueError, match="No layers"):
+        op(tmp_path, "propose", **change, ops=[dict(highlight, where=dict(condition="Low"))])
+    key = op(tmp_path, "propose", **change, ops=[highlight])["proposal_id"]
+    updated = candidate()
+    assert updated["statistics"] == before["statistics"]
+    src = {s["dataset_id"]: s for s in before["sources"]}
+    found = []
+    for old, new in zip(
+        after["spec"]["views"][0]["layers"], updated["spec"]["views"][0]["layers"], strict=True
+    ):
+        source = src[old["dataset_id"]]
+        if highlight["where"].items() <= source.items():
+            found.append(source["sample_id"])
+            point, error = new["marks"]
+            assert point["style"]["marker_color"] == "#127799"
+            assert error["style"]["line_color"] == "#123456"
+        else:
+            assert old == new
+    assert found == SAMPLES
+    first = after["spec"]["views"][0]["layers"][0]["id"]
+    change["proposal_id"] = key
+    key = op(
+        tmp_path,
+        "propose",
+        **change,
+        patch={first + ".label": "Specific", "view:main.condition_labels": {"33%": "Broad"}},
+    )["proposal_id"]
+    final = candidate()
+    assert projection(final, figure.compile_plot(final))["view:main"]["legend"] == [
+        "Specific",
+        "High",
+    ]

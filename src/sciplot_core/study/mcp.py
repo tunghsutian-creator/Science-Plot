@@ -9,6 +9,7 @@ from sciplot_core.foundation.strict_json import decode_json, encode_json_line
 from sciplot_core.plot_backends.managed import Renderer
 from jsonschema import Draft202012Validator
 from .mcp_results import (
+    catalog_answer,
     ledger_answer,
     discovery_answer,
     registration_answer,
@@ -184,7 +185,7 @@ def proposal_tools():
     )
     submit = tool(
         "study_propose",
-        "Submit once after measured preflight is ready. Pending, even with preview_error, awaits human review. Text may list panels as size_mm keys. "
+        "Submit a clear drawing once for measured review. Set return_preview=true to see it. Pending still awaits human review, even with preview_error. "
         "Use figures for create/replace, panels for remove, old-to-new renames for rename, "
         "panel + ops/patch or edits by panel for adjust (panel_inspect targets), panel + prepared "
         "or refresh/profiles/steps for revise. Group via grid (section main/si/rebuttal, R or FigR "
@@ -266,7 +267,7 @@ TOOLS = [
             "Read a prepared/ source. Check sheet, units and turns (zero omitted in text). "
             "Test rule_id with x/y by header or zero-based index, z only for grids. "
             "Specialist selectors belong in figures[]. Rows are zero-based. group_by defaults to Sample. "
-            "Only if binding_ready=true, expand binding as study_preflight arguments. mapping is output only.",
+            "Only when binding_ready=true, use binding for study_propose or read-only study_preflight. mapping is output only.",
             dict(
                 source=STRING,
                 sheet=STRING,
@@ -274,6 +275,9 @@ TOOLS = [
                 x=COLUMN,
                 y=COLUMN,
                 z=COLUMN,
+                condition=COLUMN,
+                order=dict(type="array", items=STRING),
+                conditions=dict(type="array", items=STRING),
                 group_by=COLUMN,
                 **dict.fromkeys(
                     ("x_quantity", "y_quantity", "x_unit", "y_unit", "x_label", "y_label"), STRING
@@ -467,8 +471,12 @@ def rules(args):
 
     from sciplot_core.rendering_contract import archetypes
 
-    if "archetype" in args:
-        return archetypes.recipe(args["archetype"])
+    template = args.get("archetype")
+    if template is not None:
+        if template in archetypes.NAMES:
+            return archetypes.recipe(template)
+        # A rule is not necessarily an archetype. Reuse the exact rule lookup.
+        args = dict(rule_id=template)
     if args.keys() == {"query"}:
         if name := archetypes.match(args["query"]):
             return archetypes.recipe(name)
@@ -486,6 +494,10 @@ def rules(args):
         owners = {rule: name for name, ids in groups.items() for rule in ids}
         owners["multi_view"] = "general"
         requested = data["rule_aliases"].get(args.get("rule_id"), args.get("rule_id"))
+        if template is not None and requested not in owners:
+            raise ValueError(
+                "Unknown archetype. List templates with rules_catalog {} or query a rule_id."
+            )
         for name, rule in {**data["rules"], "multi_view": data["multi_view"]}.items():
             contract = rule
             domain = owners[name]
@@ -638,7 +650,7 @@ def invoke(study, worker, op, args, server):
             example = row["contract"].get("example", {})
             if "paper" in example:
                 example["paper_config"] = example.pop("paper")
-        return answer(result)
+        return catalog_answer(result)
     if op == "save":
         from sciplot_core.rendering_contract import domains
 
@@ -685,7 +697,7 @@ def invoke(study, worker, op, args, server):
             return answer(data)
         if args.get("scope") != "full":
             data.pop("project_file")
-            data["soft_warnings"] = warning_summary(data["soft_warnings"])
+            data["soft_warnings"] = warning_summary(data["soft_warnings"], compact=True, focus=True)
         data["app"] = dict(paper=str(study.root), panel=data["context"]["selected_panel"])
         return review_answer(data) if args.get("scope") == "full" else focus_answer(data)
     if "paper_config" in args and op not in ("preflight", "propose"):
@@ -693,7 +705,7 @@ def invoke(study, worker, op, args, server):
     return_preview = op == "propose" and args.pop("return_preview", False)
     data = operate(study, {**args, "op": op}, renderer=worker)
     if op in {"preflight", "propose"} and "soft_warnings" in data:
-        data["soft_warnings"] = warning_summary(data["soft_warnings"])
+        data["soft_warnings"] = warning_summary(data["soft_warnings"], compact=op == "propose")
     if op == "preflight":
         return preflight_answer(data)
     if op == "propose":
@@ -711,6 +723,7 @@ def invoke(study, worker, op, args, server):
                 "status",
                 "title",
                 "layout_ok",
+                "projection",
                 "unresolved_units",
                 "display_gaps",
                 "unlinked_tables",
@@ -742,6 +755,15 @@ def invoke(study, worker, op, args, server):
             data["invariance_report"] = {
                 n: compact(proof) for n, proof in data["invariance_report"].items()
             }
+            # A verified local edit already describes its precise changes. Keep
+            # the full mapped drawing for new or rebound data and structural edits.
+            for name, proof in data["invariance_report"].items():
+                if proof.get("preserved", {}).get("data_unchanged") and not proof.get(
+                    "unexpected_drift"
+                ):
+                    data.get("projection", {}).pop(name, None)
+            if not data.get("projection"):
+                data.pop("projection", None)
         if not return_preview:
             return review_answer(data)
         try:

@@ -12,7 +12,7 @@ from uuid import uuid4
 from sciplot_core.plot_grammar.authoring import view_legend
 from sciplot_core.plot_grammar.views import bound_layers, sole_view
 from sciplot_core.rendering_contract import contract_value
-from .paper_style import apply_profile, assign_roles
+from .paper_style import apply_profile, assign_roles, panel_owns
 from sciplot_core.rendering_contract.registry import contract_binding, COMPOSITION_CONTRACT_ID
 from . import authoring, themes, addresses
 from .panel import set_size, set_presentation
@@ -41,6 +41,13 @@ def _id(value):
 def _contract(req, doc, binding):
     profiles = themes.profiles(doc.get("paper", {}).get("samples", {}), binding)
     provided = req.get("samples", {})
+    if not isinstance(provided, dict):
+        raise invalid_field(
+            "samples",
+            "Use a named records table for an ordered samples list. Direct bindings take a map of sample styles.",
+            type(provided).__name__,
+            "sample style object",
+        )
     result = {}
     palette = contract_value("palette.colors", binding)
     for index, key in enumerate(dict.fromkeys([*profiles, *provided])):
@@ -263,6 +270,7 @@ def _component(
     named=None,
     replay=False,
     layer_marks=None,
+    joined=None,
 ):
     from .figure import rule_component
 
@@ -308,7 +316,9 @@ def _component(
                 "Declare a categorical view for each statistical binding." + STATISTICAL_EXAMPLE
             )
         (key,) = keys
-        return statistical_view(key, bindings[key], options, contract, cache, profiles)
+        return statistical_view(
+            key, bindings[key], options, contract, cache, profiles, joined=joined
+        )
     from . import categories
 
     if categories.comparison(options, bindings):
@@ -732,7 +742,7 @@ def _apply_marks(layer, configs, contract):
 
 def bind_views(req, doc, cache):
 
-    from sciplot_core.plot_layout.decorations import VISIBLE_GUTTERS
+    from sciplot_core.plot_layout.decorations import PHYSICAL_PROJECTIONS, VISIBLE_GUTTERS
 
     req = dict(req)
     req.pop("schema_version")
@@ -788,6 +798,7 @@ def bind_views(req, doc, cache):
         panels = cache.pop("candidate_panels")
         order = binding_order(panels, cache.get("paper_tables", {}))
         reserve(doc, contract, dict.fromkeys(order))
+    local_samples = req.pop("samples", {}) if any(v.get("links") for v in req["views"]) else {}
     profiles = _contract(req, doc, contract)
     sources, datasets, statistics, views, parts, metadata = {}, {}, {}, {}, {}, {}
     cells, scales, guides = [], [], []
@@ -799,6 +810,8 @@ def bind_views(req, doc, cache):
     mark_configs = {}
     layer_marks = {}
     warning_display = {}
+    paper_conditions = cache["paper_conditions"] = doc.get("paper", {}).get("conditions")
+    joined = {}  # One statistical binding can have several independent projections.
     coupled = {}
     declared = {}
     for index, raw in enumerate(req["views"]):
@@ -958,6 +971,7 @@ def bind_views(req, doc, cache):
                 continue
             from . import vertical
 
+            labels = item.pop("condition_labels", None)
             legend_location = item.pop("legend_location", None)
             legend_frame = item.pop("legend_frame_visible", None)
             vector_scale = item.pop("vector_scale", None)
@@ -1050,6 +1064,7 @@ def bind_views(req, doc, cache):
                         creating=True,
                         named=named,
                         layer_marks=layer_marks.get(name),
+                        joined=joined,
                     )
                 except (ValueError, KeyError, TypeError) as exc:
                     exc.input_view = index
@@ -1164,7 +1179,6 @@ def bind_views(req, doc, cache):
                 )
             from .categories import cluster
 
-            paper_conditions = doc.get("paper", {}).get("conditions")
             conditions = cluster(view, paper_conditions if item.get("connect") else None)
             if conditions:
                 item.setdefault("legend", True)
@@ -1267,10 +1281,16 @@ def bind_views(req, doc, cache):
                     guide["id"] += "-" + name
                 from sciplot_core.rendering_contract.native_key_budget import configure_key
 
+                if labels is not None:
+                    from .paper_style import label_conditions
+
+                    label_conditions(guide, view, sources, labels)
                 configure_key(
                     guide, view["layers"], item.get("legend_columns"), len(req["views"]) == 1
                 )
                 guides.append(guide)
+            elif labels is not None:
+                raise ValueError("condition_labels requires a local legend.")
             views[name] = view
             parts[name] = part
             scales.extend(local)
@@ -1327,7 +1347,14 @@ def bind_views(req, doc, cache):
         composition_policy=contract_binding(COMPOSITION_CONTRACT_ID),
         layout={k: v for k, v in grid.items() if k.endswith("_mm")},
         publication_spacing=True,
-        axis_layout_policy=VISIBLE_GUTTERS,
+        axis_layout_policy=PHYSICAL_PROJECTIONS
+        if any("radar_values" in src for src in sources.values())
+        or any(
+            "continuous" in v
+            or any(m["type"] == "scalar_grid" for layer in v["layers"] for m in layer["marks"])
+            for v in views.values()
+        )
+        else VISIBLE_GUTTERS,
     )
     if resources:
         spec["resources"] = resources
@@ -1362,6 +1389,14 @@ def bind_views(req, doc, cache):
     from .geometry import lineage
 
     lineage(fig, metadata)
+    if local_samples:
+        from .paper_style import local_points
+
+        local_points(
+            sole_view(spec),
+            local_samples,
+            fig.setdefault("declaration", {}).setdefault("preference_origin", {}),
+        )
     from sciplot_core.rendering_contract.journals import apply, profile
 
     journal = doc.get("paper", {}).get("journal", "house")
@@ -1579,7 +1614,7 @@ def validate_graph(fig):
             continue
         members.setdefault(sid, []).append(layer["id"])
         if "link" not in source:
-            apply_profile(layer, profiles.get(sid), spec["rendering_contract"], check=True)
+            apply_profile(layer, profiles.get(sid), spec["rendering_contract"], check=True, fig=fig)
     for source in list(sources.values()):
         if source.get("statistic_role") == "x_summary":
             for role in intervals.ROLES[1:]:
@@ -2016,8 +2051,8 @@ def restyle_profiles(fig, doc, changed):
         if sid not in targets:
             continue
         style = profiles[sid]
-        apply_profile(layer, style, contract)
-        if "condition" in src:
+        apply_profile(layer, style, contract, fig=fig)
+        if "condition" in src or panel_owns(fig, layer, "label"):
             continue
         if "specimen_id" not in layer:
             layer["label"] = layer["legend"]["label"] = style["legend_label"]

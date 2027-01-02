@@ -123,7 +123,7 @@ async function choosePalette(button,choice){
           study=next
           reviewGrid=study.grid_hash
           show(mode==='review'&&!study.reviews.length?'sheets':mode)
-          if(result.renewal_error||result.renewal_conflicts?.length)alertError(Error(t('已采纳，其他提案未能更新')))
+          if(result.renewal_error||result.renewal_details?.length||result.renewal_conflicts?.length)alertError(Error(renewalMessage(result)))
         }).catch(alertError)
       })
   }catch(err){if(request===transition)alertError(err)}
@@ -269,7 +269,7 @@ async function renderApp(ticket) {
         reviewGrid=study.grid_hash
         const leave=ticket===epoch||mode==='review'&&!study.reviews.length
         show(result.remaining_proposal_id?'review':leave?(r.plates.length?'compose':'sheets'):mode)
-        if(result.renewal_error||result.renewal_conflicts?.length)alertError(Error(t('已采纳，其他提案未能更新')))
+        if(result.renewal_error||result.renewal_details?.length||result.renewal_conflicts?.length)alertError(Error(renewalMessage(result)))
       }catch(err){
         if(target===paper)alertError(err)
       }finally{

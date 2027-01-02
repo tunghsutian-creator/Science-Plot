@@ -153,15 +153,23 @@ def render_panel_pdf(
 
                     export(loaded, ir, svg, path)
                 else:
-                    if fmt == "pdf" and any(
-                        "continuous" in v
-                        and (
-                            v.get("coordinate", {}).get("kind") == "cartesian_3d"
-                            or "matrix_plot" in v
-                            or "record_plot" in v
-                            or v["continuous"].get("colorbar_location") == "outer-right"
+                    from sciplot_core.plot_layout.decorations import physical_projection
+
+                    vector_fields = physical_projection(ir) and bool(
+                        ir.get("scalar_grids") or any("continuous" in v for v in ir["views"])
+                    )
+                    if fmt == "pdf" and (
+                        vector_fields
+                        or any(
+                            "continuous" in v
+                            and (
+                                v.get("coordinate", {}).get("kind") == "cartesian_3d"
+                                or "matrix_plot" in v
+                                or "record_plot" in v
+                                or v["continuous"].get("colorbar_location") == "outer-right"
+                            )
+                            for v in ir["views"]
                         )
-                        for v in ir["views"]
                     ):
                         from .spatial import vector_ramp
 
@@ -169,7 +177,8 @@ def render_panel_pdf(
                     try:
                         paint_native_format(interface, fmt, path)
                         if fmt == "pdf" and all(
-                            "matrix_plot" in v
+                            (vector_fields and "media" not in v)
+                            or "matrix_plot" in v
                             or "record_plot" in v
                             or v.get("coordinate", {}).get("kind") == "cartesian_3d"
                             for v in ir["views"]

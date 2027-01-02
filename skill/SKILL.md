@@ -3,9 +3,9 @@ name: sciplot-materials-analysis
 description: Draw, review and revise scientific plots in SciPlot.
 ---
 
-# SciPlot 15.2.0
+# SciPlot 15.3.0
 
-读课题 AGENTS.md、原话和相关段落。用 `sciplot doctor --json` 核实 15.2.0 ready。用 Study MCP 或 `sciplot study <目录> --request '<JSON>' --json`。
+读课题 AGENTS.md、原话和相关段落。用 `sciplot doctor --json` 核实 15.3.0 ready。用 Study MCP 或 `sciplot study <目录> --request '<JSON>' --json`。
 
 新课题用 `sciplot_study_init`。已有课题看 `sciplot_study_brief` 的焦点、批注、锁、漂移和待审稿。未设偏好直接用默认。
 
@@ -15,7 +15,7 @@ description: Draw, review and revise scientific plots in SciPlot.
 
 语音或文字返修按图名或唯一焦点定位。待审稿传顶层 proposal_id。只改指定处，纯版式复用冻结数据。陌生用法按需查表或 `sciplot_rules_catalog`。
 
-`sciplot_study_preflight` 加 `measure=true`，按定位修正。核实测和单位，ready 后去掉 measure，同一主体用 `sciplot_study_propose` 提一次。
+图意明确用 `sciplot_study_propose` 带 `return_preview=true` 提一次，内含实测。探索、歧义或敏感改动可先用 `sciplot_study_preflight` 加 `measure=true` 只读核查。阻断按定位修正。
 
 对照原话、实尺、方法和 soft_warnings。pending 或预览失败勿重提。结果不明先查简报、候选和代次。
 

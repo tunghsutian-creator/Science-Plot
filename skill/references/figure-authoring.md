@@ -4,11 +4,11 @@
 
 ## 全套先用一张样品表
 
-`paper_config.samples` 沿用实验顺序和色卡，可指定 `color`、`marker`。默认圆、方、上三角、菱形、下三角、六边形。
+`paper_config.samples` 按实验顺序设 color、marker。默认圆、方、上三角、菱形、下三角、六边形。
 
 未设个人偏好时默认 `refined_bright_8`。黑对照配蓝或红梯度用 `control_plus_cobalt` 或 `control_plus_crimson`，省略 color。
 
-同配方沿用 sample_id，异材异 ID。试样用 specimen_id。缺组保序保色，组分和工艺阶段保留原义。
+同材同 sample_id，试样用 specimen_id。缺组保序保色，组分、阶段分列。雷达局部用 `samples.A` 设 legend_label、color、marker。改全稿用 revise。
 
 ## 比较连续曲线
 
@@ -61,13 +61,13 @@
 
 四分位按 (n−1)p 线性插值，原生须默认 1.5 IQR，极值须在图上给 `whisker_definition="minmax"`。外部 summary 或 boxes 不反推试样或算法。保留离群点。
 
-**条件比较**。样品同色，工况由浅至深。长表用 Condition 列，曲线用 `condition`。`paper_config.conditions` 固定顺序。按工况配色用 `color_by="condition"`。
+**条件比较**。长表 Condition，曲线 condition。单值表确认 order 和 paper_config.conditions。连均值用 `marks="grouped_points",connect=true`，核对 color_by。
 
 ```json
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","legend_columns":2,"order":["A","B"]}
 ```
 
-有序单值或复测均值可按工况 `connect=true`，缺槽断开，不配对试件。复测箱线连中心须选 `connect="mean"` 或 `"median"`。按需查 query 的 single_values、connected_means、external_boxes、minmax、warning_display、color_scale_id。
+可查 single_values、connected_means、external_boxes、minmax、warning_display、color_scale_id。核对回执的图元、统计和配色。缺槽断开，不配对试件。`view:main.condition_labels` 映射原条件名。图层 where 筛 sample_id、condition、statistic_role。箱线连接须选 mean 或 median。
 
 ## 纸面复核
 
@@ -75,7 +75,7 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper_config.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 预检。mapping 只读。binding_example 须按 missing_roles 补全。
+`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper_config.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 做提案或只读预检。mapping 只读。binding_example 须按 missing_roles 补全。
 
 | 任务 | 查询入口 |
 | --- | --- |

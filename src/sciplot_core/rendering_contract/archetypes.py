@@ -286,21 +286,58 @@ def recipe(name):
     return result
 
 
-def authoring_example(query):
+def records_example(source, key, figure):
+    """One reusable Study body for a long table with ordered sample or condition roles."""
+    paper = dict(tables={key: dict(source, layout="records")})
+    if "conditions" in figure:
+        paper["conditions"] = figure["conditions"]
+    return dict(kind="create", paper_config=paper, figures=[dict(figure, table=key)])
+
+
+def authoring_example(query, *, path="prepared/a.csv"):
     """Exact requests for a binding choice. No new rules or archetypes."""
     query = " ".join(query.casefold().split())
-    path = "prepared/a.csv"
     if query in ("single_values", "single values", "单值连线"):
-        fig = dict(rule_id="categorical", source=path, x=0, y=1, marks="point", connect=True)
-        data = dict(csv="Sample,Stress (MPa)\nA,2\nB,3\n")
+        fig = dict(
+            rule_id="cell_density",
+            x=0,
+            y=2,
+            marks="point",
+            connect=True,
+            samples=["A", "B", "C", "D"],
+            conditions=["Dry", "Wet"],
+            y_scale="log",
+        )
+        return dict(
+            example=records_example(dict(source=path), "obs", fig),
+            csv="Sample,Condition,Cell density (cells cm⁻³)\n"
+            "A,Dry,1000\nA,Wet,4000\nB,Dry,2000\nB,Wet,6000\n"
+            "C,Dry,3000\nC,Wet,5000\nD,Dry,5000\nD,Wet,9000\n",
+            usage="One value per cell. Confirm sample and condition order. Two condition lines, eight points, no statistics.",
+        )
     elif query in ("connected_means", "connected means", "均值线"):
         fig = dict(
             quantity="Stress",
             replicates=dict(source=path),
+            order=["A", "B", "C", "D"],
+            marks="grouped_points",
             connect=True,
+            color_by="condition",
             projection=dict(points=True, errorbar=True),
         )
-        data = dict(csv="Sample,Value (MPa)\nA,1\nA,3\nB,2\nB,4\n")
+        return dict(
+            example=dict(
+                kind="create", paper_config=dict(conditions=["Dry", "Wet"]), figures=[fig]
+            ),
+            csv="Sample,Condition,Specimen,Value (MPa)\n"
+            + "".join(
+                f"{s},{c},{n + 1},{(i + 3) * (j + 2) * 10 + n * 2}\n"
+                for i, s in enumerate(fig["order"])
+                for j, c in enumerate(("Dry", "Wet"))
+                for n in range(5)
+            ),
+            usage="Two condition lines through eight means, sample SD, 40 unpaired observations, no bars. For connected bar tops set marks=grouped_bars.",
+        )
     elif query in ("external_boxes", "external boxes", "外部极值须"):
         fig = dict(
             quantity="Stress",
@@ -308,7 +345,7 @@ def authoring_example(query):
             marks="box",
             boxes=dict(A=dict(whisker_low=1, q1=2, median=3, q3=4, whisker_high=5)),
         )
-        data = dict(sample="A, 1–5 MPa")
+        data = dict(csv="Sample,Value (MPa)\nA,1\nA,2\nA,3\nA,4\nA,5\n")
     elif query in ("whisker_definition", "minmax", "极值须"):
         fig = dict(
             quantity="Stress",
@@ -323,7 +360,7 @@ def authoring_example(query):
             bindings=dict(s=dict(source=path, x=0, y=1, quality_flag="Status")),
             views=[dict(id="main", rule_id="ordinary_xy", layers=[layer])],
         )
-        data = {}
+        data = dict(csv="Time (s),Stress (MPa),Status\n1,1,ok\n2,4,WMa\n3,3,ok\n")
     elif query in ("color_scale_id", "shared color scale", "共享色阶"):
         return dict(
             view_example=dict(
@@ -379,7 +416,34 @@ def rule_example(name):
         )
     fig = dict(name="Fig1", rule_id=name)
     example = dict(figures=[fig])
-    if name in ("performance_radar", "slope_map"):
+    if name == "cell_density":
+        info = authoring_example("single_values", path="prepared/data.csv")
+        body = info["example"]
+        body.pop("kind")
+        return dict(description=info["usage"], csv=info["csv"], example=body)
+    if name == "slope_map":
+        fig.update(
+            x=0,
+            y=1,
+            z=2,
+            samples=["A", "B", "C", "D"],
+            facet="horizontal",
+            panel_size="180x55",
+            limits=dict(x=[-2, 0]),
+            color_range=[-0.5, 22],
+        )
+        body = records_example(dict(source="prepared/data.csv"), "obs", fig)
+        return dict(
+            description="One position per sample and row. Four horizontal profiles share a color range. Preserve negative values and the unmapped edge.",
+            csv="Thickness position (mm),Sample,S (decades/mm)\n"
+            + "".join(
+                f"{x},{sample},{z + i}\n"
+                for i, sample in enumerate(fig["samples"])
+                for x, z in ((-1.7, -0.35), (-0.85, 5), (0, 18))
+            ),
+            example=dict(figures=body["figures"], paper_config=body["paper_config"]),
+        )
+    if name == "performance_radar":
         fig.update(table="obs", panel_size="120x55")
         example["paper"] = dict(
             samples={"A": {}, "B": {}},
@@ -403,12 +467,10 @@ def rule_example(name):
         headers = ",".join(f"{a['name']} ({a['unit']})" for a in axes)
         csv = f"Sample,{headers}\nA,0.9,25,6,45,60\nB,1.2,,4,53,\n"
         description = "One row per Sample. Match each header, unit and scale. Put role and group in paper.samples, not groups[]. Leave missing cells blank. Only complete samples can close. Check nearby markers at print size."
-    elif name == "slope_map":
-        fig.update(
-            x=0, y=1, z=2, x_label="Distance from mold wall (mm)", z_label="S (decades mm⁻¹)"
-        )
-        csv = "Distance from mold wall (mm),Sample,S (decades/mm)\n0,A,2\n1,A,3\n2,A,4\n0,B,4\n1,B,3\n2,B,1\n"
-        description = "Position in x, Sample rows in y, measured slope in z. Keep the measured coordinate origin."
+    elif name == "heatmap":
+        fig.update(z=2)
+        csv = "Time (s),Pressure (MPa),Temperature (K)\n1,2,1\n2,2,2\n1,3,3\n2,3,4\n"
+        description = "Use a measured x/y grid. For one spatial axis per sample see slope_map."
     elif name == "modulus_profile":
         fig.update(decorations=[dict(type="region", axis="x", range=[-2, -1.6], label="Edge")])
         csv = (

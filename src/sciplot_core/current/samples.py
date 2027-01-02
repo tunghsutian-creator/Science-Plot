@@ -324,8 +324,10 @@ def binding_order(panels, tables):
             if not isinstance(group, dict) or "table" not in group:
                 continue
             settings = tables.get(group["table"], {})
-            for sid in group.get("samples", settings.get("samples", [])):
-                yield identity(sid)
+            selected = group.get("order", group.get("samples"))
+            if selected is None or isinstance(selected, dict):
+                selected = settings.get("samples", [])
+            yield from map(identity, selected)
         for raw in [panel, *panel.get("series", []), *panel.get("bindings", {}).values()]:
             if not isinstance(raw, dict) or raw.get("series_role", "data") != "data":
                 continue
@@ -390,7 +392,7 @@ def enroll(doc, fig, definition):
     if not keys:
         return
     reserve(doc, contract, keys)
-    provided = definition.get("samples", {})
+    provided = {} if any("link" in s for s in fig["sources"]) else definition.get("samples", {})
     # Summary rows may keep a verbatim spelling for provenance.
     profiles = view_graph._contract({"samples": provided}, doc, contract)
     for sid in keys:

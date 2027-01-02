@@ -4,7 +4,7 @@ from collections import defaultdict
 from decimal import Decimal, localcontext
 from statistics import mean, median, stdev
 
-from sciplot_core.current import observations, project, samples
+from sciplot_core.current import observations, paper_style, project, samples
 from sciplot_core.foundation.strict_json import decode_json
 from sciplot_core.rendering_contract.quantities import header
 from . import history, lineage, plates, proposals, source_data, sections
@@ -402,7 +402,7 @@ def dictionary(doc):
                 for cat, sid, _ in samples.identities(src):
                     profile = fig.get("sample_contract", {}).get(sid, {})
                     current = entry(sid, profile)
-                    if (
+                    if paper_style.panel_owns(fig, layer, "label") or (
                         "link" not in src
                         and cat is None
                         and not src.get("statistic_role")

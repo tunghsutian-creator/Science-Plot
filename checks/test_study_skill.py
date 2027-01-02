@@ -326,7 +326,8 @@ def test_daily_single_table_and_specimen_examples(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "rule", ["performance_radar", "slope_map", "categorical", "modulus_profile"]
+    "rule",
+    ["performance_radar", "slope_map", "categorical", "modulus_profile", "heatmap", "cell_density"],
 )
 def test_catalog_examples_run_through_study(tmp_path, rule):
     contract = mcp.rules({"rule_id": rule})["rules"][0]["contract"]

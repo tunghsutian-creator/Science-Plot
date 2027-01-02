@@ -11,13 +11,15 @@ from .prepare import COLUMNS, only_keys
 from .panel import panel_size
 
 PanelDeclaration = dict[str, Any]
+PANEL_FIELDS = {"name", "panel_size", "min_width_mm", "script", "samples"}
+OBSERVATIONS = {"source", "sheet", "sha256", "condition", "specimen_id", "sample_id", "value"}
 
 
 def _joint(req):
     """Expand the three prepared series into ordinary grid views before binding."""
     from sciplot_core.plot_grammar.continuous import COLOR_OPTIONS, numeric
 
-    only_keys(req, {"name", "panel_size", "min_width_mm", "script", "joint_plot", "samples"})
+    only_keys(req, PANEL_FIELDS | {"joint_plot"})
     parts = req.pop("joint_plot")
     only_keys(parts, {"main", "top", "right", "marginal_ratio", "gap_mm"})
     ratio = parts.get("marginal_ratio", 0.24)
@@ -273,28 +275,15 @@ def _layer_channels(req):
         bindings[key] = selectors
 
 
-def _long_binding(raw):
-    if "source" not in raw or raw.keys() & {"summary", "replicates"}:
-        return
-    fields = ("source", "sheet", "sha256", "condition", "specimen_id", "sample_id", "value")
-    raw["replicates"] = {k: raw.pop(k) for k in fields if k in raw}
-    for k, role in (("x", "sample_id"), ("y", "value")):
-        if k in raw:
-            raw["replicates"][role] = raw.pop(k)
-
-
 def _statistics(req):
+    """Split shorthand once. The same binding adapter handles explicit views."""
     from .prepare import STAT_FIELDS, binding_object
 
     binding_object(req)
-    _long_binding(req)
     key = req.pop("binding_id", "observations")
-    raw = {k: req.pop(k) for k in STAT_FIELDS | {"density"} if k in req}
-    top = {
-        k: req.pop(k)
-        for k in ("name", "panel_size", "min_width_mm", "script", "samples")
-        if k in req
-    }
+    fields = STAT_FIELDS | OBSERVATIONS | {"density", "x", "y"}
+    raw = {k: req.pop(k) for k in fields if k in req}
+    top = {k: req.pop(k) for k in PANEL_FIELDS if k in req}
     req.setdefault("rule_id", "categorical")
     return dict(top, bindings={key: raw}, views=[dict(req, id="main", bindings=[key])])
 
@@ -312,14 +301,26 @@ def _view_inputs(view, bindings, cache):
             view.get("rule_id") == "categorical"
             and len(view["bindings"]) == 1
             and not view.get("implicit_series")
+            and "source" in raw
+            and not raw.keys() & {"summary", "replicates"}
             and statistical_request({**raw, **view}, cache)
         ):
-            _long_binding(raw)
+            columns = {k: raw.pop(k) for k in OBSERVATIONS if k in raw}
+            for axis, role in (("x", "sample_id"), ("y", "value")):
+                if axis in raw:
+                    value = raw.pop(axis)
+                    if columns.setdefault(role, value) != value:
+                        raise ValueError(f"Conflicting {axis} and {role} for binding {key}.")
+            raw["replicates"] = columns
         for attr, value in fields.items():
             if attr in raw and raw[attr] != value:
                 raise ValueError(f"Conflicting {attr} for binding {key}.")
             raw[attr] = value
         if raw.keys() & {"replicates", "summary"}:
+            if "order" in view and len(view["bindings"]) == 1:
+                order = view.pop("order")
+                if raw.setdefault("order", order) != order:
+                    raise ValueError(f"Conflicting sample orders for binding {key}.")
             # Only the response is measured in a categorical statistics binding.
             unit_unreported(raw, "x")
             unit_unreported(raw, "y")
@@ -357,6 +358,29 @@ def check_views(views, bindings):
         if not isinstance(view, dict):
             invalid(prefix, type(view).__name__, "object", "Supply a view object.")
             continue
+        for j, item in enumerate(view.get("decorations") or []):
+            if (
+                isinstance(item, dict)
+                and "type" not in item
+                and item.get("kind") not in ("region", "span")
+            ):
+                field = f"{prefix}.decorations[{j}]"
+                identified = item.get("kind") == "annotation"
+                expected = {"type": "annotation"} if identified else "type"
+                if (
+                    identified
+                    and "at" not in item
+                    and all(type(item.get(k)) in (int, float) for k in ("x", "y"))
+                ):
+                    expected["at"] = [item["x"], item["y"]]
+                invalid(
+                    field,
+                    list(item),
+                    expected,
+                    "Use type instead of kind. Supply annotation coordinates as at=[x,y]."
+                    if identified
+                    else 'Set decorations[].type, e.g. "bracket" with x1, x2, y and text, or "peak_callout" with x, y and text.',
+                )
         if "axes" in view and "axis_layout" in view and view["axes"] != view["axis_layout"]:
             invalid(
                 prefix + ".axis_layout",
@@ -452,13 +476,22 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         from .facets import expand as expand_facets
 
         expand_facets(req, {} if cache is None else cache)
-    for item in [req, *req["views"]] if isinstance(req.get("views"), list) else [req]:
-        if isinstance(item, dict) and item.get("rule_id") == "waterfall":
+
+    def drawings():
+        yield req
+        if isinstance(req.get("views"), list):
+            yield from (v for v in req["views"] if isinstance(v, dict))
+
+    def requested(*names):
+        return "schema_version" not in req and any(v.get("rule_id") in names for v in drawings())
+
+    for item in drawings():
+        if item.get("rule_id") == "waterfall":
             item.update(rule_id="ordinary_xy")
             item.setdefault("waterfall", {})
-        if isinstance(item, dict) and "waterfall" in item and "layers" not in item:
+        if "waterfall" in item and "layers" not in item:
             item.setdefault("marks", "line")
-        if isinstance(item, dict) and "axis_breaks" in item:
+        if "axis_breaks" in item:
             if "axis_break" in item:
                 raise ValueError("Declare axis_break or axis_breaks once.")
             breaks = item.pop("axis_breaks")
@@ -479,18 +512,11 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         expand_mirror(req)
     if "joint_plot" in req:
         _joint(req)
-    if "schema_version" not in req and any(
-        isinstance(v, dict)
-        and v.get("rule_id") in ("alluvial", "alluvial_flow", "parallel_coordinates")
-        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
-    ):
+    if requested("alluvial", "alluvial_flow", "parallel_coordinates"):
         from .record_plot import normalize as normalize_records
 
         normalize_records(req)
-    if "schema_version" not in req and any(
-        isinstance(v, dict) and v.get("rule_id") == "matrix_plot"
-        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
-    ):
+    if requested("matrix_plot"):
         from .matrix_plot import normalize as normalize_matrix
 
         normalize_matrix(req, {} if cache is None else cache)
@@ -498,20 +524,14 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         from .raincloud import normalize as distributions
 
         req = distributions(req)
-    if "schema_version" not in req and any(
-        isinstance(v, dict) and v.get("rule_id") == "energy_pathway"
-        for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
-    ):
+    if requested("energy_pathway"):
         from .pathway import normalize as normalize_pathway
 
         normalize_pathway(req, {} if cache is None else cache, contract)
     if "schema_version" not in req:
         from . import rose
 
-        if any(
-            rose.requested(v)
-            for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
-        ):
+        if any(rose.requested(v) for v in drawings()):
             rose.normalize(req, contract)
     req = normalize(req)
     from .continuous import normalize_fields
@@ -519,19 +539,14 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     normalize_fields(req)
     from .spatial import spatial
 
-    if "schema_version" not in req and any(
-        spatial(v) for v in ([req, *req["views"]] if isinstance(req.get("views"), list) else [req])
-    ):
+    if "schema_version" not in req and any(spatial(v) for v in drawings()):
         from .spatial import normalize as normalize_spatial
 
         normalize_spatial(req, contract)
-    for item in [req, *req.get("views", [])] if isinstance(req.get("views", []), list) else [req]:
-        if isinstance(item, dict) and (
-            "y_right" in item
-            or any(
-                isinstance(item.get(key), dict) and item[key].keys() & {"right", "y_right"}
-                for key in ("axes", "axis_layout", "limits", "ticks")
-            )
+    for item in drawings():
+        if "y_right" in item or any(
+            isinstance(item.get(key), dict) and item[key].keys() & {"right", "y_right"}
+            for key in ("axes", "axis_layout", "limits", "ticks")
         ):
             raise ValueError(DUAL_Y)
     if req.get("schema_version") == 4:
@@ -562,12 +577,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         name, rule = rule_for(req.get("rule_id"))
         if "bindings" in req:
             raise ValueError("Declare views for named bindings.")
-        opts = {
-            k: v
-            for k, v in req.items()
-            if k
-            not in COLUMNS | {"name", "series", "panel_size", "min_width_mm", "script", "samples"}
-        }
+        opts = {k: v for k, v in req.items() if k not in COLUMNS | PANEL_FIELDS | {"series"}}
         defaults = {k: v for k, v in req.items() if k in COLUMNS}
         items = req.get("series", [{}])
         if not isinstance(items, list) or not items:
@@ -595,11 +605,7 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
             "legend",
             len(bindings) > 1 and not direct and not req.get("stack", rule.get("stack", False)),
         )
-        req = {
-            k: v
-            for k, v in req.items()
-            if k in {"name", "panel_size", "min_width_mm", "script", "samples"}
-        }
+        req = {k: v for k, v in req.items() if k in PANEL_FIELDS}
         req.setdefault("name", name)
         if name == "performance_radar":
             req.setdefault("panel_size", "120x55")
@@ -652,11 +658,6 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         view.setdefault("decorations", [])
         for item in view["decorations"]:
             if item.get("type", item.get("kind")) not in ("region", "span"):
-                if "type" not in item:
-                    raise ValueError(
-                        'Set decorations[].type, e.g. "bracket" with x1, x2, y and text, '
-                        'or "peak_callout" with x, y and text.'
-                    )
                 continue
             if "type" in item and "kind" in item:
                 raise ValueError("Supply a region type only once.")

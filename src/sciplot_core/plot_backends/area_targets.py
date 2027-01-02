@@ -147,9 +147,13 @@ def _pieces(ir, view, layer, mark, data, i, nodes, fx, fy):
         name = grid_dataset_name(key)
         (tile,) = (n for n in nodes if n["settings"].get("data") == name)
         if layer.get("facet"):
-            from .scalar_grid import facet_bounds
+            from sciplot_core.plot_layout.physical import facet_bounds, profile_window
 
             a, b = facet_bounds(row, len(ys), ir)
+            lo, hi = profile_window(ir, xs, ir["scales"][0]["domain"])
+            left, right = max(lo, left), min(hi, right)
+            if left >= right:
+                return None
             return [tile], [(a + (b - a) * fx(left), 0.0, a + (b - a) * fx(right), 1.0)]
         return [tile], [(fx(left), fy(low), fx(right), fy(high))]
 

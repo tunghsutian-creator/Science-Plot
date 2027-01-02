@@ -6,7 +6,7 @@ import { composer, paintBoard } from './composer.js'
 import { connectPapers } from './switcher.js'
 import { review, acceptLabel, selectionReady, setComparison, inspectCandidates, reviewSearch, changePreview } from './comparison.js'
 import { lightbox, reviewView, confirmAnnotation } from './viewer.js'
-import { $, url, icon, installGlass, quickGuide, displayGrid } from './common.js'
+import { $, url, icon, installGlass, quickGuide, displayGrid, renewalMessage } from './common.js'
 import { galleryTarget, navigate, galleryControls, revisionQueue } from './gallery.js'
 bindLabels($('header'))
 quickGuide()
@@ -267,7 +267,7 @@ function previewChange(button,route,data={}){
     return ()=>changePreview(state,draft.proposal_id,reviewImage,
       (action,id,restore_missing)=>api('proposal/'+id+'/'+action,{restore_missing},study_epoch),
       result=>{
-        if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
+        if(result.renewal_error||result.renewal_details?.length||result.renewal_conflicts?.length)notify(renewalMessage(result))
         sync()
       })
   })
@@ -756,8 +756,8 @@ document.addEventListener('click',e => {
     }
     return perform(button,async () => {
       const result=await withRestore(restore_missing=>api('proposal/'+key+'/'+action,{...payload,restore_missing}))
-      if(result.renewal_error||result.renewal_conflicts?.length)notify(t('已采纳，其他提案未能更新'))
-      if(result.remaining_proposal_id){
+      if(result.renewal_error||result.renewal_details?.length||result.renewal_conflicts?.length)notify(renewalMessage(result))
+      else if(result.remaining_proposal_id){
         const n=result.accepted_panels?.length||chosen.length
         const rem=result.remaining_panels?.length||(boxes.length-n)
         notify(t('已采纳 {accepted} 张，其余 {remaining} 张保留待审').replace('{accepted}',n).replace('{remaining}',rem))

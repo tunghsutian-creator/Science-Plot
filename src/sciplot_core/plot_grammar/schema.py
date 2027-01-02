@@ -559,6 +559,10 @@ def layer_schema(*, resolved: bool = False) -> dict[str, Any]:
     if not resolved:
         fields["style"] = scope_schema(layer=True)
     required = [key for key in fields if key != "visible"]
+    if resolved:
+        fields["legend_point_style"] = style_schema("point", resolved=True)
+    else:
+        fields["group_point_legend"] = {"const": True}
     fields.update(
         warning_display={"enum": ["continuous", "isolated"]},
         overlay_of=TEXT,

@@ -255,13 +255,13 @@ def targets(spec, measurement, *, retry=False):
     ]
 
 
-def refine(fig, worker, measurement, *, include_soft=False, calls=None):
+def refine(fig, worker, measurement, *, include_soft=False, calls=None, ir=None):
     """Improve a private candidate without adding a measurement pass to unaffected plots."""
     if needs := targets(fig["spec"], measurement):
         return repair(
             fig,
             worker,
-            figure.compile_plot(fig),
+            ir if ir is not None else figure.compile_plot(fig),
             needs,
             include_soft=include_soft,
             refine=True,
@@ -295,14 +295,14 @@ def repair(fig, worker, ir, failures, *, include_soft=False, refine=False, calls
             if not failures:
                 declaration.refresh(trial)
                 fig.update(trial)
-                return result, n
+                return result, n, ir
             if not refine:
                 # Keep a successful hard repair if an optional refinement cannot fit.
-                fallback = deepcopy(trial), result, n
+                fallback = deepcopy(trial), result, n, ir
                 refine = True
     if fallback:
-        trial, result, n = fallback
+        trial, result, n, ir = fallback
         declaration.refresh(trial)
         fig.update(trial)
-        return result, n
+        return result, n, ir
     return None

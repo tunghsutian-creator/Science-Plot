@@ -127,7 +127,13 @@ def test_readonly_filters_and_manual_intervals(tmp_path):
     b = figure.build(spectra(tmp_path), project.new(), {})
     s = report.compile_summary({"a": a, "b": b}, {"a": "Fig 2b", "b": "Fig 2a"}).decode()
     assert "20 literature points" in s and "n = 20" not in s and "PDF#04-0783 (Cu)" in s
-    assert "n = 8" not in s and "n = 1 shown" in s
+    audit = report.audit_panel(a, "Fig 2b", [])
+    assert not audit.sizes and audit.counts == ["Not registered — Modulus"]
+    assert "n = 8" not in s and "Display only (n = 1 shown), independent n unknown" in s
+    assert (
+        "1 single value shown without specimen IDs" in s
+        and "Confirm independent n for Modulus" in s
+    )
     assert s.index("Fig. 2a") < s.index("Fig. 2b")
     assert s.count("**Figure 2") == 1
 

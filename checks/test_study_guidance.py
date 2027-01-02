@@ -2,7 +2,7 @@
 
 import json
 import pytest
-from sciplot_core.current import project, service
+from sciplot_core.current import figure, project, service
 from sciplot_core.study import mcp, handle
 from sciplot_core.plot_backends.managed import Renderer
 
@@ -92,12 +92,23 @@ def test_run_independent_replicate_inset_from_catalog(tmp_path):
     issue = brief["issues"][0]
     assert issue["path"] == "figures[0].views[0].x_label" and issue["expected"] == "Strain (%)"
     del view["x_label"]
+    other = body["figures"][0]["views"][1]
+    other["order"] = ["B", "A"]
+    from_view, _ = ask(tmp_path, "study_preflight", **body)
+    assert from_view["status"] == "ready"
+    binding = body["figures"][0]["bindings"]["energy"]
+    binding["order"] = ["A", "B"]
+    conflict, _ = ask(tmp_path, "study_preflight", **body)
+    assert "Conflicting sample orders" in str(conflict["issues"])
+    binding["order"] = other.pop("order")
+    assert ask(tmp_path, "study_preflight", **body)[0]["panels"] == from_view["panels"]
     with Renderer() as worker:
         raw, _ = ask(tmp_path, "study_preflight", worker, measure=True, **body)
         assert raw["status"] == "ready", raw
         receipt, _ = ask(tmp_path, "study_propose", worker, return_preview=False, **body)
         assert receipt["unlinked_tables"] == {"Fig1": sorted(contract["files"])}
         assert receipt["layout_ok"] and receipt["size_mm"] == {"Fig1": "90x78"}
+        assert receipt["projection"]["Fig1"]["view:work"]["samples"] == ["B", "A"]
 
 
 def test_affordances_on_table_and_explicit_bindings_preserve_rows(tmp_path):
@@ -156,10 +167,11 @@ def test_catalog_only_supplies_the_requested_binding_choice(tmp_path):
             "color_scale_id",
         ):
             info, brief = ask(tmp_path, "rules_catalog", query=query)
-            assert info == brief
+            assert {k: v for k, v in info.items() if k != "csv"} == brief
             data = info.get("csv")
             if query == "color_scale_id":
-                data = "Time (s),Pressure (MPa),Temperature (K)\n1,2,1\n2,2,2\n1,3,3\n2,3,4\n"
+                grid, _ = ask(tmp_path, "rules_catalog", archetype="heatmap")
+                data = grid["rules"][0]["contract"]["csv"]
                 v = info["view_example"]
                 views = [
                     dict(v, facet_strip=dict(top="First", style="minimal", context_traces=False)),
@@ -174,20 +186,87 @@ def test_catalog_only_supplies_the_requested_binding_choice(tmp_path):
                 )
             else:
                 body = info["example"]
-                if query == "external_boxes":
-                    data = "Sample,Value (MPa)\nA,1\nA,2\nA,3\nA,4\nA,5\n"
-                if query == "warning_display":
-                    data = "Time (s),Stress (MPa),Status\n1,1,ok\n2,4,WMa\n3,3,ok\n"
             (tmp_path / "prepared/a.csv").write_text(data)
-            result, _ = ask(tmp_path, "study_preflight", worker, measure=True, **body)
+            result, short = ask(tmp_path, "study_preflight", worker, measure=True, **body)
             assert result["status"] == "ready", result
-            result, _ = ask(tmp_path, "study_propose", worker, **body)
+            (name,) = result["panels"]
+            readback = result["panels"][name]["projection"]
+            brief = short["panels"][name]["projection"]
+            assert brief.keys() == readback.keys()
+            for key, view in brief.items():
+                assert "axes" not in view and view.get("marks") == readback[key].get("marks")
+                assert all(value == readback[key][k] for k, value in view.items())
+            assert len(json.dumps(short, ensure_ascii=False).encode()) < 2048
+            result, short = ask(tmp_path, "study_propose", worker, **body)
             assert result["status"] == "pending"
+            assert result["projection"] == {name: readback}
+            assert short["projection"] == {name: brief}
+            detail, _ = ask(
+                tmp_path,
+                "panel_inspect",
+                worker,
+                panel=name,
+                proposal_id=result["proposal_id"],
+                detail="full",
+            )
+            assert detail["projection"] == readback
             path = Study(tmp_path).proposals / result["proposal_id"] / "candidate.sciplot"
             (fig,) = project.read(path)[0]["figures"]
             rows = list(source_data.rows(fig))
             assert rows
-            if query in ("external_boxes", "minmax"):
+            if query in ("connected_means", "single_values"):
+                view = readback["view:main"]
+                stats = query == "connected_means"
+                assert view["color_by"] == ["condition"] and view["conditions"] == ["Dry", "Wet"]
+                assert view["connect"] == dict(
+                    center=["mean" if stats else "value"], by="condition", paired=False
+                )
+                assert view["marks"] == (
+                    dict(point=48, errorbar=8, line=2, bar=0)
+                    if stats
+                    else dict(point=8, line=2, bar=0)
+                )
+                ir = figure.compile_plot(fig)
+                layers = ir["views"][0]["layers"]
+                marks = [m for layer in layers for m in layer["marks"]]
+                assert not any(m["type"] == "bar" for m in marks)
+                assert sum(m["type"] == "line" for m in marks) == 2
+                colors = {m["style"]["marker_color"] for m in marks if m["type"] == "point"}
+                assert len(colors) == 2 and colors == {
+                    m["style"]["line_color"] for m in marks if m["type"] == "line"
+                }
+                if stats:
+                    assert view["legend"] == ["Dry", "Wet"]
+                    assert view["statistics"] == dict(
+                        groups=8,
+                        n=5,
+                        mean_points=8,
+                        raw_points=40,
+                        input=["replicates"],
+                        error_definition=["SD"],
+                    )
+                    assert len(fig["statistics"]) == 8 and all(
+                        g["n"] == 5 for g in fig["statistics"].values()
+                    )
+                    body["figures"][0].update(
+                        marks="grouped_bars",
+                        color_by="sample",
+                        error_definition="SEM",
+                        projection=dict(points=True, errorbar=True, error_color="#123456"),
+                    )
+                    alt, _ = ask(tmp_path, "study_preflight", worker, **body)
+                    bar = alt["panels"][name]["projection"]["view:main"]
+                    assert bar["marks"] == dict(bar=8, errorbar=8, line=2, point=40)
+                    assert bar["statistics"]["error_definition"] == ["SEM"]
+                    assert bar["color_by"] == ["sample"] and bar["color_overrides"] == {
+                        "errorbar.line_color": ["#123456"]
+                    }
+                else:
+                    assert "statistics" not in view and view["axes"]["y"]["transform"] == "log"
+            elif query in ("external_boxes", "minmax"):
+                assert readback["view:main"]["statistics"]["whisker_definition"] == [
+                    "external" if query == "external_boxes" else "minmax"
+                ]
                 method = "unverified" if query == "external_boxes" else "min–max"
                 assert (
                     method
@@ -251,3 +330,56 @@ def test_shared_profile_axis_reports_one_omission_without_changing_fixed_ticks(t
         assert "axis:main:x.ticks" in issue["fixed_fields"]
         fig["ticks"]["x"] = [-2, -1.25, 0]
         assert ask(tmp_path, "study_preflight", worker, **req)[0]["status"] == "ready"
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_equivalent_profiles_share_a_checked_facet_example(tmp_path, direct):
+    handle(tmp_path, dict(op="init"))
+    catalog, _ = ask(tmp_path, "rules_catalog", rule_id="slope_map")
+    info = catalog["rules"][0]["contract"]
+    (tmp_path / "prepared/data.csv").write_text(info["csv"])
+    body = info["example"]
+    form = body["figures"][0]
+    bindings = {}
+    views = []
+    for col, s in enumerate(form["samples"]):
+        view = dict(
+            id=s,
+            rule_id=form["rule_id"],
+            placement=dict(row=0, column=col),
+            limits=form["limits"],
+            color_range=form["color_range"],
+        )
+        coords = {k: form[k] for k in ("table", "x", "y", "z")}
+        if direct:
+            view.update(coords, samples=[s])
+        else:
+            bindings[s] = dict(coords, sample_id=s)
+            view.update(bindings=[s])
+        views.append(view)
+    body["figures"] = [dict(bindings=bindings, views=views, panel_size=form["panel_size"])]
+    raw, short = ask(tmp_path, "study_preflight", kind="create", **body)
+    assert raw["status"] == "blocked"
+    assert len(raw["issues"]) == 4
+    assert all(i["path"].startswith(f"figures[0].views[{j}]") for j, i in enumerate(raw["issues"]))
+    (example,) = [i["binding_example"] for i in short["issues"] if "binding_example" in i]
+    assert example["figures"] == [{k: v for k, v in form.items() if k != "name"}]
+    fixed, _ = ask(tmp_path, "study_preflight", **example)
+    assert fixed["status"] == "ready"
+    views[-1]["color_range"] = [-2, 22]
+    raw, _ = ask(tmp_path, "study_preflight", kind="create", **body)
+    assert all("binding_example" not in i for i in raw["issues"])
+
+
+def test_approved_condition_encoding_does_not_require_per_sample_shades(tmp_path):
+    handle(tmp_path, dict(op="init"))
+    recipe = mcp.rules(dict(query="single_values"))
+    (tmp_path / "prepared/a.csv").write_text(recipe["csv"])
+    body = recipe["example"]
+    body["paper_config"]["samples"] = {"A": dict(color="#4477aa", marker="circle")}
+    with Renderer() as worker:
+        pending, _ = ask(tmp_path, "study_propose", worker, **body)
+        handle(tmp_path, dict(op="accept", proposal_id=pending["proposal_id"]), renderer=worker)
+        data, _ = ask(tmp_path, "study_brief", worker)
+        assert not data["drift"] and not data.get("preflight_errors")
+        assert data["pending_proposal_count"] == 0

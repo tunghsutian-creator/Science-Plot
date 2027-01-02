@@ -209,17 +209,18 @@ def zoom_layers(fig):
     ]
 
 
-def layout_issues(report):
+def layout_findings(report):
     """Only frame crossings and measured layout faults need an agent response."""
-    return sorted(
-        {
-            w["code"]
-            for w in report["warnings"]
-            if any(k in w["code"] for k in ("outside", "partial_", "collision", "clip", "overlap"))
-            and not (
-                w["code"]
-                in {"geometry_outside_current_domain", "line_vertices_outside_current_domain"}
-                and w.get("semantic_id") in report.get("zoom_layers", ())
-            )
-        }
+    return (
+        w
+        for w in report["warnings"]
+        if any(k in w["code"] for k in ("outside", "partial_", "collision", "clip", "overlap"))
+        and not (
+            w["code"] in {"geometry_outside_current_domain", "line_vertices_outside_current_domain"}
+            and w.get("semantic_id") in report.get("zoom_layers", ())
+        )
     )
+
+
+def layout_issues(report):
+    return sorted({w["code"] for w in layout_findings(report)})

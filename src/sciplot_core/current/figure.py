@@ -453,8 +453,10 @@ def _drawing_request(req, name, rule, link):
         req = {"panel_size": "120x55", **req}
     if rule.get("z") and rule["y"] == "category" and not link:
         raise ValueError(
-            "Use a named records table for sample profiles: paper.tables with layout=records, "
-            "x=position, y=Sample, z=measurement. Use z_label for the colour title."
+            "Use a named records table for sample profiles. Declare paper_config.tables with "
+            "layout=records. Use one figure with table, samples, x=position, y=Sample, "
+            'z=measurement and optional facet="horizontal" for a shared color range. '
+            f'Query rules_catalog with rule_id="{name}" for an example.'
         )
     if "z_label" in req and rule.get("marks") != "grid":
         raise ValueError("Only scalar grids have a z_label.")

@@ -308,3 +308,233 @@ def test_independent_malformed_binding_objects(paper):
         "figures[0].bindings.alpha",
     ]
     assert snapshot(paper) == before
+
+
+def test_schema_coordinates_and_split_marker_use_submitted_paths(paper):
+    from sciplot_core.current import figure, project
+    from sciplot_core.study import diagnostics
+
+    (paper / "prepared/b.csv").write_text(
+        "Time (s),Signal (V),Status\n"
+        + "".join(f"{i},{i + 1},{'WMa' if i == 4 else 'ok'}\n" for i in range(10))
+    )
+    notes = [
+        dict(type="annotation", x=0.4, y=5, text="Here"),
+        dict(type="annotation", x=1.4, y=3, text="There"),
+    ]
+    style = dict(marker_diameter_pt=3.0, every=3)
+    req = dict(
+        kind="create",
+        figures=[
+            curve("Labels", decorations=notes),
+            curve(
+                "Trace",
+                source="prepared/b.csv",
+                marks=[dict(type="line"), dict(type="point", style=style)],
+            ),
+        ],
+    )
+    before = snapshot(paper)
+    report = send(paper, "study_preflight", req)
+    failed = send(paper, "study_propose", req)
+    assert snapshot(paper) == before and failed["state"] == "unchanged"
+    assert report["issues"] == failed["issues"]
+    issues = {i["path"]: i for i in report["issues"]}
+    assert len(issues) == len(report["issues"]) == 3
+    assert "<local path>" not in json.dumps(issues)
+    assert diagnostics.safe_text("open /untrusted/secret/data.csv") == "open <local path>"
+    for i, item in enumerate(notes):
+        issue = issues[f"figures[0].decorations[{i}]"]
+        assert issue["missing"] == ["at"] and issue["unsupported"] == ["x", "y"]
+        assert issue["expected"]["at"] == [item.pop("x"), item.pop("y")]
+        item.update(issue["expected"])
+    item = issues["figures[1].marks[1].style.every"]
+    assert item["expected"]["marker_thin_factor"] == style.pop("every")
+    style.update(item["expected"])
+    fixed = handle(paper, dict(op="study_preflight", measure=True, **req))
+    assert fixed["status"] == "ready", fixed["issues"]
+    proposal = handle(paper, dict(op="study_propose", return_preview=False, **req))
+    assert proposal["status"] == "pending"
+    assert proposal["projection"]["Trace"]["view:main"]["marker_thin_factor"] == [3]
+    doc, _ = project.read(Study(paper).proposals / proposal["proposal_id"] / "candidate.sciplot")
+    ir = figure.compile_plot(next(f for f in doc["figures"] if f["name"] == "Trace"))
+    main = ir["views"][0]["layers"][0]
+    assert {m["type"] for m in main["marks"]} == {"line", "point"}
+    point = next(m["style"] for m in main["marks"] if m["type"] == "point")
+    assert (point["marker_density"], point["marker_thin_factor"]) == ("manual", 3)
+    assert len(ir["datasets"][main["dataset_id"]]["columns"]["x"]["values"]) == 10
+
+
+def test_records_repair_preserves_order_and_negative_profile(paper):
+    from sciplot_core.current import project, figure
+
+    source = "prepared/a.csv"
+    (paper / source).write_text(
+        "Sample,Condition,Cell density (cells cm⁻³)\n"
+        + "".join(
+            f"{s},{c},{100 * (i + 1) + j * 50}\n"
+            for i, s in enumerate("ABCD")
+            for j, c in enumerate(["Dry", "Wet"])
+        )
+    )
+    cols = dict(source=source, rule_id="cell_density", x=0, condition=1, y=2)
+    inspected = handle(paper, dict(op="table_inspect", **cols))
+    assert inspected["missing_roles"] == ["samples", "conditions"]
+    raw = dict(name="Cells", **cols, order=list("DCBA"), connect=True, marks="point", y_scale="log")
+    catalog = handle(paper, dict(op="rules_catalog", archetype="slope_map"))
+    contract = catalog["rules"][0]["contract"]
+    assert (
+        contract
+        == handle(paper, dict(op="rules_catalog", rule_id="slope_map"))["rules"][0]["contract"]
+    )
+    (paper / "prepared/data.csv").write_text(contract["csv"])
+    body = dict(kind="create", **contract["example"])
+    valid = handle(paper, dict(op="study_preflight", measure=True, **body))
+    assert valid["status"] == "ready"
+    (profile,) = body["figures"]
+    direct = {k: v for k, v in profile.items() if k != "table"}
+    direct["source"] = "prepared/data.csv"
+    checked = handle(
+        paper, dict(op="table_inspect", source=direct["source"], rule_id="slope_map", x=0, y=1, z=2)
+    )
+    assert checked["binding_ready"] and "horizontal" in checked["binding_hint"]
+    before = snapshot(paper)
+    bad = dict(kind="create", figures=[raw, direct])
+    report = send(paper, "study_preflight", bad)
+    assert send(paper, "study_propose", bad)["issues"] == report["issues"]
+    assert before == snapshot(paper)
+    assert {i["path"] for i in report["issues"]} == {
+        "figures[0].order",
+        "figures[0].connect",
+        "figures[1].source",
+    }
+    cells, field = [i["binding_example"] for i in report["issues"] if "binding_example" in i]
+    assert cells["paper_config"] == inspected["binding_example"]["paper_config"]
+    assert cells["figures"][0]["samples"] == raw["order"]
+    fixed = handle(paper, dict(op="study_preflight", measure=True, **cells))
+    view = fixed["panels"]["Cells"]["projection"]["view:main"]
+    assert fixed["status"] == "ready" and view["samples"] == raw["order"]
+    assert view["marks"] == dict(point=8, line=2, bar=0) and "statistics" not in view
+    order = dict(order=raw["order"], conditions=["Dry", "Wet"])
+    checked = handle(paper, dict(op="table_inspect", **cols, **order))
+    assert checked["binding_ready"] and checked["binding"]["figures"][0]["samples"] == raw["order"]
+    short = dict(kind="create", figures=[raw], paper_config=dict(conditions=order["conditions"]))
+    for spelling in (
+        raw,
+        {
+            **{k: v for k, v in raw.items() if k not in ("x", "y", "condition")},
+            "records": {"sample_id": 0, "condition": 1, "value": 2},
+        },
+    ):
+        pre = handle(
+            paper, dict(op="study_preflight", measure=True, **dict(short, figures=[spelling]))
+        )
+        assert pre["panels"] == fixed["panels"]
+    named = dict(raw, condition_labels={"Dry": "Low", "Wet": "High"})
+    local = handle(paper, dict(op="preflight", measure=True, **dict(short, figures=[named])))
+    visible = local["panels"]["Cells"]["projection"]["view:main"]
+    assert visible["legend"] == ["Low", "High"] and visible["conditions"] == ["Dry", "Wet"]
+    assert before == snapshot(paper)
+    proposal = handle(paper, dict(op="study_propose", return_preview=False, **field))
+    assert proposal["status"] == "pending"
+    readback = proposal["projection"]["Fig1"]
+    assert readback == valid["panels"]["Fig1"]["projection"]
+    view = readback["view:main"]
+    assert view["samples"] == list("ABCD") and view["facet"] == "horizontal"
+    assert view["color_by"] == ["z"] and view["marks"] == dict(scalar_grid=1)
+    doc, _ = project.read(Study(paper).proposals / proposal["proposal_id"] / "candidate.sciplot")
+    ir = figure.compile_plot(doc["figures"][0])
+    (grid,) = ir["scalar_grids"].values()
+    assert grid["grid_shape"] == [4, 3] and grid["z_values"][0][0] == -0.35
+    assert grid["color_range"] == view["color_range"] == [-0.5, 22]
+    assert view["axes"]["x"]["domain"] == [-2, 0] and min(grid["x_values"]) == -1.7
+
+
+def test_collision_witness_and_missing_heading_are_actionable(paper):
+    notes = [dict(type="annotation", id=k, text=k, at=[0.4, 5]) for k in ("one", "two")]
+    req = dict(kind="create", figures=[curve("Labels", decorations=notes)])
+    result = handle(paper, dict(op="study_preflight", measure=True, **req))
+    row = next(r for r in result["issues"] if r["code"] == "text_collision")
+    assert set(row["labels"]) == {"one", "two"} and row["semantic_id"] != row["other_id"]
+    assert row["deficit_mm"] > 0 and row["deficit_mm"] == pytest.approx(
+        row["expected"] - row["actual"]
+    )
+    notes[0]["at"] = [1.6, 3]
+    assert handle(paper, dict(op="study_preflight", measure=True, **req))["status"] == "ready"
+    source = "prepared/b.csv"
+    path = paper / source
+    path.write_text("Temperature (°C),Exo down (W/g)\n0,-0.7\n35,1.5\n100,1.4\n")
+    cols = dict(source=source, rule_id="dsc_curve", x=0, y=1)
+    table = handle(paper, dict(op="table_inspect", **cols))
+    req = dict(kind="create", figures=[cols])
+    issue = handle(paper, dict(op="study_preflight", **req))["issues"][0]
+    assert issue["actual"] == dict(raw_header="Exo down (W/g)", exotherm="down", unit="W/g")
+    assert issue["expected"] == table["diagnostics"][0]["expected"] == "Heat flow (W/g)"
+    path.write_text(path.read_text().replace("Exo down (W/g)", issue["expected"] + " Exo down"))
+    assert handle(paper, dict(op="study_preflight", **req))["status"] == "ready"
+
+
+def test_projection_pages_fit_existing_transport_budget(paper, monkeypatch):
+    from sciplot_core.study import mcp_results
+
+    monkeypatch.setattr(mcp_results, "BUDGET", 4096)
+    req = dict(kind="create", figures=[curve(f"Trace{i}") for i in range(8)])
+    before = snapshot(paper)
+    # Eight projections now fit in one response. Verify both sides of the same byte limit.
+    reply = mcp.call(paper, None, dict(name="sciplot_study_preflight", arguments=req))
+    assert not reply["isError"] and len(mcp_results.encode_json_line(reply)) < 4096
+    first = reply["structuredContent"]["panels"]
+    assert len(first) == 8
+    req["figures"].extend(curve(f"Trace{i}") for i in range(8, 16))
+    entries = []
+    for _ in range(10):
+        reply = mcp.call(paper, None, dict(name="sciplot_study_preflight", arguments=req))
+        assert not reply["isError"] and len(mcp_results.encode_json_line(reply)) < 4096
+        page = reply["structuredContent"]
+        assert page["start"] == len(entries)
+        entries.extend(page["entries"])
+        if "next_cursor" not in page:
+            break
+        req.update(cursor=page["next_cursor"])
+    assert len(entries) == page["total"] and page["start"] > 0
+    panels = [r["value"] for r in entries if r["path"][0] == "panels"]
+    assert all(
+        r["value"] == first[r["path"][1]]
+        for r in entries
+        if r["path"][0] == "panels" and r["path"][1] in first
+    )
+    assert len(panels) == 16 and all(
+        p["projection"]["view:main"]["marks"] == {"line": 1} for p in panels
+    )
+    assert before == snapshot(paper)
+
+
+def test_no_alias_or_unverified_rewrite(paper):
+    for op in ("init", "rebuild"):
+        with pytest.raises(ValueError, match=f'op="{op}"'):
+            handle(paper, dict(op="study_" + op))
+    note = dict(kind="annotation", x=0.4, y=5, text="Point")
+    req = dict(op="study_preflight", kind="create", figures=[curve("Label", decorations=[note])])
+    (issue,) = handle(paper, req)["issues"]
+    assert issue["path"] == "figures[0].decorations[0]" and issue["expected"] == dict(
+        type="annotation", at=[0.4, 5]
+    )
+    req["figures"][0]["decorations"] = [dict(issue["expected"], text="Point")]
+    assert handle(paper, req)["status"] == "ready"
+    bad = dict(
+        op="study_preflight",
+        kind="create",
+        figures=[
+            dict(
+                name="Grid",
+                rule_id="slope_map",
+                source="prepared/a.csv",
+                samples=["A"],
+                x=0,
+                y=1,
+                z=2,
+            )
+        ],
+    )
+    failure = handle(paper, bad)
+    assert failure["issues"] and all("binding_example" not in i for i in failure["issues"])

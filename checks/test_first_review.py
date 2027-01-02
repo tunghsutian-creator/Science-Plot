@@ -53,7 +53,12 @@ def test_workbench_link_and_truthful_open_state(tmp_path, persistent_papers, mon
         data = reply["structuredContent"]
         assert data["first_review_guide"] and data["workbench_url"] == url
         assert data["workbench_opened"] is success and url in reply["content"][0]["text"]
-    proposed = mcp.call(tmp_path, None, dict(name="sciplot_study_propose", arguments=body))
+    proposed = mcp.call(
+        tmp_path,
+        None,
+        dict(name="sciplot_study_propose", arguments=dict(body, return_preview=True)),
+    )
+    assert [block["type"] for block in proposed["content"]] == ["text", "image"]
     data = proposed["structuredContent"]
     assert data["workbench_url"] == link + data["proposal_id"] and data["first_review_guide"]
     assert json.loads(proposed["content"][0]["text"])["workbench_opened"] is False
@@ -88,7 +93,9 @@ def test_guide_contract():
             "投稿",
         ):
             assert term in text
-        assert "chat_first" not in text and "return_preview=true" not in text
+        # Inline proof accompanies the normal Workbench handoff, including on the first proposal.
+        assert "chat_first" not in text and "return_preview=true" in text
+        assert "measure=true" in text and "只读" in text
     assert all(word in text for word in ("Shift", "色卡"))
     root = (skill / "SKILL.md").read_text()
     guide = root.split("三行中文介绍工作台。")[1].split("\n\n不得")[0].strip().splitlines()

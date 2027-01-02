@@ -5,7 +5,8 @@ from pathlib import Path
 import re
 from urllib.parse import quote
 
-from sciplot_core.current import contracts, curve_review, prepare, tables
+from sciplot_core.current import contracts, curve_review, prepare, records, tables
+from sciplot_core.rendering_contract.archetypes import records_example
 from sciplot_core.current.perceptual_review import constant_runs
 from sciplot_core.rendering_contract.quantities import canonical_unit, catalog, header
 
@@ -184,9 +185,10 @@ def _validate(table, name, rule, selected, columns, unit_row, issues, request):
         except ValueError as exc:
             from .proposal_review import details
 
+            exc = prepare.heading_error(exc, col["raw_header"], rule, role)
             for item in details(None, exc, field=role):
                 code = "unit_conflict" if "unit" in str(exc).lower() else "quantity_conflict"
-                if item.get("field") == role + "_label":
+                if item.get("field") == role + "_label" or item["code"] == "quantity_conflict":
                     code = item["code"]
                 issues.append(dict(item, axis=role, index=idx, code=code))
             continue
@@ -410,9 +412,9 @@ def _suggest(result, table, names, source, spec, series, missing):
     return {i: i for i in series}
 
 
-def _verify_binding(spec, table):
+def _verify_binding(spec, table, conditions=None):
     """Run the actual binding stage on this snapshot, stopping before layout or rendering."""
-    from sciplot_core.current import declaration, linked, project, records, themes, view_graph
+    from sciplot_core.current import declaration, linked, project, themes, view_graph
 
     doc = project.new()
     cache = {(table.path.resolve(), table.sheet): table, "normalize_sample_ids": True}
@@ -420,6 +422,7 @@ def _verify_binding(spec, table):
     links = None
     if "table" in spec:
         data = {spec["table"]: dict(source=table, layout="records", sheet=table.sheet)}
+        cache["paper_conditions"] = conditions
         styles = linked.profiles({}, data, cache, contract=contract)
         doc["paper"] = dict(samples=styles, units={})
         spec, links = linked.expand(spec, data, styles, cache)
@@ -439,6 +442,174 @@ def _table_id(source, sheet):
 
     key = escape(Path(source).relative_to("prepared").as_posix())
     return key if sheet is None else key + "#" + escape(sheet)
+
+
+def ordered_source(row, config, paper):
+    """Use the inspected table ID and the normal Study registration transaction."""
+    if not isinstance(row, dict) or "order" not in row or not row.get("rule_id"):
+        return
+    conditions = row.get("conditions", config.get("conditions", paper.get("conditions")))
+    if not conditions or prepare.statistical_request(row, None):
+        return
+    if "records" in row or "mappings" in row:
+        from sciplot_core.current import categories, declaration
+
+        if "records" in row and isinstance(row["records"], dict):
+            categories.record_columns(row)
+        if "mappings" in row:
+            mapped = declaration.direct_mappings(row)
+            row.pop("mappings")
+            row.update(mapped)
+    if (
+        "table" in row
+        or not {"source", "condition"} <= row.keys()
+        or contracts.rule_for(row["rule_id"])[1]["x"] != "category"
+    ):
+        return
+    source = {k: row.pop(k) for k in ("source", "sheet") if k in row}
+    key = _table_id(source["source"], source.get("sheet"))
+    target = dict(source, layout="records")
+    if "conditions" not in config and "conditions" not in paper:
+        target["conditions"] = conditions
+    if config.setdefault("tables", {}).setdefault(key, target) != target:
+        raise ValueError(f"Declare one table for {key}.")
+    row.update(table=key, conditions=conditions)
+
+
+def _ordered_example(source, table, drawing, groups):
+    records.ordered_comparison(table, drawing, groups)
+    drawing.setdefault("marks", "point")
+    body = records_example(source, _table_id(source["source"], table.sheet), drawing)
+    _verify_binding(body["figures"][0], table, drawing["conditions"])
+    return body
+
+
+def _records_repair(table, row, conditions):
+    """Reuse the checked snapshot. Offer a mergeable fragment, never change the request."""
+    _, rule = contracts.rule_for(row.get("rule_id"))
+    source = {k: row[k] for k in ("source", "sheet") if k in row}
+    drawing = {k: v for k, v in row.items() if k not in source}
+    if rule["x"] == "category" and "condition" in row:
+        if conditions:
+            drawing.setdefault("conditions", conditions)
+        return _ordered_example(
+            source, table, drawing, records.record_groups(table, {"normalize_sample_ids": True})
+        )
+    if rule.get("marks") == "grid" and rule["y"] == "category":
+        example = records_example(source, _table_id(source["source"], table.sheet), drawing)
+        _verify_binding(example["figures"][0], table)
+        return example
+
+
+def _profile_example(row, cache):
+    """One checked table, distinct sample IDs and identical profile settings only."""
+    views = row["views"]
+    samples = []
+    shared = None
+    for view in views:
+        if not isinstance(view, dict):
+            return
+        _, rule = contracts.rule_for(view["rule_id"])
+        if rule.get("marks") != "grid" or rule.get("y") != "category":
+            return
+        drawing = {k: v for k, v in view.items() if k not in {"id", "placement", "bindings"}}
+        if "bindings" in view:
+            if not isinstance(view["bindings"], list):
+                return
+            (key,) = view["bindings"]
+            mapping = row["bindings"][key]
+            if not isinstance(mapping, dict) or mapping.keys() & drawing.keys():
+                return
+            drawing.update(mapping)
+        if "samples" in drawing:
+            if not isinstance(drawing["samples"], list):
+                return
+            (sample,) = drawing.pop("samples")
+        else:
+            sample = drawing.pop("sample_id")
+        if (
+            not isinstance(sample, str)
+            or sample in samples
+            or shared is not None
+            and shared != drawing
+        ):
+            return
+        samples.append(sample)
+        shared = drawing
+    if not shared or "facet" in shared or len(samples) < 2:
+        return
+    key = shared["table"]
+    spec = cache["paper_tables"][key]
+    src = spec["source"]
+    if spec.get("layout") != "records" or not isinstance(src, tables.ScopedSource):
+        return
+    source = dict(source=src.path.relative_to(src.root).as_posix())
+    if "sheet" in spec:
+        source["sheet"] = spec["sheet"]
+    panel = {k: v for k, v in row.items() if k not in {"bindings", "views", "grid", "share_scales"}}
+    panel.update(shared, samples=samples, facet="horizontal")
+    _verify_binding(panel, cache[(src.path, spec.get("sheet"))])
+    return records_example(source, key, panel)
+
+
+def binding_repairs(review, rows, cache):
+    """Return the same records binding for a failed declaration as for initial inspection."""
+    for row in rows:
+        src = row.get("source")
+        name = row.get("name")
+        if name not in review.origins:
+            continue
+        issues = [
+            i for i in review.issues if i.get("panel_id") == name and i.get("scope") == "panel"
+        ]
+        if not issues:
+            continue
+        submitted = review.origins[name][2]
+        try:
+            if "views" in submitted:
+                if not all(
+                    re.fullmatch(r"views\[\d+\](?:\.bindings)?", i.get("field", "")) for i in issues
+                ):
+                    continue
+                if example := _profile_example(submitted, cache):
+                    issues[0]["binding_example"] = example
+                    for issue in issues:
+                        issue.update(
+                            expected="figure.table",
+                            message="Bind the shared profile table on the figure.",
+                            repair='If the profiles should share axes, check binding_example and facet="horizontal". Recheck placement before submission.',
+                        )
+                continue
+            issues = [
+                i
+                for i in issues
+                if i.get("field") in {"connect", "order", "figure", "condition", "samples"}
+            ]
+            if not issues or not isinstance(src, tables.ScopedSource):
+                continue
+            table = cache.get((src.path, row.get("sheet")))
+            if table is None or not isinstance(submitted.get("source"), str):
+                continue
+            example = _records_repair(table, submitted, cache.get("paper_conditions"))
+        except (KeyError, IndexError, TypeError, ValueError):
+            # Never prescribe a speculative replacement when the binding itself is invalid.
+            continue
+        if not example:
+            continue
+        issues[0]["binding_example"] = example
+        for item in issues:
+            if item["field"] in {"figure", "samples"}:
+                item.update(field="source", actual="source", expected="table")
+                if "z" in submitted:
+                    item.update(
+                        repair='Merge binding_example. For horizontal profiles use facet="horizontal" on one records table with a shared color range.'
+                    )
+                continue
+            item.update(
+                expected="samples" if item["field"] == "order" else "records",
+                message="Use a named records table for this comparison.",
+                repair="Merge binding_example, confirming samples and conditions order. Keep connect for ordered comparisons.",
+            )
 
 
 def _binding(result, request, table, rule, selected, uncertain, series, group):
@@ -535,8 +706,9 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         and all(g["condition"] and g["rows"] == 1 for g in result["record_groups"])
         and "binding_hint" not in result
     ):
+        missing = ["samples", "conditions"]
         result["binding_hint"] = (
-            "One value per sample and condition. Confirm both orders before preflight. "
+            "One value per Sample and Condition. Confirm samples and conditions order. "
             "For ordered comparisons only, set connect=true or query single_values."
         )
         if (
@@ -545,23 +717,23 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
             and not result["unit_row"]
             and not result["sample_row"]
         ):
-            groups = result["record_groups"]
-            conditions = list(dict.fromkeys(g["condition"] for g in groups))
-            key = _table_id(source["source"], table.sheet)
             drawing = {k: v for k, v in spec.items() if k not in source}
-            drawing.update(
-                table=key,
-                samples=list(dict.fromkeys(g["sample_id"] for g in groups)),
-                conditions=conditions,
-                marks="point",
-            )
-            result["binding_example"] = dict(
-                kind="create",
-                paper_config=dict(
-                    conditions=conditions, tables={key: dict(source, layout="records")}
-                ),
-                figures=[drawing],
-            )
+            try:
+                example = _ordered_example(source, table, drawing, result["record_groups"])
+            except ValueError as exc:
+                result["binding_hint"] = str(exc)
+            else:
+                missing = [
+                    k
+                    for k, arg in (("samples", "order"), ("conditions", "conditions"))
+                    if arg not in request
+                ]
+                if not missing:
+                    result.update(binding=example, binding_ready=True)
+                    del result["binding_hint"]
+                    return
+                result["binding_example"] = example
+                result.pop("binding")
     if (
         missing == ["quantity"]
         and spec.keys() & {"replicates", "summary"}
@@ -587,6 +759,10 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
                 result["binding_hint"] = "Choose quality_flag before selecting warning_display."
     else:
         result["binding_ready"] = True
+        if "table" in spec and rule and rule.get("y") == "category":
+            result["binding_hint"] = (
+                'For side-by-side sample profiles set figures[0].facet="horizontal". One table, one shared color range.'
+            )
 
 
 def inspect_table(study, request):
@@ -610,6 +786,9 @@ def inspect_table(study, request):
 _OPTIONS = {
     "unit_row",
     "sample_row",
+    "condition",
+    "conditions",
+    "order",
     "endotherm",
     "exotherm",
     *contracts.AXIS_INPUTS,
@@ -721,24 +900,23 @@ def _inspect(study, request):
     if "rule_id" not in result and len(series) == 2:
         pair = dict(x=series[0], y=series[1])
     groups = _groups(result, table, group, "group_by" in request, rows, sr, ur, pair.get("x"))
-    if (
+    comparison = (
         category is not None
         and not (sr or ur)
         and tables.normal(headers[category]) == "sample"
-        and any(tables.normal(h) == "condition" for h in table.headers)
+        and any(tables.normal(h) == "condition" for h in headers)
+    )
+    if request.keys() & {"condition", "order", "conditions"} and not (
+        comparison and rule and rule["x"] == "category" and group is None
     ):
-        from sciplot_core.current import records
-
-        cache = {"normalize_sample_ids": True}
+        raise ValueError(
+            "Select a Sample and Condition comparison for condition, order or conditions."
+        )
+    if comparison:
         try:
-            observed = cache[records.index(table, cache)]
+            result["record_groups"] = records.record_groups(table, {"normalize_sample_ids": True})
         except ValueError as exc:
             result["binding_hint"] = str(exc)
-        else:
-            result["record_groups"] = [
-                dict(sample_id=sid, condition=condition, rows=len(indices))
-                for (sid, condition), indices in observed.items()
-            ]
     if selected:
         result["axes"] = _validate(
             table, name, rule, selected, columns, ur, result["diagnostics"], request

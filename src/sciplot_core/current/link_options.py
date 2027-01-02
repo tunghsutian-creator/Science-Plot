@@ -23,7 +23,6 @@ KEY_FIELDS = (
     "facet",
     "field_palette",
     "legend_mode",
-    "condition_labels",
     "corner_label",
     "quality_flag",
     "segment_column",
@@ -51,7 +50,7 @@ DRAWING_FIELDS = (
     (FIGURE - COLUMNS - {"series", "category_ids", "boxes"})
     | AXIS_OPTIONS
     | AXIS_INPUTS
-    | {"legend_location", "legend_frame_visible", "waterfall", "decorations"}
+    | {"legend_location", "legend_frame_visible", "waterfall", "decorations", "condition_labels"}
 )
 
 

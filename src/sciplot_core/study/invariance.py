@@ -48,7 +48,7 @@ def boxes(before, after, mm):
     ]
 
 
-def snapshot(fig):
+def snapshot(fig, *, resizing=False):
     ir = figure.compile_plot(fig)
     scales = {s["id"]: s for s in ir["scales"]}
     geometry = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
@@ -71,7 +71,8 @@ def snapshot(fig):
                     [
                         layer,
                         origins.get(layer["id"]),
-                        geometry[view["id"]],
+                        # An explicit resize reports its plot rectangle once per view.
+                        None if resizing else geometry[view["id"]],
                         [domains[a["id"]] for a in view["axes"]],
                     ]
                 )
@@ -153,8 +154,9 @@ def _ownership(before, after, target, edits):
 def proof(before, after, authorized, grid, new_grid, old_png, new_png):
     data = compare_data(before, after, authorized)
     main = data.get("view:main", next(iter(data.values())))
-    g0, a0, l0 = snapshot(before)
-    g1, a1, l1 = snapshot(after)
+    resizing = "panel" in authorized and before["spec"]["layout"] != after["spec"]["layout"]
+    g0, a0, l0 = snapshot(before, resizing=resizing)
+    g1, a1, l1 = snapshot(after, resizing=resizing)
     old = addresses.catalog(before["declaration"])
     new = addresses.catalog(after["declaration"])
     modified = []

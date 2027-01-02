@@ -131,7 +131,9 @@ def references(fig, audit):
     roles = []
     for s in fig["sources"]:
         role = s.get("series_role")
-        if role == "reference":
+        if s.get("link", {}).get("role") == "reference" and "radar_values" in s:
+            literature += sum(v is not None for v in s["radar_values"])
+        elif role == "reference":
             raw = fig.get("bindings", {}).get(s["binding_id"], {}).get("input", {})
             audit.notes.append("Reference — " + clean(raw.get("label") or s["sample"]))
         elif role == "literature":
@@ -203,18 +205,23 @@ def audit_panel(fig, title, links):
         for view in fig["spec"]["views"]
         for layer in view["layers"]
     }
+    if any("row_samples" in src.get("link", {}) for src in fig["sources"]):
+        audit.notes.append("Profile positions do not establish independent specimen counts.")
     groups = defaultdict(dict)
     shared = {}
     traces = defaultdict(set)
     trace_units = []
     sample_units = []
     unknown = set()
+    single_values = 0
     samples = defaultdict(set)
     sources = {s["dataset_id"]: s for s in fig["sources"]}
     for fact in manuscript_ledger.panel_facts(fig):
         if fact["target"] not in marks:
             continue
         src = sources[fact["dataset_id"]]
+        if "radar_values" in src and src["link"]["role"] == "reference":
+            continue
         label = " / ".join(
             clean(fact[k]) for k in ("sample_id", "condition", "component") if fact[k] is not None
         )
@@ -298,10 +305,9 @@ def audit_panel(fig, title, links):
         elif fact["specimen_id"]:
             sample_units.append(quantity)
             samples[label].add(fact["specimen_id"])
-        elif fact["point_count"] == 1 and "point" in kinds and src.get("sample_id"):
-            sample_units.append(quantity)
-            samples[label].add(fact["dataset_id"])
         else:
+            if fact["point_count"] == 1 and "point" in kinds:
+                single_values += 1
             unknown.add(quantity)
     for pair in shared.values():
         (qx, cx, px, label, n), (qy, cy, py, _, _) = pair.values()
@@ -348,6 +354,12 @@ def audit_panel(fig, title, links):
         prefix = unique(sample_units) + " — " if mixed else ""
         audit.counts.append(prefix + count + " shown")
         audit.clauses.append(f"individual observations are shown ({count} shown)")
+    if single_values:
+        audit.notes.append(
+            f"{single_values} single value{'s' if single_values != 1 else ''} shown without specimen IDs. "
+            f"Display only (n = {single_values} shown), independent n unknown."
+        )
+        audit.clauses.append(f"individual observations are shown (n = {single_values} shown)")
     if unknown:
         audit.counts.append("Not registered — " + unique(sorted(unknown)))
         audit.pending.append("Confirm independent n for " + unique(sorted(unknown)) + ".")

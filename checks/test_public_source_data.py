@@ -309,3 +309,31 @@ def test_unfamiliar_measured_channels_are_not_hardcoded_or_padded(tmp_path):
     buf = BytesIO()
     workbook.write(buf, {"Measurements": layout})
     assert workbook.verify(buf, {"Measurements": layout}) == 41
+
+
+@pytest.mark.parametrize("visibility", [dict(visible=False), dict(label_visible=False)])
+def test_grid_hidden_label_never_renames_a_source_column(tmp_path, visibility):
+    source = tmp_path / "strip.csv"
+    source.write_text(
+        "Position (mm),Strip coordinate,S (decades/mm)\n-1,.25,-.3\n-1,.75,-.3\n0,.25,6\n0,.75,6\n"
+    )
+    _, fig = make(
+        dict(
+            name="Strip",
+            panel_size="120x55",
+            bindings=dict(a=dict(source=str(source), x=0, y=1, z=2)),
+            views=[
+                dict(
+                    id="a",
+                    rule_id="heatmap",
+                    bindings=["a"],
+                    y_label="SampleA",
+                    axis_layout=dict(y=visibility),
+                )
+            ],
+        )
+    )
+    assert fig["spec"]["views"][0]["axes"][1]["label"] == "SampleA"
+    layout = public_data.sheet(fig)
+    assert layout.headers[-1] == ["Position (mm)", "Strip coordinate", "S (decades mm⁻¹)"]
+    assert layout.columns[1] == [0.25, 0.75, 0.25, 0.75]

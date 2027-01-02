@@ -14,13 +14,13 @@ MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
 ```
 
-按[日常建图](figure-authoring.md)填 figures。预检加 measure=true，不传 return_preview。blocked 按 issues 的 path、repair 修正。ready 核 measured 后去掉 measure 提一次。
+按[日常建图](figure-authoring.md)填 figures，明确时直接提案。只读探查加 measure=true，不带 return_preview。阻断按 issues 的 path、repair 修正。
 
 ```json
 {"op":"propose","kind":"create","paper_config":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves"}]}
 ```
 
-提案可带 return_preview。已有 proposal_id 时预览失败用 sciplot_proposal_preview 或原候选图。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。依 first_review_guide 用三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
+提案带 return_preview=true 看图。已有 proposal_id 时预览失败用 sciplot_proposal_preview 或原候选图。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。依 first_review_guide 用三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
 
 ## 返修
 
@@ -76,7 +76,7 @@ MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。
 
 查 `sciplot_manuscript_ledger` 的 has_accepted_figures、pending_proposal_count、图号与事实。baseline_sample 选基线，since_generation 选比较代次。用 `sciplot_statistical_summary` 核对样本数、误差、检验和剔除。遇 no_accepted_figures 请作者审稿。
 
-确认无漂移、无待核统计后，从已采纳版执行 `{"op":"export","formats":["pdf","svg","tiff"]}`。核对 exports/submission/ 的矢量图、Source Data.xlsx 和统计声明。不得代为采纳或解锁，不从 .sciplot/proposals/ 交稿。修改回到提案，禁止直接编辑 PDF/SVG。
+确认无漂移、无待核统计后，从已采纳版执行 `{"op":"export","formats":["pdf","svg","tiff"]}`。核对 exports/submission/ 的矢量图、Source Data.xlsx 和统计声明。不得代为采纳或解锁，不从 .sciplot/proposals/ 交稿。修改回到提案，禁止直接编辑 PDF/SVG。完整工程包含关联原件和脚本，仅供内部交接。
 
 ## 按需操作索引
 

@@ -28,6 +28,10 @@ _FOOTPRINT_MARKS = {"polygon", "segment", "stick", "bar", "band", "errorbar"}
 def legend_marks(layer):
     """A shared condition key describes lightness, independent of the first sample."""
     marks = layer["marks"]
+    if "legend_point_style" in layer:
+        marks = [
+            dict(m, style=layer["legend_point_style"]) if m["type"] == "point" else m for m in marks
+        ]
     if "condition_tint" not in layer or not layer.keys() & {"condition_name", "condition_key"}:
         return marks
     from sciplot_core.rendering_contract.projection import tint

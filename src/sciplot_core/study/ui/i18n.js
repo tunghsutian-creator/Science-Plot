@@ -291,6 +291,7 @@ const english={
   "单独导出 Source Data.xlsx": "Download Source Data.xlsx only",
   "包含 Source Data.xlsx": "Includes Source Data.xlsx",
   "导出投稿文件": "Export for Submission",
+  "含关联原件和脚本，仅供内部交接": "Includes linked originals and scripts for internal use only",
   "导出完整工程包": "Export Project",
   "切换出版风格": "Choose style",
   "预览全稿风格": "Preview style for all panels",
@@ -334,6 +335,7 @@ const english={
   "提案原版": "Proposal baseline",
   "原图组": "Original groups",
   "已采纳，其他提案未能更新": "Accepted. Other proposals could not be updated.",
+  "请核对样品身份和条件，同一样品请复用全稿档案。": "Check identity and conditions. Reuse the paper profile for the same sample.",
   "更新标准表": "Rebuild from prepared data"
 }
 // Only interface literals enter this catalogue. Paper data stays verbatim.

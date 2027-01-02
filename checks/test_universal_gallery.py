@@ -385,6 +385,27 @@ def declarations(root):
     return requests
 
 
+def check_vector_key(page):
+    document = page.parent
+    # The current contract draws the key as an axial gradient inside a vector frame.
+    # get_image_info also synthesizes pixel-aligned previews of gradients.
+    operators = [kind for kind, *_ in page.get_bboxlog()]
+    assert not page.get_images(full=True) and "fill-image" not in operators
+    assert operators.count("fill-shade") == 1
+    assert any(
+        "/ShadingType 2" in document.xref_object(i) for i in range(1, document.xref_length())
+    )
+    (frame,) = [
+        obj["rect"]
+        for obj in page.get_drawings()
+        if obj["type"] == "s" and len(obj["items"]) == 1 and obj["items"][0][0] == "re"
+    ]
+    for dpi in (300, 720):
+        image = page.get_pixmap(clip=frame, dpi=dpi)
+        assert len({image.pixel(image.width // 2, y) for y in range(4, image.height - 4)}) > 200
+    return frame
+
+
 def check_field_axes(ir, pdf):
     # Read physical stroke endpoints from the published PDF independently of the plan.
     with pymupdf.open(stream=pdf, filetype="pdf") as document:
@@ -394,7 +415,7 @@ def check_field_axes(ir, pdf):
             for obj in page.get_drawings()
             if obj["type"] == "s"
         ]
-        images = [[v * 25.4 / 72 for v in obj["bbox"]] for obj in page.get_image_info()]
+        frame = check_vector_key(page)
     boxes = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
 
     def axis(name, dim):
@@ -405,7 +426,7 @@ def check_field_axes(ir, pdf):
 
     assert math.dist(axis("field", 0), axis("top", 0)) < 0.01
     assert math.dist(axis("field", 1), axis("right", 1)) < 0.01
-    ((left, _, right, _),) = images
+    left, _, right, _ = [v * 25.4 / 72 for v in frame]
     assert abs(right - left - 2.4) < 0.01 and abs(left - axis("field", 0)[1] - 2) < 0.01
 
 

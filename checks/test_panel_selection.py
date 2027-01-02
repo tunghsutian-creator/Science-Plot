@@ -256,6 +256,172 @@ def test_input_or_candidate_replaced_during_staging(tmp_path, monkeypatch, file)
     assert not list((root / "figures").iterdir())
 
 
+def shared_curve(root, name, profile, sid="Film"):
+    fig = dict(curve(root, name), sample_id=sid, label=f"Run {name}")
+    return op(root, "propose", kind="create", figures=[fig], paper=dict(samples={sid: profile}))
+
+
+@pytest.mark.parametrize("order", ["AB", "BA"])
+def test_profile_advice_is_read_only_and_renewal_rechecks_both_orders(tmp_path, order):
+    op(tmp_path, "init")
+    study = Study(tmp_path)
+    profiles = {
+        "A": dict(color="#4477aa", marker="circle", label="Cast", material="Resin"),
+        "B": dict(color="#117733", marker="square", material="Blend"),
+    }
+    a = shared_curve(tmp_path, "A", profiles["A"])
+    key = a["proposal_id"]
+    before = proposals.load(study, key)
+    b = shared_curve(tmp_path, "B", profiles["B"])
+    assert proposals.load(study, key) == before and not study.file.exists()
+    assert not proposals.load(study, b["proposal_id"])["warnings"]
+
+    def check(detail, first, second):
+        assert detail["code"] == "sample_profile_conflict" and detail["message"]
+        (diff,) = detail["differences"]
+        assert diff == dict(
+            sample_id="Film",
+            existing_panels=[first],
+            candidate_panels=[second],
+            fields={
+                k: dict(existing=profiles[first].get(k), candidate=profiles[second].get(k))
+                for k in ("color", "marker", "label", "material")
+            },
+        )
+
+    assert b["warnings"][0]["proposal_id"] == key
+    check(b["warnings"][0], "A", "B")
+    b = op(
+        tmp_path,
+        "propose",
+        kind="adjust",
+        proposal_id=b["proposal_id"],
+        panel="B",
+        patch={"panel.size": "120x55"},
+    )
+    (warning,) = (w for w in b["warnings"] if w["code"] == "sample_profile_conflict")
+    check(warning, "A", "B")
+    keys = {"A": key, "B": b["proposal_id"]}
+    peer = shared_curve(tmp_path, "C", profiles["A"], "Other")
+    assert not peer["warnings"]
+    unrelated = peer["proposal_id"]
+    assert all(not row(tmp_path, k).get("stale") for k in keys.values())
+    first, second = order
+    loser = keys[second]
+    result = pick(tmp_path, keys[first], first)
+    assert result["renewal_conflicts"] == [loser]
+    assert result["renewed"] == [unrelated]
+    (detail,) = result["renewal_details"]
+    assert detail["proposal_id"] == loser
+    check(detail, first, second)
+    accepted = study.document()[0]["figures"][0]
+    assert row(tmp_path, loser)["stale"]
+    with pytest.raises(project.Conflict):
+        pick(tmp_path, loser, second)
+    assert not row(tmp_path, unrelated).get("stale")
+    assert "renewal_details" not in pick(tmp_path, unrelated, "C")
+    assert study.document()[0]["figures"][0] == accepted
+    assert not op(tmp_path, "brief")["drift"]
+
+
+@pytest.mark.parametrize("order", ["ADBEC", "CEBDA"])
+def test_same_profile_local_labels_five_panels_one_paper(tmp_path, order):
+    op(tmp_path, "init")
+    study = Study(tmp_path)
+    profile = dict(color="#4477aa", marker="square")
+    frozen, keys = {}, {}
+    for name in "ABCDE":
+        receipt = shared_curve(tmp_path, name, profile)
+        assert not receipt["warnings"]
+        keys[name] = receipt["proposal_id"]
+        doc, _ = proposals.candidate_document(study, proposals.load(study, keys[name]))
+        frozen[name] = doc["figures"][0]
+    for i, name in enumerate(order):
+        result = pick(tmp_path, keys[name], name)
+        assert not result["renewal_conflicts"] and "renewal_details" not in result
+        assert set(result["renewed"]) == {keys[n] for n in order[i + 1 :]}
+        assert not any(r.get("stale") for r in op(tmp_path, "brief")["pending_proposals"])
+    doc = study.document()[0]
+    assert {f["name"]: f for f in doc["figures"]} == frozen
+    assert set(doc["paper"]["samples"]) == {"Film"}
+    assert not op(tmp_path, "brief")["drift"]
+
+
+def test_pending_batch_profile_revision_replaces_advice_and_preserves_seals(tmp_path):
+    op(tmp_path, "init")
+    profile = dict(color="#4477aa", marker="circle")
+    prior = shared_curve(tmp_path, "A", profile)["proposal_id"]
+    before = row(tmp_path, prior)["review_token"]
+    key = shared_curve(tmp_path, "B", profile)["proposal_id"]
+    for color, size in [("#117733", "120x55"), ("#4477aa", "90x55")]:
+        review = op(
+            tmp_path,
+            "propose",
+            kind="batch",
+            proposal_id=key,
+            steps=[
+                dict(kind="revise", profiles=[dict(sample_id="Film", color=color)]),
+                dict(kind="adjust", panel="B", patch={"panel.size": size}),
+            ],
+        )
+        key = review["proposal_id"]
+        if color == profile["color"]:
+            assert not review["warnings"]
+        else:
+            (warning,) = review["warnings"]
+            assert warning["proposal_id"] == prior
+            assert warning["differences"][0]["fields"] == {
+                "color": dict(existing=profile["color"], candidate=color)
+            }
+        assert row(tmp_path, prior)["review_token"] == before
+    assert pick(tmp_path, prior, "A")["renewed"] == [key]
+    assert pick(tmp_path, key, "B")["accepted_panels"] == ["B"]
+
+
+def test_condition_conflict_names_only_affected_panels(tmp_path):
+    from test_records_projection import named
+
+    op(tmp_path, "init")
+    file = "prepared/r.csv"
+    (tmp_path / file).write_text(
+        "Sample,Condition,Time (s),Stress (MPa)\nA,Wet,1,5\nA,Wet,2,9\nA,Dry,1,4\nA,Dry,2,7\n"
+    )
+
+    def proposal(prefix, wet):
+        profile = dict(color="#4477aa", marker="circle", conditions=dict(Wet=wet, Dry="#557733"))
+        return op(
+            tmp_path,
+            "propose",
+            kind="create",
+            figures=[
+                dict(named(sample_id="A", condition=c), name=prefix + c) for c in ("Dry", "Wet")
+            ],
+            paper=dict(
+                tables=dict(r=dict(layout="records", source=file)),
+                conditions=["Dry", "Wet"],
+                samples=dict(A=profile),
+            ),
+        )
+
+    first = proposal("X", "#aa3377")
+    other = proposal("Y", "#bb7722")
+
+    (notice,) = other["warnings"]
+    (diff,) = notice["differences"]
+    assert diff == dict(
+        sample_id="A",
+        existing_panels=["XWet"],
+        candidate_panels=["YWet"],
+        fields={"conditions.Wet": dict(existing="#aa3377", candidate="#bb7722")},
+    )
+    result = op(tmp_path, "accept", proposal_id=first["proposal_id"])
+    assert result["renewed"] == [other["proposal_id"]]
+    assert result["renewal_details"][0]["differences"] == [diff]
+    assert row(tmp_path, other["proposal_id"])["panels"] == ["YDry"]
+    pick(tmp_path, other["proposal_id"], "YDry")
+    assert not op(tmp_path, "brief")["drift"]
+
+
 def test_only_referenced_profiles_participate_in_renewal(tmp_path):
     root = tmp_path
     op(root, "init")
@@ -283,7 +449,11 @@ def test_only_referenced_profiles_participate_in_renewal(tmp_path):
         figures=[fig("C", "X")],
         paper=dict(samples=dict(X=dict(color="#bb5566", marker="circle"))),
     )
-    assert op(root, "accept", proposal_id=winner["proposal_id"])["renewed"] == [key]
+    result = op(root, "accept", proposal_id=winner["proposal_id"])
+    assert result["renewed"] == [key] and not result["renewal_conflicts"]
+    (detail,) = result["renewal_details"]
+    assert detail["partitioned"] == proposals.load(Study(root), key)["partitioned"]
+    assert detail["differences"][0]["candidate_panels"] == ["A"]
     assert row(root, key)["panels"] == ["B"]
     stale = proposals.load(Study(root), key)["partitioned"]
     assert "Sample profile X" in proposals.load(Study(root), stale)["conflicts"]["A"]
@@ -387,3 +557,91 @@ def test_unselected_edit_keeps_its_original_producer_during_a_split(tmp_path):
     op(root, "register", scripts=[script])
     assert not row(root, left).get("stale")
     op(root, "accept", proposal_id=left)
+
+
+@pytest.mark.parametrize("order", ["CR", "RC"])
+def test_local_radar_identity_survives_renewal(tmp_path, order):
+    from sciplot_core.rendering_contract.archetypes import rule_example
+
+    op(tmp_path, "init")
+    study = Study(tmp_path)
+    profile = dict(color="#4477aa", marker="square")
+    radar = rule_example("performance_radar")
+    (tmp_path / "prepared/data.csv").write_text(radar["csv"])
+    cfg = radar["example"]
+    cfg["paper"]["samples"]["A"] = profile
+    local = dict(legend_label="Film", color="#009980", marker="diamond")
+    cfg["figures"][0].update(name="R", samples=dict(A=local))
+    curve_result = shared_curve(tmp_path, "C", profile, sid="A")
+    radar_result = op(tmp_path, "propose", kind="create", **cfg)
+    if order == "RC":
+        local["legend_label"] = "Film (50%)"
+        radar_result = op(
+            tmp_path, "propose", kind="replace", proposal_id=radar_result["proposal_id"], **cfg
+        )
+    assert not radar_result["warnings"]
+    keys, frozen = {}, {}
+    for name, result in zip("CR", (curve_result, radar_result), strict=True):
+        keys[name] = result["proposal_id"]
+        doc, _ = proposals.candidate_document(study, proposals.load(study, keys[name]))
+        frozen[name] = doc["figures"][0]
+    first, second = order
+    assert pick(tmp_path, keys[first], first)["renewed"] == [keys[second]]
+    pick(tmp_path, keys[second], second)
+    doc = study.document()[0]
+    assert {f["name"]: f for f in doc["figures"]} == frozen
+    assert profile.items() <= doc["paper"]["samples"]["A"].items()
+    assert not op(tmp_path, "brief")["drift"]
+    layer = next(
+        row for row in frozen["R"]["spec"]["views"][0]["layers"] if row.get("sample_id") == "A"
+    )
+    assert layer["legend"]["label"] == local["legend_label"]
+    point = next(m["style"] for m in layer["marks"] if m["type"] == "point")
+    assert point["marker_color"] == local["color"] and point["marker"] == local["marker"]
+
+    from sciplot_core.study.manuscript_ledger import dictionary
+
+    exceptions = dictionary(doc)["A"]["exceptions"]
+    assert {d["field"] for d in exceptions if d["panel"] == "R"} == {
+        "color",
+        "marker",
+        "legend_label",
+    }
+
+    def review(**body):
+        key = op(tmp_path, "propose", **body)["proposal_id"]
+        return proposals.candidate_document(study, proposals.load(study, key))[0]
+
+    with pytest.raises(ValueError, match="borrow"):
+        review(kind="adjust", panel="R", patch={layer["id"] + ".label": "B"})
+    change = dict(
+        kind="adjust",
+        panel="R",
+        ops=[
+            dict(
+                target="layer:main:*",
+                where=dict(sample_id="A"),
+                set={"point.color": "#336655", "point.marker": "circle", "label": "Film (50%)"},
+            )
+        ],
+    )
+    adjusted = review(**change)
+    assert adjusted["paper"] == doc["paper"]
+    changed = {f["name"]: f for f in adjusted["figures"]}
+    assert changed["C"] == frozen["C"]
+    assert changed["R"]["sources"] == frozen["R"]["sources"]
+    assert changed["R"]["datasets"] == frozen["R"]["datasets"]
+    assert changed["R"]["sample_contract"] == frozen["R"]["sample_contract"]
+    updated = next(
+        row for row in changed["R"]["spec"]["views"][0]["layers"] if row["id"] == layer["id"]
+    )
+    style = next(m["style"] for m in updated["marks"] if m["type"] == "point")
+    assert updated["legend"]["label"] == "Film (50%)"
+    assert style["marker"] == "circle" and style["marker_color"] == "#336655"
+    revised = review(
+        kind="revise", profiles=[dict(sample_id="A", color="#773355", marker="triangle")]
+    )
+    assert revised["paper"]["samples"]["A"]["color"] == "#773355"
+    refreshed = {f["name"]: f for f in revised["figures"]}
+    assert refreshed["C"] != frozen["C"]
+    assert refreshed["R"]["spec"]["views"][0]["layers"] == frozen["R"]["spec"]["views"][0]["layers"]

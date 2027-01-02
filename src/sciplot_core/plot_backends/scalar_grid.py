@@ -6,7 +6,7 @@ from sciplot_core.plot_backends.native_primitives import native_name
 from sciplot_core.scalar_visual import opaque_color_to_veusz_rgba
 from .house_guides import native_axis_style
 from .scientific_labels import native_label
-from sciplot_core.plot_layout.physical import template
+from sciplot_core.plot_layout.physical import template, facet_bounds, profile_window
 
 
 COLORBAR_WIDTH_MM = 2.4
@@ -186,8 +186,15 @@ def scalar_nodes(
             ]
         bar["allowed_bounds_mm"] = [cell_left, cell_top, left - cell_left, cell_height]
         axes = []
-        for i, (image_node, y) in enumerate(zip(images, grid["y_values"], strict=True)):
+        from sciplot_core.plot_grammar.scalar_grids import profile_cells
+
+        domain = ir["scales"][0]["domain"]
+        for i, (image_node, (y, xs, _)) in enumerate(zip(images, profile_cells(grid), strict=True)):
             a, b = facet_bounds(i, len(images), ir)
+            low, high = profile_window(ir, xs, domain)
+            # Keep the original native centres. Limit each hidden axis and its
+            # clip to the same subinterval of the shared, labelled domain.
+            unit = (b - a) / (domain[1] - domain[0])
             xname, yname = f"fx{i}", f"fy{i}"
             image_node["settings"].update(xAxis=xname, yAxis=yname)
             for key, settings in (
@@ -195,10 +202,10 @@ def scalar_nodes(
                     xname,
                     dict(
                         direction="horizontal",
-                        min=ir["scales"][0]["domain"][0],
-                        max=ir["scales"][0]["domain"][1],
-                        lowerPosition=a,
-                        upperPosition=b,
+                        min=low,
+                        max=high,
+                        lowerPosition=a + (low - domain[0]) * unit,
+                        upperPosition=b - (domain[1] - high) * unit,
                     ),
                 ),
                 (yname, dict(direction="vertical", min=y - 0.5, max=y + 0.5)),
@@ -212,21 +219,6 @@ def scalar_nodes(
                 )
         return [*bars, *axes, *images]
     return [*bars, *images]
-
-
-def facet_bounds(i, n, ir):
-    frame = template(ir.get("rendering_contract"))
-    if frame:
-        w = ir["layout"]["panels"][0]["plot_mm"][2]
-        gap = frame["facet_mm"][4] / w
-        tile = (1 - gap * (n - 1)) / n
-        if tile * w < 15:
-            raise ValueError("Profile labels need a wider frame or fewer facets.")
-        start = i * (tile + gap)
-        return start, min(1.0, start + tile)
-    gap = 0.09 / (n - 1)
-    start = i * (0.91 / n + gap)
-    return start, start + 0.91 / n
 
 
 def facet_guides(ir, view, panel, graph, page):

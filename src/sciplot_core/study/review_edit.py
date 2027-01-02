@@ -52,7 +52,7 @@ def stage(study, folder, parent, changed, kinds):
             os.link(study.path(path, ".sciplot"), target)
 
 
-def replace(study, parent, record, folder, frozen, changed):
+def replace(study, parent, record, folder, frozen, changed, doc):
     """Recheck identity after rendering and move the surviving comments atomically."""
     old = parent["proposal_id"]
     key = record["proposal_id"] = project.digest(record)[:32]
@@ -62,6 +62,7 @@ def replace(study, parent, record, folder, frozen, changed):
             raise project.Conflict("Review changed during revision.")
         state, ctx = read(study.state), read(study.context)
         proposals.check_base(study, state, record)
+        notices = proposals.profile_advice(study, state, record, doc, replacing=old)
         resolved, archived = revisions.revise_candidate(ctx, old, key, frozen, changed)
         if ctx["selected_proposal"] == old:
             ctx["selected_proposal"] = key
@@ -79,7 +80,7 @@ def replace(study, parent, record, folder, frozen, changed):
             files[study.state] = state
         with study.publish():
             install(study.meta, files, retire=[study.proposals / old])
-    return resolved
+    return resolved, notices
 
 
 def dependencies(study, state, doc, record, names, evidence):
@@ -297,12 +298,18 @@ def update(study, req, resolution, renderer, review, *, submitted=None):
         folder.mkdir()
         stage(study, folder, parent, changed, kinds)
 
+        readback = {name: {} for name in selected}
+
         def render(lane, name):
             dest = folder / "figures" / slugs[name]
             formats = state["submission_formats"] if "submission_hash" in record else ()
-            return proposals.render_candidate(study, doc, selected[name], lane, dest, kind, formats)
+            return proposals.render_candidate(
+                study, doc, selected[name], lane, dest, kind, formats, readback[name]
+            )
 
-        painted = previews.batch(worker, selected, render) if selected else []
+        painted = (
+            proposals.paint_panels(worker, selected, render, submitted or req) if selected else []
+        )
         for name, output in zip(selected, painted, strict=True):
             info = parent["panels"].get(name, {})
             proof = None
@@ -327,7 +334,7 @@ def update(study, req, resolution, renderer, review, *, submitted=None):
         project.unpack(raw)
         (folder / "candidate.sciplot").write_bytes(raw)
         # Compute advisory fields before swapping the reviewed snapshot.
-        receipt = proposals.receipt_for(record, selected.values(), state)
+        receipt = proposals.receipt_for(record, selected.values(), state, readback)
         if parent.get("note") and "note" not in req:
             changed_data = [
                 f["name"]
@@ -336,5 +343,6 @@ def update(study, req, resolution, renderer, review, *, submitted=None):
             ]
             if changed_data:
                 receipt["check_inherited_note"] = changed_data
-        resolved = replace(study, parent, record, folder, frozen, changed)
+        resolved, notices = replace(study, parent, record, folder, frozen, changed, doc)
+        receipt["warnings"] = record["warnings"] + notices
     return dict(receipt, proposal_id=record["proposal_id"], resolved_annotations=resolved)

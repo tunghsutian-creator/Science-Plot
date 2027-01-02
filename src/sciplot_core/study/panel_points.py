@@ -106,11 +106,42 @@ def _layer(ir, view, layer, ds, src, box, totals, camera, start, end):
     bar = next((m for m in layer["marks"] if m["type"] == "bar"), None)
     grid = next((m["grid"] for m in layer["marks"] if m["type"] == "scalar_grid"), None)
     segments = {part["x"]: part for part in (bar or {}).get("stack_rows", ())}
-    if grid:
+    facets = {}
+    if layer.get("facet"):
+        from sciplot_core.plot_grammar.scalar_grids import profile_cells
+        from sciplot_core.plot_layout.physical import facet_bounds, profile_window
+
+        field = ir["scalar_grids"][layer["marks"][0]["id"]]
+        for slot, (y, xs, _) in enumerate(profile_cells(field)):
+            a, b = facet_bounds(slot, len(field["y_values"]), ir)
+            lo, hi = profile_window(ir, xs, sx["domain"])
+            start_mm, span = left + a * w, (b - a) * w
+
+            def at(value, x0=start_mm, width=span):
+                return x0 + width * fraction(value, sx)
+
+            facets[y] = (
+                _range(xs, at),
+                at,
+                [at(lo), top, at(hi) - at(lo), h],
+                src["link"]["row_samples"][slot],
+            )
+    elif grid:
         horizontal = _range(grid["x_values"], px)
         vertical = _range(grid["y_values"], py)
     axes = {}
-    if not view.get("coordinate") and not matrix and "raw_y" not in src:
+    radial = (
+        [
+            (axis, value)
+            for axis, value in zip(
+                src.get("link", {}).get("axes", ()), src.get("radar_values", ()), strict=True
+            )
+            if value is not None
+        ]
+        if "radar_values" in src
+        else []
+    )
+    if not radial and not view.get("coordinate") and not matrix and "raw_y" not in src:
         for k, scale in zip("xy", (sx, sy), strict=True):
             if (
                 scale["transform"] == "linear"
@@ -141,6 +172,14 @@ def _layer(ir, view, layer, ds, src, box, totals, camera, start, end):
             cx, cy = left + (x - 0.5) * step, top + (y - 0.5) * step
             rect = _rect(box, cx, cy, step, step)
             values.update(x=names[int(x) - 1], y=names[int(y) - 1], z=values.pop("color"))
+        elif facets:
+            cells, position, band, sid = facets[y]
+            lft, rgt = cells[x]
+            rect = _rect(band, (lft + rgt) / 2, top + h / 2, rgt - lft, h)
+            if not rect:
+                continue
+            cx, cy = position(x), top + h / 2
+            values["y"] = sid
         elif bar:
             flip = bar.get("horizontal")
             center, value, at, level = (y, x, py, px) if flip else (x, y, px, py)
@@ -180,6 +219,10 @@ def _layer(ir, view, layer, ds, src, box, totals, camera, start, end):
             values["category"] = categories[round(values["x"]) - 1]
         j = i // len(src["matrix_columns"]) if src.get("matrix_columns") else i
         row = rows[j] if rows and j < len(rows) else j + 1
+        if radial:
+            axis, value = radial[i]
+            row = rows[0]
+            values = dict(axis=axis["name"], value=value, unit=axis["unit"])
         point = dict(x_mm=round(cx, 5), y_mm=round(cy, 5), row=row, **values)
         if rect:
             point["bounds"] = rect
