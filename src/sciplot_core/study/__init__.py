@@ -321,8 +321,7 @@ def handle(path, request, *, renderer=None):
 
         fields = {k: v for k, v in request.items() if k != "op"}
         if isinstance(fields.get("paper"), dict):
-            if "paper_config" in fields:
-                raise ValueError("Supply paper or paper_config once.")
+            proposals._check_body(request, None)
             fields["paper_config"] = fields.pop("paper")
         return json_request(path, renderer, "study_propose", fields)
     study = Study(path)

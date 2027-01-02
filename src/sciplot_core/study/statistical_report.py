@@ -57,6 +57,7 @@ class Audit:
     pending: list = field(default_factory=list)
     sizes: list = field(default_factory=list)
     definitions: list = field(default_factory=list)
+    whiskers: list = field(default_factory=list)
     clauses: list = field(default_factory=list)
 
     def cells(self):
@@ -225,17 +226,23 @@ def audit_panel(fig, title, links):
         center, phrase, _ = DEFINITIONS.get(definition, ("N/A", "", ""))
         if definition:
             audit.definitions.append(definition)
-        if definition == "IQR" and (box := fact["box"]):
-            ends = box["whisker_low"], box["whisker_high"]
-            record = fig.get("statistics", {}).get(src.get("statistic_id"), {})
-            if "computed" in record and "external_box" not in record:
-                whiskers = "linear quartiles and 1.5 IQR whiskers"
+        record = fig.get("statistics", {}).get(src.get("statistic_id"), {})
+        if record.get("summary_only"):
+            audit.notes.append("External summary. Individual measurements unavailable.")
+        if definition == "IQR" and fact["box"]:
+            from sciplot_core.current import observations, view_graph
+
+            binding = (
+                fig["bindings"].get(view_graph.binding_key(src["binding_id"]), {}).get("input", {})
+            )
+            if record.get("values") and "boxes" not in binding and "external_box" not in record:
+                method = binding.get("whisker_definition", "iqr")
+                whiskers = observations.box_method(method).replace(", ", " and ")
             else:
-                whiskers = (
-                    "min–max whiskers"
-                    if ends == (fact["min"], fact["max"])
-                    else "external whiskers"
-                )
+                method = "external"
+                whiskers = "external whiskers (method unverified)"
+                audit.pending.append("Confirm the external quartile and whisker definitions.")
+            audit.whiskers.append(method)
             center += ", " + whiskers
             phrase += " with " + whiskers
         if definition == "explicit_bounds":
@@ -359,6 +366,19 @@ def methods(rows):
             + "."
         )
         zh.append("各图按图注采用" + "、".join(DEFINITIONS[d][2] for d in definitions) + "。")
+    for a in rows:
+        for method in dict.fromkeys(a.whiskers):
+            if method == "external":
+                en.append(
+                    f"{a.title} uses external boxes with unverified quartile and whisker methods."
+                )
+                zh.append(f"{a.title} 箱线由外部提供，四分位和须定义未核。")
+            else:
+                from sciplot_core.current.observations import box_method
+
+                en.append(f"{a.title} uses {box_method(method).replace(', ', ' and ')}.")
+                ends = "实测极值" if method == "minmax" else "1.5 IQR 范围内最远观测"
+                zh.append(f"{a.title} 用线性插值计算四分位，须端取{ends}。")
     counts = [n for a in rows for n in a.sizes]
     if counts:
         span = str(min(counts)) if min(counts) == max(counts) else f"{min(counts)}–{max(counts)}"

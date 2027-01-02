@@ -1,14 +1,14 @@
 # 日常建图
 
-`figures` 每项一图，默认省略尺寸（原生 60×55 mm）；指定尺寸照用，拥挤时再加宽至 90/120 mm。[提交与返修](study-workflow.md)
+`figures` 每项一图，常规从 60×55 mm 起，明确的 panel_size 优先。[提交与返修](study-workflow.md)
 
 ## 全套先用一张样品表
 
-`paper.samples` 沿用实验顺序和色卡，可指定 `color`、`marker`。默认圆、方、上三角、菱形、下三角、六边形。
+`paper_config.samples` 沿用实验顺序和色卡，可指定 `color`、`marker`。默认圆、方、上三角、菱形、下三角、六边形。
 
 未设个人偏好时默认 `refined_bright_8`。黑对照配蓝或红梯度用 `control_plus_cobalt` 或 `control_plus_crimson`，省略 color。
 
-核实相似前缀。异材异 ID，缺组保序保色。组分和工艺阶段仅本图分类。
+同配方沿用 sample_id，异材异 ID。试样用 specimen_id。缺组保序保色，组分和工艺阶段保留原义。
 
 ## 比较连续曲线
 
@@ -21,22 +21,22 @@
 ]}
 ```
 
-- 实测依采集顺序画等宽实线。拟合标 `series_role="fit"`。仅按作者要求设 `line_style`（`solid`/`dashed`/`dotted`/`dashdot`）。长尾、跳零查 `suggested_x_limits`。`limits` 加 `clip_to_limits=true` 只截显示窗。
+- 实测默认等宽，按采集顺序。拟合标 `series_role="fit"`，勿用改角色换线型。长尾、跳零查 `suggested_x_limits`。`limits` 加 `clip_to_limits=true` 只截显示窗。
 - DSC 选稳定升降温段，保留峰区与依据，核实 `exotherm` 方向。重叠峰用 `waterfall={}` 偏移显示，保留原热流。
-- FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。按需设 `x_scale`、`y_scale`、`ticks` 和轴标题。
+- FTIR 波数默认降序。其他图可用 `x_direction="descending"`，`limits` 仍递增。标题可用同量同单位的符号，不能改量或倍率。
 - 查 `unit_candidates`，未报用 `x_unit_unreported`/`y_unit_unreported`（可简写 `unit_unreported`）。表检可传这些标志及 `x_quantity`/`y_quantity`。核对 `unresolved_units`，勿用 1 占位。
 
 ## 频扫与温扫
 
-流变与 DMA 按原序连线，峰谷优先标记。保留 Status，其他警告列用 `quality_flag`。默认分段弱显。作者指定时在 `views[].layers[]` 用 `{"binding_id":"A","marks":"point_line","warning_display":"continuous"}` 沿原序连线，或 `"isolated"` 单独淡显警示点。画法不改变有效性，核对 `quality_notes`、`display_gaps` 和源数据。
+流变与 DMA 按原序连线，峰谷优先标记。保留 Status，其他警告列用 `quality_flag`。默认分段弱显。作者指定时在 `views[].layers[]` 用 `{"binding_id":"A","marks":"point_line","warning_display":"continuous"}` 沿原序连线，或 `"isolated"` 单独淡显警示点。真正缺测仍断线，画法不决定纳入。核对 `quality_notes`、`display_gaps` 和源数据。
 
 遇 `multi_series_linear_compression` 且全正，用 `{"y_scale":"log"}` 复核。非正值保留，用线性轴或放大。
 
-`paper.tables` 复用 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa) 长表。两图共享图例，单独交付时各开图例。
+`paper_config.tables` 复用 Sample、Angular frequency (rad/s)、G′ (Pa)、G″ (Pa) 长表。只声明用到的表。并看两图可只显示一处图例。
 
 ```json
 {"op":"propose","kind":"create",
- "paper":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},
+ "paper_config":{"tables":{"sweep":{"source":"prepared/sweep.csv","layout":"records"}}},
  "figures":[
    {"name":"Fig1a","rule_id":"rheology_frequency_sweep","table":"sweep","x":"omega","y":"g1","legend":{"columns":2}},
    {"name":"Fig1b","rule_id":"rheology_frequency_sweep","table":"sweep","x":1,"y":"G″ (Pa)","legend":false}
@@ -59,15 +59,15 @@
 {"name":"Fig2c","quantity":"Strength","replicates":{"source":"prepared/raw.csv","specimen_id":"ID"},"projection":{"box":true}}
 ```
 
-四分位按 (n−1)p 线性插值，须取 1.5 IQR 内最远观测，保留离群点。核对 Source Data.xlsx。外部统计用 `summary` 或 `boxes`，勿反推试样。
+四分位按 (n−1)p 线性插值，原生须默认 1.5 IQR，极值须在图上给 `whisker_definition="minmax"`。外部 summary 或 boxes 不反推试样或算法。保留离群点。
 
-**条件比较**。样品同色，工况由浅至深。长表用 Condition 列，曲线用 `condition`。`paper.conditions` 固定顺序（MCP 用 `paper_config.conditions`）。按工况配色用 `color_by="condition"`。
+**条件比较**。样品同色，工况由浅至深。长表用 Condition 列，曲线用 `condition`。`paper_config.conditions` 固定顺序。按工况配色用 `color_by="condition"`。
 
 ```json
 {"name":"Fig2d","quantity":"Strength","replicates":{"source":"prepared/trials.csv"},"marks":"grouped_bars","legend_columns":2,"order":["A","B"]}
 ```
 
-簇状箱用 `grouped_boxes`。有序类别设 `connect=true`。按工况连均值用 `marks="grouped_points"`，连单次实测用顶层 `table`、`samples`、`conditions` 和 `marks="point"`。
+有序单值或复测均值可按工况 `connect=true`，缺槽断开，不配对试件。复测箱线连中心须选 `connect="mean"` 或 `"median"`。按需查 query 的 single_values、connected_means、external_boxes、minmax、warning_display、color_scale_id。
 
 ## 纸面复核
 
@@ -75,7 +75,7 @@
 
 ## 按需找模板
 
-`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 预检。若返回 `binding_example`，按 `missing_roles` 补实验量名或确认顺序后再用。
+`sciplot_rules_catalog` 按 rule_id、query 或 archetype 查模板。雷达逐轴注明单位和优劣方向。文献在 `paper_config.samples.<id>` 设 `role="reference"` 和 `group`。`table_inspect` 仅网格传 z。`binding_ready=true` 才展开 `binding` 预检。mapping 只读。binding_example 须按 missing_roles 补全。
 
 | 任务 | 查询入口 |
 | --- | --- |
@@ -89,7 +89,7 @@ Ashby 图实验标真实 `sample_id`，文献设 `series_role=literature` 与 `r
 
 具名 `records` 按 `sample_id`、`condition` 取行，唯一组可省。多组用顶层 `table`，整表用 `all_records=true` 且勿标单一样品。
 
-曲线与警示点分设 `label`，在 `layers` 按 `binding_id` 设 `marks` 为 `point_line`、`point`。自由层用 `mappings`。多曲线开 legend。插图 `margins_mm` 按左上右下排。
+绑定管列和身份，视图管轴和图例。多层例外用 layers 引用 binding_id。局部线宽用 `marks=[{"type":"line","style":{"line_width_pt":1.25}},{"type":"point"}]`。marker_diameter_pt 是外径，旧 marker_size_pt 是半径。自由层用 mappings。插图 margins_mm 按左上右下排。
 
 ```json
 {"name":"Fig3a","panel_size":"120x55","bindings":{"signal":{"source":"prepared/signal.csv","x":0,"y":1}},

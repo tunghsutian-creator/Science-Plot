@@ -130,7 +130,11 @@ def groups(ir, names):
             or node["type"] == "axis"
         ):
             name = "axes"
-            if key.startswith("axis:"):
+            if node["type"] == "axis" and "axis_target" in node:
+                # Each facet has a separate title, all edit the same source axis.
+                target = node["axis_target"]
+                name = "axes-" + path.rsplit("/", 1)[-1]
+            elif key.startswith("axis:"):
                 target = key.split(":tick:")[0]
         elif (
             key in guides

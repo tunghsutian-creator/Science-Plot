@@ -125,7 +125,15 @@ def _failure(exc):
         )
     message = f"Missing field or identifier: {exc}" if isinstance(exc, KeyError) else str(exc)
     result = dict(ok=False, reason_code=code, message=message, issues=getattr(exc, "issues", []))
-    for key in ("step", "state", "generation", "panel", "delivery", "manifest_sha256"):
+    for key in (
+        "step",
+        "skipped_steps",
+        "state",
+        "generation",
+        "panel",
+        "delivery",
+        "manifest_sha256",
+    ):
         if (value := getattr(exc, key, None)) is not None:
             result[key] = value
     if result.get("state") == "already_current":
@@ -138,6 +146,11 @@ def _failure(exc):
         result["next_action"] = "review_statistics"
     elif code == "output_exists":
         result["next_action"] = "choose_new_directory"
+    if result.get("issues"):
+        from sciplot_core.study.diagnostics import limit, safe_text
+
+        result["message"] = safe_text(message, 1600)
+        limit(result)
     return result
 
 

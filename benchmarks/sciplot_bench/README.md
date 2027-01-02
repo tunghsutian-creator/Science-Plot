@@ -86,10 +86,10 @@ Use a development environment with tiktoken 0.14.0 and its o200k_base cache. The
 
 ```sh
 mkdir -p .tmp_verify
-PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference > .tmp_verify/reference.json
+PYTHONPATH=src python -B -m benchmarks.sciplot_bench.agent_bench .tmp_verify --mode reference --benchmark-version 7 > .tmp_verify/reference-v7.json
 ```
 
-The default is reference. The run must complete all 50 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20, 65,000 for the first 25, 70,000 for the first 30 and 86,000 for both the original 42 and the first 43, including the encoded preview. Only o200k_base counts enforce these limits.
+For the current per-layer style contract, explicitly select offline benchmark v7. Version 6 remains available for historical comparisons; its results are not overwritten by v7. The default mode is reference. The run must complete all 50 tasks on the first pass with zero unexpected drift. The original ten retain their 22,000-token aggregate and 3,800-token individual Pin and toughness limits. Limits are 40,000 for the first 15 tasks, 52,000 for the first 20, 65,000 for the first 25, 70,000 for the first 30 and 86,000 for both the original 42 and the first 43, including the encoded preview. Only o200k_base counts enforce these limits.
 
 ### SciPlot 15.0.1 offline results
 

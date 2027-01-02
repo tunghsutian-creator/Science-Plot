@@ -241,3 +241,62 @@ def test_warning_display_keeps_status_evidence_and_true_gaps(tmp_path):
     path.write_text(path.read_text().replace("Status", "Instrument code"))
     with pytest.raises(ValueError, match="status column"):
         view_graph.rebind(figs[1], doc, patch, {})
+
+
+@pytest.mark.parametrize("rule", ["ordinary_xy", "geometry"])
+def test_trace_status_modes_on_the_same_frozen_rows(tmp_path, rule):
+    from sciplot_core.current import project, view_graph
+    from sciplot_core.plot_grammar.mark_geometry import layer_geometry
+    from sciplot_core.study import source_data, handle
+
+    study(tmp_path, op="init")
+    path = tmp_path / "prepared/scan.csv"
+    path.write_text(
+        "Time (s),Stress (MPa),Status\n1,1,AR+\n2,2,ok\n3,3,WMa\n4,4,overload\n"
+        "5,5,ok\n6,6,ok\n7,,ok\n8,8,ok\n9,9,ok\n10,-2,ok\n11,11,ok\n12,12,ok\n"
+    )
+    layer = dict(binding_id="s", marks="point_line", mappings=dict(x=0, y=1))
+    req = dict(
+        name="Scan",
+        bindings=dict(s=dict(source="prepared/scan.csv")),
+        views=[dict(id="main", rule_id=rule, layers=[layer], y_scale="log")],
+    )
+    first = handle(tmp_path, dict(op="study_propose", kind="create", figures=[req]))
+
+    def candidate(r):
+        return project.read(Study(tmp_path).proposals / r["proposal_id"] / "candidate.sciplot")[0][
+            "figures"
+        ][0]
+
+    original = candidate(first)
+    baseline = list(source_data.rows(original))
+    assert [r[-1] for r in baseline[-12:]][:4] == ["AR+", "ok", "WMa", "overload"]
+    assert baseline[-6][1] is None and baseline[-3][1] == -2
+    assert original["datasets"]["s"]["provenance"]["sources"][0]["rows"] == list(range(1, 13))
+    for mode in ("isolated", "continuous", "default"):
+        change = dict(
+            kind="adjust",
+            panel="Scan",
+            proposal_id=first["proposal_id"],
+            patch={"layer:main:s.warning_display": mode},
+        )
+        first = handle(tmp_path, dict(op="study_propose", **change))
+        f = candidate(first)
+        assert list(source_data.rows(f)) == baseline
+        assert figure.token(f)["scientific_hash"] == figure.token(original)["scientific_hash"]
+        assert display_gaps.flagged(f["sources"][0]) == {2, 3}
+        ir = figure.compile_plot(f)
+        main = ir["views"][0]["layers"][0]
+        lengths = [len(p.points) for p in layer_geometry(main, ir["datasets"]) if p.kind == "path"]
+        assert lengths == ([6, 2, 2] if mode == "continuous" else [2, 2, 2, 2])
+    path.write_text(path.read_text().replace("Status", "Quality flag"))
+    with pytest.raises(ValueError, match="status column"):
+        view_graph.rebind(f, project.new(), dict(bindings=dict(s=dict(source=str(path)))), {})
+    path.write_text("Time (s),Stress (MPa),Status,Quality flag\n1,1,ok,ok\n2,2,WMa,ok\n")
+    report = handle(tmp_path, dict(op="study_preflight", kind="create", figures=[req]))
+    assert report["status"] == "blocked" and report["issues"][0]["expected"] == [2, 3]
+    req["bindings"]["s"]["quality_flag"] = 2
+    assert (
+        handle(tmp_path, dict(op="study_preflight", kind="create", figures=[req]))["status"]
+        == "ready"
+    )

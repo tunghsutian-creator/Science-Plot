@@ -13,17 +13,31 @@ def moments(values):
     return dict(mean=mean(values), sd=sd, sem=sd / sqrt(len(values)))
 
 
-def box_summary(values, center):
+def box_method(definition):
+    if definition == "minmax":
+        return "linear quartiles, min–max whiskers"
+    if definition == "iqr":
+        return "linear quartiles, 1.5 IQR whiskers"
+    raise ValueError("Choose whisker_definition iqr or minmax.")
+
+
+def box_summary(values, center, definition="iqr"):
     """Linear interpolation at (n - 1) p. Never extend a whisker through the box."""
     q1, median, q3 = quantiles(values, n=4, method="inclusive")
     reach = 1.5 * (q3 - q1)
+    if definition not in ("iqr", "minmax"):
+        raise ValueError("Choose whisker_definition iqr or minmax.")
     return dict(
         mean=center,
-        whisker_low=min(q1, min(x for x in values if x >= q1 - reach)),
+        whisker_low=min(values)
+        if definition == "minmax"
+        else min(q1, min(x for x in values if x >= q1 - reach)),
         q1=q1,
         median=median,
         q3=q3,
-        whisker_high=max(q3, max(x for x in values if x <= q3 + reach)),
+        whisker_high=max(values)
+        if definition == "minmax"
+        else max(q3, max(x for x in values if x <= q3 + reach)),
     )
 
 
@@ -341,7 +355,7 @@ def _data(fig, view, layer, src, distributions):
     link = src.get("link", {})
     label = _name(fig, src, layer)
     coord = view.get("coordinate", {})
-    if "facet_strip" in view:
+    if "facet_strip" in view and "factors" in src:
         length = len(cols["x"]["values"])
         fields = {k: [value] * length for k, value in src["factors"].items()}
         fields.update({col["label"]: col["values"] for col in cols.values()})

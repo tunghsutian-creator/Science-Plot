@@ -112,7 +112,8 @@ def permitted_delta(case, target, field):
 
 
 class Trial:
-    def __init__(self, root, worker, case):
+    def __init__(self, root, worker, case, *, benchmark_version=6):
+        self.benchmark_version = benchmark_version
         self.root, self.worker, self.case = root, worker, case
         self.raw = case in raw_inputs.PROMPTS
         self.live = False
@@ -274,7 +275,12 @@ class Trial:
         try:
             if self.case in LIFECYCLE:
                 agent_lifecycle.check(
-                    self.case, self.before, self.events, doc["figures"], intermediate=True
+                    self.case,
+                    self.before,
+                    self.events,
+                    doc["figures"],
+                    intermediate=True,
+                    benchmark_version=self.benchmark_version,
                 )
                 if self.case == "cross_panel_scale_lock":
                     assert doc["paper"]["scale_groups"]
@@ -648,7 +654,9 @@ class Trial:
             assert self.review_key and self.row["facts"]["pending"]
             assert not Study(self.root).document()[0]["figures"]
             return
-        verify(self.case, self.root, self.before, self.events)
+        verify(
+            self.case, self.root, self.before, self.events, benchmark_version=self.benchmark_version
+        )
         if self.case in meeting_inputs.PROMPTS:
             meeting_checks.artifacts(self)
         if self.case in LIFECYCLE:
@@ -989,7 +997,9 @@ def live_gate(rows, result):
     )
 
 
-def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
+def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None, benchmark_version=6):
+    if benchmark_version not in (6, 7) or (benchmark_version == 7 and agent is not reference):
+        raise ValueError("Use version 6 or the offline reference with version 7.")
     if not __debug__:
         raise RuntimeError("Agent-Bench requires enabled acceptance assertions.")
     if counter is None:
@@ -1020,7 +1030,12 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
                     patch.dict(os.environ, HOME=directory),
                 ):
                     rows.append(
-                        Trial(Path(directory) / "Study", worker, case).execute(agent, counter)
+                        Trial(
+                            Path(directory) / "Study",
+                            worker,
+                            case,
+                            benchmark_version=benchmark_version,
+                        ).execute(agent, counter)
                     )
     result = report(rows)
     result["mode"] = (
@@ -1057,7 +1072,7 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
     result["token_and_latency_budget"]["legacy_48_payload_tokens"] = sum(
         r["payload_tokens"] for r in rows if r["case"] in list(TASKS)[:48]
     )
-    result["benchmark_version"] = 6
+    result["benchmark_version"] = benchmark_version
     if isinstance(agent, Codex):
         result["codex_version"] = agent.version
         result["passed"] = live_gate(rows, result)
@@ -1081,6 +1096,13 @@ def run(scratch, agent=reference, *, counter=None, jobs=1, cases=None):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("scratch", type=Path)
+    parser.add_argument(
+        "--benchmark-version",
+        type=int,
+        choices=(6, 7),
+        default=6,
+        help="7 checks layer ownership in offline reference runs",
+    )
     parser.add_argument("--mode", choices=["reference", "external", "codex"], default="reference")
     parser.add_argument(
         "--agent-cmd", help="External MCP client command, parsed as argv without a shell"
@@ -1115,6 +1137,12 @@ if __name__ == "__main__":
         if args.mode == "codex"
         else reference
     )
-    result = run(args.scratch, agent=agent, jobs=args.jobs, cases=args.case)
+    result = run(
+        args.scratch,
+        agent=agent,
+        jobs=args.jobs,
+        cases=args.case,
+        benchmark_version=args.benchmark_version,
+    )
     print(json.dumps(result, indent=2, ensure_ascii=False))
     raise SystemExit(0 if result["passed"] else 1)

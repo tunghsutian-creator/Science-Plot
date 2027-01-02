@@ -85,7 +85,10 @@ def _comparisons(fig, view):
                     if x in slots:
                         return None
                     slots[x] = y
-        fields.extend((name, [slots[x] for x in sorted(slots)]) for name, slots in series.items())
+        fields.extend(
+            (name, [slots.get(x) for x in range(1, len(fields[0][1]) + 1)])
+            for name, slots in series.items()
+        )
     else:
         return None
     return workbook.Block("Comparison", [("Comparison", fields)])
@@ -135,6 +138,8 @@ def _crosses(fig):
 
 def _computed(fig):
     """One summary per bound group. Raw values stay in the observation blocks."""
+    from .view_graph import binding_key
+
     groups = defaultdict(list)
     # Archives sort object keys lexically (g1, g10, g2). Sources retain display order.
     order = dict.fromkeys(s["statistic_id"] for s in fig["sources"] if "statistic_id" in s)
@@ -142,9 +147,13 @@ def _computed(fig):
         record = fig["statistics"][key]
         if "computed" in record or record.get("summary_only"):
             groups[
-                record["quantity"], record["unit"], "computed" in record, "external_box" in record
+                record["quantity"],
+                record["unit"],
+                "computed" in record,
+                "external_box" in record,
+                fig["bindings"][binding_key(key)]["input"].get("whisker_definition", "iqr"),
             ].append(record)
-    for (quantity, unit, computed, external), rows in groups.items():
+    for (quantity, unit, computed, external, definition), rows in groups.items():
         from sciplot_core.rendering_contract.quantities import normalize_label
 
         fields = [("Sample", [r["sample_id"] for r in rows])]
@@ -169,7 +178,11 @@ def _computed(fig):
             boxes = [r["external_box"] if external else r["computed"]["box"] for r in rows]
             for key in ("whisker_low", "q1", "median", "q3", "whisker_high"):
                 fields.append((key.replace("_", " ").title(), [box[key] for box in boxes]))
-            title += " · external box" if external else " · linear quartiles, 1.5 IQR whiskers"
+            title += " · " + (
+                "external box (method unverified)"
+                if external
+                else observations.box_method(definition)
+            )
         yield workbook.Block(title, [(normalize_label(quantity, unit=unit), fields)])
 
 

@@ -133,15 +133,37 @@ def listing(study, *, pending=False):
     )
 
 
-def inputs(study, data):
+def inputs(study, data, location=()):
     """Resolve only declared study paths, never infer a source from a working directory."""
     if isinstance(data, list):
-        for item in data:
-            inputs(study, item)
+        for i, item in enumerate(data):
+            inputs(study, item, (*location, i))
     elif isinstance(data, dict):
         for key, value in data.items():
             if key in ("source", "script") and isinstance(value, str):
-                full = study.path(value, "prepared" if key == "source" else "scripts")
+                folder = "prepared" if key == "source" else "scripts"
+                try:
+                    full = study.path(value, folder)
+                except (ValueError, OSError) as exc:
+                    from .diagnostics import path, rejected
+
+                    field = path((*location, key))
+                    message = (
+                        str(exc)
+                        if not Path(value).is_absolute()
+                        else f"Use a regular file under {folder}/."
+                    )
+                    raise rejected(
+                        message,
+                        [
+                            dict(
+                                field=field,
+                                actual=value if not Path(value).is_absolute() else "absolute path",
+                                expected=f"file under {folder}/",
+                                repair=f"Check {field} against the study's {folder}/ directory.",
+                            )
+                        ],
+                    ) from exc
                 data[key] = ScopedSource(study.root, full) if key == "source" else str(full)
             elif (
                 key == "derived"
@@ -150,7 +172,7 @@ def inputs(study, data):
             ):
                 continue
             elif key not in ("samples", "profiles", "edits", "units"):
-                inputs(study, value)
+                inputs(study, value, (*location, key))
 
 
 def proposal_fields(kind, body, existing=None):
@@ -188,7 +210,22 @@ def proposal_fields(kind, body, existing=None):
         or (not body[key] and key != "cells")
     ):
         shape = "object" if mapping else "array"
-        raise ValueError(f"Use kind='{kind}' with {key} as an {shape}.")
+        from .diagnostics import rejected
+        from .proposal_review import problem
+
+        message = f"Use kind='{kind}' with {key} as an {shape}."
+        issue = problem(
+            None,
+            "invalid_request",
+            message,
+            field=key,
+            path=key,
+            actual="missing"
+            if not isinstance(body, dict) or key not in body
+            else type(body[key]).__name__,
+            expected=shape,
+        )
+        raise rejected(message, [issue])
     if kind == "compose" and "group" not in body:
         raise ValueError("Use kind='compose' with group and cells.")
     if kind == "create" and existing is not None:
@@ -207,33 +244,55 @@ def proposal_fields(kind, body, existing=None):
 
 
 def draw(
-    study, doc, gen, req, grid, paths, state, grouping=None, *, intermediate=False, review=None
+    study,
+    doc,
+    gen,
+    req,
+    grid,
+    paths,
+    state,
+    grouping=None,
+    *,
+    intermediate=False,
+    review=None,
+    submitted=None,
 ):
-    kind = req["kind"]
-    body = deepcopy(
-        req.get(
-            "request",
-            {
-                k: v
-                for k, v in req.items()
-                if k
-                not in {
-                    "op",
-                    "title",
-                    "agent",
-                    "note",
-                    "grid_target",
-                    "kind",
-                    "proposal_id",
-                    "base_generation",
-                    "base_grid_hash",
-                }
-            },
+    """Use the same in-memory validation for a preflight and a real submission."""
+    from .proposal_review import INVALID, Report
+
+    report = review
+    if report is None and req["kind"] in ("create", "replace", "adjust"):
+        report = Report([])
+    if report is not None:
+        report.begin(submitted if submitted is not None else req)
+    try:
+        result = _draw(
+            study,
+            doc,
+            gen,
+            req,
+            grid,
+            paths,
+            state,
+            grouping,
+            intermediate=intermediate,
+            review=report,
         )
-    )
+    except INVALID as exc:
+        if review is not None or report is None or isinstance(exc, project.Conflict):
+            raise
+        names = [r["name"] for r in report.definitions if isinstance(r, dict) and r.get("name")]
+        report.problem(None, exc, **({"affected_panels": names} if names else {}))
+        report.reject()
+    if review is None and report and report.issues:
+        report.reject()
+    return result
+
+
+def _draw(study, doc, gen, req, grid, paths, state, grouping, *, intermediate, review):
+    kind = req["kind"]
+    body = deepcopy(req.get("request", {k: v for k, v in req.items() if k not in _ENVELOPE}))
     if "paper_config" in body:
-        if "paper" in body:
-            raise ValueError("Supply paper or paper_config once.")
         body["paper"] = body.pop("paper_config")
     if grouping is not None and kind in {"create", "replace", "revise"}:
         grouping.update(scale_groups.extract(body))
@@ -285,12 +344,10 @@ def draw(
             body.setdefault("paper", {})["journal"] = body.pop("journal")
         from . import recipes
 
-        from sciplot_core.current.prepare import validate_strokes, named_bindings
+        from sciplot_core.current.prepare import named_bindings
         from sciplot_core.current import samples
         from sciplot_core.rendering_contract.registry import unified
 
-        if not review:
-            validate_strokes(body.get("figures"))
         clones = recipes.expand(study, doc, body)
         config = body.get("paper", {})
         if "samples" in config and (
@@ -306,6 +363,7 @@ def draw(
             else:
                 defaults(fig, definition)
 
+        review.check_references(config, paths, doc.get("paper", {}).get("tables", {}))
         if config:
             body["paper"] = config
         for key, table in config.get("tables", {}).items():
@@ -323,7 +381,6 @@ def draw(
         from . import media_preflight, proposal_review
 
         rows = []
-        report = review or proposal_review.Report(body["figures"])
         unreported = lineage.unreported_outputs(state)
         for row in body["figures"]:
             try:
@@ -343,29 +400,10 @@ def draw(
                 inputs(study, row)
                 rows.append(row)
             except proposal_review.INVALID as exc:
-                if not review:
-                    raise
-                report.problem(row.get("name"), exc, field="source")
+                review.problem(
+                    row.get("name"), exc, field="bindings" if "bindings" in row else "source"
+                )
 
-        for figure_req in rows:
-            keys = [figure_req.get("table")] + [
-                g.get("table") for g in figure_req.get("groups", []) if isinstance(g, dict)
-            ]
-            for name in keys:
-                if name in paths and name in doc.get("paper", {}).get("tables", {}):
-                    config = body.setdefault("paper", config)
-                    config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
-            from sciplot_core.current.intervals import ROLES
-
-            for binding in figure_req.get("bindings", {}).values():
-                for entry in [
-                    binding,
-                    *(binding[k] for k in ("summary", "replicates", *ROLES) if k in binding),
-                ]:
-                    name = entry.get("table")
-                    if name in paths and name in doc.get("paper", {}).get("tables", {}):
-                        config = body.setdefault("paper", config)
-                        config.setdefault("tables", {}).setdefault(name, dict(source=paths[name]))
         for key, table in list(config.get("tables", {}).items()):
             try:
                 inputs(study, table)
@@ -374,11 +412,9 @@ def draw(
                     raise ValueError(f"{key}: refresh the named table before changing its path.")
                 paths[key] = path
             except proposal_review.INVALID as exc:
-                if not review:
-                    raise
                 review.table_error(key, exc)
                 del config["tables"][key]
-        if review and review.issues and not config.get("tables"):
+        if review.issues and not config.get("tables"):
             config.pop("tables", None)
             if not config:
                 body.pop("paper", None)
@@ -387,18 +423,18 @@ def draw(
         if replacing:
             doc["figures"] = [f for name, f in existing.items() if name not in names]
         if any("assets" in row for row in rows):
-            media_preflight.scan(doc, rows, report, intermediate=intermediate)
-            if report.issues and not review:
-                report.reject()
-        if review and review.issues:
-            rejected = {i["panel_id"] for i in review.issues if i.get("scope") != "table"}
+            media_preflight.scan(doc, rows, review, intermediate=intermediate)
+        if review.issues:
+            rejected = {
+                i["panel_id"] for i in review.issues if i.get("scope") != "table"
+            } | review.dependents
             if None in rejected:
                 return
             rows = [row for row in rows if row.get("name") not in rejected]
         added, _, _ = service.assemble(
             doc, body, rows, verified=verified, replacing=replacing, author=author, review=review
         )
-        if review and review.issues:
+        if review.issues:
             return
         # Only promote a checked version when the new binding actually consumed it.
         promoted = {}
@@ -864,8 +900,103 @@ def _check_theme_science(base, doc):
         raise ValueError(f"切换主题会改变以下分图的科学来源或成员：{names}。请先单独审阅来源更新。")
 
 
+_ENVELOPE = {
+    "op",
+    "kind",
+    "request",
+    "agent",
+    "note",
+    "title",
+    "grid_target",
+    "proposal_id",
+    "base_generation",
+    "base_grid_hash",
+    "resolve_pins",
+}
+
+
+def _check_body(req, review):
+    """An old request wrapper owns the body. Never discard competing top-level input."""
+    from .diagnostics import rejected
+    from .proposal_review import problem
+
+    body = req.get("request", req)
+    issues = []
+
+    def conflict(path, related):
+        message = "Choose one definition and remove the conflicting field."
+        issues.append(
+            problem(
+                None,
+                "conflicting_fields",
+                message,
+                field=path,
+                path=path,
+                related_path=related,
+                expected="one definition",
+            )
+        )
+
+    prefix = "request." if "request" in req else ""
+    if prefix:
+        if not isinstance(body, dict):
+            raise ValueError("Use an object for the request.")
+        for key in req:
+            if key not in _ENVELOPE:
+                alt = {"paper": "paper_config", "paper_config": "paper"}.get(key)
+                other = key if key in body else alt if alt in body else None
+                if other is None or project.encode(body[other]) != project.encode(req[key]):
+                    conflict(key, prefix + other if other else "request")
+        if "kind" in body and body["kind"] != req["kind"]:
+            conflict("kind", "request.kind")
+        if (
+            "resolve_pins" in body
+            and "resolve_pins" in req
+            and body["resolve_pins"] != req["resolve_pins"]
+        ):
+            conflict("resolve_pins", "request.resolve_pins")
+    if (
+        "paper_config" in body
+        and "paper" in body
+        and project.encode(body["paper"]) != project.encode(body["paper_config"])
+    ):
+        conflict(prefix + "paper_config", prefix + "paper")
+    if req["kind"] == "adjust":
+        if "edits" in body:
+            for key in ("panel", "ops", "patch"):
+                if key in body:
+                    conflict(prefix + key, prefix + "edits")
+        elif "ops" in body and "patch" in body:
+            conflict(prefix + "patch", prefix + "ops")
+    if issues:
+        if review:
+            # Envelope diagnostics already address the whole request, including its wrapper.
+            if review.step is None:
+                review.wrapper = ""
+            review.issues.extend(issues)
+            return False
+        raise rejected(issues[0]["message"], issues)
+    return True
+
+
+def _adjust_body(body):
+    if "figures" in body:
+        raise ValueError(
+            "kind=adjust rejects figures. Use panel with ops/patch or edits. "
+            'Example {"kind":"adjust","panel":"Fig1a","patch":{"axis:main:y.limits":[0,100]}}'
+        )
+    if body.keys() & {"panel", "ops", "patch"}:
+        if "panel" not in body or not body.keys() & {"ops", "patch"}:
+            raise ValueError("Use edits or one panel and ops/patch.")
+        body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
+    proposal_fields("adjust", body)
+
+
 def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_theme=False):
     state, ctx, base, gen = study.snapshot(readonly=review is not None)
+    submitted = req
+    if not _check_body(req, review):
+        return
     body = req.get("request", req)
     candidate = "proposal_id" in req
     if "proposal_id" in req.get("request", {}):
@@ -893,25 +1024,18 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
     if req["kind"] == "adjust":
         req = deepcopy(req)
         body = req.get("request", req)
-        if "figures" in req or "figures" in body:
-            raise ValueError(
-                "kind=adjust rejects figures. Use panel with ops/patch or edits. "
-                'Example {"kind":"adjust","panel":"Fig1a","patch":{"axis:main:y.limits":[0,100]}}'
-            )
-        if body.keys() & {"panel", "ops", "patch"}:
-            if "edits" in body or "panel" not in body or len(body.keys() & {"ops", "patch"}) != 1:
-                raise ValueError("Use edits or one panel and ops/patch.")
-            body["edits"] = {body.pop("panel"): body.pop("ops" if "ops" in body else "patch")}
-        proposal_fields("adjust", req.get("request", req))
+        _adjust_body(body)
         check_locks(state, body["edits"], grid)
     if candidate:
         from .review_edit import update
 
-        return update(study, req, resolution, renderer, review)
+        return update(study, req, resolution, renderer, review, submitted=submitted)
     cascade = rebuild[3] if rebuild else {}
     imported = None
     if req["kind"] == "batch":
-        steps, imported = batch(study, doc, gen, body, grid, paths, state, review=review)
+        steps, imported = batch(
+            study, doc, gen, body, grid, paths, state, review=review, wrapped="request" in req
+        )
         if review and review.issues:
             return
     elif req["kind"] == "import":
@@ -942,7 +1066,18 @@ def propose(study, req, renderer=None, *, rebuild=None, review=None, workbench_t
         }:
             grouping = {}
             scale_groups.release(doc)
-            authorized = draw(study, doc, gen, req, grid, paths, state, grouping, review=review)
+            authorized = draw(
+                study,
+                doc,
+                gen,
+                req,
+                grid,
+                paths,
+                state,
+                grouping,
+                review=review,
+                submitted=submitted,
+            )
             if review and review.issues:
                 return
             cascade = scale_groups.synchronize(base, doc, grouping)
@@ -1794,7 +1929,9 @@ def reject(study, key, reason=""):
     return result
 
 
-def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, review=None):
+def batch(
+    study, doc, gen, body, grid, paths, state, *, candidate_ids=None, review=None, wrapped=False
+):
     """Run ordered operations on one private generation. Publish only the final diff."""
     proposal_fields("batch", body)
     steps = body["steps"]
@@ -1819,42 +1956,39 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
         if review:
             review.step = i
             review.step_count = len(steps)
-            review.definitions = step.get("figures", []) if isinstance(step, dict) else []
-        if (
-            not isinstance(step, dict)
-            or not isinstance(step.get("kind"), str)
-            or step["kind"] not in allowed
-            or step.keys()
-            & {
-                "op",
-                "request",
-                "proposal_id",
-                "resolve_pins",
-                "base_generation",
-                "base_grid_hash",
-                "return_preview",
-            }
-        ):
-            raise ValueError(
-                f"Invalid batch step {i}. Supply a flat proposal with kind from {sorted(allowed)}."
-            )
-        kind = step["kind"]
-        before = deepcopy(doc)
+            review.begin(steps[i - 1] if isinstance(step, dict) else {})
         try:
+            if (
+                not isinstance(step, dict)
+                or not isinstance(step.get("kind"), str)
+                or step["kind"] not in allowed
+                or step.keys()
+                & {
+                    "op",
+                    "request",
+                    "proposal_id",
+                    "resolve_pins",
+                    "base_generation",
+                    "base_grid_hash",
+                    "return_preview",
+                }
+            ):
+                from sciplot_core.current.contracts import invalid_field
+
+                raise invalid_field(
+                    "kind",
+                    f"Invalid batch step {i}. Supply a flat proposal with kind from {sorted(allowed)}.",
+                    step.get("kind", "missing") if isinstance(step, dict) else "non-object",
+                    sorted(allowed),
+                )
+            kind = step["kind"]
+            before = deepcopy(doc)
             if (kind == "import" and i != 1) or (imported and kind not in ("grid", "compose")):
                 raise ValueError("Use one initial import followed by grid or compose.")
-            if kind == "adjust" and "figures" in step:
-                raise ValueError("kind=adjust rejects figures.")
-            if kind == "adjust" and step.keys() & {"ops", "patch", "panel"}:
-                if (
-                    "edits" in step
-                    or "panel" not in step
-                    or len(step.keys() & {"ops", "patch"}) != 1
-                ):
-                    raise ValueError("Use edits or one panel and ops/patch.")
-                step["edits"] = {step.pop("panel"): step.pop("ops" if "ops" in step else "patch")}
+            if not _check_body(step, review):
+                return summary, imported
             if kind == "adjust":
-                proposal_fields(kind, step)
+                _adjust_body(step)
                 check_locks(state, step["edits"], grid)
             working = dict(state, tables=lineage.tables(doc, paths))
             groups = {}
@@ -1870,6 +2004,7 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
                 groups,
                 intermediate=i < len(steps),
                 review=review,
+                submitted=steps[i - 1],
             )
             if review and review.issues:
                 return summary, imported
@@ -1891,6 +2026,27 @@ def batch(study, doc, gen, body, grid, paths, state, *, candidate_ids=None, revi
             summary.append(row)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             exc.step = i
+            if review is None and not isinstance(exc, project.Conflict):
+                if not getattr(exc, "issues", None) or not getattr(exc, "state", None):
+                    from .proposal_review import details
+                    from .diagnostics import rejected
+
+                    exc = rejected(
+                        str(exc),
+                        list(details(None, exc)),
+                        code=getattr(exc, "reason_code", "invalid_request"),
+                    )
+                    exc.step = i
+                for issue in exc.issues:
+                    issue.setdefault("path", issue["field"])
+                    issue["step"] = i
+                    for key in ("path", "related_path"):
+                        if key in issue:
+                            issue[key] = (
+                                ("request." if wrapped else "") + f"steps[{i - 1}]." + issue[key]
+                            )
+                exc.skipped_steps = list(range(i + 1, len(steps) + 1))
+                raise exc
             raise
     if review:
         review.step = None

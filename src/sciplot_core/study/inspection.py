@@ -57,7 +57,10 @@ def shallow_target_config(target, obj):
         )
         return own
     if target.startswith("layer:"):
-        return {**select(obj, "label", "visible", "z_order", "label_offsets"), **layer_style(obj)}
+        return {
+            **select(obj, "label", "visible", "z_order", "label_offsets", "warning_display"),
+            **layer_style(obj),
+        }
     if target.startswith("axis:"):
         if "scale" in obj:
             return select(obj, "quantity", "unit", "label", "scale", "direction", "limits")

@@ -67,7 +67,14 @@ function differences(info) {
   const report=info.invariance_report
   const changes=(report?.modified??info.changes).map(({field,target,property,before,after,delta_mm})=>{
     const key=property||field
-    const name=names[key]||names[key.split('.').at(-1)]||key
+    const source=key.startsWith('preference_origin.')
+    const label=key.replace(/^preference_origin\./,'')
+    const name=(names[label]||names[label.split('.').at(-1)]||label)+(source?' · '+t('来源'):'')
+    if(source){
+      const levels={paper:t('课题偏好'),personal:t('个人偏好'),panel:t('图层指定')}
+      before=levels[before]??before
+      after=levels[after]??after
+    }
     const displacement=delta_mm?`<small>Δx ${delta_mm[0]} mm · Δy ${delta_mm[1]} mm</small>`:''
     return `<li><span>${html(name)} <small>${html(target||field)}</small></span>
       <div class="values"><del>${format(before)}</del>${icon('right')}<ins>${format(after)}</ins></div>${displacement}</li>`
@@ -162,7 +169,7 @@ function preferenceChange(pref) {
   }
   const from=flatten(pref.before), to=flatten(pref.after)
   const rows=Array.from(new Set([...Object.keys(from),...Object.keys(to)]))
-    .filter(k=>from[k]!==to[k]).map(k=>'<p><b>'+html(k)+'</b> · '+html(String(from[k]??t('默认')))+' → '+html(String(to[k]??t('默认')))+'</p>')
+    .filter(k=>JSON.stringify(from[k])!==JSON.stringify(to[k])).map(k=>'<p><b>'+html(k)+'</b> · '+html(String(from[k]??t('默认')))+' → '+html(String(to[k]??t('默认')))+'</p>')
   const scope=pref.level==='personal'?t('个人偏好'):t('课题偏好')
   const apply=pref.apply_to.length?t('同时更新分图')+' · '+pref.apply_to.join(', '):t('已保存的分图保持不变')
   return '<section class="card preference-review"><h3>'+scope+'</h3>'+rows.join('')+'<p>'+html(apply)+'</p></section>'

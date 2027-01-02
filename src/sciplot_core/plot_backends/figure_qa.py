@@ -45,6 +45,41 @@ _PATH_MARKS = {"polygon", "stick", "segment", "line", "bar", "band", "errorbar",
 _NATIVE_MARKS = _PATH_MARKS | {"point"}
 
 
+def _check_profile_ticks(nodes, observations, result):
+    """Veusz can suppress text without removing a tick from the document."""
+    missing = {}
+    for node in nodes:
+        if node["type"] != "axis" or "axis_target" not in node:
+            continue
+        settings = node["settings"]
+        if settings["hide"] or settings["TickLabels/hide"]:
+            continue
+        expected = len(settings["MajorTicks/manualTicks"])
+        painted = sum(row["semantic_id"] == node["semantic_id"] for row in observations)
+        if not settings["Label/hide"] and settings["label"]:
+            painted -= 1
+        if painted < expected:
+            key = (node["view_id"], node["axis_target"], expected)
+            missing.setdefault(key, {})[node["semantic_id"]] = max(0, painted)
+    for (view_id, axis, expected), actual in missing.items():
+        message = (
+            f"Fewer than {expected} x labels fit per profile. Choose fewer ticks or a wider panel."
+        )
+        result["hard"].append(
+            dict(
+                code="tick_labels_omitted",
+                semantic_id=axis,
+                role="tick_label",
+                view_id=view_id,
+                actual=actual,
+                expected=expected,
+                message=message,
+                suggestion=message,
+            )
+        )
+        result["status"] = "failed"
+
+
 def native_publication_qa(
     ir: dict[str, Any], loaded: Any, *, watch: dict[str, list[int]] | None = None
 ) -> dict[str, Any]:
@@ -282,6 +317,7 @@ def native_publication_qa(
         data_points=points,
         **({"data_geometry": geometry} if geometry else {}),
     )
+    _check_profile_ticks(nodes, observations, result)
     from .key_layout import audit_keys
 
     from .figure_marks import graph_path

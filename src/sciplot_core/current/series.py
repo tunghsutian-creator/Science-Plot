@@ -404,12 +404,20 @@ def drawing(fig, *, fitting=False):
         if link.get("connect") or layer.get("connected"):
             if not layer.get("visible", True):
                 continue
-            if len(x) != 1 or link.get("stacked"):
-                raise ValueError("Connect requires one point per sample and condition.")
-            point = next((m for m in layer["marks"] if m["type"] == "point"), None)
-            if point is None or not point.get("visible", True):
+            # A box anchor is its declared median. Its scattered points are never anchors.
+            anchor = next(
+                (m for m in layer["marks"] if m["type"] in ("boxplot", "bar", "point")),
+                None,
+            )
+            if anchor is None or not anchor.get("visible", True):
                 continue
-            color = point["style"].get("marker_color", layer.get("local_color", "#777777"))
+            box = anchor["type"] == "boxplot"
+            if (not box and len(x) != 1) or link.get("stacked"):
+                raise ValueError("Connect requires one center per sample and condition.")
+            style = anchor["style"]
+            color = style.get(
+                "marker_color", style.get("border_color", layer.get("local_color", "#777777"))
+            )
             if not spec.get("publication_spacing"):
                 color = "#777777"
             condition = link.get("condition", src.get("condition"))
@@ -422,7 +430,13 @@ def drawing(fig, *, fitting=False):
                 group.get("component"),
             )
             path = paths.setdefault(identity, [])
-            position = data_coordinates(data, layer)
+            if box:
+                position = dict(
+                    x=[anchor["position"] + layer.get("category_offset", 0)],
+                    y=[anchor["summary"]["median"]],
+                )
+            else:
+                position = data_coordinates(data, layer)
             slot = (
                 link.get("slot", x[0])
                 if "category" in layer["mapping_semantics"].values()

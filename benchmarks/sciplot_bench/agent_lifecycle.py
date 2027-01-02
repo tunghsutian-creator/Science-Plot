@@ -203,7 +203,7 @@ def pairs(panel):
     ]
 
 
-def check(case, before, events, panels, *, intermediate=False):
+def check(case, before, events, panels, *, intermediate=False, benchmark_version=6):
     first = panels[0]
     if case == "cross_panel_scale_lock":
         assert tuple(p["name"] for p in panels) == PAIR
@@ -267,6 +267,10 @@ def check(case, before, events, panels, *, intermediate=False):
         assert len(main["peak_callouts"]) == 2 and "JCPDS" in str(track)
     else:
         original, _ = before
+        if benchmark_version == 7:
+            from .layer_contract import check_width
+
+            return check_width([original], panels, "Fig1a", "layer:main:a", 1.65)
         expected = deepcopy(original["declaration"])
         expected["views"][0]["layers"][0]["marks"][0]["style"]["line_width_pt"] = 1.65
         expected["preference_origin"]["main"]["line_width_pt"] = "panel"

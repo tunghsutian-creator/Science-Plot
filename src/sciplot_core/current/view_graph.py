@@ -221,8 +221,6 @@ def _filter_records_bindings(options, bindings, named, doc, cache, *, replay=Fal
                 if explicit:
                     raise ValueError("Use records selectors on individual measured curves only.")
                 continue
-            if not (explicit or "line" in types or raw.keys() & {"sample_id", "condition"}):
-                continue
         filtered[key] = select_direct_binding(
             raw,
             cache,
@@ -678,6 +676,60 @@ def grid_layout(views, cells, guides, grid, shared):
     )
 
 
+def _xy_marks(value, field, *, reference=False):
+    """Resolve one XY drawing choice without changing the measurement rule."""
+    allowed = ["line", "point_line", "point"]
+    if reference:
+        allowed.append("stick")
+    items = value if isinstance(value, list) else [value]
+    kinds = [m.get("type") if isinstance(m, dict) else m for m in items]
+    kind = "point_line" if kinds == ["line", "point"] else kinds[0] if len(kinds) == 1 else None
+    if kind not in allowed:
+        raise invalid_field(
+            field, f"Use {allowed} or ['line', 'point'] on an XY layer.", kinds, allowed
+        )
+    configs = {}
+    for index, mark in enumerate(items):
+        if not isinstance(mark, dict) or mark["type"] == "stick":
+            continue
+        prop = field + (f"[{index}]" if isinstance(value, list) else "")
+        keys = {"type", "style"}
+        if mark["type"] == "line":
+            keys.update(("area_fill", "interpolation"))
+        if mark["type"] == "point_line":
+            keys.remove("style")
+        for key in mark:
+            if key not in keys:
+                raise invalid_field(
+                    prop + "." + key, f"Use {sorted(keys)} on this mark.", key, sorted(keys)
+                )
+        if not isinstance(mark.get("style", {}), dict):
+            raise invalid_field(
+                prop + ".style", "Use a mark style object.", type(mark["style"]).__name__, "object"
+            )
+        if len(mark) > 1:
+            configs[mark["type"]] = mark
+    return kind, configs
+
+
+def _apply_marks(layer, configs, contract):
+    from sciplot_core.plot_grammar.line_display import configure
+
+    for kind, config in configs.items():
+        mark = next((m for m in layer["marks"] if m["type"] == kind), None)
+        if mark is None:
+            raise ValueError(f"No matching {kind} mark on {layer['id']}.")
+        style = config.get("style", {})
+        if kind == "line":
+            configure(mark, {**style, **config}, contract)
+        for key, value in style.items():
+            if key in ("interpolation", "area_fill") and kind == "line":
+                continue
+            if key.endswith("_color"):
+                mark.setdefault("color_overrides", {})[key] = value
+            mark["style"][key] = value
+
+
 def bind_views(req, doc, cache):
 
     from sciplot_core.plot_layout.decorations import VISIBLE_GUTTERS
@@ -744,7 +796,7 @@ def bind_views(req, doc, cache):
     encoded = {}
     queue = []
     spectral_marks = {}
-    line_marks = {}
+    mark_configs = {}
     layer_marks = {}
     warning_display = {}
     coupled = {}
@@ -752,6 +804,8 @@ def bind_views(req, doc, cache):
     for index, raw in enumerate(req["views"]):
         item = dict(raw)
         if "layers" in item:
+            # Binding consumes layer fields. Keep the authored choices for preference resolution.
+            item["layers"] = [dict(entry) for entry in item["layers"]]
             for entry in item["layers"]:
                 intervals.definitions(entry, bindings[entry["binding_id"]])
             encoded[item["id"]] = continuous.extract(item, bindings)
@@ -772,6 +826,19 @@ def bind_views(req, doc, cache):
                 item.pop("layers")
             else:
                 item.pop("bindings")
+
+        if item.get("rule_id") not in (
+            None,
+            "geometry",
+            "categorical",
+            "performance_radar",
+        ) and isinstance(item.get("marks"), (list, dict)):
+            value = item["marks"]
+            first = value[0] if isinstance(value, list) and value else value
+            if (first.get("type") if isinstance(first, dict) else first) != "stick":
+                item["marks"], configs = _xy_marks(value, f"views[{index}].marks")
+                if configs:
+                    mark_configs[item["id"], None] = configs
 
         if item.get("coordinate") and ("decorations" in item or "waterfall" in item):
             raise ValueError("Decorations and waterfall require a Cartesian view.")
@@ -812,59 +879,31 @@ def bind_views(req, doc, cache):
             entries = item.pop("layers")
             if "bindings" in item or not isinstance(entries, list):
                 raise ValueError("Declare either layers or a list of binding IDs.")
-            if item.get("rule_id", "geometry") != "geometry":
-                for layer_index, entry in enumerate(entries):
-                    if "warning_display" in entry:
-                        warning_display[item["id"], entry["binding_id"]] = entry.pop(
-                            "warning_display"
-                        )
+            for layer_index, entry in enumerate(entries):
+                if "warning_display" in entry:
+                    warning_display[item["id"], entry["binding_id"]] = entry.pop("warning_display")
+                if item.get("rule_id", "geometry") != "geometry":
                     if "marks" in entry:
                         field = f"views[{index}].layers[{layer_index}].marks"
-                        allowed = ["line", "point_line", "point"]
-                        if bindings[entry["binding_id"]].get("series_role") == "reference":
-                            allowed.append("stick")
+                        key = entry["binding_id"]
+                        is_reference = bindings[key].get("series_role") == "reference"
                         marks = entry.pop("marks")
-                        if marks == ["line", "point"]:
-                            marks = "point_line"
-                        if isinstance(marks, str):
-                            marks = [marks]
-                        if not isinstance(marks, list) or len(marks) != 1:
-                            raise invalid_field(
-                                field,
-                                f"View {item.get('id')!r} ({item.get('rule_id')}): specify one mark from {allowed} on the layer.",
-                                marks,
-                                allowed,
-                                target=entry["binding_id"],
-                            )
-                        from sciplot_core.plot_grammar.sticks import stick
-
-                        if isinstance(marks[0], dict) and marks[0].get("type") == "line":
-                            config = marks[0]
-                            only_keys(config, {"type", "style", "area_fill", "interpolation"})
-                            line_marks[item["id"], entry["binding_id"]] = config
-                            marks = ["line"]
-                        if marks[0] in ("line", "point_line", "point"):
-                            if (
-                                marks[0] == "line"
-                                and item.get("rule_id") != "ordinary_xy"
-                                and bindings[entry["binding_id"]].get("series_role") == "reference"
-                            ):
-                                raise ValueError("Use a stick for a reference spectrum.")
-                            layer_marks.setdefault(item["id"], {})[entry["binding_id"]] = marks[0]
-                        elif marks[0] == "stick" or (
-                            isinstance(marks[0], dict) and marks[0].get("type") == "stick"
+                        choice, configs = _xy_marks(marks, field, reference=is_reference)
+                        if (
+                            choice == "line"
+                            and item.get("rule_id") != "ordinary_xy"
+                            and is_reference
                         ):
-                            layer_marks.setdefault(item["id"], {})[entry["binding_id"]] = "stick"
-                            spectral_marks[item["id"], entry["binding_id"]] = stick(marks[0])
-                        else:
-                            raise invalid_field(
-                                field,
-                                f"Unsupported layer mark {marks[0]!r} for rule {item.get('rule_id')!r}. "
-                                f"Use {allowed}, or rule_id='geometry' with mappings and marks on each layer.",
-                                marks[0],
-                                allowed,
-                                target=entry["binding_id"],
+                            raise ValueError("Use a stick for a reference spectrum.")
+                        layer_marks.setdefault(item["id"], {})[key] = choice
+                        if choice == "stick":
+                            from sciplot_core.plot_grammar.sticks import stick
+
+                            spectral_marks[item["id"], key] = stick(
+                                marks[0] if isinstance(marks, list) else marks
                             )
+                        if configs:
+                            mark_configs[item["id"], key] = configs
             if any("marks" in entry for entry in entries):
                 if (
                     any("marks" not in entry for entry in entries)
@@ -906,6 +945,7 @@ def bind_views(req, doc, cache):
         queue.append((index, item))
     if not queue:
         raise ValueError("Supply one or more views.")
+    failures = []
     while queue:
         count = len(queue)
         for index, item in list(queue):
@@ -1014,7 +1054,9 @@ def bind_views(req, doc, cache):
                 except (ValueError, KeyError, TypeError) as exc:
                     exc.input_view = index
                     exc.input_target = name
-                    raise
+                    failures.append(exc)
+                    queue.remove((index, item))
+                    continue
                 if (
                     item.get("implicit_series")
                     and len(part["sources"]) > 1
@@ -1088,12 +1130,7 @@ def bind_views(req, doc, cache):
                             options = {**point_options, **options}
                         src = next(s for s in part["sources"] if s["binding_id"] == key)
                         if (name, key) in warning_display:
-                            mode = warning_display[name, key]
-                            if mode not in ("continuous", "isolated") or "quality_flag" not in src:
-                                raise ValueError(
-                                    "Use warning_display continuous or isolated with Status or quality_flag."
-                                )
-                            layer["warning_display"] = mode
+                            layer["warning_display"] = warning_display[name, key]
                         configure_labels(layer, src, part["datasets"][key]["columns"], options)
             for layer in view["layers"]:
                 if mark := spectral_marks.get((name, layer["binding_id"])):
@@ -1180,18 +1217,10 @@ def bind_views(req, doc, cache):
             statistics.update(part.get("statistics", {}))
             local = part["spec"]["scales"]
             _qualify(view, local, name, sources, profiles, contract, declared[name], datasets)
-            for layer in view["layers"] if line_marks else ():
-                if config := line_marks.get((name, layer["binding_id"])):
-                    from sciplot_core.plot_grammar.line_display import configure
-
-                    line = next(m for m in layer["marks"] if m["type"] == "line")
-                    style = dict(config.get("style", {}))
-                    configure(line, {**style, **config}, contract)
-                    if "line_color" in style:
-                        line["color_overrides"] = {"line_color": style["line_color"]}
-                    line["style"].update(
-                        {k: v for k, v in style.items() if k not in ("interpolation", "area_fill")}
-                    )
+            for layer in view["layers"] if mark_configs else ():
+                for key in (None, layer["binding_id"]):
+                    if config := mark_configs.get((name, key)):
+                        _apply_marks(layer, config, contract)
             if unified(contract) and (
                 "display_stack" in view
                 or view.get("waterfall", {}).get("labels") == "inside_baseline"
@@ -1247,7 +1276,12 @@ def bind_views(req, doc, cache):
             scales.extend(local)
             queue.remove((index, item))
         if len(queue) == count:
+            if failures:
+                break  # A dependent inset cannot run without its parent.
             raise ValueError("Cyclic or unknown parent view.")
+    if failures:
+        failures[0].sibling_errors = failures[1:]
+        raise failures[0]
     from .coupled_axes import add_axis
 
     for key, (config, options) in coupled.items():
@@ -1346,10 +1380,13 @@ def bind_views(req, doc, cache):
     return fig, groups
 
 
-def assemble_views(req, doc, cache, *, before_fit=None):
+def assemble_views(req, doc, cache, *, before_fit=None, pens=()):
     from .figure import fit
 
+    from . import strokes
+
     fig, groups = bind_views(req, doc, cache)
+    strokes.apply(fig, pens, creating=True)
     if before_fit:
         before_fit(fig, req)
     spec = fig["spec"]
@@ -1486,7 +1523,8 @@ def validate_graph(fig):
 
             validate(fig, group, r, owners)
             continue
-        check_stats(r)
+        raw = fig["bindings"][binding_key(group)]["input"]
+        check_stats(r, raw.get("whisker_definition", "iqr"))
         for role in ("summary",) if r.get("summary_only") else ("summary", "replicates"):
             columns = fig["datasets"][group + ":" + role]["columns"]
             expected = (
@@ -1500,6 +1538,9 @@ def validate_graph(fig):
             ):
                 raise ValueError("Statistical projection differs from the jointly bound evidence.")
     for layer, source in bound_layers(fig):
+        from .display_gaps import check_display
+
+        check_display(layer, source)
         key = source["binding_id"]
         sources[key] = source
         layers[layer["id"]] = layer
@@ -1700,6 +1741,12 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                 raw["boxes"] = deepcopy(patch["boxes"])
         else:
             raw.update(patch)
+        if (
+            "quality_flag" in raw
+            and "quality_flag" not in patch
+            and "quality_flag" in sources.get(key, {})
+        ):
+            raw["quality_flag"] = sources[key]["quality_flag"]["header"]
         if "derived" in patch and "derived" in meta["input"]:
             if patch["derived"].get("inputs") != meta["input"]["derived"]["inputs"]:
                 raise ValueError("Use replace to change evidence inputs.")
@@ -1743,7 +1790,7 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                     cache,
                     replay=owner.get("record_selection", False),
                 )[key]
-            ds, src = bind(key, selected, raw["columns"], cache)
+            ds, src = bind(key, selected, raw["columns"], cache, trace="quality_flag" in owner)
             previous = fig["datasets"][key]["provenance"]["sources"][0]["table_selection"]
             updated = ds["provenance"]["sources"][0]["table_selection"]
             if previous.get("sample_value") != updated.get("sample_value"):
@@ -1780,6 +1827,8 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                     if binding_key(src["binding_id"]) == key
                 )
                 kinds = {m["type"] for m in layer["marks"]}
+                if layer.get("connected"):
+                    component_options["connect"] = True
                 if ordered:
                     component_options["marks"] = "point_line" if "point" in kinds else "line"
                 else:
@@ -1906,8 +1955,9 @@ def rebind(fig, doc, options, cache, *, incremental=False, selection=None):
                             }
                         ),
                     )
-            if "quality_flag" in sources[k] and "quality_flag" not in src:
-                raise ValueError("Preserve the measured status column.")
+            from .display_gaps import preserve_status
+
+            preserve_status(sources[k], src)
             if src.get("record_selection"):
                 _freeze_selection(raw, src, part["datasets"][k])
             sources[k].update(src)

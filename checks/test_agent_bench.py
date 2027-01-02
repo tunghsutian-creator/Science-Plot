@@ -36,7 +36,8 @@ def test_report_counts_retries_and_blocks_drift():
 
 def test_agent_bench_public_workflows(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "empty"))
-    result = agent_bench.run(tmp_path, counter=len)
+    result = agent_bench.run(tmp_path, counter=len, benchmark_version=7)
+    assert result["benchmark_version"] == 7
     assert len(result["tasks"]) == len(set(t["prompt"] for t in result["tasks"])) == 50
     for task in result["tasks"]:
         assert task["completed"] and task["attempts"] and task["attempts"][-1], task
@@ -328,3 +329,73 @@ def test_calibration_requires_a_visible_trace_on_the_supplied_abscissa(tmp_path,
         cols["x"]["values"][1] = 6
     with pytest.raises(AssertionError):
         agent_cases.verify("calibration", tmp_path, source, set(), [panel])
+
+
+def test_v7_width_contract_allows_only_the_specified_layer_and_origin():
+    from copy import deepcopy
+    from benchmarks.sciplot_bench.layer_contract import check_width
+
+    def layer(key):
+        return dict(
+            id="layer:main:" + key,
+            marks=[
+                dict(type="point", style=dict(marker_size_pt=1.2)),
+                dict(type="line", style=dict(line_width_pt=1.25, line_color="#111111")),
+            ],
+        )
+
+    target = "layer:main:chosen"
+    other = "layer:main:other"
+    views = [dict(id="main", layers=[layer("other"), layer("chosen")])]
+    origins = {"main": {"line_width_pt": "paper"}, target: {"marker.size_pt": "panel"}}
+    old = dict(
+        name="Plot",
+        revision=3,
+        datasets={"t": [1, 2, 3]},
+        bindings={"x": "t"},
+        statistics={"n": 3},
+        sources=[{"row": 2}],
+        spec=dict(views=deepcopy(views)),
+        declaration=dict(views=views, preference_origin=origins),
+    )
+    before = [dict(deepcopy(old), name="Control"), old]
+
+    def check(panels, width=1.6):
+        check_width(before, panels, "Plot", target, width)
+
+    expected = deepcopy(before)
+    expected[1]["revision"] += 1
+    expected[1]["declaration"]["preference_origin"][target]["line_width_pt"] = "panel"
+    check(expected, 1.25)
+    for field in ("spec", "declaration"):
+        expected[1][field]["views"][0]["layers"][1]["marks"][1]["style"]["line_width_pt"] = 1.6
+    check(expected)
+    for damage in (
+        lambda f: f["declaration"]["views"][0]["layers"][1]["marks"][1]["style"].update(
+            line_color="#123456"
+        ),
+        lambda f: f["declaration"]["views"][0]["layers"][0]["marks"][1]["style"].update(
+            line_width_pt=1.6
+        ),
+        lambda f: f["spec"]["views"][0]["layers"][1]["marks"][1]["style"].update(line_width_pt=1.7),
+        lambda f: f["declaration"]["preference_origin"][target].pop("marker.size_pt"),
+        lambda f: f["declaration"]["preference_origin"][target].pop("line_width_pt"),
+        lambda f: f["declaration"]["preference_origin"][target].update(line_width_pt="paper"),
+        lambda f: f["declaration"]["preference_origin"]["main"].update(line_width_pt="panel"),
+        lambda f: f["declaration"]["preference_origin"].update({other: {"line_width_pt": "panel"}}),
+        lambda f: f["datasets"]["t"].reverse(),
+        lambda f: f["bindings"].update(x="z"),
+        lambda f: f["sources"][0].update(row=3),
+        lambda f: f["statistics"].update(n=4),
+        lambda f: f.update(revision=5),
+    ):
+        invalid = deepcopy(expected)
+        damage(invalid[1])
+        with pytest.raises(ValueError, match="Unrequested"):
+            check(invalid)
+    invalid = deepcopy(expected)
+    invalid[0]["declaration"]["preference_origin"]["main"]["line_width_pt"] = "panel"
+    with pytest.raises(ValueError, match="Control"):
+        check(invalid)
+    with pytest.raises(ValueError, match="panel set"):
+        check(expected[1:])

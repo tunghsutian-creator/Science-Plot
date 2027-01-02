@@ -173,13 +173,36 @@ def test_statistical_binding_and_view_fields(tmp_path):
         if not terms:
             assert result["status"] == "ready" and result["measured"], result
             return
-        [issue] = result["issues"]
-        assert issue["code"] == "invalid_request" and result["status"] == "blocked"
-        assert all(k in issue["message"] for k in terms) and "\n" not in issue["message"]
-        return issue["message"]
+        issues = result["issues"]
+        assert result["status"] == "blocked"
+        if "quantity" in view:
+            assert [i["path"] for i in issues] == ["ops[1].view.quantity", "ops[1].view.unit"]
+            assert all(
+                i["code"] == "unknown_field"
+                and "binding" in i["repair"]
+                and "projection" in i["repair"]
+                for i in issues
+            )
+        else:
+            [issue] = issues
+            assert issue["code"] in ("invalid_request", "unknown_field")
+            if "projection" in binding:
+                assert issue["path"] == "ops[0].binding.projection"
+            if "id" in binding["replicates"]:
+                assert issue["path"] == "ops[0].binding.replicates.id"
+        message = " ".join(i["message"] for i in issues)
+        assert all(k in message for k in terms) and "\n" not in message
+        return message
 
     misplaced = dict(child, quantity="Strength", unit="MPa")
-    check(stats, misplaced, "Unsupported fields: quantity, unit", "binding", "projection")
+    check(
+        stats,
+        misplaced,
+        "Unsupported fields: quantity",
+        "Unsupported fields: unit",
+        "binding",
+        "projection",
+    )
     check(dict(stats, projection={}), child, "Unsupported fields: projection", "replicates", "view")
     check(
         dict(stats, replicates=dict(stats["replicates"], id="r")),

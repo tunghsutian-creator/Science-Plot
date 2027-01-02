@@ -16,6 +16,8 @@ from .mcp_results import (
     answer,
     bounded,
     review_answer,
+    recipe_answer,
+    focus_answer,
     workbench_answer,
     revision_answer,
     panel_answer,
@@ -77,8 +79,8 @@ def proposal_tools():
         paper_config=dict(
             OBJECT,
             description=(
-                "Paper palette (ID or 2–16 #RRGGBB), conditions (light to dark), tables, samples, "
-                "scale_groups and color_groups. Explicit samples override table or Sample styles. "
+                "Paper settings, not a path. Only referenced tables, palette (ID or 2–16 #RRGGBB), "
+                "conditions light to dark, scale_groups, color_groups. Explicit samples override table styles. "
                 "Without tables supply marker and color or a palette."
             ),
         ),
@@ -104,34 +106,26 @@ def proposal_tools():
         retarget_widths=dict(type="boolean", default=False),
         target_journal=dict(type="string", enum=["house", "nature", "wiley", "acs", "elsevier"]),
         figures=dict(
-            ROWS,
+            type="array",
+            items=dict(type="object", properties=dict(name=STRING, rule_id=STRING, source=STRING)),
             description=(
-                "Name each figure. Omit panel_size for automatic house sizing from 60x55 mm (three across). "
-                "Set explicit sizes for fixed slots. Curves use rule_id, source, x and y. Composites use "
-                "bindings and views (primary id=main, including categorical). For long tables set "
-                "paper_config.tables={id:{source,layout:'records'}} at create, then table=id, rule_id, "
-                "x and y per figure. Sample sets series, colors and markers. Bind one y per named "
-                "series and a measured sample_id even for one point. Labels alone lack identity. "
-                "Preserve measured and fitted line styles. Mark fits with series_role=fit. "
-                "Geometry uses layer mappings for x/y and style per mark. Cartesian figures or views "
-                "take x_direction/y_direction, x_scale/y_scale, x_label/y_label, limits and ticks. "
-                "For missing units use x_unit_unreported or y_unit_unreported (alias unit_unreported). "
-                "Check unresolved_units. Clone via clone_from, new bindings and overrides. "
-                "Mean ± SD and boxes need only quantity and replicates={source} with Sample, Value "
-                "and optional Condition, Specimen. Map headers via sample_id, value, condition, "
-                "specimen_id. Use error_definition=SEM or projection.box=true as needed. Rainclouds "
-                "also need external density. Reserve space above error bars for brackets and legends. "
-                "Paired statistics use x_summary/x_replicates and y_summary/y_replicates with "
-                "x_quantity/x_unit and y_quantity/y_unit. Bind color and size columns directly. "
-                "Bubble area defaults to linear. Optional size_range_pt takes two positive diameters. "
-                "A parameter column shares one colorbar. Zoom views inherit style and take only "
-                "id, zoom, placement and optional axis_layout."
+                "Auto from 60x55 mm unless panel_size given. Simple XY uses source, rule_id, x, y. "
+                "Long tables use paper_config.tables={id:{source,layout:'records'}} and table=id. "
+                "Bind one y and sample_id per measured series. Use series_role=fit for fits. "
+                "Named bindings own columns and identity, views own axes (main first). "
+                "Use bindings IDs or layers with binding_id. Geometry maps per layer. "
+                "Line width belongs in marks[].style.line_width_pt. Check unresolved_units. "
+                "Use quantity and replicates={source} with Sample, Value, optional Condition, Specimen "
+                "for mean ± sample SD, error_definition=SEM or projection.box=true. Native whisker_definition "
+                "is iqr or minmax. External boxes supply endpoints. Rainclouds need external density. "
+                "Paired axes take x/y _summary or _replicates with _quantity and _unit. "
+                "Clone via clone_from, bindings and overrides."
             ),
         ),
         preference=OBJECT,
         proposal_id=dict(
             type="string",
-            description="Edit a pending candidate via adjust, replace, revise, rename, remove or a batch of those steps. Pass this ID only at top level. The successor stays pending.",
+            description="Top-level pending ID for adjust, replace, revise, rename, remove or a batch of these. Successor stays pending.",
         ),
         resolve_pins=dict(
             type="array",
@@ -151,12 +145,10 @@ def proposal_tools():
         ops=dict(
             ROWS,
             description=(
-                "Ordered adjust operations. Use {target,set} for properties. New data: "
-                '{"op":"add_binding","id":"aux","binding":{"source":"prepared/input.csv","x":0,"y":1}} '
-                'then {"op":"add_layer","target":"view:main","layer":{"id":"aux","binding_id":"aux"}}. '
-                "Rule layers inherit marks or take a single string. Use add_view with view.bindings for a new source. To zoom frozen data use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}} without add_binding. Box pins supply data_box.x/y and view_relative_box.box. "
-                "Use placement.anchor top-right, top-left, bottom-right, bottom-left or auto. Reserve bottom and left margins for tick labels and titles. For categorical insets with explicit "
-                "sample labels, omit the generic x title via axis_layout.x.label_visible=false."
+                "Ordered {target,set} edits. For new data add_binding with id and binding, then add_layer "
+                "with target and layer.binding_id or add_view with view.bindings. "
+                "For a frozen inset use add_view with view={id,zoom:{view,x,y,callout},placement:{parent_view,box}}. "
+                "Box pins give data_box.x/y and view_relative_box.box. Omit placement.anchor for auto."
             ),
         ),
         grid_target=dict(
@@ -192,7 +184,7 @@ def proposal_tools():
     )
     submit = tool(
         "study_propose",
-        "Submit once after native preflight is ready. Await human review while pending. "
+        "Submit once after measured preflight is ready. Pending, even with preview_error, awaits human review. Text may list panels as size_mm keys. "
         "Use figures for create/replace, panels for remove, old-to-new renames for rename, "
         "panel + ops/patch or edits by panel for adjust (panel_inspect targets), panel + prepared "
         "or refresh/profiles/steps for revise. Group via grid (section main/si/rebuttal, R or FigR "
@@ -244,7 +236,7 @@ TOOLS = [
     ),
     tool(
         "study_brief",
-        "Read focus, notes, pins, locks and drift. Use revision_queue for open annotations in grid order, full for the paper.",
+        "Read focus, notes, pins, locks and drift. Empty context means no selection or notes. Use revision_queue for open annotations, full for the paper.",
         dict(scope=dict(enum=["focus", "full", "registry", "preferences", "revision_queue"])),
     ),
     tool(
@@ -274,7 +266,7 @@ TOOLS = [
             "Read a prepared/ source. Check sheet, units and turns (zero omitted in text). "
             "Test rule_id with x/y by header or zero-based index, z only for grids. "
             "Specialist selectors belong in figures[]. Rows are zero-based. group_by defaults to Sample. "
-            "Only binding_ready=true confirms the binding for study_preflight.",
+            "Only if binding_ready=true, expand binding as study_preflight arguments. mapping is output only.",
             dict(
                 source=STRING,
                 sheet=STRING,
@@ -322,7 +314,7 @@ TOOLS = [
     ),
     tool(
         "panel_inspect",
-        "Read compact topology and styles. For repeated edits across panels use the same primary view ID (main). Supply an exact target or prefix (layer:main:) for edit fields, full for pins and properties. Optional watch such as {layer:main:A:[{i:0}]}.",
+        "Read topology and styles. Text lists axes and layers in their respective targets order. Pass target or prefix (layer:main:) for edit fields, full for pins and properties. Optional watch={layer:main:A:[{i:0}]}.",
         dict(
             panel=STRING,
             watch=OBJECT,
@@ -342,7 +334,7 @@ TOOLS = [
     ),
     tool(
         "rules_catalog",
-        "List domains and archetypes. Use domain, query or rule_id for contracts, archetype for a visual template (e.g. raincloud, grouped_bars, bubble_4d, tradeoff_cross, parametric_curves, step_area_zoom).",
+        "Filter contracts by domain, query or rule_id. Use archetype for templates. For examples query single_values, connected_means, minmax, external_boxes, color_scale_id or warning_display.",
         dict(query=STRING, category=STRING, rule_id=STRING, domain=STRING, archetype=STRING),
     ),
     tool(
@@ -477,8 +469,11 @@ def rules(args):
 
     if "archetype" in args:
         return archetypes.recipe(args["archetype"])
-    if args.keys() == {"query"} and (name := archetypes.match(args["query"])):
-        return archetypes.recipe(name)
+    if args.keys() == {"query"}:
+        if name := archetypes.match(args["query"]):
+            return archetypes.recipe(name)
+        if example := archetypes.authoring_example(args["query"]):
+            return example
     with using({}, local=True) as data:
         groups = data["domains"]
         if not args:
@@ -636,7 +631,7 @@ def invoke(study, worker, op, args, server):
     if op == "recipe":
         from . import recipes
 
-        return answer(recipes.public(study, **args))
+        return recipe_answer(recipes.public(study, **args))
     if op == "catalog":
         result = rules(args)
         for row in result.get("rules", []):
@@ -692,8 +687,8 @@ def invoke(study, worker, op, args, server):
             data.pop("project_file")
             data["soft_warnings"] = warning_summary(data["soft_warnings"])
         data["app"] = dict(paper=str(study.root), panel=data["context"]["selected_panel"])
-        return review_answer(data)
-    if "paper_config" in args:
+        return review_answer(data) if args.get("scope") == "full" else focus_answer(data)
+    if "paper_config" in args and op not in ("preflight", "propose"):
         args["paper"] = args.pop("paper_config")
     return_preview = op == "propose" and args.pop("return_preview", False)
     data = operate(study, {**args, "op": op}, renderer=worker)
@@ -702,11 +697,7 @@ def invoke(study, worker, op, args, server):
     if op == "preflight":
         return preflight_answer(data)
     if op == "propose":
-        app = dict(
-            paper=str(study.root),
-            proposal_id=data["proposal_id"],
-            panel=data.get("focus_panel") or next(iter(data["panels"]), None),
-        )
+        app = dict(paper=str(study.root))
         panels = list(data["panels"])
         sizes = {n: r["after_size"] for n, r in data["panels"].items() if r.get("after_size")}
         changes = {name: info["change_kinds"] for name, info in data["panels"].items()}
@@ -816,43 +807,42 @@ def validated(name, args):
     spec = next((t for t in TOOLS if t["name"] == name), None)
     if not spec:
         raise ValueError("Unknown tool.")
-    error = next(Draft202012Validator(spec["inputSchema"]).iter_errors(args), None)
-    if error:
-        if name == "sciplot_table_inspect" and isinstance(args, dict):
-            from .table_inspect import selector_hint
+    from .diagnostics import rejected, safe_text, schema_issues
 
-            hint = selector_hint(args.get("rule_id"))
-            detail = error.message
-            if "mapping" in args:
-                detail = "mapping is a result field."
-            elif "binding" in args or "figures" in args:
-                detail = (
-                    "Pass binding as study_preflight arguments. Put source at the top level here."
-                )
-            raise ValueError(
-                f"{name} requires source under prepared/. {detail} {hint} {schema_example(name)}"
-            )
-        if (
-            name in ("sciplot_study_propose", "sciplot_study_preflight")
-            and isinstance(args, dict)
-            and "binding" in args
-        ):
-            raise ValueError(
-                "Pass table_inspect.binding contents at the top level with kind, figures and any paper_config."
-            )
-        if name == "sciplot_study_propose" and isinstance(args, dict):
-            try:
-                proposals.proposal_fields(args.get("kind"), args.get("request", args))
-            except ValueError as exc:
-                raise ValueError(f"{name}: {error.message} {exc} {schema_example(name)}") from exc
-            if isinstance(args.get("paper"), dict):
-                raise ValueError(
-                    "Pass the study path in paper and table or sample definitions in paper_config."
-                )
-        field = ".".join(map(str, error.absolute_path)) or "arguments"
-        if error.validator == "required":
-            field = next(k for k in error.validator_value if k not in error.instance)
-        raise ValueError(f"{name}.{field}: {error.message} {schema_example(name)}")
+    errors = Draft202012Validator(spec["inputSchema"]).iter_errors(args)
+    issues = list(schema_issues(errors))
+    if issues:
+        for row in issues:
+            row.update(scope="arguments", severity="error", target=name)
+        fields = ", ".join(row["path"] for row in issues[:8])
+        hint = ""
+        if isinstance(args, dict):
+            if name == "sciplot_table_inspect":
+                from .table_inspect import selector_hint
+
+                hint = "Supply source under prepared/. " + selector_hint(args.get("rule_id"))
+                if "mapping" in args:
+                    hint = "mapping is a result field. " + hint
+                elif "binding" in args or "figures" in args:
+                    hint = "Pass binding as study_preflight arguments. " + hint
+            if name in ("sciplot_study_propose", "sciplot_study_preflight"):
+                if "binding" in args:
+                    hint = "Pass table_inspect.binding contents at the top level with kind, figures and any paper_config."
+                elif isinstance(args.get("paper"), dict):
+                    hint = "Pass the study path in paper and table or sample definitions in paper_config."
+                else:
+                    try:
+                        body = args.get("request", args)
+                        if isinstance(body, dict):
+                            proposals.proposal_fields(args.get("kind"), body)
+                    except ValueError as exc:
+                        hint = str(exc)
+        if hint:
+            for row in issues:
+                if row["field"] in {"binding", "mapping", "paper", "figures", "source"}:
+                    row["repair"] = hint
+        detail = safe_text(f"{name}: {fields}. {issues[0]['message']} {hint}", 650)
+        raise rejected(f"{detail} {schema_example(name)}", issues)
     return args.copy()
 
 
@@ -913,6 +903,8 @@ def call(path, worker, params, server=None):
         return dispatch(path, worker, name, args, server)
     except Exception as exc:
         result = _failure(exc)
+        if result.get("issues") and name in {"sciplot_study_preflight", "sciplot_study_propose"}:
+            return dict(preflight_answer(result), isError=True)
         return dict(
             answer(result, result["message"] if name == "sciplot_app" else None), isError=True
         )
@@ -921,8 +913,8 @@ def call(path, worker, params, server=None):
 def reply(path, worker, msg, server=None):
     response = dict(jsonrpc="2.0", id=msg.get("id") if isinstance(msg, dict) else None)
 
-    def error(code, message):
-        return dict(**response, error=dict(code=code, message=message))
+    def error(code, message, **extra):
+        return dict(**response, error=dict(code=code, message=message, **extra))
 
     if (
         not isinstance(msg, dict)
@@ -956,6 +948,10 @@ def reply(path, worker, msg, server=None):
         try:
             result = call(path, worker, params, server)
         except (TypeError, ValueError) as exc:
+            if getattr(exc, "issues", None):
+                from sciplot_core.cli.entrypoint import _failure
+
+                return error(-32602, str(exc), data=_failure(exc))
             return error(-32602, str(exc))
     else:
         return error(-32601, "Method not found")

@@ -526,7 +526,7 @@ def _computed_cards(study, fig, ids, links, bracket, item):
         stats = record["computed"]
         method = stats["method"]
         if "external_box" in record:
-            method = "Arithmetic mean, sample SD (n-1), SEM = SD / sqrt(n), external box"
+            method = "Arithmetic mean, sample SD (n-1), SEM = SD / sqrt(n), external box (method unverified)"
         yield dict(
             dataset_id=src["dataset_id"],
             statistic_id=group,

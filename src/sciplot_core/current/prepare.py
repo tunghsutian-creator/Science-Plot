@@ -89,24 +89,6 @@ FIGURE = COLUMNS | {
 }
 
 
-_PANEL_PENS = {
-    "line_width_pt",
-    "marker_size_pt",
-    "marker_diameter_pt",
-    "marker_line_width_pt",
-    "mesh_width_pt",
-    "border_width_pt",
-    "major_tick_width_pt",
-    "minor_tick_width_pt",
-    "median_width_pt",
-    "stroke_pt",
-    "marker.size_pt",
-    "line.width_pt",
-    "point.size_pt",
-    "errorbar.width_pt",
-}
-
-
 _STAT_EXAMPLE = (
     'Example {"quantity":"Strength","unit":"MPa",'
     '"summary":{"source":"prepared/means.csv","sample_id":0,"mean":1,"sd":2,"n":3},'
@@ -124,11 +106,12 @@ STAT_FIELDS = {
     "order",
     "boxes",
     "error_definition",
+    "whisker_definition",
 }
 
 
 def statistical_request(req, cache):
-    """Only explicit statistical intent or repeated groups in a conventional long table."""
+    """Repeated sample names alone do not establish a statistical population."""
     if "views" in req:
         return False
     if req.keys() & {"summary", "replicates"}:
@@ -140,7 +123,9 @@ def statistical_request(req, cache):
         not in ("categorical", "grouped_bars", "grouped_boxes", "grouped_points")
     ):
         return False
-    if req.keys() & {"quantity", "projection"} or req.get("marks", req.get("rule_id")) in (
+    if req.keys() & {"quantity", "projection", "whisker_definition"} or req.get(
+        "marks", req.get("rule_id")
+    ) in (
         "box",
         "grouped_boxes",
     ):
@@ -154,7 +139,17 @@ def statistical_request(req, cache):
         return False
     from .statistical_binding import repeated_values
 
-    return repeated_values(req, cache)
+    if repeated_values(req, cache):
+        from .contracts import invalid_field
+
+        raise invalid_field(
+            "source",
+            "Repeated Sample/Value rows do not establish replicates.",
+            "repeated rows",
+            ["replicates", "point"],
+            repair="Bind replicates if confirmed, or show the observed rows as categorical points.",
+        )
+    return False
 
 
 def binding_object(binding):
@@ -168,37 +163,35 @@ def binding_object(binding):
 
 
 def named_bindings(bindings):
+    from .contracts import invalid_field
+
     if not isinstance(bindings, dict):
-        raise ValueError("bindings must be a JSON object keyed by binding ID. " + _STAT_EXAMPLE)
-    for raw in bindings.values():
-        binding_object(raw)
-    return bindings
-
-
-def validate_strokes(value):
-    """Check authored options before normalization adds measured or contractual styles."""
-    if isinstance(value, list):
-        for item in value:
-            validate_strokes(item)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key in _PANEL_PENS and not isinstance(item, dict):
-                raise ValueError(
-                    "Stroke weights and marker diameters are unified across the paper by the style "
-                    "contract; omit per-panel overrides unless applying an explicit user revision via adjust."
+        raise invalid_field(
+            "bindings",
+            "bindings must be a JSON object keyed by binding ID. " + _STAT_EXAMPLE,
+            type(bindings).__name__,
+            "object",
+        )
+    issues = []
+    for key, raw in bindings.items():
+        try:
+            binding_object(raw)
+        except ValueError as exc:
+            issues.append(
+                dict(
+                    field="bindings",
+                    binding_id=key,
+                    target=key,
+                    message=str(exc),
+                    actual=type(raw).__name__,
+                    expected="object with named column roles",
                 )
-            # For filled regions zero means no outline, not a custom pen weight.
-            if (
-                key == "style"
-                and value.get("type") in ("polygon", "band")
-                and isinstance(item, dict)
-                and item.get("border_width_pt") == 0
-                and item.get("border_width_pt") is not False
-            ):
-                validate_strokes({k: v for k, v in item.items() if k != "border_width_pt"})
-                continue
-            if key not in {"parameters", "derived", "samples", "mappings", "columns"}:
-                validate_strokes(item)
+            )
+    if issues:
+        from sciplot_core.plot_document.errors import DocumentError
+
+        raise DocumentError("invalid_request", issues[0]["message"], issues=issues)
+    return bindings
 
 
 def view_hint(options):
@@ -214,16 +207,29 @@ def view_hint(options):
 def only_keys(mapping, allowed, *, hint=""):
     if not isinstance(mapping, dict):
         raise ValueError("Expected a JSON object.")
-    unknown = set(mapping) - allowed
+    unknown = sorted(set(mapping) - allowed)
     if unknown:
-        message = "Unsupported fields: " + ", ".join(sorted(unknown))
-        from .contracts import invalid_field
+        from difflib import get_close_matches
+        from sciplot_core.plot_document.errors import DocumentError
 
-        raise invalid_field(
-            sorted(unknown)[0],
-            f"{message}. {hint}" if hint else message,
-            sorted(unknown),
-            sorted(allowed),
+        issues = []
+        for key in unknown:
+            matches = get_close_matches(key, sorted(allowed), n=2, cutoff=0.72)
+            repair = hint or (f"Check {', '.join(matches)}." if matches else f"Omit {key} here.")
+            value = mapping[key]
+            issues.append(
+                dict(
+                    field=key,
+                    code="unknown_field",
+                    actual=type(value).__name__ if isinstance(value, (dict, list)) else value,
+                    expected=matches or "omit",
+                    message=f"Unsupported fields: {key}. {repair}",
+                    repair=repair,
+                )
+            )
+        message = "Unsupported fields: " + ", ".join(unknown)
+        raise DocumentError(
+            "invalid_request", f"{message}. {hint}" if hint else message, issues=issues
         )
 
 
@@ -302,11 +308,25 @@ def _bindings(request, rule_id, rule, cache):
     series = request.get("series", [{}])
     if not isinstance(series, list) or not series:
         raise ValueError("Supply at least one series.")
-    for entry in series:
-        only_keys(entry, COLUMNS)
+    for number, entry in enumerate(series, 1):
+        try:
+            only_keys(entry, COLUMNS)
+        except ValueError as exc:
+            for row in getattr(exc, "issues", []):
+                row["binding"] = number
+            raise
         opts = {**base, **entry}
         if not opts.get("source"):
-            raise ValueError("Each series needs a source table.")
+            from .contracts import invalid_field
+
+            raise invalid_field(
+                "source",
+                "Each series needs a source table.",
+                "missing",
+                "prepared/ file",
+                repair="Supply source under prepared/ for this series.",
+                **({"binding": number} if "series" in request else {}),
+            )
         table = opts["source"]
         if not isinstance(table, Table):
             table = snapshot(table, opts.get("sheet"), cache)
@@ -481,7 +501,21 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None, l
     table_ids = {}
     for i, (table, opts) in enumerate(_bindings(request, name, rule, cache)):
         headers = table.headers
-        cols = {role: _column(headers, opts.get(role), role, name, rule) for role in ("x", "y")}
+        cols = {}
+        for role in ("x", "y"):
+            try:
+                cols[role] = _column(headers, opts.get(role), role, name, rule)
+            except ValueError as exc:
+                from .contracts import invalid_field
+
+                raise invalid_field(
+                    role,
+                    str(exc),
+                    opts.get(role),
+                    headers,
+                    binding_id=opts.get("binding_id"),
+                    binding=i + 1,
+                ) from exc
         for channel in ("cycle", "branch"):
             key = channel + "_id"
             if channel in opts and key in opts:
@@ -595,6 +629,8 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None, l
             raise ValueError(
                 "Use data, literature, reference or a prepared XY fit, fit_component, baseline, masked or flagged series."
             )
+        from .display_gaps import quality, has_status
+
         dictionaries = {}
         values, region, labels = dataset(
             table,
@@ -617,7 +653,12 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None, l
                     and bool({"x_err", "x_low"} & cols.keys())
                 )
             ),
-            line_gaps=bool(request.get("area_fill") or request.get("interpolation"))
+            line_gaps=bool(
+                request.get("area_fill")
+                or request.get("interpolation")
+                or "quality_flag" in opts
+                or has_status(table)
+            )
             and not ("y_low" in cols or grid or rule["x"] == "category"),
             grouped="boxes" in request
             or bool(table.selection and "boxes" in table.selection["details"]),
@@ -713,8 +754,6 @@ def measurements(request, name, rule, cache, *, independent=None, layers=None, l
         ):
             details = {**details, "missing_unit_cells": missing}
         if "quality_flag" in opts or (not grid and not labels and not layers):
-            from .display_gaps import quality
-
             flags = quality(table, opts, range(start, start + len(rows)))
             if flags:
                 details = {**details, "quality_flag": flags}
@@ -817,7 +856,8 @@ def refresh_series(f, src, change, cache):
         unit_row=rows.get("unit_row"),
         categorical="categories" in src,
         grouped="boxes" in src,
-        line_gaps=any(
+        line_gaps="quality_flag" in src
+        or any(
             m.get("interpolation") or m.get("area_fill")
             for v in f["spec"]["views"]
             for layer in v["layers"]

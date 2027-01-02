@@ -264,7 +264,7 @@ def seed(root, worker, case):
     return Study(root).document()[0]["figures"][0]
 
 
-def verify(case, root, before, events, panels=None):
+def verify(case, root, before, events, panels=None, *, benchmark_version=6):
     if panels is None:
         panels = Study(root).document()[0]["figures"]
     if case in meeting_inputs.PROMPTS:
@@ -278,7 +278,9 @@ def verify(case, root, before, events, panels=None):
     if case in EXTENDED:
         return agent_extended.check(case, panels, events)
     if case in LIFECYCLE:
-        return agent_lifecycle.check(case, before, events, panels)
+        return agent_lifecycle.check(
+            case, before, events, panels, benchmark_version=benchmark_version
+        )
     if case not in BASE_CASES:
         return agent_studies.verify(case, root, before, events, panels)
     current = panels[0]

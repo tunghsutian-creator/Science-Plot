@@ -13,7 +13,7 @@ from .panel import set_presentation
 from .project import digest
 
 
-def bind(key, raw, mapping, cache, slots=None):
+def bind(key, raw, mapping, cache, slots=None, *, trace=False):
     if isinstance(raw, dict) and raw.keys() & {"x", "y"}:
         raise ValueError(
             f"Move x/y from geometry binding {key} to the layer's mappings. "
@@ -211,7 +211,7 @@ def bind(key, raw, mapping, cache, slots=None):
         not isinstance(raw["condition"], str) or not raw["condition"].strip()
     ):
         raise ValueError("Supply a nonempty condition name.")
-    if "quality_flag" in raw or table.selection:
+    if trace or "quality_flag" in raw or table.selection:
         from .display_gaps import quality
 
         if flags := quality(table, raw, range(start, len(table.rows))):
@@ -411,7 +411,17 @@ def component(options, bindings, contract, cache):
             "coordinate", {}
         ):
             raise ValueError("Bind angular edges or widths on rose sectors.")
-        ds, src = bind(key, raw, mapping, cache, cats if span else None)
+        trace = (
+            not options.get("coordinate")
+            and not raw.get("derived")
+            and raw.get("space", "data") == "data"
+            and {"x", "y"} <= mapping.keys()
+            and all(
+                (m["type"] if isinstance(m, dict) else m) in ("line", "point")
+                for m in entry["marks"]
+            )
+        )
+        ds, src = bind(key, raw, mapping, cache, cats if span else None, trace=trace)
         if "pathway" in options:
             if cats and cats != src["categories"]:
                 raise ValueError("Use matching reaction steps in every pathway.")
@@ -511,11 +521,21 @@ def component(options, bindings, contract, cache):
                 **links,
             )
         )
+    columns = [d["columns"] for d in data.values()]
+    logs = {k for k, c in coords.items() if c["scale"] == "log"}
+    if (
+        logs
+        and not options.get("coordinate")
+        and all(m["type"] in ("line", "point") for layer in layers for m in layer["marks"])
+    ):
+        from .display_gaps import positive
+
+        columns = [positive(cols, logs) for cols in columns]
     pairs = [
         axis_pair(
             k,
             c,
-            [d["columns"] for d in data.values()],
+            columns,
             dict(zero_y=all(bindings[key].get("zero_y") for key in data)),
             cats,
             {},

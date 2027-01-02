@@ -213,12 +213,13 @@ def test_rule_layer_insertion_errors(tmp_path):
             dict(op="add_binding", id="new", binding=dict(source="prepared/cal.csv", x=0, y=1)),
             dict(op="add_layer", layer=dict(binding_id="new", marks=["line"])),
         ]
-        for patch, field in [({}, "target"), ({"target": "view:main"}, "layer.marks")]:
-            ops[1].update(patch)
-            with pytest.raises(ValueError, match=r"ops\[1\]\." + field):
-                handle(
-                    root, dict(op="propose", kind="adjust", panel="Fig1a", ops=ops), renderer=worker
-                )
+        with pytest.raises(ValueError, match=r"ops\[1\]\.target"):
+            handle(root, dict(op="propose", kind="adjust", panel="Fig1a", ops=ops), renderer=worker)
+        ops[1]["target"] = "view:main"
+        args = dict(op="preflight", kind="adjust", panel="Fig1a", ops=ops)
+        assert handle(root, args, renderer=worker)["status"] == "ready"
+        ops[1]["layer"]["marks"] = ["line", "line"]
+        assert handle(root, args, renderer=worker)["issues"][0]["path"] == "ops[1].layer.marks"
     from sciplot_core.current import linked
 
     with pytest.raises(ValueError, match=r"paper_config.samples.B requires marker and color"):

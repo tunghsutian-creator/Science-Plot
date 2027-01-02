@@ -1,10 +1,10 @@
 # 课题工作流与投稿
 
-CLI 示例改用 MCP 时去掉 op，paper 改为 paper_config。
+MCP 的 paper 是目录，paper_config 放稿件设置，kind 与主体同层。CLI 下例用短 op，预检与提案推荐 study_preflight、study_propose。转 MCP 去掉 op，旧 paper 对象改为 paper_config。
 
 ## 从数据到候选图
 
-raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。先查表，另传 sheet，列从 0、行从 1 计。
+用 sciplot_raw_inspect 核原件，sciplot_study_register 登记脚本和输入。sciplot_table_inspect 核工作表、单位和折返。表检索引从 0 计，工作簿行号从 1 计。
 
 ```json
 {"op":"table_inspect","source":"prepared/curves.xlsx","rule_id":"tensile_curve"}
@@ -14,25 +14,25 @@ raw/ 留原件，scripts/ 放脚本，prepared/ 放表，登记相对路径。�
 {"op":"register","raw":[{"id":"tensile","path":"raw/tensile.csv","kind":"tensile"}],"scripts":[{"id":"clean","path":"scripts/clean.py","inputs":["tensile"],"outputs":["prepared/curves.csv"]}]}
 ```
 
-按[日常建图](figure-authoring.md)填 figures。先用 op=preflight、measure=true，省略 return_preview。查 layout_issues、单位和 soft_warnings，同组提一次。
+按[日常建图](figure-authoring.md)填 figures。预检加 measure=true，不传 return_preview。blocked 按 issues 的 path、repair 修正。ready 核 measured 后去掉 measure 提一次。
 
 ```json
-{"op":"propose","kind":"create","paper":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves"}]}
+{"op":"propose","kind":"create","paper_config":{"samples":{"A":{"color":"#315b78","marker":"circle"}},"tables":{"curves":{"source":"prepared/curves.csv","layout":"records","samples":["A"]}}},"figures":[{"name":"Fig1a","rule_id":"tensile_curve","table":"curves"}]}
 ```
 
-先看候选图。sciplot_proposal_preview 仅补看待审稿局部。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。见 first_review_guide 按首页三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
+提案可带 return_preview。已有 proposal_id 时预览失败用 sciplot_proposal_preview 或原候选图。workbench_opened 为假时用 sciplot_open_workbench 核实 workbench_url。依 first_review_guide 用三行中文介绍 1:1、Shift 量距、返修、采纳和投稿。
 
 ## 返修
 
-跨窗口沿用同一 paper.samples 配色和 paper.conditions 顺序。交审附本次图号和候选的 workbench_url。
+核实尺、轴向、重叠点和窄箱。色觉和灰度建议不改变实测与拟合线型。附图号与 workbench_url 交审。
 
-首选语音或文字直说改轴、图例、色板或加插图，无需 Pin 或贴 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 定位。跳过 stale，用 pending_proposals[].panels 核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传该顶层 ID，审定稿省略。
+语音或文字直说改动，无需 Pin 或 ID。查 `sciplot_study_brief`，按图名或 context.selected_panel 查 pending_proposals[].panels，跳过 stale。核对 selected_proposal 或取唯一匹配的 proposal_id。勿按新旧猜，歧义才问。检查、预检、提案均传顶层 ID，审定稿省略。
 
 精确定位用灯箱 Pin 标点或 Box-Pin 框选，点「保存并复制返修指令」发回，或从待改意见复制 AI 返修指令。用 scope=revision_queue 按提案查整图意见、驳回原因和 Pin。框选看 at_mm 和可用数据区间。
 
-跳过 locked_panels。用 sciplot_panel_inspect 按 panel、target 查属性，核对 resolved_target。只改目标，查漂移。resolve_pins 仅列已处理 ID，[] 保留全部。沿用新 ID，锁或并发变更时重查。
+跳过 locked_panels。用 sciplot_panel_inspect 按 panel、target 查属性，核对 resolved_target 和漂移。resolve_pins 仅列已处理 ID，[] 保留全部。沿用新 ID，锁或并发变更时重查。
 
-**改显示**用 edits。增删用 panel 和 ops。新数据先 add_binding 再 add_layer 或 add_view。删视图用 remove_view。
+单图用 panel 和 patch 或 ops，多图用 edits。新数据先 add_binding 再 add_layer 或 add_view。删视图用 remove_view。
 
 ```json
 {"op":"propose","kind":"adjust","edits":{"Fig1a":{"panel.size":"60x55","axis:main:y.limits":[0,100],"panel.reference_lines":[{"axis":"x","value":1.5}]}}}

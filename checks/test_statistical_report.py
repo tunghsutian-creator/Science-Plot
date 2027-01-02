@@ -189,7 +189,11 @@ def test_iqr(tmp_path):
         layers=[dict(type="box", boxes={"2": stats(18), "1": stats(4)})],
     )
     body = op(tmp_path, "statistical_summary")["markdown"]
-    assert "n = 3 per group (2 groups)" in body and "Median, IQR (Q1–Q3), min–max whiskers" in body
+    assert (
+        "n = 3 per group (2 groups)" in body
+        and "Median, IQR (Q1–Q3), external whiskers (method unverified)" in body
+        and "min–max whiskers" not in body
+    )
 
 
 def test_related_trace_uses_review_with(tmp_path):
@@ -237,6 +241,9 @@ def test_replicate_projection_with_hidden_summary(tmp_path, box, points):
     assert "n = 3 per group (2 groups)" in body
     assert "Mean" not in next(line for line in body.splitlines() if line.startswith("| Fig."))
     if box:
-        assert "Median, IQR (Q1–Q3), min–max whiskers" in body
+        assert (
+            "Median, IQR (Q1–Q3), external whiskers (method unverified)" in body
+            and "min–max whiskers" not in body
+        )
     else:
         assert "individual measurements are shown" in body

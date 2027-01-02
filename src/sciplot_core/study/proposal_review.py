@@ -13,7 +13,7 @@ from sciplot_core.current import (
     unit_review,
 )
 from sciplot_core.current.planning import Review
-from . import media_preflight
+from . import diagnostics, media_preflight
 
 INVALID = (ValueError, TypeError, KeyError, OSError, IndexError)
 
@@ -59,14 +59,16 @@ def details(panel, exc, **fields):
         fields["field"] = exc.input_field
     if hasattr(exc, "unit_conflict"):
         axis = fields.get("field")
+        code = "unit_conflict"
         fields.update(
             field=f"{axis}_unit" if axis in ("x", "y") else "unit",
             actual=exc.unit_conflict,
             expected="one consistent unit",
             repair="Verify the heading, unit row and declared unit. Convert values upstream if necessary.",
         )
-    if hasattr(exc, "actual"):
-        fields["actual"] = exc.actual
+    for field in ("actual", "expected"):
+        if hasattr(exc, field):
+            fields[field] = getattr(exc, field)
     for row in getattr(exc, "issues", None) or [{}]:
         values = {**fields, **row}
         if (
@@ -77,61 +79,123 @@ def details(panel, exc, **fields):
             from sciplot_core.plot_document.validation import issue_message
 
             values.setdefault("message", issue_message(row))
-        if hasattr(exc, "input_view") and values.pop("explicit_views", False):
+        if (
+            hasattr(exc, "input_view")
+            and values.pop("explicit_views", False)
+            and "binding_id" not in values
+        ):
             prefix = f"views[{exc.input_view}]"
             values["field"] = prefix + ("." + values["field"] if values.get("field") else "")
         values.pop("explicit_views", None)
         yield problem(panel, values.pop("code", code), values.pop("message", message), **values)
 
 
-def referenced_tables(row):
+def table_references(row, prefix=""):
+    """Only traverse declaration slots. A column mapping or derived input is not a table ID."""
     from sciplot_core.current.intervals import ROLES
 
-    yield row.get("table")
-    for group in row.get("groups", []):
-        if isinstance(group, dict):
-            yield group.get("table")
-    # Malformed rows are reported per panel before source resolution.
-    bindings = row.get("bindings", {})
-    if not isinstance(bindings, dict):
+    if not isinstance(row, dict):
         return
-    for binding in bindings.values():
-        if not isinstance(binding, dict):
-            continue
-        yield binding.get("table")
-        for role in ("summary", "replicates", *ROLES):
-            if isinstance(binding.get(role), dict):
-                yield binding[role].get("table")
+    for key, value in row.items():
+        location = diagnostics.at(prefix, key)
+        if key == "table" and isinstance(value, str):
+            yield value, location
+        elif key in ("summary", "replicates", "records", *ROLES):
+            yield from table_references(value, location)
+        elif key == "bindings" and isinstance(value, dict):
+            for name, child in value.items():
+                yield from table_references(child, diagnostics.at(location, name))
+        elif key in ("series", "groups", "views", "layers") and isinstance(value, list):
+            for i, child in enumerate(value):
+                yield from table_references(child, diagnostics.at(location, i))
 
 
-def issue_paths(issues, rows, step=None):
-    """Point into submitted declarations. Never suggest an expanded, internal series index."""
-    positions = {
-        r["name"]: (i, r)
-        for i, r in enumerate(rows if isinstance(rows, list) else [])
-        if isinstance(r, dict) and isinstance(r.get("name"), str)
-    }
-    for issue in issues:
-        name = issue.setdefault("panel_id", issue.get("name"))
-        field = issue.get("field", "figure")
-        path = field
-        if name in positions and not field.startswith("paper"):
-            index, row = positions[name]
-            path = f"figures[{index}]"
-            if (
-                "series" in row
-                and (binding := issue.get("binding"))
-                and field not in row
-                and isinstance(binding, int)
-                and binding <= len(row["series"])
-            ):
-                path += f".series[{binding - 1}]"
-            if field != "figure":
-                path += "." + field
-        if step:
-            issue["step"] = step
-            path = f"steps[{step - 1}]." + path
-        issue.setdefault("path", path)
+def panel_path(issue, row, root):
+    field = issue["field"]
+    if issue.get("semantic_id"):
+        if issue["code"] == "tick_labels_omitted":
+            if "x" in row.get("ticks", {}):
+                return root + ".ticks.x"
+            for i, view in enumerate(row.get("views", [])):
+                if "view:" + view.get("id", "main") == issue.get("view_id") and "x" in view.get(
+                    "ticks", {}
+                ):
+                    return f"{root}.views[{i}].ticks.x"
+        # Generated ink has a semantic target, never a request key.
+        if issue.get("expected") is None and issue.get("deficit_mm") is not None:
+            issue["expected"] = "within available bounds (mm)"
+        if "panel_size" in row:
+            return root + ".panel_size"
+        return root
+    if field == "figure":
+        return root
+    key = issue.get("binding_id")
+    if key and key in row.get("bindings", {}):
+        path = diagnostics.at(root + ".bindings", key)
+        binding = row["bindings"][key]
+        if field == "bindings":
+            return path
+        if field in binding.get("mappings", {}):
+            return path + ".mappings." + field
+        if field.split(".")[0] in binding:
+            return path + "." + field
+        for i, view in enumerate(row.get("views", [])):
+            for j, layer in enumerate(view.get("layers", [])):
+                if layer.get("binding_id") == key and field in layer.get("mappings", {}):
+                    return root + f".views[{i}].layers[{j}].mappings." + field
+        return path
+    position = issue.get("binding")
+    if (
+        isinstance(row.get("series"), list)
+        and isinstance(position, int)
+        and 0 < position <= len(row["series"])
+    ):
+        entry = row["series"][position - 1]
+        if field not in row or isinstance(entry, dict) and field in entry:
+            root += f".series[{position - 1}]"
+            if isinstance(entry, dict):
+                row = entry
+    if field in row:
+        return diagnostics.at(root, field)
+    if isinstance(row.get("mappings"), dict) and field in row["mappings"]:
+        return diagnostics.at(root + ".mappings", field)
+    if field.startswith("views[") and "views" not in row:
+        key = field.removeprefix("views[0].")
+        return root + "." + key if key.split(".")[0].split("[")[0] in row else root
+    if issue.get("code") == "unknown_field" and not field.startswith("views["):
+        return diagnostics.at(root, field)
+    if field.endswith("_unit") and field not in row and "." not in field:
+        role = field.removesuffix("_unit")
+        if role in row:
+            return root + "." + role
+        if "source" in row:
+            return root + ".source"
+    return root + "." + field
+
+
+def edit_path(body, name, location):
+    """Translate an operation index back to its submitted property, list or single operation."""
+    if "edits" in body:
+        root = diagnostics.at("edits", name)
+        edits = body["edits"][name]
+    else:
+        root = "patch" if "patch" in body else "ops"
+        edits = body.get(root)
+    if not location.startswith("ops["):
+        return root
+    index, _, suffix = location[4:].partition("]")
+    if isinstance(edits, list):
+        return root + location[3:]
+    if isinstance(edits, dict):
+        if "target" in edits or "op" in edits:
+            return root + suffix
+        if index.isdecimal() and int(index) < len(edits):
+            key = list(edits)[int(index)]
+            path = diagnostics.at(root, key)
+            if isinstance(edits[key], dict) and "." not in key and suffix.startswith(".set"):
+                path += suffix.removeprefix(".set")
+            return path
+    return root
 
 
 def measured_panel(fig):
@@ -160,6 +224,151 @@ class Report(Review):
         self.measured = []
         self.ready = {}
         self.consistency = {}
+        self.wrapper = ""
+        self.paper_key = "paper_config"
+        self.origins = {}
+        self.refs = {}
+        self.declared = []
+        self.failed_tables = set()
+        self.dependents = set()
+        self.body = {}
+
+    def begin(self, req):
+        """Remember the actual spelling before aliases, defaults or links expand."""
+        if self.step is None:
+            self.wrapper = "request." if "request" in req else ""
+        body = req.get("request", req)
+        self.body = body if isinstance(body, dict) else {}
+        self.paper_key = "paper" if isinstance(self.body.get("paper"), dict) else "paper_config"
+        rows = self.body.get("figures", [])
+        self.definitions = rows if isinstance(rows, list) else []
+        self.refs = {}
+        self.declared = []
+        self.failed_tables.clear()
+        self.dependents.clear()
+        for i, row in enumerate(self.definitions):
+            if not isinstance(row, dict):
+                continue
+            name = row.get("name")
+            if isinstance(name, str):
+                self.origins[name] = (self.step, i, row)
+            for key, location in table_references(row, f"figures[{i}]"):
+                self.refs.setdefault(key, {}).setdefault(
+                    name if isinstance(name, str) else None, location
+                )
+
+    def check_references(self, config, paths, saved):
+        """Distinguish new declarations from available study resources."""
+        tables = config.get("tables", {})
+        if not isinstance(tables, dict):
+            raise ValueError("Supply named source tables.")
+        self.declared = list(tables)
+        for key, refs in self.refs.items():
+            if key in tables:
+                continue
+            if key in paths and key in saved:
+                config.setdefault("tables", {})[key] = dict(source=paths[key])
+                continue
+            names = [name for name in refs if name]
+            self.dependents.update(names)
+            self.add(
+                None,
+                "missing_table",
+                f"Unknown table {key}.",
+                scope="table",
+                field="table",
+                path=next(iter(refs.values())),
+                target=key,
+                actual=key,
+                expected=list(dict.fromkeys([*tables, *saved])),
+                repair=f"Check the table ID or declare its source in {self.paper_key}.tables.",
+                affected_panels=names,
+            )
+
+    def unused_tables(self, used):
+        # On a failed panel only static references are known. Never infer
+        # non-use from a partial set of successfully compiled sources.
+        extra = [k for k in self.declared if k not in used and k not in self.failed_tables]
+        if extra:
+            keep = [k for k in self.declared if k in used]
+            field = self.paper_key + ".tables"
+            fix = f"Keep only {keep} in {field}" if keep else f"Omit {field} from this request"
+            panels = [
+                r["name"]
+                for r in self.definitions
+                if isinstance(r, dict) and isinstance(r.get("name"), str)
+            ]
+            self.add(
+                None,
+                "unused_table",
+                "Reference each declared table. These definitions are unused in this step.",
+                field=field,
+                target=panels[0] if len(panels) == 1 else "paper",
+                actual=extra,
+                expected=keep,
+                repair=fix + ". Keep the files and existing registrations.",
+                affected_panels=panels,
+            )
+        return bool(extra)
+
+    def locate(self):
+        if self.issues and not any(i["code"] == "unused_table" for i in self.issues):
+            self.unused_tables(self.refs)
+        for issue in self.issues:
+            name = issue.setdefault("panel_id", issue.get("name"))
+            issue.setdefault("field", "figure")
+            if "scope" not in issue:
+                remedy = (
+                    issue.get("message")
+                    or f"Specify {issue['field']} from the measured quantity or column heading."
+                )
+                issue.setdefault("actual", "missing")
+                issue.setdefault("expected", issue.get("columns") or issue["field"])
+                issue.update(
+                    problem(
+                        name,
+                        issue["code"],
+                        remedy,
+                        **{
+                            k: v
+                            for k, v in issue.items()
+                            if k not in {"code", "panel_id", "message"}
+                        },
+                    )
+                )
+            location = issue.get("path", issue["field"])
+            step = self.step
+            edits = self.body.get("edits")
+            if name and (
+                (isinstance(edits, dict) and name in edits)
+                or (name == self.body.get("panel") and self.body.keys() & {"ops", "patch"})
+            ):
+                location = edit_path(self.body, name, location)
+                if "related_path" in issue:
+                    issue["related_path"] = edit_path(self.body, name, issue["related_path"])
+            elif name in self.origins and issue.get("scope") == "panel":
+                step, index, row = self.origins[name]
+                root = f"figures[{index}]"
+                location = panel_path(issue, row, root)
+                if "related_path" in issue:
+                    related = issue["related_path"]
+                    if "views" not in row:
+                        related = related.removeprefix("views[0].")
+                    issue["related_path"] = root + "." + related
+            elif location.startswith("paper_config.") and self.paper_key == "paper":
+                location = "paper." + location[len("paper_config.") :]
+            elif location == "figure":
+                location = next(
+                    (k for k in ("edits", "ops", "patch", "figures", "kind") if k in self.body),
+                    "arguments",
+                )
+            prefix = self.wrapper
+            if step:
+                issue["step"] = step
+                prefix += f"steps[{step - 1}]."
+            issue["path"] = prefix + location
+            if "related_path" in issue:
+                issue["related_path"] = prefix + issue["related_path"]
 
     def record(self, fig, item, doc):
         self.ready[fig["name"]] = fig
@@ -168,34 +377,57 @@ class Report(Review):
         self.issues.append(problem(panel_id, code, message, **fields))
 
     def problem(self, name, exc, **fields):
-        if hasattr(exc, "input_view"):
-            fields["explicit_views"] = any(
-                isinstance(r, dict) and r.get("name") == name and "views" in r
-                for r in self.definitions
-            )
-        self.issues.extend(details(name, exc, **fields))
+        for error in (exc, *getattr(exc, "sibling_errors", [])):
+            context = dict(fields)
+            if hasattr(error, "input_view"):
+                context["explicit_views"] = (
+                    name in self.origins and "views" in self.origins[name][2]
+                )
+            self.issues.extend(details(name, error, **context))
 
     def error(self, exc, **fields):
         self.problem(self.panel.get("name"), exc, **fields)
 
     def table_error(self, key, exc):
-        self.problem(None, exc, field=f"paper_config.tables.{key}", target=key, scope="table")
-        for row in self.definitions:
-            if key in referenced_tables(row):
-                self.add(
-                    row.get("name"),
-                    "dependency_blocked",
-                    f"Check table {key}.",
-                    field="table",
-                    actual=key,
-                )
+        self.failed_tables.add(key)
+        refs = self.refs.get(key, {})
+        names = [name for name in refs if name]
+        self.dependents.update(names)
+        field = (
+            diagnostics.at(self.paper_key + ".tables", key)
+            if key in self.declared
+            else next(iter(refs.values()), self.paper_key)
+        )
+        message = f"Check table {key}. {exc}"
+        self.add(
+            names[0] if len(names) == 1 else None,
+            "dependency_blocked" if names else "invalid_table",
+            message,
+            field=field,
+            scope="table",
+            target=key,
+            actual=key,
+            expected="readable prepared table with the declared layout and sheet",
+            repair="Verify the table ID, source, sheet and layout before checking dependent panels.",
+            affected_panels=names,
+        )
 
     def reject(self):
+        self.locate()
         issue = self.issues[0]
-        error = ValueError(issue["message"])
-        error.issues = self.issues
-        error.reason_code = issue["code"]
-        raise error
+        code = issue["code"]
+        if code in {
+            "unused_table",
+            "unknown_field",
+            "invalid_table",
+            "missing_table",
+            "dependency_blocked",
+            "unit_conflict",
+            "quantity_conflict",
+            "conflicting_fields",
+        }:
+            code = "invalid_request"
+        raise diagnostics.rejected(issue["message"], self.issues, code=code)
 
     def check_capacity(self, doc, base):
         self.capacity = media_preflight.capacity(doc, project.archive_size(base)["archive_bytes"])
@@ -212,8 +444,9 @@ class Report(Review):
             with publication.worker(renderer) as worker:
                 for name, fig in self.ready.items():
                     try:
-                        self.measured.append(name)
                         info = measurement.probe(fig, worker, include_soft=True)
+                        if info["measurements"]:
+                            self.measured.append(name)
                         failures = info["attempts"][info["selected"]]["failures"]
                         if not failures:
                             # Include native text/mark intersections as well as structural
@@ -249,12 +482,12 @@ class Report(Review):
                     print_notes[name] = print_review.advice(fig, preflight=True, ir=ir)
                 except INVALID as exc:
                     self.problem(name, exc)
-        issue_paths(self.issues, self.definitions, self.step)
-        blocked = {i["panel_id"] for i in self.issues}
+        self.locate()
+        blocked = {i["panel_id"] for i in self.issues} | self.dependents
         panels = {
             name: dict(status="blocked" if name in blocked else "ready") for name in self.ready
         }
-        for name in blocked - {None}:
+        for name in sorted(blocked - {None}):
             panels[name] = dict(status="blocked")
         for name in self.measured:
             if name not in blocked:
@@ -269,20 +502,22 @@ class Report(Review):
                 soft[name] = rows
         for name, rows in self.consistency.items():
             soft.setdefault(name, []).extend(rows)
-        return dict(
-            status="blocked" if self.issues else "ready",
-            **({"soft_warnings": soft} if soft else {}),
-            issues=self.issues,
-            panels=panels,
-            measured=self.measured,
-            **(
-                {"skipped_steps": list(range(self.step + 1, self.step_count + 1))}
-                if self.step and self.step < self.step_count
-                else {}
-            ),
-            **({"capacity": self.capacity} if self.capacity else {}),
-            **unit_review.receipt(self.ready.values()),
-            **display_gaps.receipt(self.ready.values()),
+        return diagnostics.limit(
+            dict(
+                status="blocked" if self.issues else "ready",
+                **({"soft_warnings": soft} if soft else {}),
+                issues=self.issues,
+                panels=panels,
+                measured=self.measured,
+                **(
+                    {"skipped_steps": list(range(self.step + 1, self.step_count + 1))}
+                    if self.step and self.step < self.step_count
+                    else {}
+                ),
+                **({"capacity": self.capacity} if self.capacity else {}),
+                **unit_review.receipt(self.ready.values()),
+                **display_gaps.receipt(self.ready.values()),
+            )
         )
 
 
@@ -298,7 +533,8 @@ def preflight(study, request, renderer):
     body = req.get("request", req)
     if not isinstance(body, dict):
         raise ValueError("Use an object for the request.")
-    report = Report(body.get("figures", []), measure=measure)
+    report = Report([], measure=measure)
+    report.begin(req)
     try:
         propose(study, req, renderer, review=report)
     except INVALID as exc:

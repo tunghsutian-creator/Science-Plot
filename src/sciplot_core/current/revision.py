@@ -257,8 +257,9 @@ def replace_selected(doc, fig, hit, prepared, sample_id, cache, *, allow_equal):
         previous = original["provenance"]["sources"][0]
         if any(previous[k] != origin[k] for k in ("rows", "column_indices")):
             same = False
-    if "quality_flag" in old and "quality_flag" not in src:
-        raise ValueError("Preserve the measured status column.")
+    from .display_gaps import preserve_status
+
+    preserve_status(old, src)
     if old.get("quality_flag") != src.get("quality_flag") or old.get("dictionaries") != src.get(
         "dictionaries"
     ):

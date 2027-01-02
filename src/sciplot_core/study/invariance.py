@@ -54,6 +54,7 @@ def snapshot(fig):
     geometry = {p["view_id"]: p["plot_mm"] for p in ir["layout"]["panels"]}
     domains = {}
     layers = {}
+    origins = fig["declaration"].get("preference_origin", {})
     for view in ir["views"]:
         for axis in view["axes"]:
             scale = scales[axis["scale_id"]]
@@ -67,7 +68,12 @@ def snapshot(fig):
         for layer in view["layers"]:
             if layer["role"] != "guide":
                 layers[layer["id"]] = project.digest(
-                    [layer, geometry[view["id"]], [domains[a["id"]] for a in view["axes"]]]
+                    [
+                        layer,
+                        origins.get(layer["id"]),
+                        geometry[view["id"]],
+                        [domains[a["id"]] for a in view["axes"]],
+                    ]
                 )
     return geometry, domains, layers
 
@@ -120,6 +126,30 @@ def changes(old, new, path=""):
         yield dict(property=path or "object", before=old, after=new)
 
 
+def _ownership(before, after, target, edits):
+    """Report a new local pen even when its stored width was already identical."""
+    old = before["declaration"].get("preference_origin", {})
+    new = after["declaration"].get("preference_origin", {})
+    view = target.split(":")[1]
+    for key in sorted(old.get(target, {}).keys() | new.get(target, {}).keys()):
+        left, right = old.get(target, {}).get(key), new.get(target, {}).get(key)
+        if left == right:
+            continue
+        field = {
+            "line_width_pt": "line_width_pt",
+            "marker.size_pt": "marker_size_pt",
+            "marker_diameter_pt": "marker_size_pt",
+            "marker_line_width_pt": "marker_line_width_pt",
+        }.get(key)
+        if field and not any(d["property"].endswith(".style." + field) for d in edits):
+            yield dict(
+                target=target,
+                property="preference_origin." + key,
+                before=left or old.get(view, {}).get(key),
+                after=right or new.get(view, {}).get(key),
+            )
+
+
 def proof(before, after, authorized, grid, new_grid, old_png, new_png):
     data = compare_data(before, after, authorized)
     main = data.get("view:main", next(iter(data.values())))
@@ -149,8 +179,10 @@ def proof(before, after, authorized, grid, new_grid, old_png, new_png):
             modified.append(
                 dict(target=target, property="resolved_axis", before=a0[target], after=a1[target])
             )
-        for delta in changes(left, right):
-            modified.append(dict(target=target, **delta))
+        edits = [dict(target=target, **delta) for delta in changes(left, right)]
+        modified.extend(edits)
+        if target.startswith("layer:") and left and right:
+            modified.extend(_ownership(before, after, target, edits))
         if target in g0 and target in g1 and g0[target] != g1[target]:
             modified.append(
                 dict(

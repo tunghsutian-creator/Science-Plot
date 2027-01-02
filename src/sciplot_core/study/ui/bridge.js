@@ -91,10 +91,10 @@ async function load(data) {
   if(paper!==target){imagesApp.clear();reasons.clear()}
   finder.reset()
   paper=target
-  reviewID=data.app.proposal_id||(!next.grid.some(g=>g.panels.length)&&next.reviews.find(r=>!r.stale)?.proposal_id)||undefined
+  reviewID=data.proposal_id||data.app.proposal_id||(!next.grid.some(g=>g.panels.length)&&next.reviews.find(r=>!r.stale)?.proposal_id)||undefined
   study=next
   reviewGrid=study.grid_hash
-  selected=data.app.panel || study.context.selected_panel
+  selected=data.focus_panel || data.app.panel || (data.proposal_id && data.panels?.[0]) || study.context.selected_panel
   groupIndex=Math.max(0,study.grid.findIndex(g=>g.panels.some(p=>p.name===selected)))
   show(reviewID?'review':'sheets')
 }

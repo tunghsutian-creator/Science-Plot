@@ -82,7 +82,29 @@ def test_geometry_and_column_recovery(tmp_path):
 
     layer = dict(binding_id="data", mappings=dict(x=0, y=1), marks=[dict(type="point")])
     assert "marks item" in error({}, dict(layers=[dict(layer, style={})]))
-    assert "mappings" in error(dict(x=0, y=1), dict(layers=[layer]))
+    # Repeating the same selectors is legal. Conflicting selectors must name both sites.
+    data = dict(source=source, x=0, y=1)
+    figure = dict(name="Fig1a", bindings=dict(data=data), views=[dict(id="main", layers=[layer])])
+    for x in (0, 2):
+        data["x"] = x
+        reply = mcp.call(
+            tmp_path,
+            None,
+            dict(
+                name="sciplot_study_preflight",
+                arguments=dict(kind="create", figures=[figure], measure=True),
+            ),
+        )
+        result = reply["structuredContent"]
+        if x == 0:
+            assert result["status"] == "ready" and result["measured"] == ["Fig1a"]
+        else:
+            assert result["status"] == "blocked" and not result["measured"]
+            [issue] = result["issues"]
+            assert issue["path"] == "figures[0].views[0].layers[0].mappings.x"
+            assert issue["related_path"] == "figures[0].bindings.data.x"
+            assert issue["code"] == "conflicting_fields"
+            assert failed(tmp_path, "study_propose", kind="create", figures=[figure])
     assert "x_scale" in error({}, dict(layers=[layer], axes=dict(x=dict(scale="log"))))
     assert "one binding per series" in error(
         dict(x=0, y=[1, 2]), dict(rule_id="ordinary_xy", bindings=["data"])

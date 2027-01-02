@@ -109,7 +109,8 @@ def test_review_levels_and_replay(tmp_path):
             a["declaration"]["preference_origin"]["main"]["line_width_pt"]
             == "paper.rule_id.tensile_curve"
         )
-        assert b["declaration"]["preference_origin"]["main"]["line_width_pt"] == "panel"
+        layer_id = b["spec"]["views"][0]["layers"][0]["id"]
+        assert b["declaration"]["preference_origin"][layer_id]["line_width_pt"] == "panel"
         assert all(a["spec"]["views"][0]["container"]["frame_sides"].values())
         previous = deepcopy(figure.compile_plot(a))
         review(server, propose(tmp_path, level="personal", action="reset"))
@@ -325,8 +326,19 @@ def test_local_clone_recomputes_extents_and_checks_roles(tmp_path):
     target = dict(
         clone, overrides={"panel_size": "120x55", "views": {"main": {"line_width_pt": 1.6}}}
     )
-    with pytest.raises(ValueError, match="Stroke weights"):
-        run(tmp_path, "propose", kind="replace", figures=[target])
+    pending = run(tmp_path, "propose", kind="replace", figures=[target])
+    from sciplot_core.current import project
+
+    candidate, _ = project.read(
+        Study(tmp_path).proposals / pending["proposal_id"] / "candidate.sciplot"
+    )
+    assert (
+        candidate["figures"][-1]["spec"]["views"][0]["layers"][0]["marks"][0]["style"][
+            "line_width_pt"
+        ]
+        == 1.6
+    )
+    run(tmp_path, "reject", proposal_id=pending["proposal_id"])
     target["overrides"].pop("views")
     replacement = accept(tmp_path, run(tmp_path, "propose", kind="replace", figures=[target]))[
         "figures"
@@ -744,6 +756,34 @@ def test_one_personal_style_decision_across_new_and_frozen_papers(tmp_path):
     )
 
 
+def test_custom_personal_palette_reaches_new_papers_only(tmp_path):
+    from sciplot_core.rendering_contract.registry import contract_value
+
+    old, new = tmp_path / "Old", tmp_path / "New"
+    new_project(old)
+    original = accept(old, run(old, "propose", kind="create", figures=[plot()]))
+    saved = (old / "Paper.sciplot").read_bytes()
+    palette = ["#234567", "#9a4720", "#208070"]
+    with running(old) as server:
+        args = dict(action="set", level="personal", base_generation=Study(old).document()[1])
+        draft = json.load(request(server, "preferences", dict(args, palette=palette)))
+        assert not call(old, "study_brief").get("personal_style")
+        review(server, draft)
+    assert (old / "Paper.sciplot").read_bytes() == saved
+    appended = accept(old, run(old, "propose", kind="create", figures=[plot("Fig1b")]))
+    assert appended["figures"][0] == original["figures"][0]
+    assert (
+        appended["figures"][1]["spec"]["rendering_contract"]
+        == original["figures"][0]["spec"]["rendering_contract"]
+    )
+    new_project(new)
+    assert call(new, "study_brief")["personal_style"]["palette"] == palette
+    created = accept(new, run(new, "propose", kind="create", figures=[plot()]))
+    assert created["paper"]["palette"] == palette
+    binding = created["figures"][0]["spec"]["rendering_contract"]
+    assert contract_value("palette.colors", binding) == [color.upper() for color in palette]
+
+
 def test_personal_style_rejects_invalid_pairs_before_publication(tmp_path):
     from urllib.error import HTTPError
     from sciplot_core.study import preferences
@@ -755,6 +795,9 @@ def test_personal_style_rejects_invalid_pairs_before_publication(tmp_path):
             dict(theme="composition"),
             dict(theme="bad"),
             dict(palette="unknown", theme="default"),
+            dict(palette=["#234567"]),
+            dict(palette=["#234567", "#xyzxyz"]),
+            dict(palette=["#234567"] * 17),
         ):
             with pytest.raises(HTTPError):
                 request(server, "preferences", args | invalid)

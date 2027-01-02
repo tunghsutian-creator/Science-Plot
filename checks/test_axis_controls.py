@@ -213,7 +213,9 @@ def test_long_table_and_named_binding_choose_the_same_measured_groups(tmp_path):
     path = tmp_path / "measurements.csv"
     path.write_text("Sample,Condition,Value (MPa)\nA,Wet,20\nA,Dry,14\nA,Wet,22\nA,Dry,16\n")
     raw = dict(source=str(path))
-    direct = build(raw)
+    with pytest.raises(ValueError, match="replicates"):
+        build(raw)
+    direct = build(dict(replicates=raw))
     view = dict(id="main", rule_id="categorical", bindings=["s"], marks="grouped_boxes")
     named = build(dict(bindings=dict(s=raw), views=[view]))
     for panel in (direct, named):
@@ -248,3 +250,29 @@ def test_unreported_linked_records(tmp_path):
     [panel], _, _ = service.assemble(project.new(), dict(paper=paper), [req])
     assert panel["spec"]["scales"][0]["direction"] == "descending"
     assert len(unit_review.pending([panel])) == 2
+
+
+@pytest.mark.parametrize("rule", ["geometry", "ordinary_xy"])
+def test_display_aliases_do_not_replace_the_bound_quantity(tmp_path, rule):
+    path = tmp_path / "profile.csv"
+    path.write_text("Thickness position (mm),Cell density (cells cm⁻³)\n1,1\n2,2\n")
+    view = dict(
+        id="v",
+        rule_id=rule,
+        layers=[dict(binding_id="s", marks="point_line", mappings=dict(x=0, y=1))],
+    )
+    req = dict(bindings=dict(s=dict(source=str(path))), views=[view])
+    original = build(req)
+    view.update(x_label="x (mm)", y_label="N₀ (cells cm⁻³)")
+    panel = build(req)
+    assert panel["sources"] == original["sources"]
+    assert figure.token(panel)["scientific_hash"] == figure.token(original)["scientific_hash"]
+    for title in ("Other (cells cm⁻³)", "N₀ (mm)", "N₀ ×10⁶ (cells cm⁻³)"):
+        view.update(y_label=title)
+        with pytest.raises(ValueError, match="Axis"):
+            build(req)
+    path.write_text("Thickness position (mm),Stress (MPa)\n1,1\n2,2\n")
+    for title in ("Modulus (MPa)", "Stress (GPa)"):
+        view.update(y_label=title)
+        with pytest.raises(ValueError, match="Axis"):
+            build(req)

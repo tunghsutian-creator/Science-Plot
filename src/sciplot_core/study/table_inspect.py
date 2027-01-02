@@ -484,12 +484,14 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
                 spec.update(source)
                 if result["unit_row"]:
                     spec["unit_row"] = result["unit_row"]
-                if name == "categorical" and prepare.statistical_request(
+                from sciplot_core.current.statistical_binding import repeated_values
+
+                if name == "categorical" and repeated_values(
                     dict(spec, source=table.path), {(table.path.resolve(), table.sheet): table}
                 ):
                     result["binding_hint"] = (
                         "Repeated Sample/Value rows. Select distinct categories or confirm "
-                        "replicates and choose the quantity and statistical display."
+                        "replicates and quantity. For ordered means query connected_means."
                     )
                 if "sample" in names and (
                     rule["x"] != "category" or selected.get("x") != names.index("sample")
@@ -534,8 +536,8 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         and "binding_hint" not in result
     ):
         result["binding_hint"] = (
-            "One value per sample and condition. Confirm sample and condition order before "
-            "preflight. Set connect=true only for ordered comparisons."
+            "One value per sample and condition. Confirm both orders before preflight. "
+            "For ordered comparisons only, set connect=true or query single_values."
         )
         if (
             not unresolved
@@ -567,9 +569,7 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
         and not result["diagnostics"]
     ):
         result["binding_example"] = body
-        result["binding_hint"] = (
-            "Supply figures[0].quantity from the experiment and confirm the statistical display."
-        )
+        result["binding_hint"] = "Set figures[0].quantity and confirm the statistic."
     if missing:
         result["missing_roles"] = list(dict.fromkeys(missing))
     if missing or unresolved or result["diagnostics"] or "binding_hint" in result:
@@ -582,6 +582,9 @@ def _binding(result, request, table, rule, selected, uncertain, series, group):
             from .proposal_review import details
 
             result["diagnostics"].extend(details(None, exc))
+            if any(issue["code"] == "ambiguous_status" for issue in result["diagnostics"]):
+                result["missing_roles"] = ["quality_flag"]
+                result["binding_hint"] = "Choose quality_flag before selecting warning_display."
     else:
         result["binding_ready"] = True
 

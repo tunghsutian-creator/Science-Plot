@@ -3,8 +3,10 @@
 from copy import deepcopy
 from typing import Any
 
+from sciplot_core.plot_document.errors import DocumentError, at
+
 from . import addresses
-from .contracts import AXIS_INPUTS, invalid_field, rule_for, unit_unreported
+from .contracts import AXIS_INPUTS, rule_for, unit_unreported
 from .prepare import COLUMNS, only_keys
 from .panel import panel_size
 
@@ -110,6 +112,167 @@ def _joint(req):
     ]
 
 
+def _merge_channels(raw, mapping, target, location, *, origins=None):
+    """Merge declared selectors only. Never choose one of two conflicting measurements."""
+    from .contracts import invalid_field
+
+    if not isinstance(mapping, dict):
+        raise invalid_field(
+            location, "Use named channel mappings.", type(mapping).__name__, "object"
+        )
+    issues = []
+    for key, value in mapping.items():
+        field = at(location, key)
+        if key not in COLUMNS or key in {"binding_id", "source", "sheet", "sha256", "series_role"}:
+            raise invalid_field(field, "Use measured column roles in mappings.", key, ["x", "y"])
+        if key in raw and (type(value) is not type(raw[key]) or value != raw[key]):
+            issues.append(
+                dict(
+                    code="conflicting_fields",
+                    field=field,
+                    related_path=(origins or {}).get(key, at(target, key)),
+                    actual=value,
+                    expected=raw[key],
+                    message=f"Conflicting {key} selectors. Choose one column.",
+                )
+            )
+        else:
+            if key not in raw and origins is not None:
+                origins[key] = field
+            raw[key] = value
+    if issues:
+        raise DocumentError("invalid_request", issues[0]["message"], issues=issues)
+
+
+def direct_mappings(req):
+    """Resolve shorthand before planning checks for missing columns."""
+    if "views" in req or "schema_version" in req:
+        return req
+    series = req.get("series")
+    if "mappings" not in req and not (
+        isinstance(series, list)
+        and any(isinstance(entry, dict) and "mappings" in entry for entry in series)
+    ):
+        return req
+    req = deepcopy(req)
+
+    def merge(entry, prefix):
+        if isinstance(entry, dict) and "mappings" in entry:
+            _merge_channels(entry, entry.pop("mappings"), prefix, at(prefix, "mappings"))
+
+    merge(req, "")
+    if isinstance(series, list):
+        for i, entry in enumerate(req["series"]):
+            merge(entry, f"series[{i}]")
+    return req
+
+
+def _layer_channels(req):
+    """Resolve each use independently. One binding cannot select two sets of rows/columns."""
+    from .contracts import invalid_field
+
+    bindings = req["bindings"]
+    paths = {}
+    for key, raw in bindings.items():
+        if "mappings" in raw:
+            root = at("bindings", key)
+            _merge_channels(
+                raw,
+                raw.pop("mappings"),
+                root,
+                root + ".mappings",
+                origins=paths.setdefault(key, {}),
+            )
+    uses = {}
+    geometric = set()
+    for i, view in enumerate(req["views"]):
+        geometry = view.get("rule_id", "geometry") == "geometry"
+        if "layers" not in view:
+            for j, key in enumerate(view.get("bindings", [])):
+                if isinstance(key, str):
+                    uses.setdefault(key, []).append((None, f"views[{i}].bindings[{j}]"))
+            continue
+        for j, entry in enumerate(view["layers"]):
+            key = entry["binding_id"]
+            here = f"views[{i}].layers[{j}]"
+            mapping = entry.get("mappings", {})
+            for channel in ("cycle", "branch"):
+                if channel in mapping:
+                    if channel + "_id" in mapping:
+                        raise invalid_field(
+                            here + ".mappings." + channel,
+                            f"Declare {channel} only once.",
+                            channel,
+                            channel + "_id",
+                            related_path=here + ".mappings." + channel + "_id",
+                        )
+                    mapping[channel + "_id"] = mapping.pop(channel)
+            # Coordinate systems own their mapping vocabulary (e.g. spoke/value).
+            # A specialist rule on that view does not turn it into an x/y selector.
+            if (geometry or view.get("coordinate")) and "marks" in entry:
+                if isinstance(entry["marks"], (str, dict)):
+                    entry["marks"] = [entry["marks"]]
+                if entry["marks"] == ["point_line"]:
+                    entry["marks"] = ["line", "point"]
+                if (
+                    not view.get("coordinate")
+                    and all(
+                        (m.get("type") if isinstance(m, dict) else m) in ("line", "point")
+                        for m in entry["marks"]
+                    )
+                    and bindings[key].keys() & {"x", "y"}
+                ):
+                    raw = bindings[key]
+                    columns = dict(raw.get("columns", {}))
+                    root = at("bindings", key)
+                    _merge_channels(
+                        columns,
+                        {k: raw[k] for k in ("x", "y") if k in raw},
+                        root + ".columns",
+                        root,
+                    )
+                    _merge_channels(columns, mapping, root, here + ".mappings")
+                    entry["mappings"] = columns
+                    geometric.add(key)
+                continue
+            uses.setdefault(key, []).append((entry, here))
+
+    for key in geometric:
+        if key in uses:
+            raise invalid_field(
+                at("bindings", key),
+                "Use distinct binding IDs for different measurement rules.",
+                key,
+                "one rule per ID",
+            )
+        for dim in "xy":
+            bindings[key].pop(dim, None)
+    for key, entries in uses.items():
+        if not any(entry and "mappings" in entry for entry, _ in entries):
+            continue
+        root = at("bindings", key)
+        raw = bindings[key]
+        selectors = dict(raw)
+        origins = paths.get(key, {})
+        for entry, here in entries:
+            if entry is not None:
+                _merge_channels(
+                    selectors, entry.get("mappings", {}), root, here + ".mappings", origins=origins
+                )
+        for entry, here in entries:
+            mapping = entry.pop("mappings", {}) if entry is not None else {}
+            for channel in selectors:
+                if channel not in raw and channel not in mapping:
+                    raise invalid_field(
+                        here,
+                        "Put shared columns on the binding or use distinct binding IDs.",
+                        key,
+                        "one selection per ID",
+                        related_path=origins[channel],
+                    )
+        bindings[key] = selectors
+
+
 def _long_binding(raw):
     if "source" not in raw or raw.keys() & {"summary", "replicates"}:
         return
@@ -173,6 +336,92 @@ def _view_inputs(view, bindings, cache):
             del raw["unit_unreported"]
 
 
+def check_views(views, bindings):
+    """Collect independent declaration errors before expanding any layer."""
+    issues = []
+
+    def invalid(field, actual, expected, repair, **context):
+        issues.append(
+            dict(
+                field=field,
+                actual=actual,
+                expected=expected,
+                repair=repair,
+                message=repair,
+                **context,
+            )
+        )
+
+    for i, view in enumerate(views):
+        prefix = f"views[{i}]"
+        if not isinstance(view, dict):
+            invalid(prefix, type(view).__name__, "object", "Supply a view object.")
+            continue
+        if "axes" in view and "axis_layout" in view and view["axes"] != view["axis_layout"]:
+            invalid(
+                prefix + ".axis_layout",
+                "conflicting axes",
+                "one axis definition",
+                "Resolve the conflict and supply axes or axis_layout once.",
+                code="conflicting_fields",
+                related_path=prefix + ".axes",
+            )
+        if not isinstance(view.get("id"), str) or not view["id"]:
+            invalid(
+                prefix + ".id", view.get("id"), "short identifier", "Give the view a distinct id."
+            )
+        if "layers" not in view:
+            if "bindings" in view and not isinstance(view["bindings"], list):
+                invalid(
+                    prefix + ".bindings",
+                    type(view["bindings"]).__name__,
+                    "array",
+                    "Reference binding IDs with a list.",
+                )
+            if "bindings" not in view and "zoom" not in view and view.get("kind") != "media_view":
+                invalid(
+                    prefix + ".bindings", None, list(bindings), "Declare view bindings explicitly."
+                )
+            continue
+        if "bindings" in view or not isinstance(view["layers"], list):
+            invalid(
+                prefix + ".layers",
+                "bindings and layers" if "bindings" in view else type(view["layers"]).__name__,
+                "array of layers",
+                "Declare either layers or a list of binding IDs.",
+                **({"related_path": prefix + ".bindings"} if "bindings" in view else {}),
+            )
+            continue
+        for j, layer in enumerate(view["layers"]):
+            location = f"{prefix}.layers[{j}]"
+            key = layer.get("binding_id") if isinstance(layer, dict) else None
+            if not isinstance(key, str) or key not in bindings:
+                invalid(
+                    location + ".binding_id",
+                    key,
+                    list(bindings),
+                    "Select a declared binding_id for each layer.",
+                )
+            if not isinstance(layer, dict):
+                continue
+            if "style" in layer:
+                invalid(
+                    location + ".style",
+                    "layer style",
+                    "marks[].style",
+                    'Place style inside each marks item, e.g. {"type":"line","style":{"line_color":"#334455"}}.',
+                )
+            if "mappings" in layer and not isinstance(layer["mappings"], dict):
+                invalid(
+                    location + ".mappings",
+                    type(layer["mappings"]).__name__,
+                    "object",
+                    "Use named channel mappings.",
+                )
+    if issues:
+        raise DocumentError("invalid_request", issues[0]["message"], issues=issues)
+
+
 def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> PanelDeclaration:
     """Desugar to a nonempty graph. Input dictionaries and paper policy stay immutable."""
     from .composite import desugar_composite
@@ -186,12 +435,11 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
 
     from .categories import normalize
 
-    from .prepare import validate_strokes, named_bindings, statistical_request
+    from .prepare import named_bindings, statistical_request
 
-    validate_strokes(raw_req)
     named_bindings(raw_req.get("bindings", {}))
     contract = paper_context.get("contract")
-    req = expand_columns(deepcopy(raw_req))
+    req = expand_columns(deepcopy(direct_mappings(raw_req)))
     if statistical_request(req, cache):
         req = _statistics(req)
     from sciplot_core.rendering_contract.registry import unified
@@ -368,8 +616,10 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
     from sciplot_core.plot_grammar.sticks import expand_tracks
 
     expand_tracks(req)
+    check_views(req["views"], req["bindings"])
+    _layer_channels(req)
     row = 0
-    for index, view in enumerate(req["views"]):
+    for view in req["views"]:
         normalize_legend(view)
         rule = (
             rule_for(view["rule_id"])[1]
@@ -381,37 +631,15 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
         for field in ("aspect", "trajectory"):
             if field in rule:
                 view.setdefault(field, rule[field])
-        for layer_index, entry in enumerate(view.get("layers", [])):
-            if (
-                not isinstance(entry, dict)
-                or not isinstance(entry.get("binding_id"), str)
-                or entry["binding_id"] not in req["bindings"]
-            ):
-                raise invalid_field(
-                    f"views[{index}].layers[{layer_index}].binding_id",
-                    "Select a declared binding_id for each layer.",
-                    entry.get("binding_id") if isinstance(entry, dict) else None,
-                    list(req["bindings"]),
-                )
-            for mark in entry.get("marks", []):
+        for entry in view.get("layers", []):
+            marks = entry.get("marks", [])
+            for mark in marks if isinstance(marks, list) else [marks]:
                 if isinstance(mark, dict) and mark.get("type") == "point":
                     for field in ("point_labels", "label_offsets"):
                         if field in mark:
                             if field in entry:
                                 raise ValueError(f"Declare {field} only once.")
                             entry[field] = mark.pop(field)
-            if "mappings" in entry:
-                mapping = entry["mappings"]
-                for channel in ("cycle", "branch"):
-                    if channel in mapping:
-                        if channel + "_id" in mapping:
-                            raise ValueError(f"Declare {channel} only once.")
-                        mapping[channel + "_id"] = mapping.pop(channel)
-                if "marks" not in entry:
-                    binding = req["bindings"][entry["binding_id"]]
-                    if binding.keys() & mapping.keys():
-                        raise ValueError("Supply mappings only once.")
-                    binding.update(entry.pop("mappings"))
         pos = view.setdefault("placement", {})
         if "parent_view" not in pos:
             pos.setdefault("kind", "root")
@@ -443,8 +671,6 @@ def normalize_panel(raw_req, paper_context, preferences=None, *, cache=None) -> 
                 item["range"] = [item.pop("low"), item.pop("high")]
         addresses.decorations(view)
         if "layers" in view:
-            if "bindings" in view or not isinstance(view["layers"], list):
-                raise ValueError("Declare either layers or a list of binding IDs.")
             view["bindings"] = [entry["binding_id"] for entry in view["layers"]]
         elif "bindings" in view:
             rule = rule_for(view.get("rule_id"))[1] if view.get("rule_id") else {}

@@ -1,4 +1,4 @@
-<h1 align="center">SciPlot 15.1.0</h1>
+<h1 align="center">SciPlot 15.2.0</h1>
 
 <p align="center">SciPlot 是面向 AI 智能体的发表级科研绘图引擎与本地工作台，按毫米锁定印刷尺寸，原生核验数据与净距，交互审图后一键导出可编辑的分层 SVG、PDF、可追溯的 Source Data 与统计声明。</p>
 
@@ -126,7 +126,7 @@
 
 ## 核对图上每个数字
 
-SciPlot 15.1.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 的版面规格与绘图样式分开设置。v5 样式快照沿用 VisualTheme v4 文件格式。投稿前请另行核对目标期刊的最新要求。
+SciPlot 15.2.0 的七个领域包提供 57 条规则。建图前用 `sciplot_table_inspect` 预检表格，通过 `sciplot_rules_catalog` 查契约。自定义包放在 `~/.sciplot/domains/`，用过的定义随工程冻结。Nature、Wiley、ACS、Elsevier 的版面规格与绘图样式分开设置。v5 样式快照沿用 VisualTheme v4 文件格式。投稿前请另行核对目标期刊的最新要求。
 
 - **选图。** 所有内置色板默认用实线绘制实测曲线。拉伸曲线、光谱等连续轨迹默认不加点标。流变与 DMA 频扫、温扫使用稀疏点线。汇总柱图默认只带误差棒，明确要求才叠散点。查看分布时优先用箱线图叠散点。
 - **核对原始记录。** 查看 `unresolved_units`。表头为密度等已知物理量且原表缺少单位时，须对照仪器记录核实默认单位和量级。Mass、Modulus 等泛称缺少单位时，请对照仪器记录从 `unit_candidates` 确认单位。通用 XY 图与分类图保留 Intensity (mV)、Phase (%) 等量名与合法单位。保留状态列，区分采集模式与测量告警。短告警段会保留空心点。按印刷实尺查看，若空心点相接，可在待审时加宽该图，再核对工作簿中的原始行。
@@ -163,10 +163,10 @@ sciplot study . --request '{"op":"statistical_summary"}' --json
 
 ## 快速上手
 
-**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
+**1 · 安装**　在 Apple 芯片 Mac 上，将与源码匹配、来源可信的安装包保存为 `$HOME/Downloads/SciPlot-15.2.0-macos-arm64.zip`。如有独立核实的 SHA-256，可作为第二个参数传入。在解压后的源码目录运行
 
 ```sh
-bash scripts/install.sh "$HOME/Downloads/SciPlot-15.1.0-macos-arm64.zip"
+bash scripts/install.sh "$HOME/Downloads/SciPlot-15.2.0-macos-arm64.zip"
 ```
 
 **2 · 接入 AI 客户端**　按需将 `codex` 换成 `claude-code`、`cursor`、`claude`（Claude Desktop）或 `antigravity`。
@@ -191,7 +191,8 @@ Signal (mV) = [0, 2, 5, 6, 6.5, 7]。
 
 - Mac 安装包内置 Python、Qt 和 Veusz，构建步骤见 [Mac 构建与验收](checks/README.md)。安装包未经 Apple 公证，可将独立核实的 SHA-256 作为安装脚本的第二个参数。
 - 在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。运行 `sciplot doctor --json` 确认 `ready`，用 `sciplot connect --print` 预览客户端配置。
-- **工程兼容性。** SciPlot 13 可直接打开 8.0.0、8.1.0、9.0.0、10.0.0、11.0.0、12.0.0 和 12.1.0 保存的 v4 工程并继续编辑。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
+- **工程兼容性。** 新版可直接打开并编辑 8.0.0、8.1.0、9.0.0、10.0.0、11.0.0、12.0.0 和 12.1.0 保存的 v4 工程，按工程中保存的数据和样式复现原图。更早格式请保留旧文件与原版本，从原始表格重新建图。安装程序会保留旧版本目录和自行添加的数据处理脚本。如果版本号相同但构建内容不同，安装会停止。
+- **局部样式。** 新版按图层记录局部设置，调整全稿默认线宽时，单独设过线宽的曲线保持原样。即使正式版 15.1.0 能打开新工程，**也不要回到该版本重新应用全稿样式偏好**，否则会覆盖这些局部线宽。
 - 可在工作台菜单单独下载源数据表。
 - 在**导出与更多 → 语言**选择中文、英文或跟随系统。新课题投稿文件写入 `exports/submission/`，已有课题沿用原有导出位置。
 

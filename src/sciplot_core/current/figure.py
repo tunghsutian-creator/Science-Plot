@@ -720,16 +720,21 @@ def _match_fits(spec, layers, records):
 
 
 @domains.scoped("doc", local=True)
-def build(req, doc, cache, *, link=None, before_fit=None):
+def build(req, doc, cache, *, link=None, before_fit=None, pens=None):
     from .declaration import normalize_panel
     from .themes import active
     from .view_graph import assemble_views
 
+    from . import strokes
+
+    if pens is None:
+        req, pens = strokes.separate(req)
     fig = assemble_views(
         normalize_panel(req, dict(links=link, contract=active(doc, cache)), cache=cache),
         doc,
         cache,
         before_fit=before_fit,
+        pens=pens,
     )
     domains.freeze(doc, fig)
     return fig

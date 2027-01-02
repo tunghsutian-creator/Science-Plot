@@ -13,6 +13,13 @@ def slug(raw):
     return (cleaned or "item") + "-" + digest(raw)[:10]
 
 
+def name_layer(layer, ident):
+    """Keep every mark address under the new layer when copying a display instance."""
+    layer["id"] = ident
+    for index, mark in enumerate(layer["marks"]):
+        mark["id"] = f"{ident}:{mark['type']}:{index}"
+
+
 def decorations(view):
     used = set()
     for item in view.get("decorations", []):

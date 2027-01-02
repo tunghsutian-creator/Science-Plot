@@ -124,6 +124,9 @@ def bounded(result, op, cursor, *, paper):
         if op == "register":
             summary.update(registered={k: len(data[k]) for k in ("raw_files", "scripts")})
         if op == "propose":
+            # The oversized receipt has no panels list for the App to fall back on.
+            if data.get("panels") and not data.get("focus_panel"):
+                summary["focus_panel"] = next(iter(data["panels"]))
             summary.update(workbench_fields(data))
             summary.update(
                 {
@@ -242,10 +245,14 @@ def warning_summary(by_panel):
             palette = dict(
                 code="off_palette_color",
                 palette_id=key,
-                layers=sorted(layers),
                 marks=colors,
                 message="Consider inherited colors or paper_config.palette.",
             )
+            # Keep the direct target for one-layer edits. A multi-layer palette
+            # already names every target in its mark IDs, unless imported IDs
+            # follow a different convention.
+            if len(layers) == 1 or {mark.rsplit(":", 2)[0] for mark in colors} != layers:
+                palette["layers"] = sorted(layers)
             hints.append(color_hint(palette))
         if hints:
             out[panel] = hints
@@ -299,6 +306,14 @@ def preflight_answer(data):
         }
         if item.get("repair") == item.get("message"):
             item.pop("repair", None)
+        if "suggestion" in item and item["suggestion"] == item.get("message"):
+            item.pop("suggestion")
+        if data.get("message") and item.get("message") == data["message"]:
+            # A submission error already states the primary cause at the top.
+            item.pop("message")
+        if "semantic_id" in item and item["semantic_id"] == item.get("target"):
+            item.pop("semantic_id")
+            item.pop("field", None)
         key = json.dumps(item, sort_keys=True, ensure_ascii=False)
         group = grouped.setdefault(key, item)
         if "binding" in row:
@@ -306,21 +321,78 @@ def preflight_answer(data):
     return summarized(data, dict(data, issues=list(grouped.values())))
 
 
+def without_empty(data, *keys):
+    """Elide only named placeholders. False, zero and unlisted fields are facts."""
+    return {k: v for k, v in data.items() if k not in keys or v not in (None, [], {})}
+
+
+def recipe_answer(data):
+    """Clones inherit the donor's layout. Describe the slots to rebind, not its drawing tree."""
+    body = {
+        k: v
+        for k, v in data.items()
+        if k not in {"journal_profile", "views", "guides", "grid"} and v not in (None, [], {})
+    }
+    body["views"] = [
+        {
+            k: v
+            for k, v in view.items()
+            if k
+            in {
+                "id",
+                "rule_id",
+                "bindings",
+                "projection",
+                "connect",
+                "zoom_of",
+                "waterfall",
+                "axis_break",
+                "orientation",
+                "clip_to_limits",
+                "annotation_types",
+                "media",
+            }
+        }
+        for view in data["views"]
+    ]
+    return summarized(data, body)
+
+
+def compact_coordinates(values):
+    """Use exact JSON integers for whole layout coordinates within the safe range."""
+    return [int(v) if type(v) is float and v.is_integer() and abs(v) < 2**53 else v for v in values]
+
+
 def panel_answer(data):
+    if "size_mm" in data:
+        data = dict(data, size_mm=compact_coordinates(data["size_mm"]))
+    if "axes" in data:
+        data = dict(
+            data,
+            axes={
+                name: dict(axis, domain=compact_coordinates(axis["domain"]))
+                for name, axis in data["axes"].items()
+            },
+        )
     body = {
         k: data[k]
         for k in ("panel", "size_mm", "targets", "watch", "config", "configs", "quality_notes")
         if data.get(k)
     }
     if "layers" in data:
-        body["layers"] = {
-            k: [v["label"], v["sample_id"], *v["marks"]] for k, v in data["layers"].items()
-        }
-        body["axes"] = {k: [v["label"], v["scale"], *v["domain"]] for k, v in data["axes"].items()}
-    return summarized(data, body)
+        layers = {k: [v["label"], v["sample_id"], *v["marks"]] for k, v in data["layers"].items()}
+        axes = {k: [v["label"], v["scale"], *v["domain"]] for k, v in data["axes"].items()}
+        # Text clients also address marks by ID, including partial inspections.
+        body.update(axes=axes, layers=layers)
+        if hidden := [k for k, v in data["layers"].items() if v.get("visible") is False]:
+            body["hidden_layers"] = hidden
+        if reverse := [k for k, v in data["axes"].items() if v.get("direction") == "descending"]:
+            body["descending_axes"] = reverse
+    return summarized(without_empty(data, "watch", "decorations", "guides"), body)
 
 
 def table_answer(data):
+    data = without_empty(data, "sheet", "sheet_rows", "sheets", "sample_row")
     body = {
         k: data[k]
         for k in (
@@ -346,6 +418,19 @@ def table_answer(data):
         )
         if data.get(k)
     }
+    if "diagnostics" in body:
+        # Preserve the full typed record. In text, do not repeat identical
+        # instructions or null panel metadata for a standalone table.
+        body["diagnostics"] = [
+            {
+                k: v
+                for k, v in row.items()
+                if v is not None
+                and not (k == "repair" and v == row.get("message"))
+                and not (k in {"target", "scope"} and v == "paper")
+            }
+            for row in body["diagnostics"]
+        ]
     if data.get("binding_ready"):
         body.pop("mapping", None)
         body.pop("sheet", None)
@@ -397,6 +482,17 @@ def revision_answer(data):
     return summarized(data, dict(data, revision_queue=rows))
 
 
+def focus_answer(data):
+    """Keep explicit null selections and print advice for structured clients."""
+    data = without_empty(data, "preflight_errors", "targets")
+    if data.get("revision_queue_summary") == dict(panel_count=0, pin_count=0, panels=[]):
+        data.pop("revision_queue_summary")
+    if not any(data["context"].values()):
+        data["context"] = without_empty(data["context"], "panel_notes", "panel_pins")
+    data["app"] = without_empty(data["app"], "panel")
+    return review_answer(data)
+
+
 def review_answer(data):
     body = {
         k: v
@@ -429,7 +525,17 @@ def review_answer(data):
             "preflight",
         }
     }
+    if body.get("pending_proposal_count") == 0 and not any(
+        body.get(k) for k in ("actionable_proposal_count", "stale_proposal_count")
+    ):
+        # Zero total entails both subcounts. Preserve all three in structuredContent.
+        body.pop("actionable_proposal_count", None)
+        body.pop("stale_proposal_count", None)
     if "proposal_id" in data:
+        data = without_empty(data, "review_panels")
+        if body.get("panels") == list(body.get("size_mm", {})):
+            # A removal, rename or mixed batch may include panels with no after size.
+            body.pop("panels")
         # Keep custom titles and all issues. The structured receipt carries every field.
         if body.get("title") in {
             "create",

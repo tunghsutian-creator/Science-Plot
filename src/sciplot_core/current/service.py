@@ -196,20 +196,16 @@ def assemble(
         if (
             review
             and isinstance(definition, dict)
-            and any(
-                issue.get("code") == "dependency_blocked"
-                and issue.get("panel_id") == definition.get("name")
-                for issue in review.issues
-            )
+            and definition.get("name") in getattr(review, "dependents", ())
         ):
             continue
         try:
-            from .prepare import validate_strokes
+            from . import strokes
+            from .declaration import direct_mappings
 
-            item = definition
-            validate_strokes(item)
-            if not isinstance(item, dict):
+            if not isinstance(definition, dict):
                 raise ValueError("Each figure must be an object.")
+            item, pens = strokes.separate(direct_mappings(definition))
             link = None
             direct = (
                 item.get("rule_id") in ("alluvial", "alluvial_flow", "parallel_coordinates")
@@ -242,7 +238,7 @@ def assemble(
                         )
                     )
                 )
-            figure = build(item, doc, cache, link=link, before_fit=author)
+            figure = build(item, doc, cache, link=link, before_fit=author, pens=pens)
             if replacing is not None:
                 old = replacing[figure["name"]]
                 figure.update(plot_id=old["plot_id"], revision=old["revision"] + 1)
@@ -261,12 +257,15 @@ def assemble(
             review.error(exc)
     if review and review.issues:
         return added, [], cache
-    if set(tables) != {
+    used = {
         s["link"]["table"] if "link" in s else s["paper_table"]
         for f in added
         for s in f["sources"]
         if "link" in s or "paper_table" in s
-    }:
+    }
+    if set(tables) != used:
+        if hasattr(review, "unused_tables") and review.unused_tables(used):
+            return added, [], cache
         raise ValueError("Reference each declared table.")
     doc["figures"].extend(added)
     from .records import coverage

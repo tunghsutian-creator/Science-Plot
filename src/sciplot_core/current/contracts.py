@@ -90,9 +90,15 @@ AXIS_OPTIONS = AXIS_DISPLAY | {"limits", "ticks"}
 
 def rule_for(value):
     config = catalog()
-    name = config["rule_aliases"].get(value, value)
+    name = config["rule_aliases"].get(value, value) if isinstance(value, str) else None
     if name not in config["rules"]:
-        raise ValueError("An explicit supported rule_id is required. Use 'sciplot rules --json'.")
+        raise invalid_field(
+            "rule_id",
+            "An explicit supported rule_id is required. Use 'sciplot rules --json'.",
+            value,
+            "supported rule_id",
+            repair="Choose the measurement rule from sciplot_rules_catalog.",
+        )
     return name, config["rules"][name]
 
 
@@ -459,6 +465,8 @@ def resolve_axis(name, rule, role, column, declared, observed, options):
             f"{name} expects {role} units {accepted}. Received {unit!r}. Convert externally.",
             unit,
             accepted,
+            code="unit_conflict",
+            repair="Check the source units. Convert values and intervals upstream before changing units.",
         )
     default_scale = defaults[0] if defaults and not generic else "linear"
     suffix = unit_suffix(unit)
@@ -541,7 +549,7 @@ def _check_axis(name, scale, axis, *, default_label=None):
             axis["label"],
             title,
             code="quantity_conflict",
-            repair=f"Omit {field} or use {title!r}.",
+            repair=f"Omit {field} or use {title!r}. Put additional context in an annotation.",
         ) from exc
 
 
@@ -568,6 +576,11 @@ def _validate_axis(name, scale, axis):
             "Convert the prepared values and intervals before creating a plot in another unit."
         )
     keys = scale.get("quantity_members", [scale["quantity"]])
+    # Geometry retains the measured header verbatim, even for a known quantity.
+    if name == "geometry" and len(keys) == 1 and keys[0] not in catalog()["axes"]:
+        known = quantity(name, keys[0], unit)
+        if known in catalog()["axes"]:
+            keys = [known]
     if len(keys) == 1 and keys[0] not in catalog()["axes"]:
         # An unregistered column may have a free title. A known replacement
         # still needs a compatible physical unit.
@@ -592,7 +605,8 @@ def _validate_axis(name, scale, axis):
             "strain": {"Engineering strain", "Engineering strain, ε"},
             "tensile": {"Engineering stress", "Engineering stress, σ"},
             "modulus": {"Local modulus", "Local modulus, E"},
-            "thickness_position": {"Thickness position, x"},
+            "thickness_position": {"Thickness position, x", "x", "厚度位置", "厚度位置, x"},
+            "cell_density": {"N₀", "N0", "泡孔密度", "泡孔密度, N₀"},
         }
         if title in qualified.get(keys[0], ()):
             return
@@ -611,6 +625,7 @@ def _identity(text):
 def validate_labels(fig):
     """Validate the complete proposed view and recheck saved figures before rendering."""
     validate_saved_units(fig)
+    failures = []
     spec = fig["spec"]
     scales = {s["id"]: s for s in spec["scales"]}
     for index, view in enumerate(spec["views"]):
@@ -656,7 +671,10 @@ def validate_labels(fig):
             except ValueError as exc:
                 exc.input_view = index
                 exc.input_target = axis["id"]
-                raise
+                failures.append(exc)
+    if failures:
+        failures[0].sibling_errors = failures[1:]
+        raise failures[0]
     if "bindings" in fig:
         from .view_graph import validate_graph
 

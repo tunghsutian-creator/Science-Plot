@@ -114,7 +114,8 @@ def comparison(options, bindings):
         return False
     keys = options["bindings"]
     return (
-        len(keys) > 1
+        "connect" in options
+        or len(keys) > 1
         or options.get("marks") in (*GROUPS, *PAIRS, "lollipop", "point", "point_line", "line")
         or any(
             "condition" in bindings[k] or ("low" in bindings[k] and "y" not in bindings[k])
@@ -140,7 +141,9 @@ def inherit_samples(part, profiles, *, legend=False):
     grouped = "condition" in src
     if not grouped and len(part["sources"]) != 1:
         return
-    if not any(identity(c) in profiles for c in cats):
+    if not any(identity(c) in profiles for c in cats) and not any(
+        layer.get("connected") for layer in view["layers"]
+    ):
         if not grouped:
             layer = view["layers"][0]
             if any(m["type"] == "bar" and not m.get("span") for m in layer["marks"]):
@@ -190,6 +193,8 @@ def _split(src, ds, layer):
     for i, x in enumerate(cols["x"]["values"]):
         slots[int(x) - 1].append(i)
     for slot, (category, indices) in enumerate(zip(cats, slots, strict=True), 1):
+        if not indices:
+            continue
         binding = f"{key}:category{slot}"
         sub = dict(
             src, dataset_id=binding, binding_id=binding, categories=[category], category_slot=slot
@@ -371,7 +376,15 @@ def component(options, bindings, contract, cache):
     only_keys(
         options,
         VIEW_FIELDS
-        | {"implicit_series", "boxes", "base", "delta_labels", "endpoint_labels", "arrow"},
+        | {
+            "implicit_series",
+            "boxes",
+            "base",
+            "delta_labels",
+            "endpoint_labels",
+            "arrow",
+            "connect",
+        },
         hint=view_hint(options),
     )
     keys = options["bindings"]
@@ -379,6 +392,13 @@ def component(options, bindings, contract, cache):
     if selected == "bar" and "y" not in bindings[keys[0]] and "low" in bindings[keys[0]]:
         selected = "span_bar"
     kind = GROUPS.get(selected, selected)
+    connect = options.get("connect", False)
+    if type(connect) is not bool or connect and kind not in ("bar", "point", "point_line"):
+        raise ValueError(
+            "Use connect=true for one measured point or bar per category and condition."
+        )
+    if connect and kind == "point_line":
+        kind = "point"
     if "projection" in options:
         only_keys(options["projection"], {"points"})
         if kind != "box" or type(options["projection"].get("points")) is not bool:
@@ -409,7 +429,9 @@ def component(options, bindings, contract, cache):
     names = [s[1] for _, s in series]
     if len(set(names)) != len(names):
         raise ValueError("Provide distinct condition labels.")
-    cats = list(dict.fromkeys(c for _, c in series[0][1][2]))
+    cats = list(
+        dict.fromkeys(c for _, item in (series if connect else series[:1]) for _, c in item[2])
+    )
     unit = series[0][1][3]["y"]["unit"]
     title = options.get("y_label") or (
         (
@@ -427,7 +449,11 @@ def component(options, bindings, contract, cache):
     data, sources, layers = {}, [], []
     for i, (raw, (key, label, rows, values, ids, table, _axis, ur)) in enumerate(series):
         observed = [c for _, c in rows]
-        if (
+        if connect and len(set(observed)) != len(observed):
+            raise ValueError(
+                "Connect needs one value per category and condition. Bind replicates for means."
+            )
+        if not connect and (
             set(observed) != set(cats)
             or kind not in ("point", "box")
             and len(observed) != len(cats)
@@ -466,7 +492,7 @@ def component(options, bindings, contract, cache):
         sources.append(src)
         ident = "layer:" + key
         mapping = {k: k for k in cols}
-        extra = {}
+        extra = {"connected": True} if connect else {}
         if kind == "dumbbell":
             mapping["x_end"] = "x"
             symbols = [

@@ -11,7 +11,7 @@ from sciplot_core.rendering_contract.quantities import (
     unit_suffix,
 )
 from .contracts import resolve_axis, rule_for
-from .observations import box_summary, matches, moments
+from .observations import box_method, box_summary, matches, moments
 from .tables import ScopedSource, snapshot, index_for, number
 from .prepare import only_keys, binding_object, STAT_FIELDS, view_hint
 
@@ -67,16 +67,16 @@ def _summary(record):
     return moments(values)
 
 
-def _computed(record, stats):
+def _computed(record, stats, definition):
     return dict(
         sd=stats["sd"],
         sem=stats["sem"],
-        box=box_summary(record["values"], stats["mean"]),
-        method="Arithmetic mean, sample SD (n-1), SEM = SD / sqrt(n), linear quartiles, 1.5 IQR whiskers",
+        box=box_summary(record["values"], stats["mean"], definition),
+        method="Arithmetic mean, sample SD (n-1), SEM = SD / sqrt(n), " + box_method(definition),
     )
 
 
-def check_stats(record):
+def check_stats(record, definition="iqr"):
     if record.get("summary_only"):
         if record["values"] or record["rows"] or record["specimens"]:
             raise ValueError("A supplied summary has no measured rows.")
@@ -95,7 +95,7 @@ def check_stats(record):
     spread = roles.pop()
     if record[spread] < 0:
         raise ValueError("Sample SD or SEM cannot be negative.")
-    if "computed" in record and record["computed"] != _computed(record, stats):
+    if "computed" in record and record["computed"] != _computed(record, stats, definition):
         raise ValueError("Computed statistics differ from the frozen observations.")
     for role in ("mean", spread):
         if not matches(record[role], stats[role]):
@@ -132,7 +132,7 @@ def bound_box(record, binding, condition):
         return summary
     if "computed" in record:
         return record["computed"]["box"]
-    return box_summary(record["values"], record["mean"])
+    return box_summary(record["values"], record["mean"], binding.get("whisker_definition", "iqr"))
 
 
 def _long_columns(table, *, summary=False):
@@ -215,6 +215,18 @@ def _join(binding, cache):
     )
     summary = binding.get("summary")
     replicates = binding.get("replicates")
+    definition = binding.get("whisker_definition", "iqr")
+    if "whisker_definition" in binding and (
+        definition not in ("iqr", "minmax") or "boxes" in binding or replicates is None
+    ):
+        from .contracts import invalid_field
+
+        raise invalid_field(
+            "whisker_definition",
+            "Use whisker_definition iqr or minmax only for native boxes from replicates.",
+            definition,
+            ["iqr", "minmax"] if replicates and "boxes" not in binding else "omit",
+        )
     if summary is None:
         if replicates is None:
             raise ValueError("Bind replicates or a summary table.")
@@ -311,7 +323,7 @@ def _join(binding, cache):
         record["n"] = int(count) if count is not None else None
         if summary is None:
             stats = _summary(record)
-            record.update(mean=stats["mean"], computed=_computed(record, stats))
+            record.update(mean=stats["mean"], computed=_computed(record, stats, definition))
             record[error.lower()] = stats[error.lower()]
         if error.lower() in record:
             spread = record[error.lower()]
@@ -394,7 +406,20 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
             'Use rule_id="categorical", bindings=["s"] and optional projection on the view.'
         ),
     )
-    groups, wide, repeats, axis = _join(binding, cache)
+    from sciplot_core.plot_document.errors import DocumentError, at
+
+    try:
+        groups, wide, repeats, axis = _join(binding, cache)
+    except DocumentError as exc:
+        for issue in exc.issues:
+            field = issue.get("field")
+            if field:
+                role = next(
+                    (k for k in ("replicates", "summary") if field in binding.get(k, {})), None
+                )
+                issue["field"] = at(role or "", field)
+                issue["binding_id"] = binding_id
+        raise
     if prior is not None:
         # A new row order cannot exchange the two conditions of a sample.
         def identity(record):
@@ -423,25 +448,27 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
     if supplied.keys() & {"connect", "connect_means", "mean_line"}:
         raise ValueError("Move connect=true out of projection onto the categorical view or figure.")
     connected = options.get("connect", False)
-    if type(connected) is not bool:
-        raise ValueError("connect must be a boolean.")
+    if type(connected) is not bool and connected not in ("mean", "median"):
+        raise ValueError("Use connect=true for ordered means. Specimen pairing is not supported.")
     is_box = options.get("marks") in ("grouped_boxes", "box") or (
         unified(contract) and supplied.get("box")
     )
     is_points = options.get("marks") in ("grouped_points", "point")
-    if connected and (not is_points or is_box or supplied.get("bar")):
-        raise ValueError(
-            "Use connect=true with marks=point or grouped_points and no bars or boxes."
-        )
     bars = not (is_points or is_box)
     projection = {
         "bar": bars,
-        "errorbar": (bars or connected) and "low" in groups[0],
+        "errorbar": (bars or connected and not is_box) and "low" in groups[0],
         "points": (is_points and (not connected or bool(repeats)))
         or bool(unified(contract) and is_box and repeats),
         "box": bool(is_box),
         **supplied,
     }
+    if connected is True and projection["box"]:
+        raise ValueError('Choose connect="mean" or "median" for a box plot.')
+    if connected == "median" and not projection["box"]:
+        raise ValueError("A median guide needs a visible box with a bound median.")
+    if connected and projection["box"] and (not repeats or projection["bar"]):
+        raise ValueError("Use a box with replicates and no bar for a center guide.")
     if not repeats and (projection["points"] or projection["box"] and "boxes" not in binding):
         raise ValueError(
             "A summary has no measured points. Supply external boxes or bind replicates."
@@ -507,11 +534,14 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
             data[key] = ds
             sources.append(src)
             ident = "layer:" + key
+            anchor = bool(connected) and (
+                kind == "replicates" if connected == "median" else kind == "summary"
+            )
             if kind == "summary" and (repeats or not projection["box"]):
                 symbols = marks(
                     ident,
                     options,
-                    "point" if connected else "bar",
+                    "point" if anchor and not projection["bar"] else "bar",
                     columns,
                     {},
                     contract=contract,
@@ -525,7 +555,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
                 enabled = [m for m in symbols if m["type"] == "point" or projection[m["type"]]]
                 if not enabled:
                     enabled = [symbols[0]]
-                show = connected or projection["bar"] or projection["errorbar"]
+                show = anchor or projection["bar"] or projection["errorbar"]
                 if "error_color" in projection:
                     for mark in enabled:
                         if mark["type"] == "errorbar":
@@ -568,7 +598,7 @@ def statistical_view(binding_id, binding, options, contract, cache, samples, *, 
                     style={},
                     z_order=len(layers),
                     visible=show,
-                    **({"connected": True} if connected and kind == "summary" else {}),
+                    **({"connected": True} if anchor else {}),
                     **(
                         {"specimens": True}
                         if kind == "replicates"

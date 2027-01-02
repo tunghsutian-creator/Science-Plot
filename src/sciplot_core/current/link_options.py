@@ -149,10 +149,7 @@ def _channels(req, name, rule, categorical, is_grid):
         choices = rule.get(key + "_options", [rule[key]])
         if len(choices) > 1 and key not in req and key not in rule.get("default_on_generic", ()):
             raise ValueError(f"{name}: specify {key} from {choices}.")
-    if categorical and (
-        req.get("marks", rule["marks"])
-        not in (("point",) if rule["marks"] == "point" else ("bar", "box", "point"))
-    ):
+    if categorical and (req.get("marks", rule["marks"]) not in ("bar", "box", "point")):
         raise ValueError(
             "Use the declared categorical mark. For grouped_points use rule_id=categorical with Sample, Condition and a response column."
         )
@@ -337,8 +334,12 @@ def binding_options(req, name, rule):
     _flags(req, rule, base, categorical, is_grid)
     if categorical:
         base["form"] = req.get("marks", rule["marks"])
-        if req.get("connect") and base["form"] != "point":
-            raise ValueError("Connect requires a point series.")
+        if req.get("connect") and base["form"] == "box":
+            raise ValueError(
+                "Select a box center using a replicates binding and connect=mean or median."
+            )
+        if req.get("show_values") and base["form"] != "point":
+            raise ValueError("Use replicates with projection.points for observations over bars.")
         if "review_with" in req:
             base["review_panel"] = req["review_with"]
     if "statistic" in req:

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 
-from sciplot_core.current import project, figure, view_graph
+from sciplot_core.current import project, figure, view_graph, strokes
 from sciplot_core.current.paper_style import mark_style
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.foundation.strict_json import decode_json
@@ -83,6 +83,9 @@ def validate(settings, *, scoped=False):
             valid = isinstance(value, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", value)
         elif key == "marker.thin_factor":
             valid = value == "auto" or type(value) is int and value >= 1
+        elif key == "palette" and isinstance(value, list):
+            palettes.swatches(value)
+            continue
         elif key in CHOICES:
             valid = isinstance(value, str) and value in CHOICES[key]
         else:
@@ -230,19 +233,34 @@ def explicit(view):
                 result.add("y_axis.ticks_visible")
             if "label_visible" in axis:
                 result.add("y_axis.label_visible")
-    for layer in view.get("layers", []):
-        for mark in layer.get("marks", []):
-            if isinstance(mark, str):
-                continue  # Geometry shorthand has no explicit style.
-            if "marker_thin_factor" in mark.get("style", {}):
-                result.add("marker.thin_factor")
-            for key, (types, field) in MARK_STYLE.items():
-                if mark["type"] in types and field in mark.get("style", {}):
-                    result.add(key)
     return result
 
 
-def curve_style(view, fig, value):
+def explicit_layers(view, definition, origins):
+    """Tie authored mark properties to the resolved layer, including custom IDs."""
+    by_binding = {entry["binding_id"]: entry for entry in definition.get("layers", [])}
+    for layer in view["layers"]:
+        entry = by_binding.get(layer["binding_id"], {})
+        marks = entry.get("marks")
+        if not marks:
+            continue
+        fields = set()
+        if entry.get("role") != "data" and view["rule_id"] != "geometry":
+            fields.add("marks")
+        for mark in marks if isinstance(marks, list) else [marks]:
+            if not isinstance(mark, dict):
+                continue
+            style = mark.get("style", {})
+            if "marker_thin_factor" in style:
+                fields.add("marker.thin_factor")
+            for key, (types, field) in MARK_STYLE.items():
+                if mark["type"] in types and field in style:
+                    fields.add(key)
+        if fields:
+            origins.setdefault(layer["id"], {}).update(dict.fromkeys(sorted(fields), "panel"))
+
+
+def curve_style(view, fig, value, origins):
     """Only quantitative XY measurements may change form. Keep intervals and identities."""
     rule = catalog()["rules"].get(view["rule_id"])
     if (
@@ -257,6 +275,16 @@ def curve_style(view, fig, value):
     changed = False
     kinds = ["line", "point"] if value == "point_line" else [value]
     for layer in view["layers"]:
+        local = origins.get(layer["id"], {})
+        if local.get("marks") == "panel" or any(
+            strokes.owns(local, key) and kind not in kinds
+            for key, kind in (
+                ("line_width_pt", "line"),
+                ("marker_diameter_pt", "point"),
+                ("marker_line_width_pt", "point"),
+            )
+        ):
+            continue
         if layer["role"] != "measurement" or sources[layer["dataset_id"]].get("series_role") in {
             "masked",
             "flagged",
@@ -299,11 +327,15 @@ def curve_style(view, fig, value):
     return changed
 
 
-def style(view, fig, key, value):
-    layers = view["layers"]
+def style(view, fig, key, value, origins=None):
+    if origins is None:
+        origins = fig.get("declaration", {}).get("preference_origin", {})
+    layers = [
+        layer for layer in view["layers"] if not strokes.owns(origins.get(layer["id"], {}), key)
+    ]
     inset = "parent_view" in view.get("placement", {})
     if key == "marks":
-        return curve_style(view, fig, value)
+        return curve_style(view, fig, value, origins)
     if key == "inset.background" and inset:
         view.setdefault("container", {})["background"] = "canvas" if value == "white" else value
         return True
@@ -418,6 +450,11 @@ def materialize(fig, stores, definition=None, *, request=None):
             ):
                 continue
         applied = origins.setdefault(name, {})
+        layer_request = authored.get(name, {})
+        # A zoom has no independent layer definitions at creation.
+        while "zoom" in layer_request:
+            layer_request = authored[layer_request["zoom"]["view"]]
+        explicit_layers(view, layer_request, origins)
         for key in explicit(authored.get(name, {})):
             applied[key] = "panel"
         choices = merge(stores, view["rule_id"])
@@ -427,12 +464,7 @@ def materialize(fig, stores, definition=None, *, request=None):
             value, owner = choices[key]
             if request and key not in request["set"]:
                 continue
-            if key in {"marker.size_pt", "marker_diameter_pt"} and (
-                applied.get("marker.size_pt") == "panel"
-                or applied.get("marker_diameter_pt") == "panel"
-            ):
-                continue
-            if applied.get(key) == "panel" or key in PAPER:
+            if strokes.owns(applied, key) or key in PAPER:
                 continue
             if (
                 key == "frame_closed"
@@ -457,7 +489,7 @@ def materialize(fig, stores, definition=None, *, request=None):
                     else:
                         guide["style"]["frame_visible"] = value
                     applied[key] = owner
-            elif style(view, fig, key, value):
+            elif style(view, fig, key, value, origins):
                 applied[key] = owner
         if not applied:
             origins.pop(name)

@@ -81,7 +81,18 @@ def inspect_batch(trial, doc, entry):
     if entry["kind"] == "batch":
         assert [s["kind"] for s in entry["steps"]] == ["adjust", "create", "compose"]
         assert "layout_repair" in entry["panels"]["Fig1b"]
-        check_local_edit(old, a, trial.row["unexpected_drift"])
+        if trial.benchmark_version == 7:
+            from .layer_contract import check_width
+
+            try:
+                check_width(
+                    [old], doc["figures"], "Fig1a", "layer:main:signal", 1.2, added=("Fig1b",)
+                )
+            except (ValueError, KeyError):
+                trial.row["unexpected_drift"].append("batch_nontarget_change")
+                raise
+        else:
+            check_local_edit(old, a, trial.row["unexpected_drift"])
         _batch(old, trial.events, doc["figures"], True)
         trial.row["verified_reports"] += 1
     else:
@@ -93,6 +104,12 @@ def inspect_batch(trial, doc, entry):
             trial.row["unexpected_drift"].append("retarget_datasets")
             raise ValueError("Retarget changed frozen evidence.")
         assert proof["target_journal"] == "wiley" and proof["verified_panels"] == 2
+        if trial.benchmark_version == 7:
+            for prior, candidate in zip(original, doc["figures"], strict=True):
+                for field in ("name", "plot_id", "bindings", "statistics", "sources"):
+                    assert project.encode(prior[field]) == project.encode(candidate[field])
+                for field in ("views", "preference_origin"):
+                    assert prior["declaration"].get(field) == candidate["declaration"].get(field)
         trial.row["frozen_sha256"] = project.digest(actual)
         trial.events.add("measurements_unchanged")
         _batch(old, trial.events | {"retarget"}, doc["figures"], False)

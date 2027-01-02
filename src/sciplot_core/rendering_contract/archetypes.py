@@ -286,6 +286,61 @@ def recipe(name):
     return result
 
 
+def authoring_example(query):
+    """Exact requests for a binding choice. No new rules or archetypes."""
+    query = " ".join(query.casefold().split())
+    path = "prepared/a.csv"
+    if query in ("single_values", "single values", "单值连线"):
+        fig = dict(rule_id="categorical", source=path, x=0, y=1, marks="point", connect=True)
+        data = dict(csv="Sample,Stress (MPa)\nA,2\nB,3\n")
+    elif query in ("connected_means", "connected means", "均值线"):
+        fig = dict(
+            quantity="Stress",
+            replicates=dict(source=path),
+            connect=True,
+            projection=dict(points=True, errorbar=True),
+        )
+        data = dict(csv="Sample,Value (MPa)\nA,1\nA,3\nB,2\nB,4\n")
+    elif query in ("external_boxes", "external boxes", "外部极值须"):
+        fig = dict(
+            quantity="Stress",
+            replicates=dict(source=path),
+            marks="box",
+            boxes=dict(A=dict(whisker_low=1, q1=2, median=3, q3=4, whisker_high=5)),
+        )
+        data = dict(sample="A, 1–5 MPa")
+    elif query in ("whisker_definition", "minmax", "极值须"):
+        fig = dict(
+            quantity="Stress",
+            replicates=dict(source=path),
+            marks="box",
+            whisker_definition="minmax",
+        )
+        data = dict(csv="Sample,Value (MPa)\nA,1\nA,2\nA,3\nA,4\nA,100\n")
+    elif query in ("warning_display", "warning display", "警示显示"):
+        layer = dict(binding_id="s", marks="point_line", warning_display="isolated")
+        fig = dict(
+            bindings=dict(s=dict(source=path, x=0, y=1, quality_flag="Status")),
+            views=[dict(id="main", rule_id="ordinary_xy", layers=[layer])],
+        )
+        data = {}
+    elif query in ("color_scale_id", "shared color scale", "共享色阶"):
+        return dict(
+            view_example=dict(
+                id="a",
+                rule_id="heatmap",
+                bindings=["a"],
+                color_scale_id="u",
+                color_range=[1, 4],
+                colorbar_visible=False,
+            ),
+            usage="Use identical quantity, unit, palette and range across views. Set colorbar_visible=true on one.",
+        )
+    else:
+        return None
+    return dict(example=dict(kind="create", figures=[fig]), **data)
+
+
 def rule_example(name):
     """Include a runnable Study example only when this rule is requested."""
     if name == "multi_view":

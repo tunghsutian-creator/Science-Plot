@@ -157,13 +157,15 @@ def scalar_nodes(
 
         ticks = linear_ticks([lo, hi])
         if len(ticks) >= 2:
-            # Retain endpoints, replacing any unreadably close tick near them.
-            gap = (hi - lo) * 3 / bar_height
-            colorbar["MajorTicks/manualTicks"] = [
-                lo,
-                *(t for t in ticks if lo + gap < t < hi - gap),
-                hi,
-            ]
+            # Extra endpoint precision can dominate the fixed print margin.
+            # Keep exact bounds on the image and ramp. Only label actual tick positions.
+            def digits(value):
+                return len(str(value).removesuffix(".0"))
+
+            if max(digits(lo), digits(hi)) <= max(map(digits, ticks)):
+                gap = (hi - lo) * 3 / bar_height
+                ticks = [lo, *(t for t in ticks if lo + gap < t < hi - gap), hi]
+            colorbar["MajorTicks/manualTicks"] = ticks
         colorbar.update(
             horzManual=-(COLORBAR_WIDTH_MM + COLORBAR_GAP_MM) / width, otherPosition=0.0
         )
@@ -239,22 +241,27 @@ def facet_guides(ir, view, panel, graph, page):
         axis = view["axes"][0]
         node = axis_node(axis, ir["scales"][0], view, ir["layout"], panel)
         node["path"] += f"_{i}"
-        node["semantic_id"] += f":{i}"
+        node["axis_target"] = axis["id"]
+        if "semantic_id" in node:
+            node["semantic_id"] += f":{i}"
         node["settings"].update(lowerPosition=a, upperPosition=b)
         graph.append(node)
-        style = dict(view["panel_label_style"], align_h="left", align_v="center", color="#ffffff")
+        # A profile can start well inside the domain. A label over that blank
+        # area must not depend on the colors of either the data or the palette.
+        style = dict(view["panel_label_style"], align_h="center", align_v="center")
+        top = panel["cell_mm"][1]
         if template(ir.get("rendering_contract")):
             style["font_weight"] = "normal"
         page.append(
             page_label(
                 f"profile:{i}",
                 label,
-                [x + a * w + 2, y + 2.7],
+                [x + (a + b) * w / 2, (top + y) / 2],
                 style,
                 ir["layout"],
                 role="panel_label",
                 view_id=view["id"],
-                allowed=[x + a * w, y, (b - a) * w, panel["plot_mm"][3]],
+                allowed=[x + a * w, top, (b - a) * w, y - top],
             )
         )
 

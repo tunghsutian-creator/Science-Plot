@@ -278,3 +278,56 @@ def test_summary_default_columns_are_unambiguous_and_unit_checked(tmp_path):
         table.write_text(rows.replace("SD (µm)", bad))
         with pytest.raises(ValueError):
             join(options, {})
+
+
+@pytest.mark.parametrize("high", [5, 100])
+def test_same_or_distinct_ends_never_establish_the_whisker_method(tmp_path, high):
+    from sciplot_core.study import statistical_report
+    from sciplot_core.current import view_graph
+
+    table = tmp_path / "box.csv"
+    table.write_text("Sample,Value (MPa)\nA,1\nA,2\nA,3\nA,4\nA," + str(high) + "\n")
+    req = dict(name="Boxes", quantity="Strength", replicates=dict(source=str(table)), marks="box")
+    panels = []
+    for definition in (None, "iqr", "minmax"):
+        doc = project.new()
+        raw = dict(req, **({"whisker_definition": definition} if definition else {}))
+        [f], _, _ = service.assemble(doc, {}, [raw])
+        save = tmp_path / f"{definition}.sciplot"
+        project.save(save, doc, None)
+        [f] = project.read(save)[0]["figures"]
+        panels.append(f)
+        [r] = f["statistics"].values()
+        assert r["values"] == [1, 2, 3, 4, high]
+        ends = r["computed"]["box"]
+        assert (ends["q1"], ends["q3"]) == (2, 4)
+        assert ends["whisker_high"] == (4 if high == 100 and definition != "minmax" else high)
+        method = "min–max whiskers" if definition == "minmax" else "1.5 IQR whiskers"
+        body = statistical_report.compile_summary({"Boxes": f}, {"Boxes": "Fig 1a"}).decode()
+        assert body.count(method) == 3 and method in r["computed"]["method"]
+        rows = list(source_data.rows(f))
+        assert method in str(rows[0:3]) and high in rows[-1]
+        visible = [
+            m["summary"]
+            for layer in figure.compile_plot(f)["views"][0]["layers"]
+            for m in layer["marks"]
+            if m["type"] == "boxplot"
+        ]
+        assert visible == [ends]
+    assert panels[0]["statistics"] == panels[1]["statistics"]
+    assert figure.token(panels[0])["scientific_hash"] != figure.token(panels[2])["scientific_hash"]
+    table.write_text(table.read_text().replace("A,4\n", "A,3.9\n"))
+    view_graph.rebind(
+        f, doc, dict(bindings=dict(observations=dict(replicates=req["replicates"]))), {}
+    )
+    figure.fit(f)
+    assert next(iter(f["statistics"].values()))["computed"]["box"]["whisker_high"] == high
+    f["bindings"]["observations"]["input"]["whisker_definition"] = "iqr"
+    with pytest.raises(ValueError, match="Computed statistics"):
+        figure.compile_plot(f)
+    for options in (
+        dict(whisker_definition="SEM"),
+        dict(whisker_definition="minmax", boxes={"A": ends}),
+    ):
+        with pytest.raises(ValueError, match="whisker_definition"):
+            service.assemble(project.new(), {}, [dict(req, **options)])

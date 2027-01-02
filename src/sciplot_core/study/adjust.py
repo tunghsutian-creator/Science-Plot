@@ -1,13 +1,13 @@
 """Copy-on-write PanelDeclaration transforms. Only new bindings may open a table."""
 
-from sciplot_core.rendering_contract.projection import marker_radius
+from sciplot_core.plot_document.errors import at
 from sciplot_core.rendering_contract.registry import unified
 from sciplot_core.rendering_contract import domains
 from copy import deepcopy
 from fnmatch import fnmatchcase
 
-from sciplot_core.current import addresses, declaration, figure, panel, view_graph
-from sciplot_core.current.contracts import axis_policy, axis_title
+from sciplot_core.current import addresses, declaration, figure, panel, view_graph, strokes
+from sciplot_core.current.contracts import axis_policy, axis_title, invalid_field
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.current.service import STYLES
 from sciplot_core.rendering_contract.quantities import catalog
@@ -60,7 +60,7 @@ def _style_fields(layer):
     if "line" in kinds:
         fields.add("line_opacity")
     if "point" in kinds:
-        fields.update(("marker_diameter_pt", "marker_opacity"))
+        fields.update(("marker_diameter_pt", "marker_line_width_pt", "marker_opacity"))
     if "point_labels" in layer:
         fields.add("label_offsets")
     return ", ".join(sorted(fields))
@@ -86,9 +86,12 @@ def style(layer, key, value, binding=None):
                 )
                 return
     key = key.removeprefix("marks.").removeprefix("style.")
+    pen = strokes.ALIASES.get(key, key)
+    if pen in strokes.PENS:
+        # Direct callers edit an isolated layer without a declaration.
+        strokes.apply_layer(layer, [(pen, value, key)], binding, {})
+        return
     kind, prop = STYLES_BY_NAME.get(key, (None, None))
-    if key == "marker_diameter_pt":
-        kind, prop = "point", "marker_size_pt"
     if key in FILL_FIELDS:
         kind = next((m["type"] for m in layer["marks"] if m["type"] in FILL_MARKS), None)
         prop = key
@@ -105,8 +108,6 @@ def style(layer, key, value, binding=None):
             return
         if mark["type"] != kind:
             continue
-        if key == "marker_diameter_pt":
-            value = marker_radius(value, mark["style"], binding)
         if kind == "errorbar" and prop == "line_color":
             mark.pop("auto_contrast", None)
         if prop == "marker_thin_factor":
@@ -125,9 +126,11 @@ def style(layer, key, value, binding=None):
             mark.setdefault("color_overrides", {})[prop] = value
         mark["style"][prop] = value
         return
-    raise ValueError(
-        f"No matching mark property {key} on {layer['id']}. Use {_style_fields(layer)}."
-    )
+    allowed = _style_fields(layer)
+    error = ValueError(f"No matching mark property {key} on {layer['id']}. Use {allowed}.")
+    error.actual = key
+    error.expected = allowed.split(", ")
+    raise error
 
 
 def axis_change(ast, axis, key, value):
@@ -220,9 +223,24 @@ def _legend(ast, view, visible):
     return guide
 
 
-def assign(ast, target, obj, fields, binding=None):
+def _pen_edits(fields, path):
+    for key, value in fields.items():
+        name = key.removeprefix("marks.").removeprefix("style.")
+        name = strokes.ALIASES.get(name, name)
+        if name in strokes.PENS:
+            yield key, (name, value, at(path, key))
+
+
+def assign(ast, target, obj, fields, binding=None, *, path="set", pens=None):
     if not isinstance(fields, dict) or not fields:
         raise ValueError("Supply nonempty properties in set.")
+    if target.startswith("layer:"):
+        local = dict(_pen_edits(fields, path))
+        if pens is None:
+            pens = local.values()
+        if pens:
+            strokes.apply_layer(obj, pens, binding, ast.setdefault("preference_origin", {}))
+        fields = {key: value for key, value in fields.items() if key not in local}
     for key, value in fields.items():
         first, _, rest = key.partition(".")
         if (
@@ -291,6 +309,12 @@ def assign(ast, target, obj, fields, binding=None):
                     field
                 ] = "panel"
         elif target.startswith("layer:"):
+            if key == "warning_display":
+                if value == "default":
+                    obj.pop(key, None)
+                else:
+                    obj[key] = value
+                continue
             if first == "label_offsets" and "point_labels" in obj:
                 if rest:
                     obj.setdefault(first, {})[rest] = value
@@ -299,12 +323,7 @@ def assign(ast, target, obj, fields, binding=None):
                 continue
             style(obj, key, value, binding)
             field = {
-                "line_width_pt": "line_width_pt",
-                "line.width_pt": "line_width_pt",
                 "line_opacity": "line.opacity",
-                "marker_size_pt": "marker.size_pt",
-                "marker_diameter_pt": "marker_diameter_pt",
-                "point.size_pt": "marker.size_pt",
                 "marker_thin_factor": "marker.thin_factor",
                 "point.every": "marker.thin_factor",
                 "errorbar.color": "errorbar.color",
@@ -314,9 +333,7 @@ def assign(ast, target, obj, fields, binding=None):
                 "fill_opacity": "bar.fill_opacity",
             }.get(key.removeprefix("marks.").removeprefix("style."))
             if field:
-                ast.setdefault("preference_origin", {}).setdefault(target.split(":")[1], {})[
-                    field
-                ] = "panel"
+                ast.setdefault("preference_origin", {}).setdefault(target, {})[field] = "panel"
         elif target.startswith("view:") and key == "legend":
             _legend(ast, obj, value)
         elif target.startswith("view:") and first in {
@@ -465,12 +482,26 @@ def zoom_component(ast, raw, placement):
     panel.set_presentation(
         child, dict(raw, axis_layout=raw.get("axes", raw.get("axis_layout", {})))
     )
+    # Copy ownership at the same instant as the marks. Later edits address just
+    # one view. Axes, placement and the parent's legend are not copied settings.
+    from .preferences import MARK_STYLE
+
+    inherited = ast.get("preference_origin", {})
+    origins = {}
+    fields = MARK_STYLE.keys() | {"marks", "marker.thin_factor", "bar_panel_fraction"}
+    styles = {k: v for k, v in inherited.get(parent, {}).items() if k in fields}
+    if styles:
+        origins[name] = styles
     for layer in child["layers"]:
-        layer["id"] = f"layer:{name}:" + layer["id"].split(":", 2)[2]
+        previous = layer["id"]
+        addresses.name_layer(layer, f"layer:{name}:" + previous.split(":", 2)[2])
+        if previous in inherited:
+            origins[layer["id"]] = deepcopy(inherited[previous])
         layer["legend"]["visible"] = False
-        for index, mark in enumerate(layer["marks"]):
-            mark["id"] = f"{layer['id']}:{mark['type']}:{index}"
-    return dict(views=[child], scales=scales, guides={}, guide_order=[])
+    result = dict(views=[child], scales=scales, guides={}, guide_order=[])
+    if origins:
+        result["preference_origin"] = origins
+    return result
 
 
 def component(study, doc, fig, raw, pending, cache):
@@ -512,6 +543,7 @@ def component(study, doc, fig, raw, pending, cache):
 
     name = view.get("rule_id")
     fetch = name and name not in catalog()["rules"] and name != "geometry"
+    req, pens = strokes.separate(req)
     with domains.using(doc, local=fetch):
         bound, _ = view_graph.bind_views(
             declaration.normalize_panel(req, {"contract": fig["spec"]["rendering_contract"]}),
@@ -522,6 +554,7 @@ def component(study, doc, fig, raw, pending, cache):
         if "domain_contracts" in bound:
             fig.setdefault("domain_contracts", {}).update(bound["domain_contracts"])
     bound["spec"]["layout"].update(width_mm=bound["fixed_width_mm"], height_mm=bound["height_mm"])
+    strokes.apply(bound, pens)
     ast = declaration.bind_declaration(bound)
     for field in ("datasets", "bindings", "statistics"):
         if bound[field].keys() & fig[field].keys():
@@ -609,9 +642,44 @@ def apply(study, doc, base, edits, cache):
     fig = deepcopy(base)
     ast = fig["declaration"]
     pending = {}
+    binding_ops = {}
     authorized = set()
     structural = False
     steps = operations(deepcopy(edits))
+    # A property dictionary is simultaneous, unlike an ordered operation list.
+    grouped = {}
+    if isinstance(edits, dict) and not ({"target", "op"} & edits.keys()):
+        for i, step in enumerate(steps):
+            if step["target"].startswith("layer:") and isinstance(step["set"], dict):
+                items = grouped.setdefault(step["target"], [])
+                items.extend(pen for _, pen in _pen_edits(step["set"], f"ops[{i}].set"))
+
+    def insert(raw, part):
+        prefix = f"ops[{step_index}].{part}"
+        nested = "views[0].layers[0]" if part == "layer" else "views[0]"
+        try:
+            return component(study, doc, fig, raw, pending, cache)
+        except ValueError as exc:
+            exc.input_field = prefix
+            for issue in getattr(exc, "issues", []):
+                for prop in ("field", "related_path"):
+                    if prop not in issue:
+                        continue
+                    field = issue[prop]
+                    if field.startswith(nested):
+                        issue[prop] = prefix + field[len(nested) :]
+                    elif field.startswith("bindings"):
+                        for name, index in binding_ops.items():
+                            path = at("bindings", name)
+                            if field == path or field.startswith(path + "."):
+                                issue[prop] = f"ops[{index}].binding" + field[len(path) :]
+                                break
+                    elif issue.get("binding_id") in binding_ops:
+                        issue[prop] = f"ops[{binding_ops[issue['binding_id']]}].binding." + field
+                    else:
+                        issue[prop] = prefix + "." + field
+            raise
+
     for step_index, op in enumerate(steps):
         action = op.get("op", "set")
         target = op.get("target", "")
@@ -631,13 +699,16 @@ def apply(study, doc, base, edits, cache):
                     f"ops[{step_index}].binding is required for add_binding." + INSET_EXAMPLE
                 )
             pending[key] = op["binding"]
+            binding_ops[key] = step_index
             authorized.add("binding:" + key)
         elif action == "add_view":
             if "view" not in op:
                 raise ValueError(
                     f"ops[{step_index}].view is required for add_view." + INSET_EXAMPLE
                 )
-            new = component(study, doc, fig, op["view"], pending, cache)
+            new = insert(op["view"], "view")
+            if "preference_origin" in new:
+                ast.setdefault("preference_origin", {}).update(new["preference_origin"])
             ast["views"].extend(new["views"])
             ast["scales"].extend(new["scales"])
             ast["guides"].update(new["guides"])
@@ -651,6 +722,13 @@ def apply(study, doc, base, edits, cache):
             view = objects["view:" + target.split(":")[1]]
             items = ast["views"] if expected == "view" else view[expected + "s"]
             items.remove(objects[target])
+            origins = ast.get("preference_origin", {})
+            if expected == "view":
+                origins.pop(view["id"], None)
+                for layer in view["layers"]:
+                    origins.pop(layer["id"], None)
+            elif expected == "layer":
+                origins.pop(target, None)
             authorized.add(target)
             structural = True
         elif action in ("add_decoration", "add_layer"):
@@ -669,20 +747,18 @@ def apply(study, doc, base, edits, cache):
             else:
                 item = op["layer"]
                 key = item["binding_id"]
+                path = f"ops[{step_index}].layer"
+                pens = [row[-3:] for row in strokes.mark_pens(item, path)]
                 if key in pending:
-                    raw = dict(id=view["id"], rule_id=view["rule_id"], layers=[item])
+                    incoming = {
+                        k: v for k, v in item.items() if k not in {"set", "visible", "z_order"}
+                    }
                     if view["rule_id"] != "geometry":
-                        if "marks" in item and not isinstance(item["marks"], str):
-                            raise ValueError(
-                                f"ops[{step_index}].layer.marks in a rule view takes a single style "
-                                'such as "line". Omit marks to inherit the view style. '
-                                "Geometry mark arrays belong in geometry views."
-                            )
-                        raw.pop("layers")
-                        raw["bindings"] = [key]
-                        raw["marks"] = item.get("marks", view["layers"][0]["marks"][0]["type"])
-                    part = component(study, doc, fig, raw, pending, cache)
+                        incoming.setdefault("marks", view["layers"][0]["marks"][0]["type"])
+                    raw = dict(id=view["id"], rule_id=view["rule_id"], layers=[incoming])
+                    part = insert(raw, "layer")
                     layer = part["views"][0]["layers"][0]
+                    inherited = part.get("preference_origin", {})
                     for scale in part["scales"]:
                         dim = scale["dimension"]
                         other = next(
@@ -699,6 +775,36 @@ def apply(study, doc, base, edits, cache):
                     )
                     if layer is None:
                         raise ValueError("Supply a new binding or a binding from this view.")
+                    inherited = ast.get("preference_origin", {})
+                    only_keys(
+                        item,
+                        {
+                            "binding_id",
+                            "id",
+                            "visible",
+                            "z_order",
+                            "marks",
+                            "set",
+                            "warning_display",
+                        },
+                    )
+                    if "warning_display" in item:
+                        layer["warning_display"] = item["warning_display"]
+                    if "marks" in item:
+                        # A copied binding keeps its accepted channels and mark roles.
+                        kind, styles = view_graph._xy_marks(item["marks"], path + ".marks")
+                        expected = [
+                            m["type"] for m in layer["marks"] if m["type"] in ("line", "point")
+                        ]
+                        requested = ["line", "point"] if kind == "point_line" else [kind]
+                        if requested != expected:
+                            raise invalid_field(
+                                path + ".marks",
+                                "Keep the copied marks or add a new binding.",
+                                kind,
+                                expected,
+                            )
+                        view_graph._apply_marks(layer, styles, fig["spec"]["rendering_contract"])
                 ident = f"layer:{view['id']}:" + view_graph._id(item.get("id", key))
                 if ident in objects:
                     raise ValueError("Duplicate layer address.")
@@ -707,15 +813,34 @@ def apply(study, doc, base, edits, cache):
                 top = max(entry["z_order"] for entry in view["layers"]) + 1
                 if top == len(view["layers"]):
                     top += 1
+                if layer["id"] in inherited:
+                    ast.setdefault("preference_origin", {})[ident] = deepcopy(
+                        inherited[layer["id"]]
+                    )
+                addresses.name_layer(layer, ident)
                 layer.update(
-                    id=ident,
                     z_order=item.get("z_order", top),
                     visible=item.get("visible", True),
                 )
-                for index, mark in enumerate(layer["marks"]):
-                    mark["id"] = f"{ident}:{mark['type']}:{index}"
-                for field, value in item.get("set", {}).items():
-                    style(layer, field, value, fig["spec"]["rendering_contract"])
+                if "set" in item:
+                    if pens and isinstance(item["set"], dict):
+                        pens.extend(p for _, p in _pen_edits(item["set"], path + ".set"))
+                    assign(
+                        ast,
+                        ident,
+                        layer,
+                        item["set"],
+                        fig["spec"]["rendering_contract"],
+                        path=path + ".set",
+                        pens=pens or None,
+                    )
+                elif pens:
+                    strokes.apply_layer(
+                        layer,
+                        pens,
+                        fig["spec"]["rendering_contract"],
+                        ast.setdefault("preference_origin", {}),
+                    )
                 view["layers"].append(layer)
                 authorized.add(ident)
                 structural = True
@@ -751,8 +876,6 @@ def apply(study, doc, base, edits, cache):
 
                 nearest = get_close_matches(target, objects, n=1, cutoff=0.4)
                 example = nearest[0] if nearest else next(iter(objects))
-                from sciplot_core.current.contracts import invalid_field
-
                 raise invalid_field(
                     f"ops[{step_index}].target",
                     f"Unknown target {target!r} in ops[{step_index}].target. Read sciplot_panel_inspect targets. "
@@ -760,9 +883,20 @@ def apply(study, doc, base, edits, cache):
                     target,
                     nearest or [example],
                 )
+            pens = grouped.get(target)
+            if pens:
+                grouped[target] = []
             for key in matches:
                 try:
-                    assign(ast, key, objects[key], op["set"], fig["spec"]["rendering_contract"])
+                    assign(
+                        ast,
+                        key,
+                        objects[key],
+                        op["set"],
+                        fig["spec"]["rendering_contract"],
+                        path=f"ops[{step_index}].set",
+                        pens=pens,
+                    )
                 except ValueError as exc:
                     exc.input_target = key
                     exc.input_field = f"ops[{step_index}].set"

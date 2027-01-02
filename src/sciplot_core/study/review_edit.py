@@ -140,7 +140,7 @@ def update_review(record, parent, base, doc, changed, kinds, remaining):
     )
 
 
-def update(study, req, resolution, renderer, review):
+def update(study, req, resolution, renderer, review, *, submitted=None):
     key, kind = req["proposal_id"], req["kind"]
     body = req.get("request", req)
     with study.locked(readonly=True):
@@ -175,6 +175,7 @@ def update(study, req, resolution, renderer, review):
             working,
             candidate_ids=ids,
             review=review,
+            wrapped="request" in req,
         )
         if review and review.issues:
             return
@@ -182,7 +183,16 @@ def update(study, req, resolution, renderer, review):
         groups = {}
         scale_groups.release(doc)
         result = proposals.draw(
-            study, doc, parent["generation"], req, grid, paths, working, groups, review=review
+            study,
+            doc,
+            parent["generation"],
+            req,
+            grid,
+            paths,
+            working,
+            groups,
+            review=review,
+            submitted=submitted,
         )
         if review and review.issues:
             return

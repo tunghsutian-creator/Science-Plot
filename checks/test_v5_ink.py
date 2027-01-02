@@ -83,20 +83,29 @@ def test_old_paper_does_not_change_style_on_append(tmp_path, monkeypatch):
     assert registry.writer_binding()["contract_id"].endswith("-v5")
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "marker_diameter_pt",
-        "line_width_pt",
-        "marker_size_pt",
-        "marker_line_width_pt",
-        "mesh_width_pt",
-        "border_width_pt",
-    ],
-)
-def test_create_refuses_per_panel_strokes(tmp_path, key):
-    with pytest.raises(ValueError, match="Stroke weights.*adjust"):
+@pytest.mark.parametrize("key", ["mesh_width_pt", "border_width_pt"])
+def test_create_rejects_unavailable_strokes(tmp_path, key):
+    with pytest.raises(ValueError, match=key):
         build(dict(line(tmp_path), marks="point_line", **{key: 1.2}))
+
+
+@pytest.mark.parametrize(
+    "key", ["marker_diameter_pt", "line_width_pt", "marker_size_pt", "marker_line_width_pt"]
+)
+def test_create_measurable_strokes(tmp_path, key):
+    base = dict(line(tmp_path), marks="point_line")
+    original = build(base)
+    styled = build(dict(base, **{key: 1.2}))
+    assert figure.token(original)["scientific_hash"] == figure.token(styled)["scientific_hash"]
+    curve, point = figure.compile_plot(styled)["views"][0]["layers"][0]["marks"]
+    values = point["style"]
+    if key == "marker_diameter_pt":
+        assert 2 * values["marker_size_pt"] + values["marker_line_width_pt"] == pytest.approx(1.2)
+    else:
+        assert (values if key.startswith("marker_") else curve["style"])[key] == pytest.approx(1.2)
+    for invalid in (False, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match=key):
+            build(dict(base, **{key: invalid}))
 
 
 def test_nested_create_and_adjust(tmp_path, study_home):
@@ -104,8 +113,10 @@ def test_nested_create_and_adjust(tmp_path, study_home):
 
     req = synthetic(tmp_path)["double"]
     req["views"][0]["line_width_pt"] = 2
-    with pytest.raises(ValueError, match="Stroke weights"):
-        build(req)
+    result = build(req)
+    main, other, *_ = result["spec"]["views"]
+    assert [layer["marks"][0]["style"]["line_width_pt"] for layer in main["layers"]] == [2, 2]
+    assert "line_width_pt" not in other["layers"][0]["marks"][0]["style"]
     handle(tmp_path, dict(op="init"))
     p = dict(line(tmp_path / "prepared"), source="prepared/steps.csv", marks="point_line")
     fig = accept(tmp_path, handle(tmp_path, dict(op="propose", kind="create", figures=[p])))

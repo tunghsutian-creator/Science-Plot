@@ -36,7 +36,6 @@ function preferenceMenu(state){
     return '<div class="row between preset"><span>'+label+'</span><div class="row">'+
       (settings.can_undo?button('undo',t('撤销')):'')+(active?button('reset',t('重置')):'')+'</div></div>'
   }).join('')
-  if(!actions)return ''
   const fields=Object.entries(preferences.origins).map(([panel,views])=>
     '<p><b>'+html(panel)+'</b></p>'+Object.entries(views).map(([name,settings])=>
       Object.entries(settings).map(([key,source])=>'<p>'+html(name+' · '+key+' ← '+source)+'</p>').join('')).join('')).join('')
@@ -181,8 +180,11 @@ export function stylePicker(state,save){
   const choices=state.palettes.filter(p=>p.kind==='categorical'&&p.colors.length>=8&&p.colors.length<=10)
   const themes={default:t('默认'),enclosed:t('经典全框'),minimal:t('极简高对比')}
   const field=(key,title,items)=>{
-    const picked=defaults[key]??items[0][0]
-    if(!items.some(([id])=>id===picked))items.push([picked,picked])
+    const current=defaults[key]??items[0][0]
+    // An empty selection keeps the stored array when only the theme changes.
+    const picked=Array.isArray(current)?'':current
+    if(Array.isArray(current))items.push([picked,t('自定义色卡'),null,current])
+    else if(!items.some(([id])=>id===picked))items.push([picked,picked])
     return `<fieldset><legend>${title}</legend><div class="examples">${items.map(([id,name,src,colors],i)=>
       `<label><input type="radio" name="${key}" value="${html(id)}" ${id===picked?'checked':''}>
         ${src?`<img src="/sample-${html(src)}.png" width="600" height="550" alt="">`:''}

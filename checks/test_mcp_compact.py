@@ -127,3 +127,113 @@ def test_milestone_summary_keeps_both_measurements_and_their_scope():
     assert item["before"]["scope"] == "specimens" and item["after"]["mean"] == 14
     assert item["before"]["mean"] == 12 and item["after"]["unit"] == "MPa"
     assert "values_sha256" not in item["after"] and row["after"]["values_sha256"] == "b" * 64
+
+
+def test_sparse_focus_keeps_counts_locks_and_selected_candidate(tmp_path):
+    paper = Study(tmp_path)
+    paper.init("Draft")
+    data, short = call(tmp_path, None, "study_brief")
+    assert data["locked_panels"] == data["drift"] == data["pending_proposals"] == []
+    assert data["generation"] is short["generation"] is None
+    assert data["current_export"] is short["current_export"] is False
+    assert data["context"] == dict(selected_panel=None, selected_proposal=None)
+    assert short["pending_proposal_count"] == 0
+    assert data["stale_proposal_count"] == data["actionable_proposal_count"] == 0
+    assert "stale_proposal_count" not in short
+    full, _ = call(tmp_path, None, "study_brief", scope="full")
+    assert full["context"]["panel_pins"] == {}
+    assert data["soft_warnings"] == full["soft_warnings"] == {}
+    source = "prepared/signal.csv"
+    (tmp_path / source).write_text("Time (s),Signal (mV)\n0,1\n1,4\n2,2\n")
+    args = dict(
+        kind="create",
+        figures=[dict(name="Trace", rule_id="ordinary_xy", source=source, x=0, y=1, marks="line")],
+    )
+    with Renderer() as worker:
+        check, text = call(tmp_path, worker, "study_preflight", **args, measure=True)
+        assert check["measured"] == text["measured"] == ["Trace"]
+        assert not list(paper.proposals.iterdir())
+        draft, text = call(tmp_path, worker, "study_propose", **args)
+    key = draft["proposal_id"]
+    assert key == text["proposal_id"] and text["status"] == "pending"
+    assert draft["app"] == dict(paper=str(paper.root))
+    assert draft["soft_warnings"] == {}
+    assert draft["panels"] == list(text["size_mm"]) == ["Trace"]
+    assert text["size_mm"]["Trace"] == "60x55"
+    paper.focus(dict(selected_proposal=key))
+    data, short = call(tmp_path, None, "study_brief")
+    for channel in data, short:
+        assert channel["context"]["selected_proposal"] == key
+        assert channel["pending_proposals"][0]["proposal_id"] == key
+        assert channel["pending_proposal_count"] == channel["actionable_proposal_count"] == 1
+        assert channel["stale_proposal_count"] == 0
+    assert not paper.file.exists()
+
+
+def test_text_target_order_and_sparse_after_sizes_are_unambiguous(tmp_path):
+    from sciplot_core.study.mcp_results import panel_answer, review_answer
+
+    addresses = ["layer:v:b", "axis:v:x", "layer:v:a"]
+    result = panel_answer(
+        dict(
+            targets=addresses,
+            layers={
+                f"layer:v:{k}": dict(label=k, sample_id=k, marks=["line"], visible=k == "a")
+                for k in "ab"
+            },
+            axes={
+                "axis:v:y": dict(label="Y", scale="linear", domain=[0, 1], direction="descending")
+            },
+        )
+    )
+    text = json.loads(result["content"][0]["text"])
+    assert text["targets"] == addresses and list(text["axes"]) == ["axis:v:y"]
+    assert [text["layers"][t][1] for t in addresses if t.startswith("layer:")] == ["b", "a"]
+    assert text["hidden_layers"] == ["layer:v:b"]
+    assert text["descending_axes"] == ["axis:v:y"]
+    mixed = dict(
+        proposal_id="id",
+        status="pending",
+        panels=["A", "B"],
+        size_mm={"B": "60x55"},
+        preview_error="Read the candidate",
+        review_panels=["C"],
+    )
+    assert json.loads(review_answer(mixed)["content"][0]["text"]) == mixed
+
+
+def test_text_clone_retains_slot_evidence_and_projection(tmp_path):
+    root = tmp_path / "study"
+    with Renderer() as worker:
+        seed(root, worker, "pin")
+        data, short = call(root, worker, "panel_recipe", panel="Fig1a")
+    assert data["binding_slots"] == short["binding_slots"]
+    assert data["views"][1]["projection"] == short["views"][1]["projection"]
+    assert "journal_profile" in data and "journal_profile" not in short
+    assert data["views"][0]["axes"] and "axes" not in short["views"][0]
+
+
+def test_palette_mark_addresses_preserve_every_color_without_mutating_source():
+    from sciplot_core.study.mcp_results import warning_summary
+
+    rows = [
+        dict(
+            code="off_palette_color",
+            layer_id="layer:main:a",
+            mark_id="layer:main:a:line:0",
+            channels=["line_color"],
+            color="#454545",
+            palette_id="custom",
+        )
+    ]
+    [single] = warning_summary({"Plot": rows})["Plot"]
+    assert single["layers"] == ["layer:main:a"]
+    rows.append(dict(rows[0], layer_id="layer:main:b", mark_id="layer:main:b:line:0"))
+    [warning] = warning_summary({"Plot": rows})["Plot"]
+    assert warning["marks"] == {f"layer:main:{k}:line:0": {"line_color": "#454545"} for k in "ab"}
+    assert "layers" not in warning
+    assert rows[0]["layer_id"] == "layer:main:a"
+    rows[0]["mark_id"] = "imported"
+    [legacy] = warning_summary({"Plot": rows})["Plot"]
+    assert legacy["layers"] == ["layer:main:a", "layer:main:b"]
+    assert legacy["marks"]["imported"] == {"line_color": "#454545"}

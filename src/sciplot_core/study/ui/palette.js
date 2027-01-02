@@ -13,6 +13,7 @@ export function paletteDrawer(state,submit) {
   const active=palettes.find(p=>p.id===palette)
   const custom=Array.isArray(palette)
   const preferences=state.preferences?.personal
+  const canSave=(active||custom)&&preferences&&JSON.stringify(preferences.defaults.palette)!==JSON.stringify(palette)
   const label=p=>document.documentElement.lang==='en'?p.en:p.zh
   const colors=active?.colors??(custom?palette:[])
   toggle.disabled=!colors.length
@@ -28,7 +29,7 @@ export function paletteDrawer(state,submit) {
     <button aria-label="${t('关闭色卡')}" popovertarget="palette-drawer" popovertargetaction="hide">${icon('cross')}</button></div>
     <p>${available?t('点选后预览全稿，锁定分图和单独指定的高亮色保持不变。'):t('请先选择有未锁定分图的课题。')}</p>
     ${custom?`<div class="row custom-strip"><b>${t('自定义色卡')}</b>${strip(colors,16)}</div>`:''}
-    ${active&&preferences&&preferences.defaults.palette!==palette?`<button data-palette-default>${t('将当前色卡设为个人默认')}</button>`:''}
+    ${canSave?`<button data-palette-default>${t('将当前色卡设为个人默认')}</button>`:''}
     ${undo?`<button data-palette-undo="${html(undo)}">${icon('undo')}${t('预览撤销上次换色')}</button>`:''}
     ${group('categorical',t('多组分类对比'))}
     ${group('ordered_series',t('对照组 + 梯度序列'))}`

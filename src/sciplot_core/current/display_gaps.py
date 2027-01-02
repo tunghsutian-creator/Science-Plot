@@ -59,6 +59,34 @@ def diagnostics(table, rows):
         )
 
 
+def has_status(table):
+    return any(h.casefold() in _STATUS for h in table.headers)
+
+
+def preserve_status(old, new):
+    previous = old.get("quality_flag")
+    if previous and previous["header"] != new.get("quality_flag", {}).get("header"):
+        raise ValueError(f"Preserve the measured status column {previous['header']!r}.")
+
+
+def check_display(layer, source):
+    if "warning_display" not in layer:
+        return
+    if (
+        layer["warning_display"] not in ("continuous", "isolated")
+        or "quality_flag" not in source
+        or not {m["type"] for m in layer["marks"]} <= {"line", "point"}
+    ):
+        from .contracts import invalid_field
+
+        raise invalid_field(
+            "warning_display",
+            "Use warning_display continuous or isolated on an XY trace with Status or quality_flag.",
+            layer["warning_display"],
+            ["continuous", "isolated"],
+        )
+
+
 def quality(table, opts, rows, *, index=None, policy=None):
     headers = table.headers
     if index is None:
@@ -66,8 +94,19 @@ def quality(table, opts, rows, *, index=None, policy=None):
             index = index_for(headers, opts["quality_flag"])
         else:
             matches = [i for i, h in enumerate(headers) if h.casefold() in _STATUS]
-            if len(matches) != 1:
+            if not matches:
                 return None
+            if len(matches) > 1:
+                from .contracts import invalid_field
+
+                candidates = {str(i): headers[i] for i in matches}
+                raise invalid_field(
+                    "quality_flag",
+                    f"Several status columns match {candidates}. Select one with quality_flag.",
+                    candidates,
+                    matches,
+                    code="ambiguous_status",
+                )
             index = matches[0]
     values = [
         str(table.rows[i][index]).strip() if table.rows[i][index] is not None else "" for i in rows
@@ -102,7 +141,10 @@ def positive(cols, axes):
     invalid = invalid_rows(cols, axes)
     if not invalid:
         return cols
-    if len(invalid) == len(cols["x"]["values"]):
+    if not any(
+        i not in invalid and x is not None and y is not None
+        for i, (x, y) in enumerate(zip(cols["x"]["values"], cols["y"]["values"], strict=True))
+    ):
         raise ValueError("No positive pairs on the requested log axes. Show the signed range.")
     return {k: masked(col, invalid) for k, col in cols.items()}
 

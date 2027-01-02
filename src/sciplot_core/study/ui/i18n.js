@@ -126,6 +126,7 @@ const english={
   "请核对印刷比例": "Check at print size",
   "不在当前色卡中": "is outside the current palette",
   "来源": "Source",
+  "图层指定": "Layer override",
   "多边形填充不透明度": "Polygon fill opacity",
   "主题默认值": "Theme default",
   "建议提高原图分辨率或减小印刷尺寸": "Use more pixels or a smaller print size",

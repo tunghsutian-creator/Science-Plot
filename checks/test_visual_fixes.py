@@ -387,3 +387,53 @@ def test_paper_appearance_roles(worker, tmp_path):
         == 4
     )
     assert any(rgb(d["color"]) == "c24753" and d["rect"].width > 10 for d in paths)
+
+
+def test_facet_tick_budget_keeps_physical_bounds_and_editable_axes(worker, tmp_path):
+    import pymupdf
+    from xml.etree import ElementTree as ET
+
+    from sciplot_core.current import publication
+    from sciplot_core.plot_backends.figure_plan import drawing_plan
+
+    lo, hi = -0.326847238, 36.51895263
+    rows = "Sample,Thickness position (mm),S (decades/mm)\n" + "".join(
+        f"{s},{x},{z}\n" for s in STYLES for x, z in [(-1.6, lo), (-0.7, hi), (0, 0)]
+    )
+    _, (fig,) = make(
+        tmp_path,
+        {"p": rows},
+        [
+            dict(
+                name="Map",
+                rule_id="slope_map",
+                table="p",
+                facet="horizontal",
+                panel_size="180x55",
+                limits=dict(x=[-2, 0]),
+                ticks=dict(x=[-2, -1, 0]),
+                color_range=[lo, hi],
+            )
+        ],
+    )
+    ir = compile_plot(fig)
+    (grid,) = ir["scalar_grids"].values()
+    assert grid["color_range"] == [lo, hi]
+    assert grid["x_values"] == [-1.6, -0.7, 0]
+    assert ir["views"][0]["axes"][0]["ticks"] == [-2, -1, 0]
+    (bar,) = [node["settings"] for node in drawing_plan(ir) if node["type"] == "colorbar"]
+    assert (bar["min"], bar["max"]) == (lo, hi)
+    ticks = bar["MajorTicks/manualTicks"]
+    assert len(ticks) >= 2 and ticks == sorted(set(ticks)) and lo < ticks[0] < ticks[-1] < hi
+    out = tmp_path / "export"
+    out.mkdir()
+    result = publication.render(fig, out, False, worker, svg=True)
+    assert result["publication_qa"] == "passed"
+    svg = ET.parse(out / "figure.svg")
+    axes = svg.findall(".//{*}g[@data-target='axis:main:x']")
+    assert len(axes) == 2 and all(g.get("data-title-count") == "1" for g in axes)
+    with pymupdf.open(out / "figure.pdf") as doc:
+        names = [word for word in doc[0].get_text("words") if word[4] in STYLES]
+        assert len(names) == 2 and all(
+            w[3] * MM < ir["layout"]["panels"][0]["plot_mm"][1] for w in names
+        )

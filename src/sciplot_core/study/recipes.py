@@ -3,7 +3,7 @@
 from copy import deepcopy
 from pathlib import Path
 
-from sciplot_core.current import project, themes, view_graph
+from sciplot_core.current import addresses, project, themes, view_graph, strokes
 from sciplot_core.current.prepare import only_keys
 from sciplot_core.rendering_contract import domains, journals
 from sciplot_core.rendering_contract.quantities import catalog
@@ -104,6 +104,7 @@ def slots(fig):
                         for k in roles
                     },
                 )
+                slot.update(take(info, ("whisker_definition", "error_definition")))
                 if "boxes" in info:
                     slot["roles"].append("boxes")
             else:
@@ -159,7 +160,11 @@ def projection(view):
             continue
         for m in layer["marks"]:
             kind = m["type"]
-            if kind == "point" and layer.get("connected"):
+            if (
+                kind == "point"
+                and layer.get("connected")
+                and not any(mark["type"] == "boxplot" for mark in layer["marks"])
+            ):
                 continue  # A mean marker does not request specimen observations.
             options[{"point": "points", "boxplot": "box"}.get(kind, kind)] = True
             if kind == "errorbar" and not m.get("auto_contrast") and "line_color" in m["style"]:
@@ -204,8 +209,16 @@ def view_recipe(view, ast, requirements):
         item["contour"] = take(view["contour"], ("binding_id", "levels", "color_range", "z_label"))
     if any("statistics" in requirements[k] for k in view["bindings"]):
         item["projection"] = projection(view)
-        if any(layer.get("connected") for layer in view["layers"]):
+        if anchors := [layer for layer in view["layers"] if layer.get("connected")]:
             item["connect"] = True
+            if item["projection"]["box"]:
+                item["connect"] = (
+                    "median" if any(m["type"] == "boxplot" for m in anchors[0]["marks"]) else "mean"
+                )
+    elif view["rule_id"] == "categorical" and any(
+        layer.get("connected") for layer in view["layers"]
+    ):
+        item["connect"] = True
     item["axes"] = {}
     for dim, axis in view["axes"].items():
         scale = next(s for s in ast["scales"] if s["id"] == axis["scale_id"])
@@ -313,7 +326,14 @@ def prepare_view(item, recipe, bindings):
         ),
     )
     if view.get("connect"):
-        view["marks"] = "point"
+        projection = view.get("projection", {})
+        view["marks"] = (
+            "box"
+            if projection.get("box")
+            else "bar"
+            if projection.get("bar") or any(m["type"] == "bar" for m in item["layers"][0]["marks"])
+            else "point"
+        )
     if view.get("clip_to_limits"):
         view["limits"] = {
             dim: [axis["domain_rule"][end]["value"] for end in ("minimum", "maximum")]
@@ -399,7 +419,54 @@ def prepare_view(item, recipe, bindings):
     return view
 
 
-def overlay(fig, recipe, source, origin, overrides):
+def _templates(view, original, copies_by_id):
+    """Bind data once per slot, then restore independent copies made with add_layer."""
+    by_binding = {layer["binding_id"]: i for i, layer in enumerate(original)}
+    if len(by_binding) == len(original):
+        return [
+            by_binding.get(layer["binding_id"], i % len(original))
+            for i, layer in enumerate(view["layers"])
+        ]
+
+    # A binding is not an address. Never let the last copy replace its siblings.
+    bound = {layer["binding_id"]: layer for layer in view["layers"]}
+    if len(bound) != len(view["layers"]) or bound.keys() != by_binding.keys():
+        raise ValueError("Cannot map repeated layers to unique recipe bindings.")
+    copies = []
+    for previous in original:
+        layer = deepcopy(bound[previous["binding_id"]])
+        if [m["type"] for m in previous["marks"]] != [m["type"] for m in layer["marks"]]:
+            raise ValueError("Keep the mark types of repeated recipe layers.")
+        addresses.name_layer(layer, previous["id"])
+        copies_by_id.setdefault(bound[previous["binding_id"]]["id"], []).append(layer)
+        copies.append(layer)
+    view["layers"] = copies
+    return range(len(original))
+
+
+def _copied_members(guide, copies_by_id):
+    """Include every visible copy while retaining one representative per sample."""
+
+    def members(key):
+        if key not in copies_by_id:
+            return [key]
+        return [layer["id"] for layer in copies_by_id[key] if layer.get("visible", True)]
+
+    representatives = {}
+    for sid, keys in guide["members"].items():
+        visible = [item for key in keys for item in members(key)]
+        if not visible:
+            raise ValueError("Shared legend requires a visible member for each sample.")
+        guide["members"][sid] = visible
+        for key in keys:
+            if key in guide["order"]:
+                representatives[key] = next(iter(members(key)), visible[0])
+    for field in ("order", "layer_ids"):
+        guide[field] = [representatives[key] for key in guide[field]]
+    guide["labels"] = {representatives[k]: v for k, v in guide["labels"].items()}
+
+
+def overlay(fig, recipe, source, origin, overrides, same_paper):
     """Retain newly bound samples, marks and data-dependent extents. Copy display policy."""
     got = slots_for_spec(fig)
     for key, expected in recipe["binding_slots"].items():
@@ -414,6 +481,13 @@ def overlay(fig, recipe, source, origin, overrides):
     spec["theme"] = deepcopy(source["spec"]["theme"])
     journals.apply(spec, recipe["journal"])
     views = {v["id"]: v for v in recipe["views"]}
+    from sciplot_core.current.display_gaps import preserve_status
+
+    measured = {s["dataset_id"]: s for s in source["sources"] if "quality_flag" in s}
+    source_views = {v["id"]: v for v in source["spec"]["views"]}
+    copies_by_id = {}
+    inherited = source["declaration"].get("preference_origin", {})
+    origins = {k: deepcopy(v) for k, v in inherited.items() if not k.startswith("layer:")}
     for v in spec["views"]:
         old = views[v["id"].removeprefix("view:")]
         if "media" in old:
@@ -451,8 +525,29 @@ def overlay(fig, recipe, source, origin, overrides):
                 if "ticks" in a and dim not in patch.get("ticks", {}):
                     axis.update(ticks=a["ticks"], ticks_mode="fixed")
         v["style"] = deepcopy(old.get("style", {}))
-        for index, layer in enumerate(v["layers"]):
-            prior = old["layers"][index % len(old["layers"])]
+        original = source_views[v["id"]]["layers"]
+        count = len(v["layers"])
+        templates = _templates(v, original, copies_by_id)
+        for layer, pos in zip(v["layers"], templates, strict=True):
+            prior = old["layers"][pos]
+            previous = original[pos]
+            sid = layer.get("sample_id")
+            keep_sample = (
+                same_paper
+                and sid
+                and sid == previous.get("sample_id")
+                and sid not in overrides.get("samples", {})
+            )
+            if keep_sample and len(templates) != count:
+                layer["label"] = layer["legend"]["label"] = previous["label"]
+            if previous["id"] in inherited:
+                if previous["binding_id"] != layer["binding_id"]:
+                    raise ValueError("Cannot transfer a layer preference to a different binding.")
+                origins[layer["id"]] = deepcopy(inherited[previous["id"]])
+            if previous["dataset_id"] in measured:
+                src = next(s for s in fig["sources"] if s["dataset_id"] == layer["dataset_id"])
+                preserve_status(measured[previous["dataset_id"]], src)
+                layer.update(take(previous, ("warning_display",)))
             if "projection" not in old:
                 layer.update(take(prior, ("visible", "z_order")))
             for mark in layer["marks"]:
@@ -462,6 +557,14 @@ def overlay(fig, recipe, source, origin, overrides):
                 if mark["type"] == "errorbar" and "error_color" in patch.get("projection", {}):
                     continue
                 mark["style"].update(template["style"])
+                # A local highlight follows the same sample only within its originating paper.
+                if keep_sample:
+                    original_mark = next(
+                        (m for m in previous["marks"] if m["type"] == mark["type"]), None
+                    )
+                    if original_mark and (colors := original_mark.get("color_overrides")):
+                        mark["color_overrides"] = deepcopy(colors)
+                        mark["style"].update(colors)
                 if "panel_fraction" in template and "bar_panel_fraction" not in patch:
                     fraction = mark["panel_fraction"] = template["panel_fraction"]
                     mark["width_data"] = min(
@@ -469,6 +572,8 @@ def overlay(fig, recipe, source, origin, overrides):
                         len(v["axes"][0]["ticks"]) * fraction,
                     )
     for guide in spec["guides"]:
+        if copies_by_id and guide.get("scope") == "figure":
+            _copied_members(guide, copies_by_id)
         key = guide["id"].removeprefix("guide:")
         if key in recipe["guides"] and not (
             guide.get("scope") == "figure" and "shared_legend" in overrides
@@ -476,20 +581,27 @@ def overlay(fig, recipe, source, origin, overrides):
             guide.update(take(recipe["guides"][key], ("location", "style", "visible", "columns")))
     fig["recipe_origin"] = origin
     # Only explicit source styles and local overrides outrank later opt-in applications.
-    origins = deepcopy(source["declaration"].get("preference_origin", {}))
+    from .preferences import explicit
+
+    pens = []
     for view in recipe["views"]:
         name = view["id"]
         fields = origins.get(name, {})
-        for key in list(fields):
+        for key in fields:
             if fields[key] != "panel":
                 fields[key] = "recipe"
         patch = overrides.get("views", {}).get(name, {})
-        from .preferences import explicit
-
-        for k in explicit(patch):
+        for k in explicit({k: v for k, v in patch.items() if k not in strokes.PENS}):
             origins.setdefault(name, {})[k] = "panel"
+        # Resolve against the cloned marks after overlaying the frozen template.
+        pens.extend(
+            (name, None, None, k, value, f"overrides.views.{name}.{k}")
+            for k, value in patch.items()
+            if k in strokes.PENS
+        )
     if origins:
         fig.setdefault("declaration", {})["preference_origin"] = origins
+    strokes.apply(fig, pens)
 
 
 def slots_for_spec(fig):
@@ -542,6 +654,9 @@ def expand(study, doc, body):
                 q = slot["quantities"]["y"]
                 raw.setdefault("quantity", q["quantity"])
                 raw.setdefault("unit", q["unit"])
+                for field in ("whisker_definition", "error_definition"):
+                    if field in slot:
+                        raw.setdefault(field, slot[field])
             elif slot["rule_id"] == "media":
                 req.setdefault("assets", {})[key] = bindings.pop(key)
             elif slot["rule_id"] == "geometry":
@@ -555,6 +670,7 @@ def expand(study, doc, body):
             only_keys(
                 patch,
                 {
+                    *strokes.PENS,
                     "placement",
                     "decorations",
                     "annotations",
@@ -571,7 +687,7 @@ def expand(study, doc, body):
                 "annotation_types" in view and "annotations" not in patch
             ):
                 origin.setdefault("review_annotations", []).append(view["id"])
-            component.update(patch)
+            component.update({k: v for k, v in patch.items() if k not in strokes.PENS})
             req["views"].append(component)
         if set(overrides.get("views", {})) - {v["id"] for v in req["views"]}:
             raise ValueError("Unknown recipe view.")
@@ -590,7 +706,13 @@ def expand(study, doc, body):
             )
             pool.update(deepcopy(source["domain_contracts"]))
             domains.catalog_with(domains.checked(pool))
-        parents[item["name"]] = (recipe, source, origin, overrides)
+        parents[item["name"]] = (
+            recipe,
+            source,
+            origin,
+            overrides,
+            doc["project_id"] == origin["project_id"],
+        )
         body["figures"][index] = req
     return parents
 

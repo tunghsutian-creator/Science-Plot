@@ -325,11 +325,12 @@ def test_connect_cannot_invent_stats_or_redefine_the_projection(tmp_path):
     req = statistics(path)
     for changes in (
         dict(projection=dict(connect=True)),
-        dict(marks="grouped_bars"),
+        dict(marks="grouped_boxes"),
         dict(connect="yes"),
         dict(marks="line"),
         dict(n=4),
-        dict(projection=dict(bar=True)),
+        dict(connect="paired"),
+        dict(connect="median"),
     ):
         with pytest.raises(ValueError):
             assemble(dict(req, **changes))
@@ -359,3 +360,87 @@ def test_external_summary_connects_only_supplied_means_and_cannot_show_observati
     assert list(source_data.rows(panel))[-1] == ["B", "Wet", 4, 18, 3, 15, 21]
     with pytest.raises(ValueError, match="no measured points"):
         assemble(dict(req, projection=dict(points=True)))
+
+
+@pytest.mark.parametrize("kind", ["point", "bar"])
+def test_single_values_keep_missing_slots_in_guides_and_workbook(tmp_path, kind):
+    path = tmp_path / "values.csv"
+    path.write_text(
+        "Sample,Condition,Pressure (MPa)\nA,Dry,2\nB,Dry,3\nC,Dry,4\nD,Dry,5\n"
+        "A,Wet,2\nD,Wet,8\nC,Wet,7\n"
+    )
+    req = dict(
+        name="Series",
+        source=str(path),
+        rule_id="categorical",
+        x=0,
+        y=2,
+        condition=1,
+        marks=kind,
+        connect=True,
+    )
+    cfg = dict(conditions=["Dry", "Wet"])
+    doc, panel = assemble(req, cfg)
+    assert not panel["statistics"]
+    assert all(f["n"] is None for f in manuscript_ledger.panel_facts(panel))
+    assert len(panel["datasets"]) == 7
+    assert all(
+        [m["type"] for m in layer["marks"]] == [kind]
+        for layer in panel["spec"]["views"][0]["layers"]
+    )
+    assert [p["y"] for p in projected(panel)[0]] == [[2, 3, 4, 5], [7, 8]]
+    assert list(source_data.rows(panel))[-4:] == [
+        ["A", 2, 2],
+        ["B", 3, None],
+        ["C", 4, 7],
+        ["D", 5, 8],
+    ]
+    assert clone_view(panel)["connect"] and clone_view(panel)["marks"] == kind
+    path.write_text(path.read_text().replace("D,Wet,8", "D,Wet,9"))
+    view_graph.rebind(
+        panel, doc, dict(bindings=dict(records=dict(source=str(path)))), {}, incremental=True
+    )
+    figure.fit(panel)
+    assert projected(panel)[0][-1]["y"] == [7, 9]
+    path.write_text(path.read_text() + "A,Wet,2\n")
+    with pytest.raises(ValueError, match="one value"):
+        assemble(req, cfg)
+
+
+@pytest.mark.parametrize(
+    "kind,center",
+    [
+        ("grouped_bars", True),
+        ("grouped_points", True),
+        ("grouped_boxes", "mean"),
+        ("grouped_boxes", "median"),
+    ],
+)
+def test_center_guides_use_evidence_without_new_observations(tmp_path, kind, center):
+    path = tmp_path / "measurements.csv"
+    cells = repeats(path, missing={("E2", "50%")})
+    # Make the median differ from the mean, including one extreme observation.
+    path.write_text(path.read_text().replace("E0,33%,r4,24", "E0,33%,r4,100"))
+    cells["E0", "33%"][-1] = 100
+    req = dict(
+        statistics(path),
+        marks=kind,
+        connect=center,
+        projection=dict(points=True, bar=kind != "grouped_boxes"),
+    )
+    _, panel = assemble(req, dict(conditions=CONDITIONS))
+    _, baseline = assemble(statistics(path), dict(conditions=CONDITIONS))
+    assert figure.token(panel)["scientific_hash"] == figure.token(baseline)["scientific_hash"]
+    assert list(source_data.rows(panel)) == list(source_data.rows(baseline))
+    assert sum(f["n"] for f in manuscript_ledger.panel_facts(panel)) == 35
+    assert clone_view(panel)["connect"] == center
+    lines = projected(panel)[0]
+    assert len(lines) == 2
+    line = next(p for p in lines if len(p["x"]) == 4)
+    assert line["x"] == pytest.approx([0.81, 1.81, 2.81, 3.81])
+    assert line["y"] == [22 if center == "median" else mean(cells["E0", "33%"]), 32, 42, 52]
+    assert next(p for p in lines if len(p["x"]) == 2)["y"] == [45, 55]
+    if kind != "grouped_boxes":
+        for layer in panel["spec"]["views"][0]["layers"]:
+            if layer.get("connected"):
+                assert {m["type"] for m in layer["marks"]} == {"bar", "errorbar"}
